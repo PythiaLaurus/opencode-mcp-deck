@@ -1,0 +1,174 @@
+/** @jsxImportSource @opentui/solid */
+import { onCleanup } from 'solid-js'
+
+import { createMcpController } from '../entities/mcp'
+import { createPreferencesController, createPreferencesStore } from '../entities/preferences'
+import { openMcpSettings } from '../features/sidebar-settings'
+import {
+  McpPersistence,
+  McpSection,
+  PreferencesPersistence,
+  SidebarFocusBinding,
+  createSidebarInteraction,
+} from '../pages/session-sidebar'
+import { PLUGIN_ID, pluginConfig } from '../shared/config'
+import { IconProvider } from '../shared/ui'
+
+import { loadConfiguredDefaults } from './configured-defaults'
+import { createOpenCodeV2Api } from './opencode-v2/adapter'
+import { createV2McpSource } from './opencode-v2/mcp-source'
+
+import type { TuiPlugin, TuiPluginModule } from '@opencode-ai/plugin/tui'
+import type { Plugin as OpenCodeV2Plugin } from '@opencode/plugin/tui'
+import type { BoxRenderable } from '@opentui/core'
+
+async function setupMcp(
+  api: Parameters<TuiPlugin>[0],
+  options: Parameters<TuiPlugin>[1],
+  readProject: () => Promise<string | undefined>,
+  host?: OpenCodeV2Plugin.Context,
+) {
+  const configured = await loadConfiguredDefaults(api, options, readProject)
+
+  configured.layout = { ...configured.layout, expanded: { mcp: true, ...configured.layout?.expanded } }
+  const preferences = createPreferencesController(
+    api,
+    pluginConfig(undefined),
+    createPreferencesStore(api.state.path.state),
+    configured,
+  )
+  const mcp = createMcpController(
+    api,
+    preferences.persistMcp,
+    preferences,
+    host && createV2McpSource(host),
+    host ? (action) => typeof host.client.experimental?.mcp?.[action] === 'function' : undefined,
+  )
+  const settings = () => openMcpSettings(api, preferences, mcp)
+  const interaction = createSidebarInteraction(
+    api,
+    () =>
+      api.ui.toast({
+        title: 'MCP navigation',
+        message: 'Arrow keys to navigate, Enter to activate, Esc to return.',
+        variant: 'info',
+      }),
+    ['mcp'],
+  )
+
+  api.lifecycle.onDispose(() => preferences.flush())
+  api.lifecycle.onDispose(() => interaction.dispose())
+  api.lifecycle.onDispose(
+    api.event.on('mcp.tools.changed', () => {
+      if (!host) void mcp.refresh().catch(() => {})
+    }),
+  )
+  api.lifecycle.onDispose(
+    api.event.on('server.connected', () => {
+      if (api.state.ready && api.kv.ready) void mcp.reconnect().catch(() => {})
+    }),
+  )
+  api.lifecycle.onDispose(
+    api.keymap.registerLayer({
+      mode: 'base',
+      commands: [
+        {
+          name: `${PLUGIN_ID}.settings`,
+          title: 'Navigator settings',
+          category: 'Navigator',
+          namespace: 'palette',
+          run: settings,
+        },
+      ],
+      bindings: [{ key: { name: ',', ctrl: true }, cmd: `${PLUGIN_ID}.settings` }],
+    }),
+  )
+
+  function Content() {
+    onCleanup(() => interaction.setContentRoot(undefined))
+
+    return (
+      <IconProvider style={preferences.lspIconStyle} multilineCorners={preferences.cornerFont}>
+        <box
+          ref={(node: BoxRenderable) => interaction.setContentRoot(node)}
+          id={`${PLUGIN_ID}.root`}
+          focusable
+          gap={1}
+          on:focused={interaction.syncFocus}
+          on:blurred={interaction.syncFocus}
+        >
+          <box flexDirection="row" justifyContent="space-between">
+            <text fg={api.theme.current.textMuted}>Navigator</text>
+            <text fg={api.theme.current.accent} onMouseUp={settings}>
+              Settings
+            </text>
+          </box>
+          <McpSection
+            api={api}
+            controller={mcp}
+            preferences={preferences}
+            interaction={interaction}
+            navigationSection={1}
+          />
+        </box>
+      </IconProvider>
+    )
+  }
+
+  api.slots.register({
+    order: 100,
+    slots: {
+      app: () => (
+        <IconProvider style={preferences.lspIconStyle} multilineCorners={preferences.cornerFont}>
+          <PreferencesPersistence api={api} controller={preferences} />
+          <McpPersistence api={api} controller={mcp} />
+          <SidebarFocusBinding api={api} preferences={preferences} interaction={interaction} />
+        </IconProvider>
+      ),
+      sidebar_content: () => <Content />,
+    },
+  })
+}
+
+export const setupOpenCodeV1: TuiPlugin = async (api, options) => {
+  await setupMcp(api, options, async () => {
+    if (!api.client?.file?.read || !api.state.path.worktree) return
+
+    const result = await api.client.file.read({ directory: api.state.path.worktree, path: '.opencode/navigator.json' })
+
+    if (result.error) {
+      if (result.response.status === 404) return
+
+      throw result.error
+    }
+
+    return result.data?.type === 'text' ? result.data.content : undefined
+  })
+}
+
+export const setupOpenCodeV2: OpenCodeV2Plugin.Definition['setup'] = async (context) => {
+  const adapter = createOpenCodeV2Api(context, true)
+
+  await setupMcp(
+    adapter.api,
+    context.options as never,
+    async () => {
+      if (!context.client.file?.read) return
+
+      return new TextDecoder().decode(
+        await context.client.file.read({ location: context.location, path: '.opencode/navigator.json' }),
+      )
+    },
+    context,
+  )
+
+  return () => adapter.dispose()
+}
+
+const plugin: TuiPluginModule & OpenCodeV2Plugin.Definition & { id: string } = {
+  id: PLUGIN_ID,
+  tui: setupOpenCodeV1,
+  setup: setupOpenCodeV2,
+}
+
+export default plugin

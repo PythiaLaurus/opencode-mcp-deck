@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.opencode/tui.json
+.opencode/cli.json
+*.tgz
+.DS_Store
+ARTICLE-ATUSHKA.md
+session-*.md
+vibe/
+/ROADMAP.md
