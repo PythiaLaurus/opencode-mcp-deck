@@ -8,7 +8,6 @@ const { renderSettingsActions, renderSettingsPage } = require('./settings')
 
 module.exports = plugin.defineWindow((ctx) => {
   const runtime = createRuntime(ctx)
-  const Layout = ctx.GetService('Layout')
   const Toast = ctx.GetService('Toast')
 
   runtime.start()
@@ -31,16 +30,6 @@ module.exports = plugin.defineWindow((ctx) => {
     title: 'MCP Deck version',
     group: 'MCP Deck',
     run: () => Toast.Show({ title: `MCP Deck ${version}`, variant: 'default' }),
-  })
-
-  ctx.AddMenuItem({
-    menu: 'session.panel',
-    id: 'open',
-    title: 'MCP Deck',
-    icon: 'mcp',
-    keybind: `${ctx.id}.open`,
-    opened: (sessionId) => Layout.PanelState('mcpDeck', sessionId) !== 'closed',
-    run: (sessionId) => runtime.openPanel(sessionId),
   })
 
   ctx.AddPanel({

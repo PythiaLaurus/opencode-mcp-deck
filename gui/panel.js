@@ -59,7 +59,6 @@ function renderGroup(view, ui, runtime, group, buckets) {
     ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
       ui.button({
         key: 'toggle',
-        grow: 1,
         shrink: true,
         minW: 0,
         size: 'small',
