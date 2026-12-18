@@ -29,7 +29,7 @@ async function preferencesCall(Server, target, method, input) {
 
   const output = response.json?.output ?? response.json
 
-  if (typeof output !== 'string') throw new Error('Invalid MCP Deck preferences response')
+  if (typeof output !== 'string') throw new Error('MCP Deck preferences response was invalid.')
 
   return JSON.parse(output)
 }

@@ -17,6 +17,7 @@ test('the package exports the Psychoscript GUI manifest and ships the GUI folder
   expect(metadata.files).toContain('gui')
   expect(metadata.peerDependencies['@opencode/plugin']).toMatch(/^\^2\.6\./)
   expect(metadata.engines.opencode).toContain(metadata.peerDependencies['@opencode/plugin'])
+  expect(manifest).not.toMatch(/^description\s*=/mu)
   expect(manifestValue(manifest, 'id')).toBe('"opencode-mcp-deck"')
   expect(manifestValue(manifest, 'version')).toBe(JSON.stringify(metadata.version))
   expect(manifestValue(manifest, 'contract')).toBe('"1.21"')

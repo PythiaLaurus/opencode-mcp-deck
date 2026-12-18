@@ -237,9 +237,11 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   )
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-group-alpha')).toBeDefined()
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-preset-Daily')).toBeDefined()
-  expect(
-    find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-about')?.props.title,
-  ).toContain('MCP Deck')
+  expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-about')?.props.title).toBe(
+    'MCP Deck',
+  )
+  expect(JSON.stringify(page)).not.toContain('MCP-only fork')
+  expect(JSON.stringify(page)).not.toContain('Assignments are user-wide')
 
   const actions = renderSettingsActions(view, runtime, ui)
 
@@ -268,7 +270,12 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
   const menu = renderPresetDialog(view, runtime, ui)
 
   expect(find(menu, (node) => node.type === 'dialogHeader')?.props.title).toBe('MCP presets')
-  expect(find(menu, (node) => node.type === 'button' && node.props.key === 'Daily')?.props.text).toBe('Daily')
+  expect(
+    find(menu, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-preset-option-Daily')?.props.title,
+  ).toBe('Daily')
+  expect(find(menu, (node) => node.type === 'button' && node.props.label === 'Preview Daily')?.props.text).toBe(
+    'Preview',
+  )
 
   runtime.state.dialog.preset = { mode: 'preview', name: 'Daily', error: '', busy: false, targetKey: 'target' }
   const preview = renderPresetDialog(view, runtime, ui)

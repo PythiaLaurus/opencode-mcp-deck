@@ -1,11 +1,52 @@
 const version = require('./version')
 
-function section(ui, title, description, rows) {
+function section(ui, title, rows) {
   return ui.col({ key: title, gap: 6 }, [
     ui.text(title, { size: 13, weight: 'semibold', color: 'text-strong' }),
-    description ? ui.text(description, { size: 12, color: 'text-weak' }) : null,
     ui.settingsList({ key: 'list' }, rows),
   ])
+}
+
+function groupSelect(view, ui, runtime, server, groups, draft, busy) {
+  return ui.select({
+    key: 'select',
+    label: `${server} group`,
+    value: groups.includes(draft) ? draft : '',
+    options: [
+      { value: '', label: 'Ungrouped' },
+      ...groups.map((value) => ({ value, label: value })),
+      { value: '__new__', label: 'New group…' },
+    ],
+    disabled: busy,
+    onChange: view.Handler((event) => {
+      const value = event.value ?? ''
+
+      if (value === '__new__') runtime.startNewGroup(server)
+      else runtime.setGroupDraft(server, value)
+    }),
+  })
+}
+
+function saveGroupButton(view, ui, runtime, server, text, busy) {
+  return ui.button({
+    key: 'save',
+    size: 'small',
+    text: 'Save group',
+    label: `Save group for ${server}`,
+    disabled: busy || text.length > 64 || !text.trim(),
+    onPress: view.Handler(() => void runtime.saveGroup(server)),
+  })
+}
+
+function cancelGroupButton(view, ui, runtime, server, busy) {
+  return ui.button({
+    key: 'cancel',
+    size: 'small',
+    variant: 'ghost',
+    text: 'Cancel',
+    onPress: view.Handler(() => runtime.cancelGroupEdit(server)),
+    disabled: busy,
+  })
 }
 
 function renderGroupControl(view, ui, runtime, server, prefs, groups) {
@@ -14,57 +55,34 @@ function renderGroupControl(view, ui, runtime, server, prefs, groups) {
   const current = prefs.mcpServerGroups?.[server]
   const draft = runtime.groupDraft(server)
   const creating = at.settings.newGroupFor === server
-  const newText = runtime.editors.newGroup.Text()
-  const text = creating ? newText : draft
-  const controls = [
-    ui.select({
-      key: 'select',
-      label: `${server} existing group`,
-      value: groups.includes(draft) ? draft : '',
-      options: [{ value: '', label: 'Ungrouped' }, ...groups.map((value) => ({ value, label: value }))],
-      disabled: busy,
-      onChange: view.Handler((event) => runtime.setGroupDraft(server, event.value ?? '')),
-    }),
-    ui.button({
-      key: 'new',
-      size: 'small',
-      variant: 'ghost',
-      text: 'New group',
-      disabled: busy,
-      onPress: view.Handler(() => runtime.startNewGroup(server)),
-    }),
-  ]
+  let controls
 
-  if (creating)
-    controls.push(
+  if (creating) {
+    const text = runtime.editors.newGroup.Text()
+
+    controls = [
       ui.field({
         key: 'new-name',
         editor: runtime.editors.newGroup,
         label: `${server} new group`,
+        placeholder: 'Group name',
         size: 'small',
-        invalid: newText.length > 64,
+        w: 160,
+        invalid: text.length > 64,
         disabled: busy,
       }),
-    )
-
-  if (creating || draft !== (current ?? ''))
-    controls.push(
-      ui.button({
-        key: 'save',
-        size: 'small',
-        text: 'Save group',
-        disabled: busy || text.length > 64 || (creating && !text.trim()),
-        onPress: view.Handler(() => void runtime.saveGroup(server)),
-      }),
-      ui.button({
-        key: 'cancel',
-        size: 'small',
-        variant: 'ghost',
-        text: 'Cancel',
-        disabled: busy,
-        onPress: view.Handler(() => runtime.cancelGroupEdit(server)),
-      }),
-    )
+      saveGroupButton(view, ui, runtime, server, text, busy),
+      cancelGroupButton(view, ui, runtime, server, busy),
+    ]
+  } else if (draft === (current ?? '')) {
+    controls = [groupSelect(view, ui, runtime, server, groups, draft, busy)]
+  } else {
+    controls = [
+      groupSelect(view, ui, runtime, server, groups, draft, busy),
+      saveGroupButton(view, ui, runtime, server, draft, busy),
+      cancelGroupButton(view, ui, runtime, server, busy),
+    ]
+  }
 
   return ui.settingsRow(
     { key: server, id: `mcp-deck-group-${server}`, title: server },
@@ -80,21 +98,21 @@ function renderGroups(view, ui, runtime, prefs) {
   const rows =
     merged.length > 0
       ? merged.map((server) => renderGroupControl(view, ui, runtime, server, prefs, groups))
-      : [ui.settingsRow({ key: 'empty', id: 'mcp-deck-groups-empty', title: 'No MCP servers loaded' })]
+      : [ui.settingsRow({ key: 'empty', id: 'mcp-deck-groups-empty', title: 'No MCP servers' })]
 
-  return section(ui, 'MCP groups', 'Assignments are user-wide and retained when servers are absent.', rows)
+  return section(ui, 'MCP groups', rows)
 }
 
 function renderConnectionPreferences(view, ui, runtime, prefs) {
   const busy = runtime.state.settings.busy
 
-  return section(ui, 'Connection preferences', undefined, [
+  return section(ui, 'Connection preferences', [
     ui.settingsRow(
       {
         key: 'persist',
         id: 'mcp-deck-persist',
         title: 'Remember MCP states',
-        description: 'Remember desired connections for this scope.',
+        description: 'Reconnect remembered servers automatically.',
       },
       ui.switch({
         key: 'switch',
@@ -105,13 +123,18 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
       }),
     ),
     ui.settingsRow(
-      { key: 'limit', id: 'mcp-deck-limit', title: 'MCP item limit', description: '0 shows every matching server.' },
+      {
+        key: 'limit',
+        id: 'mcp-deck-limit',
+        title: 'MCP item limit',
+        description: 'Set to 0 to show all servers.',
+      },
       ui.button({
         key: 'limit',
         size: 'small',
         text: prefs.selectedItemLimit ? String(prefs.selectedItemLimit) : 'All',
-        disabled: busy,
         onPress: view.Handler(() => void runtime.promptItemLimit()),
+        disabled: busy,
       }),
     ),
     ui.settingsRow(
@@ -134,29 +157,33 @@ function renderPresets(view, ui, runtime, prefs) {
   const rows = [
     ui.settingsRow(
       { key: 'save', id: 'mcp-deck-save-preset', title: 'Save current MCP states' },
-      ui.row({ gap: 8, wrap: true, align: 'center', justify: 'end' }, [
+      ui.row({ gap: 8, align: 'center', justify: 'end' }, [
         ui.field({
           key: 'name',
           editor: runtime.editors.presetName,
           label: 'Preset name',
+          placeholder: 'Preset name',
           size: 'small',
+          w: 160,
           disabled: busy,
         }),
         ui.button({
           key: 'save',
           size: 'small',
-          text: 'Save MCP preset',
+          text: 'Save preset',
+          label: 'Save MCP preset',
           disabled: busy || !name.trim(),
           onPress: view.Handler(() => void runtime.savePresetFromCurrent()),
         }),
       ]),
     ),
     ui.settingsRow(
-      { key: 'browse', id: 'mcp-deck-browse-presets', title: 'Preview and apply MCP presets' },
+      { key: 'browse', id: 'mcp-deck-browse-presets', title: 'Apply a saved preset' },
       ui.button({
         key: 'browse',
         size: 'small',
-        text: 'Browse MCP presets',
+        text: 'Browse presets',
+        label: 'Browse MCP presets',
         onPress: view.Handler(() => runtime.openPresets()),
       }),
     ),
@@ -168,6 +195,7 @@ function renderPresets(view, ui, runtime, prefs) {
             key: 'rename',
             size: 'small',
             text: 'Rename',
+            label: `Rename preset ${preset}`,
             disabled: busy,
             onPress: view.Handler(() => void runtime.renamePreset(preset)),
           }),
@@ -175,6 +203,7 @@ function renderPresets(view, ui, runtime, prefs) {
             key: 'update',
             size: 'small',
             text: 'Update',
+            label: `Update preset ${preset}`,
             disabled: busy,
             onPress: view.Handler(() => void runtime.updatePreset(preset)),
           }),
@@ -182,6 +211,7 @@ function renderPresets(view, ui, runtime, prefs) {
             key: 'delete',
             size: 'small',
             text: 'Delete',
+            label: `Delete preset ${preset}`,
             disabled: busy,
             onPress: view.Handler(() => void runtime.deletePreset(preset)),
           }),
@@ -190,7 +220,7 @@ function renderPresets(view, ui, runtime, prefs) {
     ),
   ]
 
-  return section(ui, 'MCP presets', undefined, rows)
+  return section(ui, 'MCP presets', rows)
 }
 
 function renderSettingsPage(view, runtime, ui) {
@@ -223,13 +253,14 @@ function renderSettingsPage(view, runtime, ui) {
       renderGroups(view, ui, runtime, prefs),
       renderConnectionPreferences(view, ui, runtime, prefs),
       renderPresets(view, ui, runtime, prefs),
-      section(ui, 'About', undefined, [
-        ui.settingsRow({
-          key: 'about',
-          id: 'mcp-deck-about',
-          title: `MCP Deck ${version}`,
-          description: 'MCP-only fork; installed revision is pinned.',
-        }),
+      section(ui, 'About', [
+        ui.settingsRow(
+          { key: 'about', id: 'mcp-deck-about', title: 'MCP Deck' },
+          ui.text(version, {
+            size: 12,
+            color: 'text-weak',
+          }),
+        ),
       ]),
     ])
   })
@@ -256,7 +287,7 @@ function renderSettingsActions(view, runtime, ui) {
         key: 'reload',
         icon: 'refresh',
         label: 'Reload preferences',
-        help: 'Reload private preferences',
+        help: 'Reload preferences',
         size: 'small',
         variant: 'ghost-muted',
         disabled: at.settings.busy,

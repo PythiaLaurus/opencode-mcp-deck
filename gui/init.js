@@ -44,7 +44,6 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddSettingsPage({
     id: 'settings',
     title: 'MCP Deck',
-    description: 'MCP management settings.',
     icon: 'mcp',
     renderActions: (view) => renderSettingsActions(view, runtime, ui),
     render: (view, props) => renderSettingsPage(view, runtime, ui, props),

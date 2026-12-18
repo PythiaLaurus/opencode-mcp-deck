@@ -298,7 +298,7 @@ function createRuntime(ctx) {
   }
 
   async function reloadFromFile() {
-    return settingsAction(() => reloadPreferences(), 'Private preferences reloaded.')
+    return settingsAction(() => reloadPreferences(), 'Preferences reloaded.')
   }
 
   async function reloadPreferences() {
@@ -708,7 +708,7 @@ function createRuntime(ctx) {
       const target = state.target
       const confirmed = await Dialog.ConfirmAsync({
         title: 'Clear remembered MCP states?',
-        body: 'Forget desired states for this scope. Existing connections are unchanged.',
+        body: 'This clears remembered choices for this scope. Current connections will not change.',
         confirmLabel: 'Clear',
         destructive: true,
       })
@@ -729,7 +729,7 @@ function createRuntime(ctx) {
   async function savePresetFromCurrent() {
     await settingsAction(async () => {
       if (!state.target || !state.mcp.loadedKey || state.mcp.loading || state.mcp.error || state.mcp.mutating > 0)
-        throw new Error('Refresh MCP before saving a preset.')
+        throw new Error('MCP states are not ready. Refresh and try again.')
 
       const target = state.target
       const items = state.mcp.items
@@ -787,14 +787,14 @@ function createRuntime(ctx) {
       if (!state.prefs?.mcpPresets?.[name]) throw new Error('MCP preset no longer exists.')
 
       if (!state.target || !state.mcp.loadedKey || state.mcp.loading || state.mcp.error || state.mcp.mutating > 0)
-        throw new Error('MCP state changed or is unavailable. Refresh and review the update again.')
+        throw new Error('MCP states changed. Refresh and review again.')
 
       const target = state.target
       const before = state.prefs.mcpPresets[name]
       const states = captureMcpPreset(state.mcp.items)
       const confirmed = await Dialog.ConfirmAsync({
         title: `Update preset ${name}?`,
-        body: 'Replace this preset with the current observed MCP states. This does not apply it.',
+        body: 'Save the current connection states into this preset. Connections will not change.',
         confirmLabel: 'Update preset',
       })
 
@@ -812,7 +812,7 @@ function createRuntime(ctx) {
         state.mcp.mutating > 0 ||
         JSON.stringify(states) !== JSON.stringify(captureMcpPreset(state.mcp.items))
       )
-        throw new Error('MCP state changed or is unavailable. Refresh and review the update again.')
+        throw new Error('MCP states changed. Refresh and review again.')
 
       const prefs = await preferencesCall(Server, target, 'updatePreset', {
         ...contextFor(target),
@@ -833,7 +833,7 @@ function createRuntime(ctx) {
       const target = state.target
       const confirmed = await Dialog.ConfirmAsync({
         title: `Delete preset ${name}?`,
-        body: 'Remove this private preset. Current connections stay unchanged.',
+        body: 'This cannot be undone. Current connections will not change.',
         confirmLabel: 'Delete preset',
         destructive: true,
       })

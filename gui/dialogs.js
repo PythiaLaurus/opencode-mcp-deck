@@ -1,9 +1,22 @@
-const labels = {
+const statusLabels = {
+  connected: 'Connected',
+  disabled: 'Disabled',
+  failed: 'Failed',
+  needs_auth: 'Needs authentication',
+  needs_client_registration: 'Needs setup',
+  pending: 'Pending',
+}
+
+const changeLabels = {
   connect: 'Connect',
   disconnect: 'Disconnect',
-  missing: 'Server absent',
-  unavailable: 'Unavailable',
+  missing: 'Not on server',
+  unavailable: 'Unsupported',
   unchanged: 'Unchanged',
+}
+
+function statusLabel(status) {
+  return statusLabels[status] ?? (status || 'Unknown')
 }
 
 function previewGroup(change) {
@@ -12,13 +25,13 @@ function previewGroup(change) {
   return change === 'missing' || change === 'unavailable' ? 'Skipped' : 'Unchanged'
 }
 
-function deskNotice(ui, key, title, text, error = false) {
+function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1' } = {}) {
   return ui.box(
     {
       key,
       pad: 10,
       gap: 4,
-      fill: error ? 'status-danger-bg' : 'surface-1',
+      fill: error ? 'status-danger-bg' : tone,
       border: error ? 'status-danger' : 'border-weak',
       borderWidth: 1,
       radius: 8,
@@ -30,6 +43,23 @@ function deskNotice(ui, key, title, text, error = false) {
   )
 }
 
+function renderReviewRow(ui, row) {
+  let description
+
+  if (row.change === 'missing') description = 'Not configured on this server.'
+  else if (row.change === 'unavailable') description = 'This server does not support this action.'
+
+  const control = ui.text(changeLabels[row.change] ?? row.change, {
+    size: 12,
+    color: row.change === 'connect' || row.change === 'disconnect' ? 'text-base' : 'text-muted',
+  })
+
+  return ui.settingsRow(
+    { key: row.name, id: `mcp-deck-preview-${row.name}`, title: row.name, ...(description && { description }) },
+    control,
+  )
+}
+
 function renderReviewRows(ui, preview) {
   const sections = []
 
@@ -38,25 +68,15 @@ function renderReviewRows(ui, preview) {
 
     if (rows.length === 0) continue
 
-    sections.push(ui.text(title, { key: `title-${title}`, size: 12, weight: 'semibold', color: 'text-strong' }))
-    for (const row of rows) {
-      let description
-
-      if (row.change === 'missing') description = 'Not present on this server. No connection action will run.'
-      else if (row.change === 'unavailable') description = 'The current host state does not allow this action.'
-
-      const control = ui.text(labels[row.change] ?? row.change, {
-        size: 12,
-        color: row.change === 'connect' || row.change === 'disconnect' ? 'text-base' : 'text-muted',
-      })
-
-      sections.push(
-        ui.settingsRow(
-          { key: row.name, id: `mcp-deck-preview-${row.name}`, title: row.name, ...(description && { description }) },
-          control,
+    sections.push(
+      ui.col({ key: `section-${title}`, gap: 6 }, [
+        ui.text(title, { size: 12, weight: 'semibold', color: 'text-strong' }),
+        ui.settingsList(
+          { key: 'list' },
+          rows.map((row) => renderReviewRow(ui, row)),
         ),
-      )
-    }
+      ]),
+    )
   }
 
   return sections
@@ -67,12 +87,30 @@ function renderInfoDialog(view, runtime, ui) {
     const info = runtime.state.dialog.info
 
     return ui.col({ key: 'info', gap: 12, w: 'full', h: 'full', minH: 0 }, [
-      ui.dialogHeader({ key: 'header', title: `MCP · ${info.name}`, description: `Status: ${info.status}` }),
+      ui.dialogHeader({
+        key: 'header',
+        title: `MCP · ${info.name}`,
+        description: `Status: ${statusLabel(info.status)}`,
+      }),
       ui.col({ key: 'body', grow: 1, minH: 0, scrollY: true, gap: 8 }, [
-        ui.text(info.error || 'The server supplied no additional error details.', {
-          size: 12,
-          color: 'text-base',
-        }),
+        ui.box(
+          {
+            key: 'details',
+            pad: 12,
+            fill: 'surface-1',
+            border: 'border-weak',
+            borderWidth: 1,
+            radius: 8,
+          },
+          [
+            ui.text(info.error || 'No error details were provided.', {
+              size: 12,
+              color: info.error ? 'text-base' : 'text-weak',
+              mono: Boolean(info.error),
+              selectable: Boolean(info.error),
+            }),
+          ],
+        ),
       ]),
       ui.row({ key: 'actions', justify: 'end' }, [
         ui.button({
@@ -96,30 +134,42 @@ function renderPresetMenu(view, runtime, ui) {
     ui.dialogHeader({
       key: 'header',
       title: 'MCP presets',
-      description: 'Preview a preset before applying it to the current server and scope.',
+      description: 'Choose a saved preset to preview.',
     }),
     ui.field({
       key: 'filter',
       editor: runtime.editors.presetFilter,
-      label: 'Filter MCP presets',
+      label: 'Filter presets',
       placeholder: 'Filter presets',
       size: 'small',
       icon: 'magnifying-glass',
       clearable: query.length > 0,
     }),
     ui.col(
-      { key: 'names', grow: 1, minH: 0, gap: 4, scrollY: true },
+      { key: 'names', grow: 1, minH: 0, scrollY: true, gap: 8 },
       names.length > 0
-        ? names.map((name) =>
-            ui.button({
-              key: name,
-              variant: 'ghost',
-              size: 'small',
-              text: name,
-              onPress: view.Handler(() => runtime.previewPreset(name)),
-            }),
-          )
-        : [ui.text('No matching saved presets.', { size: 12, color: 'text-weak' })],
+        ? [
+            ui.settingsList(
+              { key: 'list' },
+              names.map((name) =>
+                ui.settingsRow(
+                  { key: name, id: `mcp-deck-preset-option-${name}`, title: name },
+                  ui.button({
+                    key: 'preview',
+                    size: 'small',
+                    text: 'Preview',
+                    label: `Preview ${name}`,
+                    onPress: view.Handler(() => runtime.previewPreset(name)),
+                  }),
+                ),
+              ),
+            ),
+          ]
+        : [
+            ui.box({ key: 'empty', pad: 12, fill: 'surface-1', border: 'border-weak', borderWidth: 1, radius: 8 }, [
+              ui.text('No saved presets yet.', { size: 12, color: 'text-weak' }),
+            ]),
+          ],
     ),
     ui.row({ key: 'actions', justify: 'end' }, [
       ui.button({
@@ -143,18 +193,18 @@ function renderPresetPreview(view, runtime, ui) {
     ui.dialogHeader({
       key: 'header',
       title: `MCP preview: ${dialog.name}`,
-      description: `Scope: ${runtime.state.target?.scopeKey ?? 'global'}`,
+      description: 'Review changes before applying.',
     }),
-    deskNotice(
+    noticeBox(
       ui,
       'notice',
-      persistent ? 'Connection states will be remembered' : 'Connection states are temporary',
+      persistent ? 'Connection states will be remembered' : 'Connection states will not be saved',
       persistent
-        ? 'Desired states will be remembered for this scope, including unavailable servers.'
-        : 'MCP persistence is off; desired states will not be saved.',
+        ? 'Applied states will be restored for this scope.'
+        : 'Changes apply now, but are not saved for later.',
     ),
-    blocked ? deskNotice(ui, 'blocked', 'Review required', blocked, true) : null,
-    ui.col({ key: 'body', grow: 1, minH: 0, scrollY: true, gap: 8 }, preview ? renderReviewRows(ui, preview) : []),
+    blocked ? noticeBox(ui, 'blocked', 'Cannot apply yet', blocked, { error: true }) : null,
+    ui.col({ key: 'body', grow: 1, minH: 0, scrollY: true, gap: 10 }, preview ? renderReviewRows(ui, preview) : []),
     ui.row({ key: 'actions', justify: 'end', gap: 8 }, [
       ui.button({
         key: 'back',

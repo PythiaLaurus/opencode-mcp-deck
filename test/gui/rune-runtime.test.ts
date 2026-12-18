@@ -758,7 +758,7 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   expect(runtime.state.settings.groupDrafts).toEqual({})
 
   await runtime.reloadFromFile()
-  expect(runtime.state.settings.status).toBe('Private preferences reloaded.')
+  expect(runtime.state.settings.status).toBe('Preferences reloaded.')
 })
 
 test('MCP failures keep retry and information dialogs explicit', async () => {

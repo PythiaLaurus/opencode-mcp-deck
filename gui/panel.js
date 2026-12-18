@@ -11,7 +11,7 @@ function renderRow(view, ui, runtime, item) {
   const favorite = favorites.includes(item.name)
 
   return ui.row({ key: item.name, hoverGroup: true, gap: 4, align: 'start', py: 3 }, [
-    ui.box({ key: 'bookmark', revealOnHover: true, w: 24, shrink: false }, [
+    ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
       bookmarkAction(view, ui, {
         key: 'favorite',
         name: item.name,
@@ -84,6 +84,31 @@ function renderGroup(view, ui, runtime, group, buckets) {
   ])
 }
 
+function errorNotice(view, ui, key, message, label, onAction) {
+  return ui.box(
+    {
+      key,
+      pad: 8,
+      gap: 6,
+      fill: 'status-danger-bg',
+      border: 'status-danger',
+      borderWidth: 1,
+      radius: 8,
+    },
+    [
+      ui.text(message, { role: 'alert', color: 'status-danger-strong', size: 12 }),
+      ui.row({ key: 'actions', justify: 'start' }, [
+        ui.button({
+          key: 'retry',
+          size: 'small',
+          text: label,
+          onPress: view.Handler(onAction),
+        }),
+      ]),
+    ],
+  )
+}
+
 function renderBody(view, ui, runtime) {
   const at = runtime.state
   const mcp = at.mcp
@@ -92,7 +117,7 @@ function renderBody(view, ui, runtime) {
   return ui.col({ key: 'body', gap: 12 }, [
     runtime.canWrite()
       ? null
-      : ui.text('Some MCP connection actions are not supported here.', {
+      : ui.text('Some MCP actions are unavailable on this server.', {
           role: 'status',
           color: 'text-weak',
           size: 12,
@@ -106,34 +131,19 @@ function renderBody(view, ui, runtime) {
       icon: 'magnifying-glass',
       clearable: runtime.editors.filter.Text().length > 0,
     }),
-    mcp.error
-      ? ui.col({ key: 'error', gap: 6 }, [
-          ui.text(mcp.error, { role: 'alert', color: 'status-danger', size: 12 }),
-          ui.row({ key: 'retry' }, [
-            iconAction(view, ui, {
-              key: 'refresh',
-              icon: 'refresh',
-              label: 'Retry',
-              onPress: () => void runtime.refreshAll(),
-            }),
-          ]),
-        ])
-      : null,
+    mcp.error ? errorNotice(view, ui, 'error', mcp.error, 'Retry', () => void runtime.refreshAll()) : null,
     mcp.bulk?.status === 'error'
-      ? ui.col({ key: 'bulk-error', gap: 6 }, [
-          ui.text(`${mcp.bulk.completed}/${mcp.bulk.total} servers updated`, { role: 'status', size: 12 }),
-          ui.row({ key: 'retry' }, [
-            ui.button({
-              key: 'retry',
-              size: 'small',
-              text: 'Retry failed servers',
-              onPress: view.Handler(() => void runtime.retryBulk()),
-            }),
-          ]),
-        ])
+      ? errorNotice(
+          view,
+          ui,
+          'bulk-error',
+          `${mcp.bulk.completed} of ${mcp.bulk.total} servers updated`,
+          'Retry failed servers',
+          () => void runtime.retryBulk(),
+        )
       : null,
     panel.buckets.length === 0
-      ? ui.text('No matching MCP servers.', { color: 'text-weak', size: 12 })
+      ? ui.col({ key: 'empty', py: 8 }, [ui.text('No matching MCP servers.', { color: 'text-weak', size: 12 })])
       : ui.col(
           { key: 'groups', gap: 12 },
           panel.buckets.map((group) => renderGroup(view, ui, runtime, group.name, group)),
