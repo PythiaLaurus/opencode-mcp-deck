@@ -327,3 +327,10 @@
 - Preserve the existing private preferences file, groups, presets, and desired states on upgrade. Legacy non-MCP preferences may remain on disk for rollback, but must not be exposed or activate removed features.
 - Build and verify the fork, commit and push its exact source and distributable build, then pin that revision in the four authorized OpenCode installations. Do not publish to npm or update the OpenCode hosts.
 - Retain the read-only Navigator configured-defaults RPC for Desktop MCP preferences. Do not restore removed profile-write, Todo, or quota capabilities. Key the MCP panel runtime view to its captured location so changing sessions cannot retain a stale Solid accessor.
+
+## Standalone MCP Deck repository
+
+- The independent repository is `PythiaLaurus/opencode-mcp-deck` (`opencode-mcp-deck`). It was created on 2026-12-18 from the MCP-only snapshot with a fresh Git history, no upstream remote, no fork parent, and no legacy branches or tags; the previous `PythiaLaurus/opencode-navigator` repository remains untouched as an archive.
+- Preserve the MIT `LICENSE`, including its original copyright and attribution.
+- Keep the MCP-only product scope, existing private preferences, groups, presets and desired states compatible unless the user explicitly authorizes a migration.
+- Future host adaptation and larger refactors may change the internal structure, but do not publish to npm, update local OpenCode hosts or change installed snapshots without a separate request.
