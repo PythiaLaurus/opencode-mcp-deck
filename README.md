@@ -303,13 +303,13 @@ in a separate JSON file and set `OPENCODE_CONFIG` to its path **only when
 launching OpenCode 2.x**. The TUI configuration in `cli.json` remains separate;
 the OpenCode 1.x launch must not load MCP Deck's 2.x server plugin.
 
-### Experimental OpenCode Desktop
+### OpenCode Desktop (Rune / Psychoscript)
 
-MCP Deck exports `./gui-experimental` for **OpenCode Desktop 2.x** builds with
-its public GUI plugin API. CI checks an earlier published contract and the current
-stable package. This is not browser Web
-support or a detached operating-system window. MCP Deck versions before
-0.27.0 do not include the GUI export.
+MCP Deck exports `./gui-experimental` for **OpenCode Desktop 2.6.0 or newer**,
+which runs plugins on the Rune/Psychoscript contract. The GUI is a folder of
+CommonJS JavaScript loaded directly from `gui/plugin.toml`; there is no Vite or
+Electron build step. The legacy Electron Desktop GUI and prebuilt `.cjs` bundle
+for OpenCode 2.2.6–2.5.x are retired and are not supported by this package.
 
 Desktop discovers the GUI from its **global server plugin configuration**,
 `~/.config/opencode/opencode.json` (or the equivalent XDG location), not from
@@ -323,95 +323,34 @@ than replacing the configuration:
 }
 ```
 
-For a pinned local installation, use its reviewed package directory instead of
-the npm package name; that directory must include its runtime dependencies.
-Do not add this v2 server package to a configuration shared with OpenCode 1.x;
-keep the separate v2 launch configuration described above. The same package
-contains independent TUI, server, RPC and GUI entries.
+The plugin requests the `server-write` capability. On first use Desktop asks
+for approval before the panel can load preferences or change MCP connections.
+The manifest targets contract `1.21` and keeps MCP Deck's MCP-only surface:
 
-- Open **Open MCP Deck** from the command palette after selecting a session.
-  The native panel can be placed beside or below the chat with host controls.
-  Narrow windows use **More → MCP Deck**.
-- Choose **Float** for an opt-in mini-window inside the application. It follows
-  the selected session, hides on Home and yields to native dialogs. Move, resize,
-  reset and redock controls support keyboard input too. Both placements share
-  one monitoring runtime and filters; switching does not duplicate polling.
-  Drag the mini-window by its header or move handle; Dock remains a separate
-  action. Its surface follows the current OpenCode theme.
-- The session title has its own full-width header row in both placements.
-  Familiar actions use native icon buttons with tooltips and accessible names;
-  account linking, Banked Resets and other ambiguous operations retain text.
-- **MCP Deck settings** opens native Settings with icon tabs for Layout,
-  Behavior, Quick Actions, Skills, MCP, Presets and About. Choose Global or
-  Worktree in the header on tabs with scoped settings. Behavior groups controls
-  by task, and About shows update status beside the running version. Left/Right
-  navigates the category buttons without discarding unsaved drafts. Use
-  **Reload preferences** in the header to pick up changes from another local
-  MCP Deck instance.
-- MCP connections use native switches for individual servers and whole groups,
-  including members hidden by filters. Pending operations disable duplicate changes;
-  connection errors remain available through a separate information action.
-- Reorder sections, Quick Actions, toolbar pins and button icons by dragging
-  their handles. With the keyboard, focus a handle, press Space, use Up/Down,
-  then press Space to drop or Escape to cancel. Icon changes remain drafts until saved.
-- Favorites, trust, account bindings, reset attempts and presets use the existing
-  private preferences file and lock shared with local TUI instances. Only window
-  placement lives in the native GUI store. Project profiles and configuration
-  requests use the selected server, including remote servers.
-- Todo is native and read-only; chat owns edits. Legacy MCP Deck tasks remain a
-  read-only archive. Completed and cancelled rows use muted, struck-through text
-  and native-style status indicators. Search and tabs remain in MCP Deck because
-  the host does not expose an extension point inside its own Todo popover.
-  LSP and startup/Home interception are not exposed by this
-  Desktop contract. Permissions opens native host Settings rather than toggling
-  a simulated mode. Terminal fonts, corner masks and terminal shortcuts are not
-  GUI settings; Desktop does not need a Nerd Font or the corner font.
-- Provider quotas retain verified account scope. Local Codex access requires a
-  verified same-machine connection; a remote session never borrows its credentials
-  or private binding. Banked resets always require separate confirmation.
-  Both terminal and Desktop credit lists show provider-dated expiry progress and
-  readable remaining time. Missing or invalid dates never imply an unlimited lifetime.
-  Each credit has its own compact card with a status and review action. Desktop
-  provider messages expand under **Provider details**; the terminal keeps them in
-  the separate review step rather than repeating them throughout the list.
-  Successful quota reads show only their update time above the data; account/model
-  scope remains in the quota model rather than a persistent explanatory sentence.
-  Model and reasoning-effort selection stays in the native chat controls, not
-  the MCP Deck sidebar; quotas still follow the selected model.
-- During a confirmed update, About shows the installation stage inline.
-  The TUI temporarily replaces the running-version label with progress.
-  Percentages require real byte totals; opaque native installers show an
-  indeterminate indicator instead.
-- Initially expanded Desktop sections use startup skeletons matched to their
-  rendered controls and text. Only numeric geometry is remembered in window-local
-  memory across plugin reloads; a new window uses the current rendered structure.
-  Normal refreshes, later section expansion and Float/Dock do not restart skeletons.
+- Open **Open MCP Deck** from the command palette or the session panel **+**
+  menu. The side panel can also open from the narrow-window drawer.
+- Filter servers and groups, toggle individual or whole-group connections with
+  native switches, and keep favorites in a stable leading row. A pending
+  mutation replaces the switch in the same slot with a loader; failures keep a
+  dedicated information action that opens the full server error dialog.
+- The header matches saved MCP presets by name, refresh MCP states, and opens
+  **MCP Deck settings**. Preset previews list changes, skipped servers and
+  unchanged states with a separate explicit Apply action.
+- Settings manages MCP groups (existing groups and creating new ones), remembered
+  states for Global or Worktree scope, the MCP item limit, clearing remembered
+  states, saving/renaming/updating/deleting presets, and About/reload controls.
+- Preferences use the established private preferences file and lock through the
+  `opencode-mcp-deck.preferences` server RPC on the selected server and
+  location, so local TUI and Desktop instances continue sharing one store.
+  The existing read-only configured-defaults RPC is retained.
 
-The candidate is tested as an npm-style tarball in the official checksum-verified
-Linux ARM64 Desktop package on Xvfb. Native macOS/Windows, browser Web and multiple
-live Desktop windows are not claimed as real-host verification targets. Local,
-remote and multi-consumer guards have separate synthetic contract tests.
-See [Host API boundaries](HOST_API.md) for the native command-palette limitation.
-The Release workflow's Prepare Release stage generates and byte-verifies the GUI
-captures using the real Desktop renderer on a virtual display. The terminal
-gallery above is rendered separately through Ghostty.
-
-![Desktop Search Everything with a synthetic Skill](screenshots/gui/02-desktop-search-skills.png)
-
-![Desktop mini-window preserving the current Todo filter](screenshots/gui/14-desktop-mini-window.png)
-
-![Production Todo rows with four synthetic task states](screenshots/gui/30-desktop-todo-states.png)
-
-![Production update indicators with synthetic transfer and installation stages](screenshots/gui/31-desktop-update-stages.png)
-
-![Desktop Settings categories and scoped behavior controls](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/gui/33-desktop-settings-behavior.png)
-
-![Native Desktop MCP connection switches and separate error information](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/gui/32-desktop-mcp-switches.png)
-
-![Desktop layout preview with a separate Apply action](screenshots/gui/07-desktop-layout-preview.png)
-
-See the [Desktop gallery](screenshots/README.md#experimental-desktop) for account
-linking, quotas, reviewed resets, profiles, onboarding and Bug reports.
+The packaged tarball is verified in CI and the packaged Desktop smoke job against
+isolated OpenCode 2.6.x servers: the `/api/plugin/gui` manifest lookup and the
+preferences RPC must succeed from the packed `gui/` folder. Browser Web,
+detached operating-system windows and macOS/Windows desktop hosts are not claimed
+as verified targets. The previous Electron Desktop screenshot set is retained as
+historical documentation only; a Rune Desktop capture harness is not part of the
+current release workflow.
 
 ### Install the corner font
 
@@ -1228,15 +1167,11 @@ requires Docker with Linux ARM64 support. These commands are available for harne
 development; committed release captures are generated by the `Prepare Release`
 stage of the manually launched `Release` GitHub Actions workflow.
 
-That workflow also runs `bun run screenshots:gui` and
-`bun run screenshots:gui:verify`. They use the real packaged Desktop renderer on
-Xvfb, not Ghostty, with synthetic sessions, providers and reports. The second run
-compares the PNGs byte-for-byte. Fixed renderer and synthetic main clocks,
-full software rasterization and disabled capture-time animations stabilize scenes
-without stopping interaction timers or adding comparison tolerances. GUI
-capture commands reject non-CI invocation; ordinary Desktop smoke tests never
-take screenshots. Reproducible captures and the screenshot PR's required CI remain
-pre-release gates; the release App does not need a manual PR approval.
+The retired Electron Desktop screenshot capture is no longer part of Prepare
+Release. Desktop GUI verification now runs the packaged Rune manifest and RPC
+smoke against isolated OpenCode 2.6.x servers; it does not open a visible local
+window or take screenshots. The terminal capture gates and screenshot PR CI
+remain required before publication.
 
 ## Code Mode activity
 

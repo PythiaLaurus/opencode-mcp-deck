@@ -28,46 +28,48 @@ The provider display name comes from the selected server's public reactive
 `data.location.provider.list(location)` cache, with the selected provider ID as
 the loading fallback, and does not issue a quota request.
 
-MCP Deck supports stable OpenCode **1.x from 1.19.5** and **2.x from 2.2.6**.
-The host engine, SDK peers and development SDK requirements use compatible
-ranges. The lockfile resolves **1.19.6** and **2.3.2** for reproducible checks.
-The required CI checks cover both endpoints in each line. Published SDK
-declarations and real-host checks define the boundary; internal host components
-are not plugin APIs.
+MCP Deck supports stable OpenCode **1.x from 1.19.5** and **2.x from 2.6.0**.
+OpenCode Desktop support starts at **2.6.0** because it is the first Rune client
+with the Psychoscript GUI plugin contract. The host engine, SDK peers and
+development SDK requirements use compatible ranges; the lockfile resolves the
+current stable packages for reproducible checks. The required CI checks cover
+both endpoints in each line. Published SDK declarations and real-host checks
+define the boundary; internal host components are not plugin APIs.
 
 ## Approved Desktop Integration Contract
 
-Desktop support uses the independent `./gui-experimental` entry available from
-MCP Deck 0.27.0, not the TUI entrypoint. Earlier packages do not include this GUI.
+On 2026-12-18 legacy Electron Desktop support was retired. Current Desktop
+support uses the Rune/Psychoscript `./gui-experimental` entry (`gui/plugin.toml`
+plus CommonJS source loaded directly) available from MCP Deck's OpenCode 2.6+
+package; the old `@opencode/plugin/gui` Vite bundle is no longer built or loaded.
 The two TUI host lines remain behind explicit adapters. Base loader requirements
 are reported in the package metadata; optional behavior is checked at the API
 boundary rather than by version.
 
 | Capability | Published Desktop contract | MCP Deck integration constraint |
 | --- | --- | --- |
-| GUI loading | `./gui-experimental`, `@opencode/plugin/gui`, one CJS bundle through `gui/vite` | Load from global server configuration; a CLI-only plugin entry does not enable Desktop. Preserve the server plugin's historical identity. |
-| Data and requests | Reactive session `server.data` and live `server.client` | Resolve the selected session's server on every operation; the plugin-level client is the desktop sidecar, not an arbitrary remote session. |
+| GUI loading | `./gui-experimental` resolves to `plugin.toml`; CommonJS window half loaded from `gui/init.js` | Load from global server configuration; a CLI-only plugin entry does not enable Desktop. Request only `server-write` and keep the server plugin's historical identity. |
+| Data and requests | `Server.RequestAsync` for MCP status/connect/disconnect and `Server.RpcAsync` for preferences | Resolve the selected session's server and directory on every operation; pass them as request options and reject stale results. |
 | Session identity | Host session keys include server identity; location can be unavailable during reconnect | Partition domain state and reject stale actions by server/session/location; never put credentials in cache keys. |
-| Layout | Native side panels, host-controlled bottom placement, narrow drawers, panel-specific width | Use native containers first. The optional floating view is an in-app presentation of the same state, not a detached OS window. |
+| Layout | Native side panels, host-controlled placement, narrow drawers, panel width | Use native `AddPanel`/`ui.*` containers and host controls; do not invent detached windows. |
 | Commands and composer | Native command registry and reactive routed composer/model | Map verified commands explicitly; never emulate GUI actions by fabricating terminal command events. |
-| Dialogs and settings | Native nested dialogs, SettingsPage and settings/menu components | Share validation and action state, not terminal dialog renderers or focus loops. |
-| Local operations | Desktop main, validated IPC, Node/Electron only in main | Renderer models have no filesystem, subprocess or token access. Preserve the existing private store and lock rather than copying preferences to GUI storage. |
+| Dialogs and settings | Native dialogs, SettingsPage and settings rows/controls | Share validation and action state, not terminal dialog renderers or focus loops. |
+| Local operations | Server RPC on the selected server using the existing private store, lock and reducer | The GUI has no Electron main or arbitrary local filesystem access. Never copy preferences into GUI storage. |
 | Remote operations | The selected server's public client and existing plugin RPC | Do not read local project files or use local provider credentials for a remote target. Missing server capabilities remain explicit. |
-| Native windows | Public main context can inspect existing windows; no panel detach operation | Detached OS windows are outside this delivery. Do not mutate host DOM or use private app internals to simulate support. |
+| Native windows | Rune plugins can contribute panels and dialogs, not detached OS windows | Detached OS windows are outside this delivery. Do not mutate host DOM or use private app internals to simulate support. |
 
-The GUI API is experimental. Browser Web is not a verified target in this cycle.
-The renderer and headless models must remain independent of Electron so a later
-Web adapter does not require a second implementation of product rules.
+The GUI API is experimental. Browser Web and detached operating-system windows
+are not verified targets in this cycle. Shared headless models and presentation
+code must remain independent of the retired Electron runtime.
 
-Verification uses the same npm-style tarball in official checksum-verified Linux
-ARM64 Desktop packages under Xvfb. The earlier fixture retains the complete CDP
-interaction, geometry, and capture checks. The stable package runs native
-keyboard and AT-SPI checks because stable builds can intentionally disable CDP.
-Neither driver modifies the host package. Native macOS/Windows and multiple live
-Desktop windows are not claimed as real-host coverage; remote identity, independent
-window leases and concurrent shared-store writes are synthetic contracts. The
-unminified TUI remains limited to 360,000 bytes; the single-file GUI has its own
-675,000-byte budget.
+Verification packs the npm-style tarball and runs the packaged plugin in isolated
+OpenCode 2.6.x servers: `/api/plugin/gui` must resolve the Rune manifest from the
+packed `gui/` folder and the preferences RPC must read and write the isolated
+private store. The packaged Desktop matrix keeps the two stable required-check
+context names while both entries execute this manifest/RPC smoke. Legacy Electron
+capture/AT-SPI/CDP fixtures and the Vite GUI build are removed. Native
+macOS/Windows, browser Web and multiple live Desktop windows are not claimed as
+verified targets. The unminified TUI remains limited to 360,000 bytes.
 
 Native Settings temporarily has no mounted session and may have no active tab.
 MCP Deck retains only a previously observed public session reference still
@@ -182,7 +184,7 @@ submission requires a separate confirmation and an authoritative persisted
 attempt; uncertain retries retain its idempotency key. No credit is spent during
 review, refresh or account linking.
 
-| Capability | OpenCode 1.x (from 1.19.5) | OpenCode 2.x (from 2.2.6) |
+| Capability | OpenCode 1.x (from 1.19.5) | OpenCode 2.x (from 2.6.0) |
 | --- | --- | --- |
 | Todo | Supported host Todo source/events | Public message cache, completed `todowrite` and revert boundary |
 | Skills | Host discovery and prompt insertion | Native Skill cache and `experimental.session.skill` with exact ID |
