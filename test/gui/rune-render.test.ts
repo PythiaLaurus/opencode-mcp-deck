@@ -125,7 +125,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
         retry: [],
       },
       panel: { showAllKey: undefined },
-      settings: { busy: false, status: '', statusError: false },
+      settings: { busy: false, status: '', statusError: false, limitError: '', limitBusy: false },
       dialog: {
         info: { name: 'beta', status: 'disabled', error: 'transport failed' },
         preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: 'target' },
@@ -135,6 +135,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       filter: { Text: () => '', Version: () => 0 },
       presetName: { Text: () => '', Version: () => 0 },
       presetFilter: { Text: () => '', Version: () => 0 },
+      limit: { Text: () => '0', Version: () => 0 },
     },
     version: () => 'v1',
     folderPath: () => runtime.state.target?.directory ?? '',
@@ -268,9 +269,14 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-persist')?.props.title).toBe(
     'Remember MCP states',
   )
-  expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-limit')?.props.title).toBe(
+  const limitRow = find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-limit')
+
+  expect(limitRow?.props.title).toBe('MCP item limit')
+  expect(find(limitRow!, (node) => node.type === 'field' && node.props.key === 'limit')?.props.label).toBe(
     'MCP item limit',
   )
+  expect(find(limitRow!, (node) => node.type === 'button')).toBeUndefined()
+  expect(limitRow?.props.description).toContain('Enter 0 to show all servers.')
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-group-alpha')).toBeDefined()
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-preset-Daily')).toBeDefined()
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-about')?.props.title).toBe(
@@ -360,21 +366,32 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(JSON.stringify(overridePage)).toContain('Current folder has saved connection settings.')
 
   runtime.state.settings = {
-    busy: false,
+    ...runtime.state.settings,
     status: 'Group assignment saved for all folders.',
     statusError: false,
   }
   const successStatus = renderSettingsPage(view, runtime, ui)
 
   expect(find(successStatus, (node) => node.props.key === 'status')).toBeUndefined()
-  runtime.state.settings = {
-    busy: false,
-    status: 'Could not save settings.',
-    statusError: true,
-  }
+  runtime.state.settings = { ...runtime.state.settings, status: 'Could not save settings.', statusError: true }
   const errorStatus = renderSettingsPage(view, runtime, ui)
 
   expect(find(errorStatus, (node) => node.props.key === 'status')).toBeDefined()
+
+  runtime.state.settings = {
+    ...runtime.state.settings,
+    limitError: 'Enter a whole number from 0 to 100000.',
+  }
+  const invalidLimit = renderSettingsPage(view, runtime, ui)
+  const invalidLimitRow = find(
+    invalidLimit,
+    (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-limit',
+  )
+
+  expect(find(invalidLimitRow!, (node) => node.type === 'field' && node.props.key === 'limit')?.props.invalid).toBe(
+    true,
+  )
+  expect(JSON.stringify(invalidLimit)).toContain('Enter a whole number from 0 to 100000.')
 
   runtime.state.prefsError = 'Malformed preferences JSON'
   const error = renderSettingsPage(view, runtime, ui)

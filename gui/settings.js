@@ -193,15 +193,30 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
           key: 'limit',
           id: 'mcp-deck-limit',
           title: 'MCP item limit',
-          description: `Set to 0 to show all servers.${overrideNote(runtime, prefs, 'itemLimit')}`,
+          description: `Enter 0 to show all servers.${overrideNote(runtime, prefs, 'itemLimit')}`,
         },
-        ui.button({
-          key: 'limit',
-          size: 'small',
-          text: prefs.selectedItemLimit ? String(prefs.selectedItemLimit) : 'All',
-          onPress: view.Handler(() => void runtime.promptItemLimit()),
-          disabled,
-        }),
+        ui.col({ key: 'limit-control', gap: 3, align: 'end', w: 260 }, [
+          ui.field({
+            key: 'limit',
+            editor: runtime.editors.limit,
+            label: 'MCP item limit',
+            placeholder: '0',
+            size: 'small',
+            w: 96,
+            invalid: Boolean(runtime.state.settings.limitError),
+            disabled,
+            onSubmit: view.Handler((event) => void runtime.setItemLimit(event?.text ?? runtime.editors.limit.Text())),
+          }),
+          runtime.state.settings.limitError
+            ? ui.text(runtime.state.settings.limitError, {
+                key: 'error',
+                size: 11,
+                color: 'status-danger-strong',
+                w: 'full',
+                wrap: true,
+              })
+            : null,
+        ]),
       ),
       ui.settingsRow(
         {

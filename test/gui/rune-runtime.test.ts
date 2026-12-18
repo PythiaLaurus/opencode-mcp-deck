@@ -34,14 +34,14 @@ type Runtime = {
       mutating: number
       bulk?: { status: string; completed: number; total: number; failed: string[]; action?: string }
     }
-    settings: { status: string; statusError: boolean; busy: boolean }
+    settings: { status: string; statusError: boolean; busy: boolean; limitError: string; limitBusy: boolean }
     panel: { showAllKey?: string }
     dialog: {
       info: { name: string; status: string; error: string }
       preset: { mode: string; name: string; error: string; busy: boolean; targetKey: string }
     }
   }
-  editors: { filter: Editor; presetName: Editor; presetFilter: Editor }
+  editors: { filter: Editor; presetName: Editor; presetFilter: Editor; limit: Editor }
   version: () => string
   folderPath: () => string
   folderName: () => string
@@ -66,7 +66,7 @@ type Runtime = {
   presetBackToMenu: () => void
   setPreferenceScope: (scope: string) => void
   setPersistMcp: (value: boolean) => Promise<void>
-  promptItemLimit: () => Promise<void>
+  setItemLimit: (value?: string) => Promise<boolean>
   clearMcpStates: () => Promise<void>
   savePresetFromCurrent: () => Promise<void>
   renamePreset: (name: string) => Promise<void>
@@ -88,7 +88,13 @@ type Runtime = {
   canWrite: () => boolean
 }
 
-type Editor = { Text: () => string; SetText: (value: string) => void; Version: () => number }
+type Editor = {
+  Text: () => string
+  SetText: (value: string) => void
+  Version: () => number
+  blur: () => void
+  submit: (value?: string) => void
+}
 type Listener = (...args: unknown[]) => void
 
 type TestSignal = {
@@ -131,6 +137,8 @@ function signal(): TestSignal {
 function editor(initial = ''): Editor {
   let text = initial
   let version = 0
+  const focusChanged = signal()
+  const submitted = signal()
 
   return {
     Text: () => text,
@@ -139,6 +147,10 @@ function editor(initial = ''): Editor {
       version++
     },
     Version: () => version,
+    FocusChanged: focusChanged,
+    Submitted: submitted,
+    blur: () => focusChanged.Fire(false),
+    submit: (value) => submitted.Fire(value ?? text),
   }
 }
 
@@ -236,6 +248,7 @@ function createFixture(
     closedDialogs: 0,
   }
   let postGate: ReturnType<typeof deferred> | undefined
+  let rpcGate: { method: string; gate: ReturnType<typeof deferred> } | undefined
   let postFailure: string | undefined
   let listError: string | undefined
   let openDialog: string | undefined
@@ -270,6 +283,8 @@ function createFixture(
     OnEvent: () => signals.mcpEvent,
     async RpcAsync(id: string, method: string, input: Record<string, unknown>, requestOptions: unknown) {
       calls.rpc.push({ id, method, input, options: requestOptions })
+
+      if (rpcGate?.method === method) await rpcGate.gate.promise
 
       if (method === 'state') return { ok: true, json: { output: JSON.stringify(snapshot(input)) } }
 
@@ -513,6 +528,16 @@ function createFixture(
     clearPostGate() {
       postGate = undefined
     },
+    setRpcGate(method: string) {
+      const gate = deferred()
+
+      rpcGate = { method, gate }
+
+      return gate
+    },
+    clearRpcGate() {
+      rpcGate = undefined
+    },
     setPostFailure(message: string | undefined) {
       postFailure = message
     },
@@ -707,39 +732,47 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
     input: { sessionID: 'ses_demo', scopeKey: '/synthetic/work', preferenceScope: 'worktree', value: false },
   })
 
-  fixture.queuePrompt('bad')
-  fixture.queuePrompt('5')
-  await runtime.promptItemLimit()
+  runtime.editors.limit.SetText('7')
+  runtime.editors.limit.blur()
+  await fixture.drain()
+  expect(runtime.state.prefs?.selectedItemLimit).toBe(7)
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'setItemLimit',
+    input: { sessionID: 'ses_demo', scopeKey: '/synthetic/work', preferenceScope: 'worktree', value: 7 },
+  })
+
+  runtime.editors.limit.SetText('bad')
+  runtime.editors.limit.submit()
+  await fixture.drain()
+  expect(runtime.state.settings.limitError).toBe('Enter a whole number from 0 to 100000.')
+  expect(runtime.editors.limit.Text()).toBe('bad')
+
+  expect(await runtime.setItemLimit()).toBe(false)
+  expect(runtime.editors.limit.Text()).toBe('bad')
+  expect(runtime.state.settings.limitError).toBe('Enter a whole number from 0 to 100000.')
+
+  runtime.editors.limit.SetText('5')
+  expect(await runtime.setItemLimit()).toBe(true)
   expect(runtime.state.prefs?.selectedItemLimit).toBe(5)
-  expect(fixture.calls.prompts.at(-2)).toMatchObject({
-    title: 'MCP item limit',
-    body: 'Applies to This folder — work. Enter 0 to show all servers.',
-    initial: '0',
-  })
-  expect(fixture.calls.prompts.at(-1)).toMatchObject({
-    title: 'MCP item limit',
-    body: 'Enter a non-negative whole number (0 for All).',
-    initial: 'bad',
-  })
+  expect(runtime.editors.limit.Text()).toBe('5')
+  expect(runtime.state.settings.limitError).toBe('')
   expect(runtime.state.settings.status).toBe('')
   expect(runtime.state.settings.statusError).toBe(false)
 
-  const promptGate = deferred<string | null>()
+  const limitGate = fixture.setRpcGate('setItemLimit')
 
-  fixture.queuePrompt(() => promptGate.promise)
-  const staleLimit = runtime.promptItemLimit()
+  runtime.editors.limit.SetText('9')
+  const staleLimit = runtime.setItemLimit()
 
-  await fixture.waitFor(() => fixture.calls.rpc.at(-1)?.method === 'setItemLimit', 'item limit prompt')
+  await fixture.waitFor(() => fixture.calls.rpc.at(-1)?.method === 'setItemLimit', 'item limit save')
   fixture.setSession({ id: 'ses_next', serverId: 'local', directory: '/synthetic/next' })
   fixture.signals.routedChanged.Fire()
   await fixture.drain()
-  const writesBefore = fixture.calls.rpc.filter((call) => call.method === 'setItemLimit').length
-
-  promptGate.resolve('9')
+  limitGate.resolve()
   await staleLimit
-  expect(fixture.calls.rpc.filter((call) => call.method === 'setItemLimit')).toHaveLength(writesBefore)
-  expect(runtime.state.settings.status).toBe('Session or preference changed. Try again.')
-  expect(runtime.state.settings.statusError).toBe(true)
+  expect(runtime.state.prefs?.selectedItemLimit).toBe(5)
+  expect(runtime.state.target?.directory).toBe('/synthetic/next')
+  fixture.clearRpcGate()
   fixture.setSession({ id: 'ses_demo', serverId: 'local', directory: '/synthetic/work' })
   fixture.signals.routedChanged.Fire()
   await fixture.drain()
@@ -856,8 +889,8 @@ test('home settings stay global and folder scope resets when the routed folder c
   await runtime.setPersistMcp(false)
   expect(runtime.state.settings.status).toBe('')
   expect(runtime.state.settings.statusError).toBe(false)
-  fixture.queuePrompt('12')
-  await runtime.promptItemLimit()
+  runtime.editors.limit.SetText('12')
+  expect(await runtime.setItemLimit()).toBe(true)
   expect(runtime.state.prefs?.selectedItemLimit).toBe(12)
   expect(runtime.state.settings.status).toBe('')
   expect(runtime.state.settings.statusError).toBe(false)
