@@ -294,7 +294,7 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   ).toBeDefined()
   expect(
     find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
-  ).toBeDefined()
+  ).toBeUndefined()
 
   const scope = find(scopeCard!, (node) => node.type === 'select')
   const rendered = JSON.stringify(page)
@@ -337,9 +337,44 @@ test('settings pages expose groups, connection preferences, presets, scope and r
     folderOverrides: { persistMcp: true, itemLimit: false },
   }
   const folderPage = renderSettingsPage(view, folderRuntime, ui)
+  const folderPageScope = find(folderPage, (node) => node.props.key === 'scope-card')
 
+  expect(
+    find(folderPageScope!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
+  ).toBeDefined()
   expect(JSON.stringify(folderPage)).toContain('Uses the All folders value.')
   expect(JSON.stringify(folderPage)).toContain('Overrides All folders.')
+
+  const overrideRuntime = baseRuntime()
+
+  overrideRuntime.state.prefs = {
+    ...runtime.state.prefs,
+    folderOverrides: { persistMcp: true, itemLimit: false },
+  }
+  const overridePage = renderSettingsPage(view, overrideRuntime, ui)
+  const overrideScope = find(overridePage, (node) => node.props.key === 'scope-card')
+
+  expect(
+    find(overrideScope!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
+  ).toBeUndefined()
+  expect(JSON.stringify(overridePage)).toContain('Current folder has saved connection settings.')
+
+  runtime.state.settings = {
+    busy: false,
+    status: 'Group assignment saved for all folders.',
+    statusError: false,
+  }
+  const successStatus = renderSettingsPage(view, runtime, ui)
+
+  expect(find(successStatus, (node) => node.props.key === 'status')).toBeUndefined()
+  runtime.state.settings = {
+    busy: false,
+    status: 'Could not save settings.',
+    statusError: true,
+  }
+  const errorStatus = renderSettingsPage(view, runtime, ui)
+
+  expect(find(errorStatus, (node) => node.props.key === 'status')).toBeDefined()
 
   runtime.state.prefsError = 'Malformed preferences JSON'
   const error = renderSettingsPage(view, runtime, ui)

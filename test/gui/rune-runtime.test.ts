@@ -700,7 +700,8 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
 
   await runtime.setPersistMcp(false)
   expect(runtime.state.prefs?.selectedPersistMcp).toBe(false)
-  expect(runtime.state.settings.status).toBe('Remember MCP states saved for This folder — work.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
   expect(fixture.calls.rpc.at(-1)).toMatchObject({
     method: 'setPersistMcp',
     input: { sessionID: 'ses_demo', scopeKey: '/synthetic/work', preferenceScope: 'worktree', value: false },
@@ -720,7 +721,8 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
     body: 'Enter a non-negative whole number (0 for All).',
     initial: 'bad',
   })
-  expect(runtime.state.settings.status).toBe('MCP item limit saved for This folder — work.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
 
   const promptGate = deferred<string | null>()
 
@@ -747,7 +749,8 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   fixture.queueConfirm(true)
   await runtime.clearMcpStates()
   expect(fixture.backend.desiredMcpStates).toEqual({})
-  expect(runtime.state.settings.status).toBe('Remembered states cleared for This folder — work.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
   expect(fixture.calls.confirms.at(-1)).toMatchObject({
     title: 'Clear remembered MCP states?',
     body: 'This clears remembered choices for This folder — work. Current connections will not change.',
@@ -757,26 +760,30 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   await runtime.savePresetFromCurrent()
   expect(Object.keys(fixture.backend.mcpPresets)).toEqual(['Daily', 'Fresh'])
   expect(runtime.editors.presetName.Text()).toBe('')
-  expect(runtime.state.settings.status).toBe('MCP preset saved for all folders.')
+  expect(runtime.state.settings.status).toBe('')
 
   fixture.queueConfirm(true)
   await runtime.updatePreset('Daily')
   expect(fixture.backend.mcpPresets.Daily).toEqual({ alpha: 'enabled', beta: 'disabled' })
-  expect(runtime.state.settings.status).toBe('Preset updated for all folders.')
+  expect(runtime.state.settings.status).toBe('')
 
   fixture.queuePrompt('Renamed')
   await runtime.renamePreset('Daily')
   expect(Object.keys(fixture.backend.mcpPresets).sort()).toEqual(['Fresh', 'Renamed'])
-  expect(runtime.state.settings.status).toBe('Preset renamed for all folders.')
+  expect(runtime.state.settings.status).toBe('')
 
   fixture.queueConfirm(true)
   await runtime.deletePreset('Fresh')
   expect(Object.keys(fixture.backend.mcpPresets)).toEqual(['Renamed'])
-  expect(runtime.state.settings.status).toBe('Preset deleted for all folders.')
+  expect(runtime.state.settings.status).toBe('')
+
+  const beforeGroup = Number(runtime.version().split(':', 1)[0])
 
   expect(await runtime.selectGroup('alpha', 'Core')).toBe(true)
   expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Core' })
-  expect(runtime.state.settings.status).toBe('Group assignment saved for all folders.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
+  expect(Number(runtime.version().split(':', 1)[0]) - beforeGroup).toBe(1)
   expect(fixture.calls.rpc.at(-1)).toMatchObject({
     method: 'setGroup',
     input: { sessionID: 'ses_demo', server: 'alpha', group: 'Core' },
@@ -788,7 +795,8 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   fixture.queuePrompt('Tools')
   expect(await runtime.selectGroup('beta', '__new__')).toBe(true)
   expect(fixture.backend.mcpServerGroups).toEqual({ beta: 'Tools' })
-  expect(runtime.state.settings.status).toBe('Group assignment saved for all folders.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
   expect(fixture.calls.prompts.at(-1)).toMatchObject({
     title: 'New group for beta',
     body: 'Group names are shared across all folders. Up to 64 characters.',
@@ -813,7 +821,8 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   expect(fixture.backend.mcpServerGroups).toEqual({ beta: 'Tools' })
 
   await runtime.reloadFromFile()
-  expect(runtime.state.settings.status).toBe('Preferences reloaded.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
 })
 
 test('home settings stay global and folder scope resets when the routed folder changes', async () => {
@@ -845,11 +854,13 @@ test('home settings stay global and folder scope resets when the routed folder c
   expect(runtime.state.prefs?.scopeKey).toBe('global')
 
   await runtime.setPersistMcp(false)
-  expect(runtime.state.settings.status).toBe('Remember MCP states saved for All folders.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
   fixture.queuePrompt('12')
   await runtime.promptItemLimit()
   expect(runtime.state.prefs?.selectedItemLimit).toBe(12)
-  expect(runtime.state.settings.status).toBe('MCP item limit saved for All folders.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
 
   await runtime.savePresetFromCurrent()
   expect(runtime.state.settings.statusError).toBe(true)
@@ -857,7 +868,8 @@ test('home settings stay global and folder scope resets when the routed folder c
 
   fixture.queuePrompt('Renamed Work')
   await runtime.renamePreset('Work')
-  expect(runtime.state.settings.status).toBe('Preset renamed for all folders.')
+  expect(runtime.state.settings.status).toBe('')
+  expect(runtime.state.settings.statusError).toBe(false)
   expect(Object.keys(fixture.backend.mcpPresets)).toEqual(['Renamed Work'])
 })
 

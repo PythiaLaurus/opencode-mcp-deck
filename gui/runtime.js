@@ -153,7 +153,7 @@ function createRuntime(ctx) {
     return Server.CanWrite() !== false
   }
 
-  async function settingsAction(task, successMessage) {
+  async function settingsAction(task) {
     if (state.settings.busy) return false
 
     state.settings.busy = true
@@ -162,9 +162,6 @@ function createRuntime(ctx) {
     notify()
     try {
       const result = await task()
-      const message = typeof successMessage === 'function' ? successMessage(result) : successMessage
-
-      if (result !== false && message) state.settings.status = message
 
       return result !== false
     } catch (error) {
@@ -318,7 +315,7 @@ function createRuntime(ctx) {
   }
 
   async function reloadFromFile() {
-    return settingsAction(() => reloadPreferences(), 'Preferences reloaded.')
+    return settingsAction(() => reloadPreferences())
   }
 
   async function reloadPreferences() {
@@ -713,8 +710,6 @@ function createRuntime(ctx) {
 
   async function setPersistMcp(value) {
     const target = state.target
-    const scope = state.preferenceScope
-    const name = scopeLabel(scope)
 
     await settingsAction(async () => {
       const prefs = await preferencesCall(Server, target, 'setPersistMcp', { ...contextFor(target), value })
@@ -722,7 +717,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       if (target && sameTarget(target) && prefs.persistMcp) await loadMcpOnly(target, true)
-    }, `Remember MCP states saved for ${name}.`)
+    })
   }
 
   async function promptItemLimit() {
@@ -769,7 +764,7 @@ function createRuntime(ctx) {
 
         return true
       }
-    }, `MCP item limit saved for ${name}.`)
+    })
   }
 
   async function clearMcpStates() {
@@ -795,7 +790,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, `Remembered states cleared for ${name}.`)
+    })
   }
 
   async function savePresetFromCurrent() {
@@ -818,7 +813,7 @@ function createRuntime(ctx) {
       presetNameEditor.SetText('')
 
       return true
-    }, 'MCP preset saved for all folders.')
+    })
   }
 
   async function renamePreset(current) {
@@ -898,7 +893,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset renamed for all folders.')
+    })
   }
 
   async function updatePreset(name) {
@@ -942,7 +937,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset updated for all folders.')
+    })
   }
 
   async function deletePreset(name) {
@@ -967,81 +962,101 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset deleted for all folders.')
+    })
   }
 
   async function setGroup(server, value) {
     const group = value.trim()
 
     if (group.length > 64) {
-      state.settings.status = 'Group names can contain at most 64 characters.'
-      state.settings.statusError = true
-      notify()
+      Toast.Show({
+        title: 'MCP groups',
+        description: 'Group names can contain at most 64 characters.',
+        variant: 'error',
+      })
 
       return false
     }
 
-    return settingsAction(async () => {
-      const target = state.target
+    const target = state.target
+
+    try {
       const prefs = await preferencesCall(Server, target, 'setGroup', {
         ...contextFor(target),
         server,
         ...(group && { group }),
       })
 
-      if (sameTarget(target)) state.prefs = prefs
+      if (!sameTarget(target)) return false
+
+      state.prefs = prefs
+      notify()
 
       return true
-    }, 'Group assignment saved for all folders.')
+    } catch (error) {
+      Toast.Show({ title: 'MCP groups', description: errorMessage(error), variant: 'error' })
+
+      return false
+    }
   }
 
   async function promptNewGroup(server) {
     if (state.settings.busy) return false
 
     const target = state.target
+    let initial = ''
+    let error = ''
 
-    return settingsAction(async () => {
-      let initial = ''
-      let error = ''
+    for (;;) {
+      const raw = await Dialog.PromptAsync({
+        title: `New group for ${server}`,
+        body: error || 'Group names are shared across all folders. Up to 64 characters.',
+        initial,
+        placeholder: 'Group name',
+        confirmLabel: 'Save',
+      })
 
-      for (;;) {
-        const raw = await Dialog.PromptAsync({
-          title: `New group for ${server}`,
-          body: error || 'Group names are shared across all folders. Up to 64 characters.',
-          initial,
-          placeholder: 'Group name',
-          confirmLabel: 'Save',
-        })
+      if (raw === null || raw === undefined) return false
 
-        if (raw === null || raw === undefined) return false
+      const group = raw.trim()
 
-        const group = raw.trim()
+      if (!group) {
+        error = 'Enter a group name.'
+        initial = raw
+        continue
+      }
 
-        if (!group) {
-          error = 'Enter a group name.'
-          initial = raw
-          continue
-        }
+      if (group.length > 64) {
+        error = 'Group names can contain at most 64 characters.'
+        initial = raw
+        continue
+      }
 
-        if (group.length > 64) {
-          error = 'Group names can contain at most 64 characters.'
-          initial = raw
-          continue
-        }
+      if (!sameTarget(target)) {
+        Toast.Show({ title: 'MCP groups', description: 'Session or server changed. Try again.', variant: 'error' })
 
-        if (!sameTarget(target)) throw new Error('Session or server changed. Try again.')
+        return false
+      }
 
+      try {
         const prefs = await preferencesCall(Server, target, 'setGroup', {
           ...contextFor(target),
           server,
           group,
         })
 
-        if (sameTarget(target)) state.prefs = prefs
+        if (!sameTarget(target)) return false
+
+        state.prefs = prefs
+        notify()
 
         return true
+      } catch (error_) {
+        Toast.Show({ title: 'MCP groups', description: errorMessage(error_), variant: 'error' })
+
+        return false
       }
-    }, 'Group assignment saved for all folders.')
+    }
   }
 
   async function selectGroup(server, value) {

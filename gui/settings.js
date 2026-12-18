@@ -109,14 +109,15 @@ function renderScopeCard(view, ui, runtime, prefs) {
           : ui.text('All folders', { size: 12, weight: 'semibold', color: 'text-strong' }),
       ]),
       canUseFolder
-        ? ui.text(`Folder: ${folder}`, { size: 11, color: 'text-weak', wrap: true })
+        ? null
         : ui.text('Open a folder or session to configure settings for one folder.', {
             size: 11,
             color: 'text-weak',
             wrap: true,
           }),
+      scope === 'worktree' ? ui.text(`Folder: ${folder}`, { size: 11, color: 'text-weak', wrap: true }) : null,
       canUseFolder && scope === 'global' && hasFolderOverride
-        ? ui.text('This folder also has saved connection settings. Switch to This folder to edit them.', {
+        ? ui.text('Current folder has saved connection settings. Switch to This folder to edit them.', {
             size: 11,
             color: 'text-weak',
             wrap: true,
@@ -137,25 +138,23 @@ function renderScopeCard(view, ui, runtime, prefs) {
 }
 
 function renderStatus(ui, at) {
-  if (!at.settings.status) return null
-
-  const error = Boolean(at.settings.statusError)
+  if (!at.settings.statusError || !at.settings.status) return null
 
   return ui.col(
     {
       key: 'status',
       w: 'full',
       pad: 10,
-      fill: error ? 'status-danger-bg' : 'surface-1',
-      border: error ? 'status-danger' : 'border-weak',
+      fill: 'status-danger-bg',
+      border: 'status-danger',
       borderWidth: 1,
       radius: 8,
     },
     [
       ui.text(at.settings.status, {
-        role: error ? 'alert' : 'status',
+        role: 'alert',
         size: 12,
-        color: error ? 'status-danger-strong' : 'text-base',
+        color: 'status-danger-strong',
         wrap: true,
       }),
     ],
