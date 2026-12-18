@@ -1,12 +1,18 @@
 import { Plugin } from '@opencode/plugin'
 
 import { setupMcpDefaultsServer } from '../../features/sidebar-settings/server'
+import { setupMcpDeckPreferencesServer } from '../../features/sidebar-settings/server/mcp-deck-preferences'
 
-// Preserve the established identity. MCP connections use the native host API;
-// this read-only RPC loads configured defaults for the selected location.
 export default Plugin.define({
   id: 'opencode-mcp-deck.todo-server',
   async setup(host) {
-    return setupMcpDefaultsServer(host)
+    const [defaults, preferences] = await Promise.all([
+      setupMcpDefaultsServer(host),
+      setupMcpDeckPreferencesServer(host),
+    ])
+
+    return async () => {
+      await Promise.allSettled([defaults(), preferences()])
+    }
   },
 })

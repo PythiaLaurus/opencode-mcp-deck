@@ -1,0 +1,202 @@
+import { expect, test } from 'bun:test'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { setupMcpDeckPreferencesServer } from '../../src/features/sidebar-settings/server/mcp-deck-preferences'
+
+import type { Plugin } from '@opencode/plugin'
+
+type Handler = (input: unknown, context: { signal: AbortSignal }) => Promise<string>
+
+test('the preferences RPC shares the private store and enforces scope, preset and stale-location guards', async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-rpc-'))
+  const workspace = join(sandbox, 'workspace')
+  const stateHome = join(sandbox, 'state')
+  const configHome = join(sandbox, 'config')
+  const home = join(sandbox, 'home')
+  const previous = {
+    HOME: process.env.HOME,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    XDG_STATE_HOME: process.env.XDG_STATE_HOME,
+  }
+
+  await Promise.all([
+    mkdir(workspace, { recursive: true }),
+    mkdir(join(configHome, 'opencode'), { recursive: true }),
+    mkdir(join(stateHome, 'opencode'), { recursive: true }),
+    mkdir(home, { recursive: true }),
+  ])
+  process.env.HOME = home
+  process.env.XDG_CONFIG_HOME = configHome
+  process.env.XDG_STATE_HOME = stateHome
+
+  const handlers: Record<string, Handler> = {}
+  let directory = workspace
+  let disposed = false
+  const host = {
+    location: { directory: workspace },
+    options: {},
+    rpc: {
+      register: async (definition: { id: string; methods: object }, value: Record<string, Handler>) => {
+        expect(definition.id).toBe('opencode-mcp-deck.preferences')
+
+        Object.assign(handlers, value)
+
+        return {
+          dispose: async () => {
+            disposed = true
+          },
+        }
+      },
+    },
+    session: {
+      get: async ({ sessionID }: { sessionID: string }) => {
+        expect(sessionID).toBe('ses_test')
+
+        return { location: { directory } }
+      },
+    },
+  } as unknown as Plugin.Context
+  const caller = () => ({ signal: new AbortController().signal })
+  const call = async (method: string, input: Record<string, unknown> = {}) =>
+    JSON.parse(await handlers[method](input, caller()))
+
+  try {
+    const cleanup = await setupMcpDeckPreferencesServer(host)
+
+    expect(Object.keys(handlers).sort()).toEqual([
+      'clearMcpStates',
+      'deletePreset',
+      'renamePreset',
+      'savePreset',
+      'setDesiredMcpState',
+      'setDesiredMcpStates',
+      'setGroup',
+      'setItemLimit',
+      'setPersistMcp',
+      'state',
+      'toggleFavorite',
+      'updatePreset',
+    ])
+
+    const initial = await call('state', { scopeKey: 'global', preferenceScope: 'global' })
+
+    expect(initial).toMatchObject({
+      scopeKey: 'global',
+      preferenceScope: 'global',
+      canUseWorktreeScope: false,
+      favoriteMcpServers: [],
+      mcpServerGroups: {},
+      mcpPresets: {},
+      persistMcp: true,
+      selectedPersistMcp: true,
+      itemLimit: 0,
+      selectedItemLimit: 0,
+      desiredMcpStates: {},
+      warnings: [],
+    })
+
+    expect((await call('toggleFavorite', { server: 'alpha' })).favoriteMcpServers).toEqual(['alpha'])
+    expect((await call('toggleFavorite', { server: 'alpha' })).favoriteMcpServers).toEqual([])
+    expect((await call('toggleFavorite', { server: 'alpha' })).favoriteMcpServers).toEqual(['alpha'])
+
+    const scoped = { scopeKey: '/synthetic/workspace', preferenceScope: 'worktree' }
+    const grouped = await call('setGroup', { ...scoped, server: 'alpha', group: 'Core' })
+
+    expect(grouped.mcpServerGroups).toEqual({ alpha: 'Core' })
+    expect(grouped.canUseWorktreeScope).toBe(true)
+    await Promise.resolve(
+      expect(call('setGroup', { ...scoped, server: 'alpha', group: 'x'.repeat(65) })).rejects.toThrow(),
+    )
+    expect((await call('setGroup', { ...scoped, server: 'alpha' })).mcpServerGroups).toEqual({})
+
+    const persistent = await call('setPersistMcp', { ...scoped, value: false })
+
+    expect(persistent.persistMcp).toBe(false)
+    expect(persistent.selectedPersistMcp).toBe(false)
+    expect((await call('state', { scopeKey: 'global', preferenceScope: 'global' })).selectedPersistMcp).toBe(true)
+    expect((await call('setPersistMcp', { ...scoped, value: true })).selectedPersistMcp).toBe(true)
+
+    expect((await call('setItemLimit', { ...scoped, value: 7 })).selectedItemLimit).toBe(7)
+    expect((await call('setItemLimit', { ...scoped, value: 0 })).selectedItemLimit).toBe(0)
+    expect((await call('state', { scopeKey: 'global', preferenceScope: 'global' })).selectedItemLimit).toBe(0)
+
+    const enabled = await call('setDesiredMcpState', {
+      ...scoped,
+      scope: '/synthetic/workspace',
+      server: 'alpha',
+      state: 'enabled',
+    })
+
+    expect(enabled.desiredMcpStates).toEqual({ alpha: 'enabled' })
+    const both = await call('setDesiredMcpStates', {
+      ...scoped,
+      scope: '/synthetic/workspace',
+      states: JSON.stringify({ beta: 'disabled' }),
+    })
+
+    expect(both.desiredMcpStates).toEqual({ alpha: 'enabled', beta: 'disabled' })
+    expect((await call('clearMcpStates', scoped)).desiredMcpStates).toEqual({})
+
+    const saved = await call('savePreset', {
+      ...scoped,
+      name: '  Daily  ',
+      states: JSON.stringify({ alpha: 'enabled' }),
+    })
+
+    expect(Object.keys(saved.mcpPresets)).toEqual(['Daily'])
+    await Promise.resolve(
+      expect(
+        call('savePreset', { ...scoped, name: 'daily', states: JSON.stringify({ beta: 'disabled' }) }),
+      ).rejects.toThrow(),
+    )
+    await Promise.resolve(
+      expect(call('savePreset', { ...scoped, name: 'Broken', states: 'not-json' })).rejects.toThrow(),
+    )
+    expect(
+      Object.keys(
+        (await call('updatePreset', { ...scoped, name: 'Daily', states: JSON.stringify({ beta: 'disabled' }) }))
+          .mcpPresets,
+      ),
+    ).toEqual(['Daily'])
+    expect(Object.keys((await call('renamePreset', { ...scoped, name: 'Daily', next: 'Work' })).mcpPresets)).toEqual([
+      'Work',
+    ])
+    await call('savePreset', { ...scoped, name: 'Other', states: JSON.stringify({ alpha: 'enabled' }) })
+    await Promise.resolve(expect(call('renamePreset', { ...scoped, name: 'Work', next: 'other' })).rejects.toThrow())
+    expect(Object.keys((await call('deletePreset', { ...scoped, name: 'Other' })).mcpPresets)).toEqual(['Work'])
+    expect(Object.keys((await call('deletePreset', { ...scoped, name: 'Work' })).mcpPresets)).toEqual([])
+
+    const stored = JSON.parse(
+      await readFile(join(stateHome, 'opencode', 'opencode-mcp-deck', 'preferences.json'), 'utf8'),
+    ) as {
+      user: { favoriteMcpServers?: string[]; mcpPresets?: Record<string, unknown> }
+      worktrees?: Record<string, unknown>
+    }
+
+    expect(stored.user.favoriteMcpServers).toEqual(['alpha'])
+    expect(stored.user.mcpPresets).toBeUndefined()
+    expect(stored.worktrees).toBeDefined()
+
+    directory = '/synthetic/stale'
+    await Promise.resolve(
+      expect(
+        call('state', { sessionID: 'ses_test', scopeKey: workspace, preferenceScope: 'worktree' }),
+      ).rejects.toThrow('location changed'),
+    )
+    await cleanup?.()
+    expect(disposed).toBe(true)
+  } finally {
+    if (previous.HOME === undefined) delete process.env.HOME
+    else process.env.HOME = previous.HOME
+
+    if (previous.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = previous.XDG_CONFIG_HOME
+
+    if (previous.XDG_STATE_HOME === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previous.XDG_STATE_HOME
+
+    await rm(sandbox, { recursive: true, force: true })
+  }
+})

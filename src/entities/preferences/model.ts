@@ -1,4 +1,6 @@
 export * from './model/schema'
+export { builtInPreferences } from './model/built-ins'
+export { normalizePresetName } from './model/preset-name'
 export * from './model/configured-defaults'
 export * from './model/portable-settings'
 export * from './model/toolbar-pins'

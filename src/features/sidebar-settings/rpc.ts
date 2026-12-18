@@ -44,3 +44,55 @@ export const McpDeckDefaultsRpc = {
   methods: { defaults: McpDeckProfilesRpc.methods.defaults },
   events: {},
 } as const satisfies Rpc.PortableDefinition
+
+const preferenceScope = { type: 'string', enum: ['global', 'worktree'] } as const
+const preferenceContext = {
+  sessionID: text,
+  scopeKey: { type: 'string', minLength: 1, maxLength: 4096 },
+  preferenceScope,
+} as const
+const preferencesInput = (properties: Record<string, unknown> = {}) =>
+  ({
+    type: 'object',
+    properties: { ...preferenceContext, ...properties },
+    additionalProperties: false,
+  }) as const
+const preferencesOutput = { type: 'string', maxLength: 1_000_000 } as const
+
+export const McpDeckPreferencesRpc = {
+  id: 'opencode-mcp-deck.preferences',
+  methods: {
+    state: { input: preferencesInput(), output: preferencesOutput },
+    toggleFavorite: { input: preferencesInput({ server: text }), output: preferencesOutput },
+    setGroup: {
+      input: preferencesInput({
+        server: text,
+        group: { type: 'string', minLength: 1, maxLength: 64 },
+      }),
+      output: preferencesOutput,
+    },
+    setPersistMcp: { input: preferencesInput({ value: { type: 'boolean' } }), output: preferencesOutput },
+    setItemLimit: {
+      input: preferencesInput({ value: { type: 'number', minimum: 0, maximum: 100_000 } }),
+      output: preferencesOutput,
+    },
+    savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+    updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+    renamePreset: { input: preferencesInput({ name: text, next: text }), output: preferencesOutput },
+    deletePreset: { input: preferencesInput({ name: text }), output: preferencesOutput },
+    clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
+    setDesiredMcpState: {
+      input: preferencesInput({
+        scope: text,
+        server: text,
+        state: { type: 'string', enum: ['enabled', 'disabled'] },
+      }),
+      output: preferencesOutput,
+    },
+    setDesiredMcpStates: {
+      input: preferencesInput({ scope: text, states: text }),
+      output: preferencesOutput,
+    },
+  },
+  events: {},
+} as const satisfies Rpc.PortableDefinition

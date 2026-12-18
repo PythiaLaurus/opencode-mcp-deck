@@ -40,21 +40,25 @@ test('MCP Deck Todo persists isolated session lists and serializes simultaneous 
 test('the MCP-only server restores read-only defaults without Todo, quota or write hooks', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mcp-deck-mcp-defaults-'))
   const calls: string[] = []
-  let handlers!: Record<string, (input: unknown, context: { signal: AbortSignal }) => Promise<string>>
+  const registrations = new Map<
+    string,
+    Record<string, (input: unknown, context: { signal: AbortSignal }) => Promise<string>>
+  >()
   let directory = root
   const host = {
     location: { directory: root },
     options: {},
     rpc: {
-      register: async (definition: { id: string; methods: object }, value: typeof handlers) => {
-        expect(definition.id).toBe('opencode-mcp-deck.profiles')
-        expect(Object.keys(definition.methods)).toEqual(['defaults'])
-        handlers = value
-        calls.push('rpc.register')
+      register: async (
+        definition: { id: string; methods: object },
+        value: Record<string, (input: unknown, context: { signal: AbortSignal }) => Promise<string>>,
+      ) => {
+        registrations.set(definition.id, value)
+        calls.push(`register:${definition.id}`)
 
         return {
           dispose: async () => {
-            calls.push('rpc.dispose')
+            calls.push(`dispose:${definition.id}`)
           },
         }
       },
@@ -84,16 +88,41 @@ test('the MCP-only server restores read-only defaults without Todo, quota or wri
     expect(server.id).toBe('opencode-mcp-deck.todo-server')
     const cleanup = await server.setup(host)
     const context = { signal: new AbortController().signal }
-    const result = JSON.parse(await handlers.defaults({ sessionID: 'synthetic' }, context))
+
+    expect([...registrations.keys()].sort()).toEqual(['opencode-mcp-deck.preferences', 'opencode-mcp-deck.profiles'])
+    const defaults = registrations.get('opencode-mcp-deck.profiles')!
+    const preferences = registrations.get('opencode-mcp-deck.preferences')!
+
+    expect(Object.keys(defaults)).toEqual(['defaults'])
+    expect(Object.keys(preferences).sort()).toEqual([
+      'clearMcpStates',
+      'deletePreset',
+      'renamePreset',
+      'savePreset',
+      'setDesiredMcpState',
+      'setDesiredMcpStates',
+      'setGroup',
+      'setItemLimit',
+      'setPersistMcp',
+      'state',
+      'toggleFavorite',
+      'updatePreset',
+    ])
+    const result = JSON.parse(await defaults.defaults({ sessionID: 'synthetic' }, context))
 
     expect(result.defaults.mcpServerGroups.synthetic).toBe('Test group')
     expect(result.defaults.mcpPresets['Test preset'].synthetic).toBe('enabled')
     directory = '/synthetic/stale'
     await Promise.resolve(
-      expect(handlers.defaults({ sessionID: 'synthetic' }, context)).rejects.toThrow('location changed'),
+      expect(defaults.defaults({ sessionID: 'synthetic' }, context)).rejects.toThrow('location changed'),
     )
     await cleanup?.()
-    expect(calls).toEqual(['rpc.register', 'rpc.dispose'])
+    expect(calls.sort()).toEqual([
+      'dispose:opencode-mcp-deck.preferences',
+      'dispose:opencode-mcp-deck.profiles',
+      'register:opencode-mcp-deck.preferences',
+      'register:opencode-mcp-deck.profiles',
+    ])
   } finally {
     await rm(root, { recursive: true, force: true })
   }
