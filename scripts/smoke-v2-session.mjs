@@ -34,28 +34,51 @@ try {
   const { url } = JSON.parse(line)
 
   assert.equal(new URL(url).hostname, '127.0.0.1')
-  // 2.3 starts plugins asynchronously. Retrying an explicitly unavailable,
-  // read-only capability in the same server proves activation, not just boot.
-  for (;;) {
-    const { response, value } = await request(url, '/api/rpc/opencode-mcp-deck.quotas/capabilities', { input: {} })
+  const workspace = process.env.OPENCODE_V2_SMOKE_WORKSPACE
 
-    if (response.ok) {
-      assert.ok(Array.isArray(value.output), 'The provider quota server did not initialize independently of Todo')
-      break
-    }
-
-    assert.equal(value.type, 'rpc.unavailable', JSON.stringify(value))
-    await delay(100, undefined, { signal: controller.signal })
-  }
-
+  assert.ok(workspace, 'The smoke workspace path is required')
   const session = await request(url, '/api/session', { title: 'OpenCode MCP Deck 2.x smoke' })
   const id = session.value.data?.id ?? session.value.id
 
   assert.ok(session.response.ok && id, JSON.stringify(session.value))
-  const todo = await request(url, '/api/rpc/opencode-mcp-deck.todo/list', { input: { sessionID: id } })
 
-  assert.ok(todo.response.ok && Array.isArray(todo.value.output?.todos), JSON.stringify(todo.value))
-  assert.equal(todo.value.output.guidance, false)
+  // The MCP-only fork loads preferences and defaults from its packaged server
+  // plugin. Retrying an unavailable RPC proves plugin activation, not just boot.
+  let state
+  let last = ''
+
+  for (;;) {
+    const { response, value } = await request(url, '/api/rpc/opencode-mcp-deck.preferences/state', {
+      input: { sessionID: id, scopeKey: workspace, preferenceScope: 'global' },
+    })
+
+    last = JSON.stringify(value)
+
+    if (response.ok) {
+      const output = value.output
+
+      state = typeof output === 'string' ? JSON.parse(output) : output
+      break
+    }
+
+    if (value?.type !== 'rpc.unavailable' && response.status < 500)
+      assert.fail(`Preferences RPC failed: ${response.status} ${last}`)
+
+    await delay(100, undefined, { signal: controller.signal })
+  }
+
+  assert.ok(Array.isArray(state.favoriteMcpServers), `Unexpected preferences state: ${last}`)
+  assert.ok(Array.isArray(state.warnings), `Unexpected preferences warnings: ${last}`)
+
+  const mcp = await fetch(new URL(`/api/mcp?location[directory]=${encodeURIComponent(workspace)}`, url), {
+    headers: { authorization },
+    signal: controller.signal,
+  })
+
+  assert.equal(mcp.status, 200)
+  const mcpBody = await mcp.json()
+
+  assert.ok(Array.isArray(mcpBody.data))
   console.log(id)
 } finally {
   clearTimeout(timeout)

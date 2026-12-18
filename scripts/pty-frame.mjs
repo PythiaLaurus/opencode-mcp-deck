@@ -113,5 +113,9 @@ export function ptyFrame(source, width = 120, height = 40) {
   return grid.map((line) => line.join('')).join('\n')
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  console.log(ptyFrame(await readFile(process.argv[2], 'utf8')))
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const width = Number(process.argv[3] ?? 120)
+  const height = Number(process.argv[4] ?? 40)
+
+  console.log(ptyFrame(await readFile(process.argv[2], 'utf8'), width, height))
+}

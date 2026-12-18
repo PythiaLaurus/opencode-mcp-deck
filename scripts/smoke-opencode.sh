@@ -25,19 +25,8 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-mkdir -p "$temporary/bin" "$temporary/cache" "$temporary/config" "$temporary/data" "$temporary/home" "$temporary/state" "$temporary/workspace"
-cat >"$temporary/bin/gh" <<'SH'
-#!/bin/sh
-if [ "$1" = '--version' ]; then printf 'gh synthetic smoke fixture\n'; exit 0; fi
-if [ "$1" = 'auth' ]; then exit 0; fi
-if [ "$1" = 'issue' ] && [ "$2" = 'create' ] && [ "$3" = '--help' ]; then printf '%s\n' '--type <name>'; exit 0; fi
-if [ "$1" = 'issue' ] && [ "$2" = 'create' ]; then printf 'blocked-create\n' >> "$MCP_DECK_SMOKE_GH_ATTEMPTS"; fi
-exit 1
-SH
-chmod +x "$temporary/bin/gh"
-export MCP_DECK_SMOKE_ABOUT_SCRIPT="$root/scripts/smoke-about.tcl"
-export MCP_DECK_SMOKE_TOOLBAR_SCRIPT="$root/scripts/smoke-toolbar-content.tcl"
-export MCP_DECK_SMOKE_GH_ATTEMPTS="$temporary/gh-attempts"
+mkdir -p "$temporary/bin" "$temporary/cache" "$temporary/config" "$temporary/data" "$temporary/home" "$temporary/state" "$temporary/workspace/.opencode"
+export PATH="$temporary/bin:$PATH"
 
 host_version="$(node "$root/scripts/host-versions.mjs" v1 "${MCP_DECK_HOST_ENDPOINT:-latest}")"
 printf 'OpenCode V1 smoke host: %s\n' "$host_version"
@@ -60,7 +49,6 @@ else
   ln -s "$temporary/opencode-v1/node_modules/.bin/opencode" "$temporary/bin/opencode"
 fi
 
-export PATH="$temporary/bin:$PATH"
 if [[ "$(opencode --version 2>/dev/null || true)" != "$host_version" ]]; then
   printf 'OpenCode 1.x compatibility smoke could not resolve OpenCode %s.\n' "$host_version" >&2
   exit 1
@@ -84,7 +72,9 @@ cat >"$config" <<JSON
         "start_in_chat": true,
         "focus_key": "ctrl+shift+f",
         "search_key": "alt+y",
-        "toggle_key": "ctrl+shift+b"
+        "toggle_key": "ctrl+shift+b",
+        "mcpServerGroups": { "docs": "Documentation" },
+        "mcpPresets": { "Work": { "docs": "enabled" } }
       }
     ]
   ],
@@ -94,6 +84,19 @@ cat >"$config" <<JSON
     "internal:sidebar-lsp": false,
     "internal:sidebar-todo": false
   }
+}
+JSON
+
+cat >"$temporary/workspace/.opencode/mcp-deck.json" <<'JSON'
+{
+  "behavior": {
+    "persistMcp": false,
+    "focusKey": "ctrl+shift+f",
+    "searchKey": "alt+y",
+    "toggleKey": "ctrl+shift+b"
+  },
+  "mcpServerGroups": { "docs": "Documentation" },
+  "mcpPresets": { "Work": { "docs": "enabled" } }
 }
 JSON
 
@@ -135,12 +138,33 @@ bun --eval '
   }
 '
 export OPENCODE_SMOKE_SESSION_ID="$(<"$session_file")"
+export MCP_DECK_SMOKE_FRAME_SCRIPT="$root/scripts/pty-frame.mjs"
+export MCP_DECK_SMOKE_TRANSCRIPT="$temporary/transcript.log"
 
+cd "$temporary/workspace"
 expect <<'EXPECT'
+  proc wait_smoke_frame {pattern message} {
+    global env
+    set deadline [expr {[clock milliseconds] + 30000}]
+    while {[clock milliseconds] < $deadline} {
+      expect -timeout 1 {
+        -re {.+} {}
+        timeout {}
+        eof { puts stderr $message; exit 1 }
+      }
+      log_file
+      set frame [exec bun $env(MCP_DECK_SMOKE_FRAME_SCRIPT) $env(MCP_DECK_SMOKE_TRANSCRIPT) 200 50]
+      log_file -a $env(MCP_DECK_SMOKE_TRANSCRIPT)
+      if {[regexp -- $pattern $frame]} { return }
+    }
+    puts stderr $message
+    exit 1
+  }
+
   log_user 0
   log_file -a -noappend $env(OPENCODE_SMOKE_TRANSCRIPT)
   set timeout 20
-  set stty_init "rows 40 columns 120"
+  set stty_init "rows 50 columns 200"
   spawn -noecho opencode $env(OPENCODE_SMOKE_WORKSPACE) --session $env(OPENCODE_SMOKE_SESSION_ID) --print-logs --log-level DEBUG
   after 100
   send -- "\033]10;rgb:ffff/ffff/ffff\007"
@@ -152,135 +176,88 @@ expect <<'EXPECT'
   send -- "\033\[?0u\033\[?1;2c\033\[4;800;1200t\033\[1;3R\033\[1;3R"
   send -- "\033]99;i=opentui-notifications:p=0;\007"
   send -- "\033]1337;Capabilities=\007"
-  set deadline [expr {[clock seconds] + 20}]
-  while {![file exists $env(OPENCODE_SMOKE_MARKER)]} {
-    if {[clock seconds] >= $deadline} {
-      send -- "\003"
-      after 1000
-      close
-      wait
-      puts stderr "Timed out waiting for the sidebar plugin"
-      exit 124
-    }
-    set timeout 1
-    expect {
-      -re {.+} {}
-      eof {
-        puts stderr "OpenCode exited before rendering the sidebar plugin"
-        exit 1
-      }
-      timeout {}
-    }
-  }
-  # Preferences can be persisted before the app slot finishes registering keymaps.
-  after 1000
-  send -- "\033\[27u"
+  wait_smoke_frame {MCP Deck} "MCP Deck did not render in OpenCode 1"
+  wait_smoke_frame {No MCP servers} "The MCP section did not finish loading in OpenCode 1"
+
   after 200
-  send -- "\033y"
-  set timeout 10
-  expect {
-    -re {Search Everything} {}
-    timeout { puts stderr "Search Everything did not open via its shortcut"; exit 1 }
-    eof { puts stderr "OpenCode exited while opening Search Everything"; exit 1 }
-  }
-  expect {
-    -re {Search skills, subagents, MCP, actions} {}
-    timeout { puts stderr "Search input did not finish rendering"; exit 1 }
-    eof { puts stderr "OpenCode exited while rendering search input"; exit 1 }
-  }
-  after 150
-  send -- "\t\t\t"
-  expect {
-    -re {Rename} {}
-    timeout { puts stderr "Search Everything did not switch to the Actions tab"; exit 1 }
-    eof { puts stderr "OpenCode exited while switching search tabs"; exit 1 }
-  }
-  send -- "zzzznomatch"
-  expect {
-    -re {zzzznomatch} {}
-    timeout { puts stderr "Search Everything did not accept the search query"; exit 1 }
-    eof { puts stderr "OpenCode exited while entering a search query"; exit 1 }
-  }
-  expect {
-    -re {No matching results} {}
-    timeout { puts stderr "Search Everything did not filter its results"; exit 1 }
-    eof { puts stderr "OpenCode exited while searching"; exit 1 }
-  }
   send -- "\033\[27u"
   after 200
   send -- "\033\[44;5u"
-  expect {
-    -re {MCP Deck settings} {}
-    timeout { puts stderr "MCP Deck Settings did not open via Ctrl+,"; exit 1 }
-    eof { puts stderr "OpenCode exited while opening MCP Deck Settings"; exit 1 }
-  }
+  wait_smoke_frame {MCP settings} "MCP Deck Settings did not open in OpenCode 1"
   after 300
-  send -- "\t\t\t"
-  after 300
-  for {set index 0} {$index < 11} {incr index} { send -- "\033\[B"; after 40 }
   send -- "\r"
-  expect {
-    -re {Add Quick Action} {}
-    timeout { puts stderr "Pinned toolbar manager did not open"; exit 1 }
-    eof { puts stderr "OpenCode exited while opening the toolbar manager"; exit 1 }
-  }
+  wait_smoke_frame {Documentation} "MCP groups did not show the configured group"
   send -- "\r"
-  expect { -re {Choose icons before pinning} {} timeout { puts stderr "Toolbar action inventory did not open"; exit 1 } }
+  wait_smoke_frame {Group for docs} "MCP group assignment did not open"
   send -- "\r"
-  expect { -re {Base icon} {} timeout { puts stderr "Toolbar pin configuration did not open"; exit 1 } }
-  send -- "\r"
-  expect { -re {Choose an icon} {} timeout { puts stderr "Toolbar icon picker did not open"; exit 1 } }
-  source $env(MCP_DECK_SMOKE_TOOLBAR_SCRIPT)
-  for {set index 0} {$index < 5} {incr index} { send -- "\033\[27u"; after 350 }
-  send -- "\033\[66;6u"
-  expect {
-    -re {MCP Deck shortcuts} {}
-    timeout { puts stderr "MCP Deck shortcut hint did not render"; exit 1 }
-    eof { puts stderr "OpenCode exited while opening MCP Deck shortcuts"; exit 1 }
-  }
+  after 600
   send -- "\033\[27u"
   after 300
-  source $env(MCP_DECK_SMOKE_ABOUT_SCRIPT)
-  send -- "\030"
-  after 100
-  send -- "n"
-  set timeout 10
-  expect {
-    -re {New session} {}
-    timeout { puts stderr "New session did not open a chat directly"; exit 1 }
-    eof { puts stderr "OpenCode exited while opening a new chat"; exit 1 }
-  }
+  send -- "\033\[27u"
+  after 300
+  send -- "\033\[27u"
+  wait_smoke_frame {No MCP servers} "MCP Deck did not return to the sidebar after closing settings"
+
+  send -- "\033\[44;5u"
+  wait_smoke_frame {MCP settings} "MCP Deck Settings did not reopen in OpenCode 1"
+  after 200
+  send -- "\033\[B"
+  after 150
+  send -- "\033\[B"
+  after 150
+  send -- "\r"
+  wait_smoke_frame {Preferences scope} "The preferences scope picker did not open in OpenCode 1"
+  wait_smoke_frame {This folder} "The preferences scope picker did not show This folder"
+  send -- "\033\[27u"
+  after 300
+  send -- "\033\[27u"
+  wait_smoke_frame {No MCP servers} "MCP Deck did not return to the sidebar after closing the scope picker"
+
+  send -- "\033\[44;5u"
+  wait_smoke_frame {MCP settings} "MCP Deck Settings did not reopen for presets in OpenCode 1"
+  after 200
+  send -- "\033\[B"
+  after 150
+  send -- "\r"
+  wait_smoke_frame {Save current} "MCP presets did not open in OpenCode 1"
+  wait_smoke_frame {Work} "The configured MCP preset did not appear"
+  send -- "\033\[27u"
+  after 300
+  send -- "\033\[27u"
+  wait_smoke_frame {No MCP servers} "MCP Deck did not return to the sidebar after closing presets"
+
+  send -- "\033\[44;5u"
+  wait_smoke_frame {MCP settings} "MCP Deck Settings did not reopen for behavior in OpenCode 1"
+  after 200
+  send -- "\033\[B"
+  after 120
+  send -- "\033\[B"
+  after 120
+  send -- "\033\[B"
+  after 120
+  send -- "\r"
+  after 400
+  send -- "\033\[27u"
+  after 300
   send -- "\003"
   after 200
   send -- "\003"
   set timeout 5
   expect {
-    eof {
-      wait
-    }
-    timeout {
-      close
-      wait
-    }
+    eof { wait }
+    timeout { close; wait }
   }
 EXPECT
 
-if [[ -e "$MCP_DECK_SMOKE_GH_ATTEMPTS" ]]; then
-  printf 'The smoke must not submit GitHub reports.\n' >&2
+if [[ ! -f "$OPENCODE_SMOKE_MARKER" ]]; then
+  printf 'OpenCode 1 wrote no MCP Deck preferences file.\n' >&2
   exit 1
 fi
 
-bun --eval 'const doc = await Bun.file(process.env.OPENCODE_SMOKE_MARKER).json(); if (!doc.user?.toolbarPins?.some(pin => pin.text === "Smoke label")) throw new Error("Toolbar text was not saved")'
-
+bun --eval 'const doc = await Bun.file(process.env.OPENCODE_SMOKE_MARKER).json(); if (doc.user?.mcpServerGroups?.docs !== "Documentation") throw new Error("The MCP group assignment was not saved in OpenCode 1"); if (doc.global?.behavior?.persistMcp !== true) throw new Error("Remember MCP states did not persist in OpenCode 1")'
 perl -pe 's/\e\[[0-?]*[ -\/]*[@-~]//g; s/\e\][^\a]*(?:\a|\e\\)//g' "$transcript" >"$plain_transcript"
 
-if ! grep -Eq '"onboardingCompleted"[[:space:]]*:[[:space:]]*true' "$marker"; then
-  printf 'OpenCode started, but the sidebar plugin did not finish bootstrap.\n' >&2
-  printf 'Preferences: %s\n' "$marker" >&2
-  exit 1
-fi
-
-if grep -Eqi 'failed to load.*opencode-mcp-deck|error.*dist/tui\.js' "$plain_transcript"; then
+if grep -Eqi 'failed to load.*opencode-mcp-deck|error.*dist/tui\.js|PluginModule\.LoadError' "$plain_transcript"; then
   printf 'OpenCode reported a sidebar plugin load error.\n' >&2
   printf 'Transcript: %s\n' "$plain_transcript" >&2
   exit 1
