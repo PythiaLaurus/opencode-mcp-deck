@@ -30,14 +30,14 @@ export function createSettingsGroups(
         {
           title: `${icons.icon(preferences.preferenceScope() === 'global' ? 'radioOn' : 'radioOff')} Global`,
           value: 'scope:global',
-          description: 'applies to every worktree',
+          description: 'applies to all folders',
         },
         {
-          title: `${icons.icon(preferences.preferenceScope() === 'worktree' ? 'radioOn' : 'radioOff')} Current worktree`,
+          title: `${icons.icon(preferences.preferenceScope() === 'worktree' ? 'radioOn' : 'radioOff')} This folder`,
           value: 'scope:worktree',
           description: preferences.canUseWorktreeScope()
             ? preferences.preferenceScopeLabel()
-            : 'unavailable outside a worktree',
+            : 'unavailable outside a folder',
         },
       ],
     },

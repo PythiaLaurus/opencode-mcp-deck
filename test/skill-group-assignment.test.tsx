@@ -82,7 +82,7 @@ test('Skill group manager shows the full workspace list and keeps absent assignm
     await view.flush()
     const frame = view.captureCharFrame()
 
-    expect(frame).toContain('Skill groups · user-wide')
+    expect(frame).toContain('Skill groups')
     expect(frame).toContain('review')
     expect(frame).toContain('search')
     expect(frame).toContain('not in workspace')
@@ -193,7 +193,7 @@ test('Settings Sections opens the built Skill group manager by mouse and keyboar
 
       manager = await testRender(() => render(), { width: 70, height: 18 })
       await manager.flush()
-      expect(manager.captureCharFrame()).toContain('Skill groups · user-wide')
+      expect(manager.captureCharFrame()).toContain('Skill groups')
       expect(manager.captureCharFrame()).toContain('review')
     } finally {
       manager?.renderer.destroy()
@@ -280,12 +280,12 @@ test('built Skill group dialogs retain the parent Settings state across nested n
     stack.open(() => <SettingsDialog api={api} preferences={preferences} skills={skills} activeValue="skills" />)
     await view.flush()
     await click('Groups')
-    expect(view.captureCharFrame()).toContain('Skill groups · user-wide')
+    expect(view.captureCharFrame()).toContain('Skill groups')
     await click('review')
     expect(view.captureCharFrame()).toContain('Group for review')
     await click('Research')
     expect(preferences.skillGroups()['/workspace/review/SKILL.md']).toBe('Research')
-    expect(view.captureCharFrame()).toContain('Skill groups · user-wide')
+    expect(view.captureCharFrame()).toContain('Skill groups')
     stack.back()
     await view.flush()
     expect(view.captureCharFrame()).toContain('MCP Deck settings')

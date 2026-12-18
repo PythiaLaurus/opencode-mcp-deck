@@ -2878,7 +2878,7 @@ return _$createComponent(PresetPreviewFrame,{get api(){return props.api
 },get valid(){return model.valid
 },get blocked(){return model.blocked()
 },get onRefresh(){return model.refresh
-},get notice(){return props.controller.persist()?"Desired states will be remembered for this scope, including unavailable servers.":"MCP state persistence is off; desired states will not be saved."
+},get notice(){return props.controller.persist()?"Connection choices will be remembered for later, including unavailable servers.":"MCP state persistence is off; changes apply now but will not be saved for later."
 },onApply:()=>{const request=model.apply()
 if(!request)
 return
@@ -2893,9 +2893,8 @@ reportMcpApplyError(props.api,request)
 function reportMcpApplyError(api,request){request.catch((error)=>api.ui.toast({variant:"error",title:"Preset apply",message:error instanceof Error?error.message:"MCP preset failed",duration:4000
 }))
 }
-function mcpPreviewRows(model,icons){return model.preview().rows.map((row)=>{const unchanged=`${row.status ?? "not available"} \xB7 unchanged`
-const description=row.desired?{missing:`Not available in this workspace \xB7 target ${row.desired} \xB7 skipped`,unavailable:`${row.status} \xB7 target ${row.desired} \xB7 skipped`,connect:`${row.status} -> enabled \xB7 connect`,disconnect:`${row.status} -> disabled \xB7 disconnect`,unchanged
-}[row.change]:`${unchanged} (not in preset)`
+function mcpPreviewRows(model,icons){return model.preview().rows.map((row)=>{const description=row.desired?{missing:"Not configured on this server \xB7 skipped",unavailable:"This server does not support this action \xB7 skipped",connect:"Will connect",disconnect:"Will disconnect",unchanged:"Stays unchanged"
+}[row.change]:"Not in preset \xB7 stays unchanged"
 return{icon:icons.icon("mcp"),title:row.name,description,changed:row.change==="connect"||row.change==="disconnect",skipped:row.change==="missing"||row.change==="unavailable",status:row.change==="connect"||row.change==="disconnect"?"changed":row.change==="missing"||row.change==="unavailable"?"skipped":"unchanged",statusIcon:row.change==="connect"?"connected":row.change==="disconnect"?"disconnected":row.change==="missing"||row.change==="unavailable"?"pending":"done",statusLabel:row.change==="connect"?"CONNECT":row.change==="disconnect"?"DISCONNECT":row.change==="missing"||row.change==="unavailable"?"SKIPPED":"UNCHANGED"
 }}).sort((a,b)=>Number(b.changed)-Number(a.changed)||Number(b.skipped)-Number(a.skipped))
 }
@@ -2929,11 +2928,11 @@ function McpGroupAssignmentDialog(props){return _$createComponent(GroupAssignmen
 }
 function McpGroupsDialog(props){const dialogs=useDialogs(props.api)
 const options=()=>{const live=new Set(props.mcp.list(props.mcp.target()).map((item)=>item.name))
-return [...new Set([...live,...Object.keys(props.preferences.mcpServerGroups?.()??{})])].sort((a,b)=>a.localeCompare(b)).map((name)=>({title:name,value:name,description:[props.preferences.mcpServerGroups?.()[name]??"Ungrouped",!live.has(name)&&"not in workspace"].filter(Boolean).join(" \xB7 ")
+return [...new Set([...live,...Object.keys(props.preferences.mcpServerGroups?.()??{})])].sort((a,b)=>a.localeCompare(b)).map((name)=>({title:name,value:name,description:[props.preferences.mcpServerGroups?.()[name]??"Ungrouped",!live.has(name)&&"not in this folder"].filter(Boolean).join(" \xB7 ")
 }))
 }
 return _$createComponent(SelectionMenu,{get api(){return props.api
-},title:"MCP groups \xB7 user-wide",get options(){return options()
+},title:"MCP groups",get options(){return options()
 },onSelect:(option)=>dialogs.open(()=>_$createComponent(McpGroupAssignmentDialog,{get api(){return props.api
 },get preferences(){return props.preferences
 },get server(){return option.value
@@ -3134,14 +3133,14 @@ function getMcpDeckAboutServices(api){return slot(api).read()
 }
 
 function openMcpSettings(api,preferences,mcp){const dialogs=createDialogStack(api,preferences.lspIconStyle,()=>true,preferences.cornerFont)
-dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"MCP Deck \xB7 MCP settings",get options(){return [{title:"MCP groups",value:"groups",description:"Manage user-wide group assignments"
+dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"MCP Deck \xB7 MCP settings",get options(){return [{title:"MCP groups",value:"groups",description:"Choose a group for each MCP server"
 },{title:"MCP presets",value:"presets",description:"Save, manage and apply connection presets"
 },{title:"Preference scope",value:"scope",description:preferences.preferenceScopeLabel()
 },{title:"Remember MCP states",value:"persist",description:preferences.selectedPersistMcp()?"On":"Off"
 },{title:"MCP item limit",value:"limit",description:String(preferences.selectedSectionItemLimit("mcp")||"All")
 },{title:"Reload preferences",value:"reload",description:"Read saved changes from other clients"
 },{title:"Clear remembered MCP states",value:"clear",description:"Current connections stay unchanged"
-},{title:`MCP Deck ${"1.2.3"}`,value:"version",description:"MCP-only fork; revision pinned"
+},{title:"About MCP Deck",value:"version",description:"1.2.3"
 }]
 },onSelect:({value
 })=>{switch(value){case "groups":{dialogs.open(()=>_$createComponent(McpGroupsDialog,{api,preferences,mcp
@@ -3152,8 +3151,8 @@ case "presets":{dialogs.close()
 openMcpPresets(api,mcp,preferences)
 break
 }
-case "scope":{dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"MCP preference scope",get options(){return [{title:"Global",value:"global",description:"All worktrees"
-},...preferences.canUseWorktreeScope()?[{title:"Current worktree",value:"worktree",description:"This worktree only"
+case "scope":{dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"Preferences scope",get options(){return [{title:"Global",value:"global",description:"All folders"
+},...preferences.canUseWorktreeScope()?[{title:"This folder",value:"worktree",description:"This folder only"
 }]:[]]
 },onSelect:(option)=>{preferences.setPreferenceScope(option.value==="worktree"?"worktree":"global")
 dialogs.back()

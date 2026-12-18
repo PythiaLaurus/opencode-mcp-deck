@@ -577,7 +577,7 @@ function McpPresetPreview(props) {
       return model.refresh;
     },
     get notice() {
-      return props.controller.persist() ? "Desired states will be remembered for this scope, including unavailable servers." : "MCP state persistence is off; desired states will not be saved.";
+      return props.controller.persist() ? "Connection choices will be remembered for later, including unavailable servers." : "MCP state persistence is off; changes apply now but will not be saved for later.";
     },
     onApply: () => {
       const request = model.apply();
@@ -610,14 +610,13 @@ function reportMcpApplyError(api, request) {
 }
 function mcpPreviewRows(model, icons) {
   return model.preview().rows.map((row) => {
-    const unchanged = `${row.status ?? "not available"} \xB7 unchanged`;
     const description = row.desired ? {
-      missing: `Not available in this workspace \xB7 target ${row.desired} \xB7 skipped`,
-      unavailable: `${row.status} \xB7 target ${row.desired} \xB7 skipped`,
-      connect: `${row.status} -> enabled \xB7 connect`,
-      disconnect: `${row.status} -> disabled \xB7 disconnect`,
-      unchanged
-    }[row.change] : `${unchanged} (not in preset)`;
+      missing: "Not configured on this server \xB7 skipped",
+      unavailable: "This server does not support this action \xB7 skipped",
+      connect: "Will connect",
+      disconnect: "Will disconnect",
+      unchanged: "Stays unchanged"
+    }[row.change] : "Not in preset \xB7 stays unchanged";
     return {
       icon: icons.icon("mcp"),
       title: row.name,

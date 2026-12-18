@@ -16,7 +16,10 @@ export function McpGroupsDialog(props: { api: TuiPluginApi; preferences: Prefere
       .map((name) => ({
         title: name,
         value: name,
-        description: [props.preferences.mcpServerGroups?.()[name] ?? 'Ungrouped', !live.has(name) && 'not in workspace']
+        description: [
+          props.preferences.mcpServerGroups?.()[name] ?? 'Ungrouped',
+          !live.has(name) && 'not in this folder',
+        ]
           .filter(Boolean)
           .join(' · '),
       }))
@@ -25,7 +28,7 @@ export function McpGroupsDialog(props: { api: TuiPluginApi; preferences: Prefere
   return (
     <SelectionMenu
       api={props.api}
-      title="MCP groups · user-wide"
+      title="MCP groups"
       options={options()}
       onSelect={(option) =>
         dialogs.open(() => (

@@ -42,8 +42,8 @@ export function McpPresetPreview(props: {
       onRefresh={model.refresh}
       notice={
         props.controller.persist()
-          ? 'Desired states will be remembered for this scope, including unavailable servers.'
-          : 'MCP state persistence is off; desired states will not be saved.'
+          ? 'Connection choices will be remembered for later, including unavailable servers.'
+          : 'MCP state persistence is off; changes apply now but will not be saved for later.'
       }
       onApply={() => {
         const request = model.apply()
@@ -77,16 +77,15 @@ export function mcpPreviewRows(
   return model
     .preview()
     .rows.map((row) => {
-      const unchanged = `${row.status ?? 'not available'} · unchanged`
       const description = row.desired
         ? {
-            missing: `Not available in this workspace · target ${row.desired} · skipped`,
-            unavailable: `${row.status} · target ${row.desired} · skipped`,
-            connect: `${row.status} -> enabled · connect`,
-            disconnect: `${row.status} -> disabled · disconnect`,
-            unchanged,
+            missing: 'Not configured on this server · skipped',
+            unavailable: 'This server does not support this action · skipped',
+            connect: 'Will connect',
+            disconnect: 'Will disconnect',
+            unchanged: 'Stays unchanged',
           }[row.change]
-        : `${unchanged} (not in preset)`
+        : 'Not in preset · stays unchanged'
 
       return {
         icon: icons.icon('mcp'),

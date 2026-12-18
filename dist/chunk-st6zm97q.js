@@ -48,7 +48,7 @@ function SkillGroupsDialog2(props) {
     get api() {
       return props.api;
     },
-    title: "Skill groups \xB7 user-wide",
+    title: "Skill groups",
     get options() {
       return model.options();
     },

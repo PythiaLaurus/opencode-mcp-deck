@@ -31,14 +31,14 @@ function McpGroupsDialog2(props) {
     return [...new Set([...live, ...Object.keys(props.preferences.mcpServerGroups?.() ?? {})])].sort((a, b) => a.localeCompare(b)).map((name) => ({
       title: name,
       value: name,
-      description: [props.preferences.mcpServerGroups?.()[name] ?? "Ungrouped", !live.has(name) && "not in workspace"].filter(Boolean).join(" \xB7 ")
+      description: [props.preferences.mcpServerGroups?.()[name] ?? "Ungrouped", !live.has(name) && "not in this folder"].filter(Boolean).join(" \xB7 ")
     }));
   };
   return _$createComponent2(SelectionMenu, {
     get api() {
       return props.api;
     },
-    title: "MCP groups \xB7 user-wide",
+    title: "MCP groups",
     get options() {
       return options();
     },

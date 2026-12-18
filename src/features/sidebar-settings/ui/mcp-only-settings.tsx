@@ -16,7 +16,7 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
         api={api}
         title="MCP Deck · MCP settings"
         options={[
-          { title: 'MCP groups', value: 'groups', description: 'Manage user-wide group assignments' },
+          { title: 'MCP groups', value: 'groups', description: 'Choose a group for each MCP server' },
           { title: 'MCP presets', value: 'presets', description: 'Save, manage and apply connection presets' },
           { title: 'Preference scope', value: 'scope', description: preferences.preferenceScopeLabel() },
           {
@@ -32,9 +32,9 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
           { title: 'Reload preferences', value: 'reload', description: 'Read saved changes from other clients' },
           { title: 'Clear remembered MCP states', value: 'clear', description: 'Current connections stay unchanged' },
           {
-            title: `MCP Deck ${__MCP_DECK_VERSION__}`,
+            title: 'About MCP Deck',
             value: 'version',
-            description: 'MCP-only fork; revision pinned',
+            description: __MCP_DECK_VERSION__,
           },
         ]}
         onSelect={({ value }) => {
@@ -56,11 +56,11 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
               dialogs.open(() => (
                 <SelectionMenu
                   api={api}
-                  title="MCP preference scope"
+                  title="Preferences scope"
                   options={[
-                    { title: 'Global', value: 'global', description: 'All worktrees' },
+                    { title: 'Global', value: 'global', description: 'All folders' },
                     ...(preferences.canUseWorktreeScope()
-                      ? [{ title: 'Current worktree', value: 'worktree', description: 'This worktree only' }]
+                      ? [{ title: 'This folder', value: 'worktree', description: 'This folder only' }]
                       : []),
                   ]}
                   onSelect={(option) => {

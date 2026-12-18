@@ -557,7 +557,7 @@ test('MCP preview blocks busy and failed refreshes, retries, and applies the lat
     expect(h.captureCharFrame()).toContain('CONNECT')
     expect(h.captureCharFrame()).toContain('DISCONNECT')
     expect(h.captureCharFrame()).toContain('SKIPPED')
-    expect(h.captureCharFrame()).toContain('Not available in this workspace')
+    expect(h.captureCharFrame()).toContain('Not configured on this server')
     expect(calls).toEqual([])
     setBusy(true)
     await h.flush()

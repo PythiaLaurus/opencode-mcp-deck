@@ -18,7 +18,7 @@ export function SkillGroupsDialog(props: {
   return (
     <SelectionMenu
       api={props.api}
-      title="Skill groups · user-wide"
+      title="Skill groups"
       options={model.options()}
       onSelect={(option) => {
         if (option.value === '__retry__') {
