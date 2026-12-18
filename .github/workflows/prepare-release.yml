@@ -42,10 +42,7 @@ jobs:
         with:
           node-version: 26.13.1
           package-manager-cache: false
-      - name: Capture synthetic Desktop GUI states on a virtual display
-        run: bun run screenshots:gui
-      - name: Verify Desktop GUI screenshot reproducibility
-        run: bun run screenshots:gui:verify
+
       - name: Capture deterministic screenshots
         run: bun run screenshots
       - name: Verify screenshot reproducibility

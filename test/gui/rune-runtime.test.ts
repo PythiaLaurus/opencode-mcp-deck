@@ -1,0 +1,792 @@
+import { afterAll, expect, test } from 'bun:test'
+import { createRequire } from 'node:module'
+
+// oxlint-disable-next-line typescript/no-require-imports
+const require = createRequire(import.meta.url)
+const { createRuntime } = require('../../gui/runtime.js') as {
+  createRuntime: (ctx: unknown) => Runtime
+}
+
+type Runtime = {
+  state: {
+    target?: { sessionID: string; serverId: string; directory: string; scopeKey: string; isLocal: boolean }
+    preferenceScope: string
+    prefs?: Record<string, unknown> & {
+      favoriteMcpServers: string[]
+      mcpPresets: Record<string, Record<string, string>>
+      mcpServerGroups: Record<string, string>
+      persistMcp: boolean
+      selectedPersistMcp: boolean
+      itemLimit: number
+      selectedItemLimit: number
+      desiredMcpStates: Record<string, string>
+    }
+    prefsError: string
+    mcp: {
+      items: { name: string; status: string; title?: string; error?: string }[]
+      loading: boolean
+      error: string
+      loadedKey: string
+      pending: Set<string>
+      actionErrors: Record<string, string>
+      mutating: number
+      bulk?: { status: string; completed: number; total: number; failed: string[]; action?: string }
+    }
+    settings: { groupDrafts: Record<string, string>; groupBusy: Record<string, boolean>; status: string; busy: boolean }
+    panel: { showAllKey?: string }
+    dialog: {
+      info: { name: string; status: string; error: string }
+      preset: { mode: string; name: string; error: string; busy: boolean; targetKey: string }
+    }
+  }
+  editors: { filter: Editor; presetName: Editor; newGroup: Editor; presetFilter: Editor }
+  version: () => string
+  start: () => void
+  refreshAll: () => Promise<void>
+  reloadFromFile: () => Promise<boolean>
+  toggleFavorite: (name: string) => Promise<void>
+  toggleServer: (item: { name: string; status: string }) => Promise<void>
+  toggleGroup: (group: string, items: { name: string; status: string }[]) => Promise<void>
+  retryBulk: () => Promise<void>
+  openInfo: (item: { name: string; status: string; error: string }) => void
+  openPresets: () => void
+  previewPreset: (name: string) => void
+  presetDialogState: () => {
+    dialog: Runtime['state']['dialog']['preset']
+    blocked: string
+    preview?: { changes: { name: string; action: string }[] }
+    preset?: Record<string, string>
+  }
+  applyPresetPreview: () => Promise<void>
+  presetBackToMenu: () => void
+  setPreferenceScope: (scope: string) => void
+  setPersistMcp: (value: boolean) => Promise<void>
+  promptItemLimit: () => Promise<void>
+  clearMcpStates: () => Promise<void>
+  savePresetFromCurrent: () => Promise<void>
+  renamePreset: (name: string) => Promise<void>
+  updatePreset: (name: string) => Promise<void>
+  deletePreset: (name: string) => Promise<void>
+  groupDraft: (server: string) => string
+  setGroupDraft: (server: string, value: string) => void
+  startNewGroup: (server: string) => void
+  cancelGroupEdit: (server: string) => void
+  saveGroup: (server: string) => Promise<void>
+  panelView: () => {
+    filtered: { name: string }[]
+    visible: { name: string }[]
+    buckets: { name: string; allItems: { name: string }[]; visibleItems: { name: string }[] }[]
+    canToggle: boolean
+    expanded: boolean
+    hiddenCount: number
+  }
+  toggleShowAll: (key: string) => void
+  openPanel: (sessionId?: string) => void
+  openSettings: () => void
+  closeDialog: () => void
+  canWrite: () => boolean
+}
+
+type Editor = { Text: () => string; SetText: (value: string) => void; Version: () => number }
+type Listener = (...args: unknown[]) => void
+
+type TestSignal = {
+  Fire: (...args: unknown[]) => void
+  Version: () => number
+  Connect: (callback: Listener) => { Connected: boolean; Disconnect: () => void }
+  Once: (callback: Listener) => { Connected: boolean; Disconnect: () => void }
+  Wait: () => Promise<unknown>
+}
+
+function signal(): TestSignal {
+  let version = 0
+  const listeners = new Set<Listener>()
+
+  return {
+    Fire(...args) {
+      version++
+      for (const listener of listeners) listener(...args)
+    },
+    Version: () => version,
+    Connect(callback) {
+      listeners.add(callback)
+
+      return { Connected: true, Disconnect: () => listeners.delete(callback) }
+    },
+    Once(callback) {
+      const once = (...args: unknown[]) => {
+        listeners.delete(once)
+        callback(...args)
+      }
+
+      listeners.add(once)
+
+      return { Connected: true, Disconnect: () => listeners.delete(once) }
+    },
+    Wait: () => new Promise((resolve) => listeners.add(() => resolve(undefined))),
+  }
+}
+
+function editor(initial = ''): Editor {
+  let text = initial
+  let version = 0
+
+  return {
+    Text: () => text,
+    SetText(value) {
+      text = value
+      version++
+    },
+    Version: () => version,
+  }
+}
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok
+    reject = fail
+  })
+
+  return { promise, resolve, reject }
+}
+
+const originalTask = (globalThis as { task?: unknown }).task
+const taskQueue: Promise<unknown>[] = []
+
+Object.assign(globalThis, {
+  task: {
+    spawn(callback: () => unknown) {
+      // oxlint-disable-next-line unicorn-js/prefer-promise-try
+      const promise = Promise.resolve().then(callback)
+
+      taskQueue.push(promise)
+
+      return { cancel() {} }
+    },
+    defer(callback: () => unknown) {
+      // oxlint-disable-next-line unicorn-js/prefer-promise-try
+      const promise = Promise.resolve().then(callback)
+
+      taskQueue.push(promise)
+
+      return { cancel() {} }
+    },
+    delay(seconds: number, callback: () => unknown) {
+      const promise = new Promise((resolve) => setTimeout(resolve, seconds * 1000)).then(callback)
+
+      taskQueue.push(promise)
+
+      return { cancel() {} }
+    },
+    cancel() {},
+  },
+})
+
+afterAll(() => {
+  if (originalTask === undefined) delete (globalThis as { task?: unknown }).task
+  else Object.assign(globalThis, { task: originalTask })
+})
+
+function createFixture(
+  options: {
+    session?: { id: string; serverId: string; directory: string }
+    items?: { name: string; status: string; title?: string; error?: string }[]
+    presets?: Record<string, Record<string, string>>
+    persistMcp?: boolean
+  } = {},
+) {
+  const session = options.session ?? { id: 'ses_demo', serverId: 'local', directory: '/synthetic/work' }
+  const state = {
+    routed: session as { id: string; serverId: string; directory: string } | undefined,
+    sessions: [session],
+    canWrite: true,
+    items: options.items ?? [
+      { name: 'alpha', status: 'connected', title: 'Alpha' },
+      { name: 'beta', status: 'disabled', error: 'not ready' },
+    ],
+    prefs: {
+      scopeKey: session.directory,
+      preferenceScope: 'global',
+      canUseWorktreeScope: true,
+      favoriteMcpServers: ['alpha'] as string[],
+      mcpServerGroups: {} as Record<string, string>,
+      mcpPresets: options.presets ?? {},
+      persistMcp: options.persistMcp ?? true,
+      selectedPersistMcp: options.persistMcp ?? true,
+      itemLimit: 0,
+      selectedItemLimit: 0,
+      desiredMcpStates: {} as Record<string, string>,
+      warnings: [] as string[],
+    },
+  }
+  const calls = {
+    rpc: [] as { id: string; method: string; input: Record<string, unknown>; options: unknown }[],
+    requests: [] as { method: string; path: string; body: unknown; options: unknown }[],
+    posts: [] as { name: string; action: string; options: unknown }[],
+    toasts: [] as { title?: string; description?: string; variant?: string }[],
+    openedPanels: [] as unknown[],
+    openedSettings: [] as unknown[],
+    openedDialogs: [] as string[],
+    closedDialogs: 0,
+  }
+  let postGate: ReturnType<typeof deferred> | undefined
+  let postFailure: string | undefined
+  let listError: string | undefined
+  let openDialog: string | undefined
+  const prompts: (() => Promise<string | null>)[] = []
+  const confirmations: (() => Promise<boolean>)[] = []
+  const signals = {
+    routedChanged: signal(),
+    sessionsChanged: signal(),
+    tabsChanged: signal(),
+    serversChanged: signal(),
+    connected: signal(),
+    mcpEvent: signal(),
+  }
+  const backend = state.prefs
+  const runtimeSignals = { server: signal(), sessions: signal(), tabs: signal(), servers: signal(), theme: signal() }
+
+  function snapshot(input: Record<string, unknown>) {
+    return {
+      ...structuredClone(backend),
+      scopeKey: typeof input.scopeKey === 'string' && input.scopeKey !== 'global' ? input.scopeKey : 'global',
+      preferenceScope:
+        input.preferenceScope === 'worktree' && typeof input.scopeKey === 'string' && input.scopeKey !== 'global'
+          ? 'worktree'
+          : 'global',
+      canUseWorktreeScope: typeof input.scopeKey === 'string' && input.scopeKey !== 'global',
+    }
+  }
+
+  const server = {
+    CanWrite: () => state.canWrite,
+    Connected: runtimeSignals.server,
+    OnEvent: () => signals.mcpEvent,
+    async RpcAsync(id: string, method: string, input: Record<string, unknown>, requestOptions: unknown) {
+      calls.rpc.push({ id, method, input, options: requestOptions })
+
+      if (method === 'state') return { ok: true, json: { output: JSON.stringify(snapshot(input)) } }
+
+      switch (method) {
+        case 'toggleFavorite': {
+          const name = String(input.server)
+
+          backend.favoriteMcpServers = backend.favoriteMcpServers.includes(name)
+            ? backend.favoriteMcpServers.filter((candidate) => candidate !== name)
+            : [...backend.favoriteMcpServers, name]
+
+          break
+        }
+
+        case 'setGroup': {
+          const name = String(input.server)
+
+          if (typeof input.group === 'string' && input.group.trim()) backend.mcpServerGroups[name] = input.group
+          else delete backend.mcpServerGroups[name]
+
+          break
+        }
+
+        case 'setPersistMcp': {
+          backend.persistMcp = Boolean(input.value)
+          backend.selectedPersistMcp = Boolean(input.value)
+
+          break
+        }
+
+        case 'setItemLimit': {
+          backend.itemLimit = Number(input.value)
+          backend.selectedItemLimit = Number(input.value)
+
+          break
+        }
+
+        case 'savePreset': // falls through
+
+        case 'updatePreset': {
+          backend.mcpPresets[String(input.name).trim()] = JSON.parse(String(input.states)) as Record<string, string>
+
+          break
+        }
+
+        case 'renamePreset': {
+          const current = String(input.name)
+          const next = String(input.next).trim()
+
+          backend.mcpPresets[next] = backend.mcpPresets[current]
+          delete backend.mcpPresets[current]
+
+          break
+        }
+
+        case 'deletePreset': {
+          delete backend.mcpPresets[String(input.name)]
+
+          break
+        }
+
+        case 'clearMcpStates': {
+          backend.desiredMcpStates = {}
+
+          break
+        }
+
+        case 'setDesiredMcpState': {
+          backend.desiredMcpStates[String(input.server)] = String(input.state)
+
+          break
+        }
+
+        case 'setDesiredMcpStates': {
+          Object.assign(backend.desiredMcpStates, JSON.parse(String(input.states)) as Record<string, string>)
+
+          break
+        }
+        // No default
+      }
+
+      return { ok: true, json: { output: JSON.stringify(snapshot(input)) } }
+    },
+    async RequestAsync(method: string, path: string, body: unknown, requestOptions: unknown) {
+      calls.requests.push({ method, path, body, options: requestOptions })
+
+      if (method === 'GET' && path === '/api/mcp') {
+        if (listError) return { ok: false, status: 503, json: { message: listError } }
+
+        return { ok: true, status: 200, json: { data: structuredClone(state.items) } }
+      }
+
+      if (method === 'POST') {
+        if (postGate) await postGate.promise
+
+        if (postFailure) return { ok: false, status: 500, json: { message: postFailure } }
+
+        const match = /^\/api\/experimental\/mcp\/([^/]+)\/(connect|disconnect)$/u.exec(path)
+
+        if (!match) throw new Error(`Unexpected path ${path}`)
+
+        const name = decodeURIComponent(match[1])
+        const action = match[2]
+        const item = state.items.find((candidate) => candidate.name === name)
+
+        if (item) {
+          item.status = action === 'connect' ? 'connected' : 'disabled'
+
+          if (action === 'connect') delete item.error
+        }
+
+        calls.posts.push({ name, action, options: requestOptions })
+
+        return { ok: true, status: 200, json: {} }
+      }
+
+      throw new Error(`Unexpected request ${method} ${path}`)
+    },
+  }
+  const sessions = {
+    Routed: () => state.routed ?? null,
+    Get: (id: string) => state.sessions.find((candidate) => candidate.id === id) ?? null,
+    Open: () => state.sessions,
+    RoutedChanged: runtimeSignals.sessions,
+    Changed: runtimeSignals.sessions,
+  }
+  const tabs = {
+    List: () => [
+      {
+        id: 'tab-demo',
+        kind: 'session',
+        sessionId: state.routed?.id,
+        server: state.routed?.serverId,
+        directory: state.routed?.directory,
+        active: true,
+      },
+    ],
+    Changed: runtimeSignals.tabs,
+  }
+  const servers = {
+    List: () => [{ key: 'local', name: 'Local', isLocal: true }],
+    Changed: runtimeSignals.servers,
+  }
+  const layout = {
+    OpenPanel: (id: string, panelOptions: unknown) => calls.openedPanels.push({ id, options: panelOptions }),
+    OpenSettings: (id: string) => calls.openedSettings.push(id),
+  }
+  const dialog = {
+    IsOpen: (id: string) => openDialog === id,
+    Open: (id: string) => {
+      openDialog = id
+      calls.openedDialogs.push(id)
+    },
+    Close: () => {
+      openDialog = undefined
+      calls.closedDialogs++
+    },
+    ConfirmAsync: () => (confirmations.shift() ?? (() => Promise.resolve(false)))(),
+    PromptAsync: () => (prompts.shift() ?? (() => Promise.resolve(null)))(),
+  }
+  const toast = {
+    Show: (spec: { title?: string; description?: string; variant?: string }) => calls.toasts.push(spec),
+  }
+  const theme = { IsDark: () => true, Changed: runtimeSignals.theme }
+
+  const ctx = {
+    CreateSignal: () => signal(),
+    CreateEditor: (initial?: string) => editor(initial),
+    GetService: (name: string) => {
+      if (name === 'Sessions') return sessions
+
+      if (name === 'Tabs') return tabs
+
+      if (name === 'Servers') return servers
+
+      if (name === 'Server') return server
+
+      if (name === 'Layout') return layout
+
+      if (name === 'Dialog') return dialog
+
+      if (name === 'Toast') return toast
+
+      if (name === 'Theme') return theme
+
+      throw new Error(`Unknown service ${name}`)
+    },
+  }
+  const runtime = createRuntime(ctx)
+
+  async function drain() {
+    for (let round = 0; round < 8; round++) {
+      const queued = [...taskQueue]
+
+      taskQueue.length = 0
+
+      if (queued.length > 0) await Promise.allSettled(queued)
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+  }
+
+  async function waitFor(predicate: () => boolean, message = 'condition') {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (predicate()) return
+
+      await new Promise((resolve) => setTimeout(resolve, 1))
+    }
+
+    throw new Error(`Timed out waiting for ${message}`)
+  }
+
+  return {
+    runtime,
+    state,
+    calls,
+    backend,
+    signals,
+    prompts,
+    confirmations,
+    setSession(next: { id: string; serverId: string; directory: string } | undefined) {
+      state.routed = next
+
+      if (next && state.sessions.every((candidate) => candidate.id !== next.id)) state.sessions.push(next)
+
+      runtimeSignals.sessions.Fire()
+    },
+    setPostGate() {
+      postGate = deferred()
+
+      return postGate
+    },
+    clearPostGate() {
+      postGate = undefined
+    },
+    setPostFailure(message: string | undefined) {
+      postFailure = message
+    },
+    setListError(message: string | undefined) {
+      listError = message
+    },
+    setCanWrite(value: boolean) {
+      state.canWrite = value
+    },
+    queuePrompt(value: string | null | (() => Promise<string | null>)) {
+      prompts.push(typeof value === 'function' ? value : () => Promise.resolve(value))
+    },
+    queueConfirm(value: boolean | (() => Promise<boolean>)) {
+      confirmations.push(typeof value === 'function' ? value : () => Promise.resolve(value))
+    },
+    drain,
+    waitFor,
+  }
+}
+
+test('startup scopes MCP to the routed location, toggles favorites and swaps the switch slot with a pending guard', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+
+  expect(runtime.state.target).toMatchObject({
+    sessionID: 'ses_demo',
+    serverId: 'local',
+    directory: '/synthetic/work',
+    scopeKey: '/synthetic/work',
+    isLocal: true,
+  })
+  expect(runtime.state.mcp.items.map((item) => item.name)).toEqual(['alpha', 'beta'])
+  expect(runtime.state.mcp.loadedKey).toBe(
+    runtime.state.target && JSON.stringify(['ses_demo', 'local', '/synthetic/work', '/synthetic/work']),
+  )
+  expect(fixture.calls.requests[0]).toMatchObject({
+    method: 'GET',
+    path: '/api/mcp',
+    options: { server: 'local', directory: '/synthetic/work' },
+  })
+  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toEqual(['Favorites', 'Ungrouped'])
+
+  await runtime.toggleFavorite('beta')
+  expect(runtime.state.prefs?.favoriteMcpServers).toEqual(['alpha', 'beta'])
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    id: 'opencode-mcp-deck.preferences',
+    method: 'toggleFavorite',
+    input: { sessionID: 'ses_demo', scopeKey: '/synthetic/work', preferenceScope: 'global', server: 'beta' },
+    options: { server: 'local', directory: '/synthetic/work' },
+  })
+
+  runtime.editors.filter.SetText('alpha')
+  expect(runtime.panelView().filtered.map((item) => item.name)).toEqual(['alpha'])
+  runtime.editors.filter.SetText('')
+
+  const gate = fixture.setPostGate()
+  const pending = runtime.toggleServer(runtime.state.mcp.items[1])
+
+  await fixture.waitFor(() => runtime.state.mcp.pending.has('beta'), 'pending beta')
+  expect(runtime.state.mcp.pending.has('beta')).toBe(true)
+  expect(runtime.state.mcp.mutating).toBe(1)
+  expect(fixture.backend.desiredMcpStates.beta).toBe('enabled')
+  gate.resolve()
+  fixture.clearPostGate()
+  await pending
+
+  expect(runtime.state.mcp.pending.has('beta')).toBe(false)
+  expect(runtime.state.mcp.mutating).toBe(0)
+  expect(runtime.state.mcp.items.find((item) => item.name === 'beta')?.status).toBe('connected')
+  expect(fixture.calls.posts.at(-1)).toMatchObject({
+    name: 'beta',
+    action: 'connect',
+    options: { server: 'local', directory: '/synthetic/work' },
+  })
+
+  fixture.setCanWrite(false)
+  expect(runtime.canWrite()).toBe(false)
+  const blocked = runtime.toggleServer(runtime.state.mcp.items[0])
+
+  await blocked
+  expect(fixture.calls.posts).toHaveLength(1)
+})
+
+test('a stale mutation cannot leak its pending state or error into the newly routed target', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  const gate = fixture.setPostGate()
+
+  fixture.setPostFailure('stale failure')
+  const action = runtime.toggleServer(runtime.state.mcp.items[0])
+
+  await fixture.waitFor(() => runtime.state.mcp.pending.has('alpha'), 'pending alpha')
+  fixture.backend.desiredMcpStates = {}
+  const next = { id: 'ses_other', serverId: 'local', directory: '/synthetic/other' }
+
+  fixture.setSession(next)
+  fixture.signals.routedChanged.Fire()
+  await fixture.drain()
+  expect(runtime.state.target?.sessionID).toBe('ses_other')
+  gate.resolve()
+  fixture.clearPostGate()
+  await action
+  await fixture.drain()
+
+  expect(runtime.state.mcp.pending.has('alpha')).toBe(false)
+  expect(runtime.state.mcp.actionErrors).toEqual({})
+  expect(runtime.state.mcp.items.map((item) => item.name)).toEqual(['alpha', 'beta'])
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'state',
+    input: { sessionID: 'ses_other', scopeKey: '/synthetic/other' },
+  })
+})
+
+test('preset preview blocks on capabilities and applies one reviewed set of changes', async () => {
+  const fixture = createFixture({
+    items: [
+      { name: 'alpha', status: 'disabled' },
+      { name: 'beta', status: 'connected' },
+    ],
+    presets: { Daily: { alpha: 'enabled', beta: 'disabled' } },
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  runtime.openPresets()
+  expect(fixture.calls.openedDialogs.at(-1)).toBe('mcp-deck-presets')
+  runtime.previewPreset('Daily')
+  await fixture.drain()
+  const preview = runtime.presetDialogState()
+
+  expect(preview.blocked).toBe('')
+  expect(preview.preview?.changes).toEqual([
+    { name: 'alpha', action: 'connect' },
+    { name: 'beta', action: 'disconnect' },
+  ])
+  expect(runtime.presetDialogState().preset).toEqual({ alpha: 'enabled', beta: 'disabled' })
+
+  await runtime.applyPresetPreview()
+  await fixture.drain()
+  expect(fixture.calls.posts.map((post) => `${post.name}:${post.action}`).sort()).toEqual([
+    'alpha:connect',
+    'beta:disconnect',
+  ])
+  expect(fixture.backend.desiredMcpStates).toEqual({ alpha: 'enabled', beta: 'disabled' })
+  expect(runtime.state.dialog.preset.busy).toBe(false)
+  expect(fixture.calls.closedDialogs).toBeGreaterThan(0)
+
+  runtime.openPresets()
+  runtime.previewPreset('Daily')
+  await fixture.drain()
+  fixture.setCanWrite(false)
+  expect(runtime.presetDialogState().blocked).toContain('does not allow MCP connection changes')
+  await runtime.applyPresetPreview()
+  expect(fixture.calls.posts).toHaveLength(2)
+
+  runtime.openPresets()
+  runtime.previewPreset('Daily')
+  await fixture.drain()
+  fixture.setCanWrite(true)
+  runtime.presetBackToMenu()
+  expect(runtime.state.dialog.preset.mode).toBe('menu')
+  expect(runtime.presetDialogState().preview).toBeUndefined()
+})
+
+test('settings actions scope, prompt, confirm, preserve stale guards and update presets and groups', async () => {
+  const fixture = createFixture({ presets: { Daily: { alpha: 'enabled', beta: 'disabled' } } })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  runtime.openSettings()
+  expect(fixture.calls.openedSettings).toEqual(['settings'])
+
+  runtime.setPreferenceScope('worktree')
+  await fixture.drain()
+  expect(runtime.state.preferenceScope).toBe('worktree')
+  expect(runtime.state.prefs?.scopeKey).toBe('/synthetic/work')
+
+  await runtime.setPersistMcp(false)
+  expect(runtime.state.prefs?.selectedPersistMcp).toBe(false)
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'setPersistMcp',
+    input: { sessionID: 'ses_demo', scopeKey: '/synthetic/work', preferenceScope: 'worktree', value: false },
+  })
+
+  fixture.queuePrompt('5')
+  await runtime.promptItemLimit()
+  expect(runtime.state.prefs?.selectedItemLimit).toBe(5)
+  expect(runtime.state.settings.status).toBe('Item limit saved.')
+
+  const promptGate = deferred<string | null>()
+
+  fixture.queuePrompt(() => promptGate.promise)
+  const staleLimit = runtime.promptItemLimit()
+
+  await fixture.waitFor(() => fixture.calls.rpc.at(-1)?.method === 'setItemLimit', 'item limit prompt')
+  fixture.setSession({ id: 'ses_next', serverId: 'local', directory: '/synthetic/next' })
+  fixture.signals.routedChanged.Fire()
+  await fixture.drain()
+  const writesBefore = fixture.calls.rpc.filter((call) => call.method === 'setItemLimit').length
+
+  promptGate.resolve('9')
+  await staleLimit
+  expect(fixture.calls.rpc.filter((call) => call.method === 'setItemLimit')).toHaveLength(writesBefore)
+  expect(runtime.state.settings.status).toContain('changed')
+  fixture.setSession({ id: 'ses_demo', serverId: 'local', directory: '/synthetic/work' })
+  fixture.signals.routedChanged.Fire()
+  await fixture.drain()
+
+  runtime.setPreferenceScope('worktree')
+  await fixture.drain()
+  fixture.queueConfirm(true)
+  await runtime.clearMcpStates()
+  expect(fixture.backend.desiredMcpStates).toEqual({})
+  expect(runtime.state.settings.status).toBe('Preferences refreshed.')
+
+  runtime.editors.presetName.SetText('Fresh')
+  await runtime.savePresetFromCurrent()
+  expect(Object.keys(fixture.backend.mcpPresets)).toEqual(['Daily', 'Fresh'])
+  expect(runtime.editors.presetName.Text()).toBe('')
+  expect(runtime.state.settings.status).toBe('MCP preset saved.')
+
+  fixture.queueConfirm(true)
+  await runtime.updatePreset('Daily')
+  expect(fixture.backend.mcpPresets.Daily).toEqual({ alpha: 'enabled', beta: 'disabled' })
+  expect(runtime.state.settings.status).toBe('Preset saved.')
+
+  fixture.queuePrompt('Renamed')
+  await runtime.renamePreset('Daily')
+  expect(Object.keys(fixture.backend.mcpPresets).sort()).toEqual(['Fresh', 'Renamed'])
+
+  fixture.queueConfirm(true)
+  await runtime.deletePreset('Fresh')
+  expect(Object.keys(fixture.backend.mcpPresets)).toEqual(['Renamed'])
+
+  runtime.setGroupDraft('alpha', 'Core')
+  expect(runtime.groupDraft('alpha')).toBe('Core')
+  await runtime.saveGroup('alpha')
+  expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Core' })
+  expect(runtime.groupDraft('alpha')).toBe('Core')
+
+  runtime.startNewGroup('beta')
+  runtime.editors.newGroup.SetText('Tools')
+  await runtime.saveGroup('beta')
+  expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Core', beta: 'Tools' })
+  runtime.startNewGroup('beta')
+  runtime.cancelGroupEdit('beta')
+  expect(runtime.state.settings.groupDrafts).toEqual({})
+
+  await runtime.reloadFromFile()
+  expect(runtime.state.settings.status).toBe('Private preferences reloaded.')
+})
+
+test('MCP failures keep retry and information dialogs explicit', async () => {
+  const fixture = createFixture()
+
+  fixture.setListError('MCP endpoint offline')
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.error).toBe('MCP endpoint offline')
+
+  fixture.setListError(undefined)
+  await fixture.runtime.refreshAll()
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.error).toBe('')
+  expect(fixture.runtime.state.mcp.items).toHaveLength(2)
+
+  const item = fixture.runtime.state.mcp.items.find((candidate) => candidate.name === 'beta')!
+
+  fixture.runtime.openInfo({ ...item, error: 'transport failed' })
+  expect(fixture.runtime.state.dialog.info).toEqual({ name: 'beta', status: 'disabled', error: 'transport failed' })
+  expect(fixture.calls.openedDialogs.at(-1)).toBe('mcp-deck-info')
+  fixture.runtime.closeDialog()
+  expect(fixture.calls.closedDialogs).toBeGreaterThan(0)
+
+  const group = fixture.runtime.state.mcp.items.map((entry) => ({ name: entry.name, status: entry.status }))
+
+  await fixture.runtime.toggleGroup('Ungrouped', group)
+  await fixture.drain()
+  expect(fixture.calls.posts.map((post) => post.name)).toEqual(['beta'])
+  expect(fixture.calls.posts[0].action).toBe('connect')
+})

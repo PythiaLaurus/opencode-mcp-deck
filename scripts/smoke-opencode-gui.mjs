@@ -1,146 +1,275 @@
-import { gui } from '@opencode/plugin/gui/vite'
-import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve as resolvePath } from 'node:path'
-import { build } from 'vite'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 
 // oxlint-disable-next-line import-x-js/extensions -- Node executes this script directly.
 import { smokeHostVersion } from './host-versions.mjs'
 
-const metadata = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-const root = resolvePath(import.meta.dirname, '..')
-const artifacts = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'mcp-deck-gui-smoke-'))
+const root = process.cwd()
 const endpoint = process.env.MCP_DECK_HOST_ENDPOINT ?? 'latest'
-const desktopVersion = smokeHostVersion('v2', endpoint)
-const driver = process.env.MCP_DECK_GUI_DRIVER ?? (endpoint === 'minimum' ? 'cdp' : 'accessibility')
+const hostVersion = smokeHostVersion('v2', endpoint)
+// oxlint-disable-next-line sonarjs/publicly-writable-directories -- mkdtemp creates an isolated temporary smoke directory.
+const artifacts = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'mcp-deck-rune-smoke-'))
+const keepArtifacts = process.env.MCP_DECK_SMOKE_KEEP_ARTIFACTS === '1'
 
-if (!['cdp', 'accessibility'].includes(driver)) throw new Error('Unknown Desktop smoke driver')
+function parseVersion(output) {
+  const token = output.trim().split(/\s+/u).at(-1) ?? ''
+  const value = token.startsWith('v') ? token.slice(1) : token
 
-const captureDirectory = process.env.MCP_DECK_GUI_CAPTURE_DIR
-
-if (captureDirectory) {
-  if (driver !== 'cdp') throw new Error('Desktop captures require the reviewed CDP fixture')
-
-  if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('GUI captures are restricted to the manual CI workflow')
-
-  await mkdir(captureDirectory, { recursive: true })
+  return /^\d+\.\d+\.\d+$/u.test(value) ? value : undefined
 }
 
-const image = `mcp-deck-desktop-smoke:${desktopVersion}-${process.arch}`
-const container = `mcp-deck-gui-smoke-${randomUUID()}`
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: options.timeout ?? 300_000,
+    ...options,
+  })
 
-// Bundle production presentation components into the isolated test plugin,
-// sharing the host runtime exactly as the real GUI entry does.
-const fixtureBundle = join(artifacts, 'fixture.cjs')
+  if (result.error) throw result.error
 
-await build({
-  configFile: false,
-  plugins: [gui({ entry: join(root, 'test/gui/harness/presentation-fixture.jsx'), outFile: fixtureBundle })],
-  build: { minify: false },
-})
+  if (result.status !== 0)
+    throw new Error(`${command} exited ${result.status}\n${result.stdout ?? ''}\n${result.stderr ?? ''}`)
 
-async function run(command, args, timeout = 300_000, capture = false) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeout)
-  let output = ''
+  return result.stdout ?? ''
+}
 
-  try {
-    await new Promise((resolve, reject) => {
-      const child = spawn(command, args, {
-        cwd: root,
-        signal: controller.signal,
-        stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
-      })
+async function resolveBinary() {
+  const candidates = [
+    process.env.OPENCODE_V2_SMOKE_BIN,
+    '/opt/homebrew/opt/opencode-v2/bin/opencode',
+    run('sh', ['-c', 'command -v opencode2 || command -v opencode || true']).trim(),
+  ].filter(Boolean)
 
-      child.stdout?.on('data', (data) => {
-        output += data.toString()
-      })
-      child.once('error', reject)
-      child.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`))))
-    })
-  } finally {
-    clearTimeout(timer)
+  for (const candidate of candidates) {
+    const result = spawnSync(candidate, ['--version'], { encoding: 'utf8' })
+
+    if (result.status === 0 && parseVersion(result.stdout) === hostVersion) return candidate
   }
 
-  return output
+  const prefix = join(artifacts, 'opencode-cli')
+
+  run('npm', [
+    'install',
+    '--prefix',
+    prefix,
+    '--no-package-lock',
+    '--no-save',
+    '--silent',
+    `@opencode/cli@${hostVersion}`,
+  ])
+
+  return join(prefix, 'node_modules', '.bin', 'opencode2')
 }
 
-const pack = JSON.parse(
-  await run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', artifacts], 120_000, true),
-)[0]
-const packedFiles = new Set(pack.files.map((file) => file.path))
-
-for (const name of ['dist/tui.js', 'dist/gui-experimental.cjs', 'dist/server.js', 'dist/rpc.js']) {
-  if (!packedFiles.has(name)) throw new Error(`The packed MCP Deck fixture is missing ${name}; build before packing.`)
-}
-
-console.log(`Packaged OpenCode Desktop ${desktopVersion} (${driver}); isolated smoke artifacts: ${artifacts}`)
-let completed = false
+let child
+let failed = false
 
 try {
-  await run(
-    'docker',
-    [
-      'build',
-      '--build-arg',
-      'MODE=release',
-      '--build-arg',
-      `DESKTOP_ARCH=${process.arch === 'arm64' ? 'arm64' : 'amd64'}`,
-      '--build-arg',
-      `DESKTOP_VERSION=${desktopVersion}`,
-      '-f',
-      'test/gui/harness/Dockerfile',
-      '-t',
-      image,
-      '.',
-    ],
-    900_000,
+  const packOutput = run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', artifacts], {
+    timeout: 120_000,
+  })
+  const [pack] = JSON.parse(packOutput)
+  const packedFiles = new Set(pack.files.map((file) => file.path))
+
+  for (const name of [
+    'dist/tui.js',
+    'dist/server.js',
+    'dist/rpc.js',
+    'gui/plugin.toml',
+    'gui/init.js',
+    'gui/panel.js',
+    'gui/settings.js',
+    'gui/dialogs.js',
+    'gui/runtime.js',
+    'gui/rpc.js',
+    'gui/mcp-logic.js',
+    'gui/ui-helpers.js',
+    'gui/version.js',
+  ]) {
+    assert.ok(packedFiles.has(name), `The packed MCP Deck package is missing ${name}; build before packing.`)
+  }
+
+  const installed = join(artifacts, 'plugin')
+
+  await mkdir(installed, { recursive: true })
+  run('tar', ['-xzf', join(artifacts, pack.filename), '-C', installed, '--strip-components=1'])
+
+  const workspace = join(artifacts, 'workspace')
+
+  for (const directory of [
+    'bin',
+    'cache',
+    'config/opencode',
+    'data',
+    'home',
+    'state',
+    join('workspace', '.opencode'),
+  ]) {
+    await mkdir(join(artifacts, directory), { recursive: true })
+  }
+  const password = randomBytes(24).toString('base64url')
+  const credentials = Buffer.from(`opencode:${password}`).toString('base64')
+  const authorization = `Basic ${credentials}`
+
+  await writeFile(
+    join(artifacts, 'config/opencode/opencode.json'),
+    JSON.stringify({
+      $schema: 'https://opencode.ai/config.json',
+      plugins: [installed],
+      policies: [{ action: 'provider.use', resource: '*', effect: 'deny' }],
+    }),
   )
-  await run(
-    'docker',
-    [
-      'run',
-      '--name',
-      container,
-      '--rm',
-      '--init',
-      '--shm-size=1g',
-      ...(captureDirectory
-        ? [
-            '--mount',
-            `type=bind,src=${resolvePath(captureDirectory)},dst=/captures`,
-            '-e',
-            'MCP_DECK_GUI_CAPTURE=1',
-            '-e',
-            'GITHUB_ACTIONS=true',
-            '-e',
-            'TZ=UTC',
-          ]
-        : []),
-      '--mount',
-      `type=bind,src=${join(artifacts, pack.filename)},dst=/input/mcpDeck.tgz,readonly`,
-      '--mount',
-      `type=bind,src=${fixtureBundle},dst=/opt/mcp-deck-smoke/fixture.cjs,readonly`,
-      '-e',
-      `MCP_DECK_VERSION=${metadata.version}`,
-      '-e',
-      `MCP_DECK_GUI_DRIVER=${driver}`,
-      '-e',
-      `MCP_DECK_GUI_NATIVE_DIALOG_PROBE=${process.env.MCP_DECK_GUI_NATIVE_DIALOG_PROBE ?? ''}`,
-      '-e',
-      `MCP_DECK_GUI_QUOTA_FIXTURE=${process.env.MCP_DECK_GUI_QUOTA_FIXTURE ?? ''}`,
-      '-e',
-      `MCP_DECK_GUI_MCP_ONLY=${process.env.MCP_DECK_GUI_MCP_ONLY ?? ''}`,
-      '-e',
-      `MCP_DECK_GUI_CODE_MODE_ONLY=${process.env.MCP_DECK_GUI_CODE_MODE_ONLY ?? ''}`,
-      image,
-    ],
-    300_000,
+  const env = {
+    ...process.env,
+    HOME: join(artifacts, 'home'),
+    XDG_CACHE_HOME: join(artifacts, 'cache'),
+    XDG_CONFIG_HOME: join(artifacts, 'config'),
+    XDG_DATA_HOME: join(artifacts, 'data'),
+    XDG_STATE_HOME: join(artifacts, 'state'),
+    OPENCODE_CONFIG_DIR: join(artifacts, 'config/opencode'),
+    OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
+    OPENCODE_DISABLE_AUTOUPDATE: 'true',
+    OPENCODE_DISABLE_LSP_DOWNLOAD: 'true',
+    OPENCODE_DISABLE_MODELS_FETCH: 'true',
+    OPENCODE_PASSWORD: password,
+    OPENCODE_SERVER_PASSWORD: password,
+    NO_PROXY: '127.0.0.1,localhost',
+    NO_COLOR: '1',
+  }
+
+  for (const key of [
+    'OPENCODE_CONFIG',
+    'OPENCODE_CONFIG_CONTENT',
+    'OPENCODE_TUI_CONFIG',
+    'OPENCODE_TUI_CONFIG_CONTENT',
+    'OPENCODE_CLI_CONFIG',
+  ])
+    delete env[key]
+
+  const binary = await resolveBinary()
+  const version = parseVersion(spawnSync(binary, ['--version'], { encoding: 'utf8' }).stdout)
+
+  assert.equal(version, hostVersion, 'Resolved OpenCode V2 executable has the wrong version')
+
+  child = spawn(
+    binary,
+    ['serve', '--stdio', '--hostname', '127.0.0.1', '--port', '0', '--print-logs', '--log-level', 'warn'],
+    {
+      cwd: workspace,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
   )
-  completed = true
+  let stderr = ''
+
+  child.stderr.on('data', (data) => {
+    stderr += data.toString()
+  })
+  const lines = createInterface({ input: child.stdout })
+  const url = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`OpenCode ${hostVersion} did not start\n${stderr}`)), 20_000)
+
+    lines.on('line', (line) => {
+      try {
+        const value = JSON.parse(line)
+
+        if (value.url) {
+          clearTimeout(timer)
+          resolve(value.url)
+        }
+      } catch {
+        // Ignore non-JSON log lines while waiting for the server URL.
+      }
+    })
+    child.once('close', (code) => {
+      clearTimeout(timer)
+      reject(new Error(`OpenCode ${hostVersion} exited ${code}\n${stderr}`))
+    })
+  })
+  const headers = { authorization, 'content-type': 'application/json' }
+  const pluginID = 'opencode-mcp-deck.todo-server'
+  let manifest
+
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const response = await fetch(new URL(`/api/plugin/gui?id=${pluginID}`, url), { headers })
+
+    if (response.ok) {
+      manifest = await response.json()
+      break
+    }
+  }
+  assert.ok(manifest, `The packaged plugin did not expose a Psychoscript GUI manifest\n${stderr}`)
+  assert.equal(manifest.data.directory, join(installed, 'gui'))
+  assert.equal(manifest.data.manifest, join(installed, 'gui', 'plugin.toml'))
+
+  const rpc = async (method, input) => {
+    let last = ''
+
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const response = await fetch(new URL(`/api/rpc/opencode-mcp-deck.preferences/${method}`, url), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ input }),
+      })
+
+      last = await response.text()
+
+      if (response.ok) return JSON.parse(JSON.parse(last).output)
+
+      if (response.status !== 500) break
+
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+    throw new Error(`Preferences RPC ${method} failed:\n${last}\n${stderr}`)
+  }
+  const scope = { scopeKey: 'global', preferenceScope: 'global' }
+  const initial = await rpc('state', scope)
+
+  assert.deepEqual(initial.favoriteMcpServers, [])
+  assert.equal(initial.persistMcp, true)
+  const favorite = await rpc('toggleFavorite', { ...scope, server: 'synthetic-server' })
+
+  assert.deepEqual(favorite.favoriteMcpServers, ['synthetic-server'])
+  const stored = JSON.parse(
+    await readFile(join(artifacts, 'state', 'opencode', 'opencode-mcp-deck', 'preferences.json'), 'utf8'),
+  )
+
+  assert.deepEqual(stored.user.favoriteMcpServers, ['synthetic-server'])
+  const mcpResponse = await fetch(new URL(`/api/mcp?location[directory]=${encodeURIComponent(workspace)}`, url), {
+    headers,
+  })
+
+  assert.equal(mcpResponse.status, 200)
+  const mcpBody = await mcpResponse.json()
+
+  assert.ok(Array.isArray(mcpBody.data))
+
+  console.log(
+    `Packaged OpenCode ${hostVersion} Rune manifest and preferences smoke passed; plugin=${pluginID}; artifacts=${artifacts}`,
+  )
+} catch (error) {
+  failed = true
+  console.error(`MCP Deck Rune smoke failed; artifacts: ${artifacts}`)
+  throw error
 } finally {
-  // Stop only this runner's uniquely named disposable container after a deadline/error.
-  if (!completed) await run('docker', ['stop', '--time', '5', container], 15_000, true).catch(() => {})
+  if (child && !child.killed) {
+    child.kill('SIGTERM')
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2000)
+
+      child.once('close', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+  }
+
+  if (!keepArtifacts && !failed) await rm(artifacts, { recursive: true, force: true })
 }

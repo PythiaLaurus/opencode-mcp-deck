@@ -1,0 +1,292 @@
+import { expect, test } from 'bun:test'
+import { createRequire } from 'node:module'
+
+// oxlint-disable-next-line typescript/no-require-imports
+const require = createRequire(import.meta.url)
+const { renderPanel } = require('../../gui/panel.js') as {
+  renderPanel: (view: unknown, runtime: unknown, ui: unknown) => Node
+}
+const { renderPresetDialog, renderInfoDialog } = require('../../gui/dialogs.js') as {
+  renderPresetDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
+  renderInfoDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
+}
+const { renderSettingsActions, renderSettingsPage } = require('../../gui/settings.js') as {
+  renderSettingsActions: (view: unknown, runtime: unknown, ui: unknown) => Node
+  renderSettingsPage: (view: unknown, runtime: unknown, ui: unknown) => Node
+}
+
+type Node = { type: string; props: Record<string, unknown>; children: Node[] }
+
+function createUi() {
+  const node =
+    (type: string) =>
+    (props: Record<string, unknown>, children: unknown[] = []) => ({
+      type,
+      props: props ?? {},
+      children: children.filter((child): child is Node => Boolean(child && typeof child === 'object')),
+    })
+  const text = (content: string | number, props: Record<string, unknown> = {}) => ({
+    type: 'text',
+    props: { ...props, content: String(content) },
+    children: [],
+  })
+
+  return {
+    box: node('box'),
+    row: node('row'),
+    col: node('col'),
+    text,
+    field: (props: Record<string, unknown>) => ({ type: 'field', props, children: [] }),
+    button: (props: Record<string, unknown>) => ({ type: 'button', props, children: [] }),
+    iconButton: (props: Record<string, unknown>) => ({ type: 'iconButton', props, children: [] }),
+    switch: (props: Record<string, unknown>) => ({ type: 'switch', props, children: [] }),
+    select: (props: Record<string, unknown>) => ({ type: 'select', props, children: [] }),
+    loader: (props: Record<string, unknown>) => ({ type: 'loader', props, children: [] }),
+    settingsList: (props: Record<string, unknown>, rows: unknown[]) => ({
+      type: 'settingsList',
+      props,
+      children: rows.filter((child): child is Node => Boolean(child && typeof child === 'object')),
+    }),
+    settingsRow: (props: Record<string, unknown>, control?: Node) => ({
+      type: 'settingsRow',
+      props,
+      children: control ? [control] : [],
+    }),
+    dialogHeader: (props: Record<string, unknown>) => ({ type: 'dialogHeader', props, children: [] }),
+  }
+}
+
+const view = {
+  Memo: (_key: string, _version: unknown, build: () => Node) => build(),
+  Handler: (callback: unknown) => callback,
+}
+
+function find(node: Node, predicate: (node: Node) => boolean): Node | undefined {
+  if (predicate(node)) return node
+
+  for (const child of node.children) {
+    const match = find(child, predicate)
+
+    if (match) return match
+  }
+}
+
+function findAll(node: Node, predicate: (node: Node) => boolean, matches: Node[] = []): Node[] {
+  if (predicate(node)) matches.push(node)
+
+  for (const child of node.children) findAll(child, predicate, matches)
+
+  return matches
+}
+
+function baseRuntime(overrides: Record<string, unknown> = {}) {
+  const prefs = {
+    scopeKey: '/synthetic/work',
+    preferenceScope: 'global',
+    canUseWorktreeScope: true,
+    favoriteMcpServers: ['alpha'],
+    mcpServerGroups: { alpha: 'Core' },
+    mcpPresets: { Daily: { alpha: 'enabled' } },
+    persistMcp: true,
+    selectedPersistMcp: true,
+    itemLimit: 2,
+    selectedItemLimit: 2,
+    desiredMcpStates: {},
+    warnings: [],
+  }
+  const runtime = {
+    state: {
+      target: {
+        sessionID: 'ses_demo',
+        serverId: 'local',
+        directory: '/synthetic/work',
+        scopeKey: '/synthetic/work',
+        isLocal: true,
+      },
+      preferenceScope: 'global',
+      prefs,
+      prefsLoading: false,
+      prefsError: '',
+      mcp: {
+        items: [
+          { name: 'alpha', status: 'connected', title: 'Alpha' },
+          { name: 'beta', status: 'disabled', error: 'not ready' },
+          { name: 'gamma', status: 'disabled' },
+        ],
+        loading: false,
+        error: '',
+        loadedKey: 'loaded',
+        pending: new Set<string>(),
+        actionErrors: {},
+        mutating: 0,
+        bulk: undefined,
+        retry: [],
+      },
+      panel: { showAllKey: undefined },
+      settings: { groupDrafts: {}, groupBusy: {}, newGroupFor: undefined, busy: false, status: '' },
+      dialog: {
+        info: { name: 'beta', status: 'disabled', error: 'transport failed' },
+        preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: 'target' },
+      },
+    },
+    editors: {
+      filter: { Text: () => '', Version: () => 0 },
+      presetName: { Text: () => '', Version: () => 0 },
+      newGroup: { Text: () => '', Version: () => 0 },
+      presetFilter: { Text: () => '', Version: () => 0 },
+    },
+    version: () => 'v1',
+    canWrite: () => true,
+    panelView: () => ({
+      showKey: 'show',
+      expanded: false,
+      buckets: [
+        {
+          name: 'Favorites',
+          allItems: [{ name: 'alpha', status: 'connected', title: 'Alpha' }],
+          visibleItems: [{ name: 'alpha', status: 'connected', title: 'Alpha' }],
+        },
+        {
+          name: 'Ungrouped',
+          allItems: [
+            { name: 'beta', status: 'disabled', error: 'not ready' },
+            { name: 'gamma', status: 'disabled' },
+          ],
+          visibleItems: [
+            { name: 'beta', status: 'disabled', error: 'not ready' },
+            { name: 'gamma', status: 'disabled' },
+          ],
+        },
+      ],
+      canToggle: true,
+      hiddenCount: 1,
+    }),
+    groupDraft: (server: string) => prefs.mcpServerGroups?.[server] ?? '',
+    presetDialogState: () => ({
+      dialog: runtime.state.dialog.preset,
+      blocked: '',
+      preview: {
+        rows: [
+          { name: 'alpha', change: 'connect' },
+          { name: 'beta', change: 'missing' },
+          { name: 'gamma', change: 'unavailable' },
+        ],
+        changes: [{ name: 'alpha', action: 'connect' }],
+      },
+      preset: { alpha: 'enabled' },
+    }),
+    ...overrides,
+  }
+
+  return runtime
+}
+
+test('panel renders guidance, grouped rows, stable info slots and a loader in the switch slot while pending', () => {
+  const ui = createUi()
+  const idle = baseRuntime()
+  const tree = renderPanel(view, idle, ui)
+
+  expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Filter MCP')
+  expect(find(tree, (node) => node.type === 'button' && node.props.key === 'preset')?.props.text).toBe('Preset')
+  expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')?.props.text).toBe('Show 1 more')
+
+  const alphaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'alpha')
+  const betaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'beta')
+
+  expect(alphaRow).toBeDefined()
+  expect(betaRow).toBeDefined()
+  expect(find(alphaRow!, (node) => node.type === 'button' && node.props.key === 'favorite')?.props.label).toBe(
+    'Unbookmark alpha',
+  )
+  expect(find(betaRow!, (node) => node.type === 'button' && node.props.key === 'favorite')?.props.label).toBe(
+    'Bookmark beta',
+  )
+  expect(find(alphaRow!, (node) => node.props.key === 'info-slot')?.props.opacity).toBe(0)
+  expect(find(betaRow!, (node) => node.props.key === 'info-slot')?.props.opacity).toBe(1)
+  expect(find(betaRow!, (node) => node.type === 'iconButton' && node.props.key === 'info')?.props.disabled).toBe(false)
+  expect(find(alphaRow!, (node) => node.type === 'iconButton' && node.props.key === 'info')?.props.disabled).toBe(true)
+  expect(find(alphaRow!, (node) => node.props.key === 'switch')?.children[0].type).toBe('switch')
+
+  idle.state.mcp.pending.add('beta')
+  const pendingTree = renderPanel(view, idle, ui)
+  const pendingBeta = find(pendingTree, (node) => node.type === 'row' && node.props.key === 'beta')!
+
+  expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].type).toBe('loader')
+  expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].props.size).toBe(14)
+
+  const noSession = baseRuntime()
+
+  noSession.state.target = undefined
+  const guidance = renderPanel(view, noSession, ui)
+
+  expect(
+    find(guidance, (node) => node.type === 'text' && node.props.content === 'Open a session to manage MCP servers.'),
+  ).toBeDefined()
+})
+
+test('settings pages expose groups, connection preferences, presets, scope and reload actions', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const page = renderSettingsPage(view, runtime, ui)
+
+  expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-persist')?.props.title).toBe(
+    'Remember MCP states',
+  )
+  expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-limit')?.props.title).toBe(
+    'MCP item limit',
+  )
+  expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-group-alpha')).toBeDefined()
+  expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-preset-Daily')).toBeDefined()
+  expect(
+    find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-about')?.props.title,
+  ).toContain('MCP Deck')
+
+  const actions = renderSettingsActions(view, runtime, ui)
+
+  expect(find(actions, (node) => node.type === 'select')?.props.value).toBe('global')
+  expect(find(actions, (node) => node.type === 'iconButton')?.props.label).toBe('Reload preferences')
+
+  runtime.state.prefsError = 'Malformed preferences JSON'
+  const error = renderSettingsPage(view, runtime, ui)
+
+  expect(find(error, (node) => node.type === 'text' && node.props.role === 'alert')?.props.content).toBe(
+    'Malformed preferences JSON',
+  )
+  expect(find(error, (node) => node.type === 'button')?.props.text).toBe('Retry')
+})
+
+test('info and preset dialogs present full errors, changes, skipped rows and explicit apply controls', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+
+  const info = renderInfoDialog(view, runtime, ui)
+
+  expect(find(info, (node) => node.type === 'dialogHeader')?.props.title).toBe('MCP · beta')
+  expect(find(info, (node) => node.type === 'text' && node.props.content === 'transport failed')).toBeDefined()
+  expect(find(info, (node) => node.type === 'button' && node.props.key === 'close')?.props.text).toBe('Close')
+
+  const menu = renderPresetDialog(view, runtime, ui)
+
+  expect(find(menu, (node) => node.type === 'dialogHeader')?.props.title).toBe('MCP presets')
+  expect(find(menu, (node) => node.type === 'button' && node.props.key === 'Daily')?.props.text).toBe('Daily')
+
+  runtime.state.dialog.preset = { mode: 'preview', name: 'Daily', error: '', busy: false, targetKey: 'target' }
+  const preview = renderPresetDialog(view, runtime, ui)
+  const rows = findAll(preview, (node) => node.type === 'settingsRow')
+
+  expect(find(preview, (node) => node.type === 'dialogHeader')?.props.title).toBe('MCP preview: Daily')
+  expect(rows.map((row) => row.props.id)).toEqual([
+    'mcp-deck-preview-alpha',
+    'mcp-deck-preview-beta',
+    'mcp-deck-preview-gamma',
+  ])
+  expect(find(preview, (node) => node.type === 'button' && node.props.key === 'apply')?.props.disabled).toBe(false)
+  expect(find(preview, (node) => node.type === 'text' && node.props.content === 'Changes')).toBeDefined()
+  expect(find(preview, (node) => node.type === 'text' && node.props.content === 'Skipped')).toBeDefined()
+
+  runtime.state.dialog.preset.error = 'stale preview'
+  const blocked = renderPresetDialog(view, runtime, ui)
+
+  expect(find(blocked, (node) => node.type === 'button' && node.props.key === 'apply')?.props.disabled).toBe(true)
+  expect(find(blocked, (node) => node.type === 'text' && node.props.content === 'stale preview')).toBeDefined()
+})

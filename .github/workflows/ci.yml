@@ -78,7 +78,7 @@ jobs:
       - run: bun test --preload @opentui/solid/preload test/headless-boundaries.test.ts test/host-port-contracts.test.ts test/lease-pool.test.ts test/monitoring-runtime.test.ts
 
   opencode-smoke-v2:
-    # Stable ruleset context. This job now requires both host endpoints.
+    # Stable ruleset context. The 2.x minimum is 2.6.0; both endpoints run this job.
     name: OpenCode 2.x (2.2.6)
     runs-on: ubuntu-latest
     steps:
@@ -108,6 +108,8 @@ jobs:
       - run: uv run scripts/generate-corner-font.py --check
 
   desktop-smoke:
+    # Keep the two stable ruleset context names; both verify the packaged Rune
+    # manifest and server RPC surface through the isolated OpenCode server.
     name: Packaged Desktop (${{ matrix.mode }})
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
@@ -125,13 +127,11 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - name: Verify packed plugin in isolated Desktop
-        env:
-          MCP_DECK_GUI_QUOTA_FIXTURE: ${{ matrix.mode == 'quota' && '1' || '0' }}
+      - name: Verify packed Rune GUI plugin in isolated OpenCode
         run: |
           bun run build
           latest=$(node scripts/published-host.mjs v2)
           MCP_DECK_HOST_ENDPOINT=minimum node scripts/smoke-opencode-gui.mjs
           if [[ "$(node scripts/host-versions.mjs v2 minimum)" != "$latest" ]]; then
-            MCP_DECK_HOST_ENDPOINT=latest MCP_DECK_HOST_VERSION="$latest" MCP_DECK_GUI_DRIVER=accessibility node scripts/smoke-opencode-gui.mjs
+            MCP_DECK_HOST_ENDPOINT=latest MCP_DECK_HOST_VERSION="$latest" node scripts/smoke-opencode-gui.mjs
           fi

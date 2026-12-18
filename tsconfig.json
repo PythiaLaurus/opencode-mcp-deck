@@ -18,5 +18,5 @@
     "types": ["bun"]
   },
   "include": ["src", "test", "scripts", "build.ts"],
-  "exclude": ["src/gui.tsx", "src/app/gui", "src/**/ui/gui/**", "src/**/gui.ts", "test/gui"]
+  "exclude": ["gui", "test/gui"]
 }

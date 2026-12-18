@@ -1,10 +1,10 @@
 {
   "version": 1,
   "dependencies": {
-    "@opencode/plugin": "2.4.1",
-    "@opentui/core": "0.9.9",
-    "@opentui/keymap": "0.9.9",
-    "@opentui/solid": "0.9.9",
+    "@opencode/plugin": "2.6.3",
+    "@opentui/core": "0.9.19",
+    "@opentui/keymap": "0.9.19",
+    "@opentui/solid": "0.9.19",
     "solid-js": "1.9.20"
   }
 }

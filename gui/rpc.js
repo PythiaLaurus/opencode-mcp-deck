@@ -1,0 +1,57 @@
+const PREFERENCES_RPC = 'opencode-mcp-deck.preferences'
+
+function errorMessage(response) {
+  if (response instanceof Error && response.message) return response.message
+
+  const json = response?.json
+
+  if (json && typeof json === 'object') {
+    if (typeof json.message === 'string' && json.message) return json.message
+
+    if (typeof json.error === 'string' && json.error) return json.error
+  }
+
+  if (typeof response?.error === 'string' && response.error) return response.error
+
+  if (typeof response?.text === 'string' && response.text) return response.text.slice(0, 500)
+
+  return `Request failed (${response?.status ?? 0})`
+}
+
+function targetOptions(target) {
+  return target ? { server: target.serverId, directory: target.directory } : {}
+}
+
+async function preferencesCall(Server, target, method, input) {
+  const response = await Server.RpcAsync(PREFERENCES_RPC, method, input, targetOptions(target))
+
+  if (!response?.ok) throw new Error(errorMessage(response))
+
+  const output = response.json?.output ?? response.json
+
+  if (typeof output !== 'string') throw new Error('Invalid MCP Deck preferences response')
+
+  return JSON.parse(output)
+}
+
+async function mcpList(Server, target) {
+  const response = await Server.RequestAsync('GET', '/api/mcp', undefined, targetOptions(target))
+
+  if (!response?.ok) throw new Error(errorMessage(response))
+
+  return response.json?.data ?? []
+}
+
+async function mcpChange(Server, target, action, name) {
+  const path = `/api/experimental/mcp/${encodeURIComponent(name)}/${action}`
+  const response = await Server.RequestAsync('POST', path, undefined, targetOptions(target))
+
+  if (!response?.ok) throw new Error(errorMessage(response))
+}
+
+module.exports = {
+  errorMessage,
+  mcpChange,
+  mcpList,
+  preferencesCall,
+}

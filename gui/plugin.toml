@@ -1,0 +1,10 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "opencode-mcp-deck"
+name = "OpenCode MCP Deck"
+version = "1.2.3"
+contract = "1.21"
+description = "Manage OpenCode MCP servers from Desktop."
+capabilities = ["server-write"]
+authors = ["St1ggy"]
+homepage = "https://github.com/PythiaLaurus/opencode-mcp-deck#readme"
+license = "MIT"
