@@ -223,6 +223,7 @@ function renderSettingsActions(view, runtime, ui) {
     const prefs = at.prefs
 
     return ui.row({ key: 'actions', gap: 8, align: 'center', wrap: true }, [
+      ui.text('Preferences scope', { size: 12, color: 'text-weak' }),
       ui.select({
         key: 'scope',
         label: 'Preferences scope',

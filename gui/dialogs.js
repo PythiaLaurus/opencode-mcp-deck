@@ -93,8 +93,8 @@ function renderInfoDialog(view, runtime, ui) {
         title: `MCP · ${info.name}`,
         description: `Status: ${statusLabel(info.status)}`,
       }),
-      ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, grow: 1, minH: 0, shrink: true, w: 'full' }, [
-        ui.col({ key: 'body', grow: 1, minH: 0, shrink: true, scrollY: true, w: 'full' }, [
+      ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
+        ui.col({ key: 'body', maxH: 380, scrollY: true, w: 'full' }, [
           ui.col(
             {
               key: 'details',
@@ -140,7 +140,7 @@ function renderPresetMenu(view, runtime, ui) {
       title: 'MCP presets',
       description: 'Choose a saved preset to preview.',
     }),
-    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, grow: 1, minH: 0, shrink: true, w: 'full' }, [
+    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
       ui.field({
         key: 'filter',
         editor: runtime.editors.presetFilter,
@@ -152,7 +152,7 @@ function renderPresetMenu(view, runtime, ui) {
         w: 'full',
       }),
       ui.col(
-        { key: 'names', grow: 1, minH: 0, shrink: true, scrollY: true, gap: 8, w: 'full' },
+        { key: 'names', maxH: 320, scrollY: true, gap: 8, w: 'full' },
         names.length > 0
           ? [
               ui.settingsList(
@@ -211,7 +211,7 @@ function renderPresetPreview(view, runtime, ui) {
       title: `MCP preview: ${dialog.name}`,
       description: 'Review changes before applying.',
     }),
-    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, grow: 1, minH: 0, shrink: true, w: 'full' }, [
+    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
       noticeBox(
         ui,
         'notice',
@@ -220,7 +220,7 @@ function renderPresetPreview(view, runtime, ui) {
       ),
       blocked ? noticeBox(ui, 'blocked', 'Cannot apply yet', blocked, { error: true }) : null,
       ui.col(
-        { key: 'body', grow: 1, minH: 0, shrink: true, scrollY: true, gap: 10, w: 'full' },
+        { key: 'body', maxH: 340, scrollY: true, gap: 10, w: 'full' },
         preview ? renderReviewRows(ui, preview) : [],
       ),
       ui.row({ key: 'actions', justify: 'end', gap: 8 }, [
