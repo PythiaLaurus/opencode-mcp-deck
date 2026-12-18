@@ -153,8 +153,8 @@ export function TodoSection(props: {
               }
             >
               <text fg={props.api.theme.current.textMuted} wrapMode="word">
-                {icons.icon('info')} Navigator Todo needs a separate OpenCode 2 server plugin. See the README setup
-                steps and restart OpenCode.
+                {icons.icon('info')} MCP Deck Todo needs a separate OpenCode 2 server plugin. See the README setup steps
+                and restart OpenCode.
               </text>
             </Show>
           </box>

@@ -84,13 +84,13 @@ test.each([
 })
 
 test('GUI native update requires the current source token and preserves configuration scope', async () => {
-  const context = fixture({ type: 'package', target: 'opencode-navigator', version: '0.1.0' })
+  const context = fixture({ type: 'package', target: 'opencode-mcp-deck', version: '0.1.0' })
   const preview = await context.service.check(undefined, caller())
 
   expect(preview.status).toBe('available')
   expect(context.installs).toEqual([])
   await context.service.install({ token: preview.token! }, caller())
-  expect(context.installs).toEqual([{ location: { directory: '/synthetic/config' }, targets: ['opencode-navigator'] }])
+  expect(context.installs).toEqual([{ location: { directory: '/synthetic/config' }, targets: ['opencode-mcp-deck'] }])
   expect(context.phases).toEqual(['preparing', 'installing', 'idle'])
   expect(context.service.state().phase).toBe('idle')
   await expect(context.service.install({ token: preview.token! }, caller())).rejects.toThrow('expired')
@@ -102,20 +102,20 @@ test('GUI native update requires the current source token and preserves configur
 })
 
 test('an exact package pin is not reported current merely because the native updater skips it', async () => {
-  const context = fixture({ type: 'package', target: 'opencode-navigator@1.2.3', version: '1.2.3' }, false)
+  const context = fixture({ type: 'package', target: 'opencode-mcp-deck@1.2.3', version: '1.2.3' }, false)
   const checked = await context.service.check(undefined, caller())
 
   expect(checked.status).toBe('available')
   expect(checked.token).toBeDefined()
   expect(context.installs).toEqual([])
   await context.service.install({ token: checked.token! }, caller())
-  expect(context.config()).toContain('opencode-navigator@1.2.4')
+  expect(context.config()).toContain('opencode-mcp-deck@1.2.4')
   expect(context.config()).toContain('"synthetic":true')
   expect(context.installs).toEqual([])
 })
 
 test('a confirmation cannot be reused against a replacement server with the same package source', async () => {
-  const fixtureState = fixture({ type: 'package', target: 'opencode-navigator', version: '1.2.3' })
+  const fixtureState = fixture({ type: 'package', target: 'opencode-mcp-deck', version: '1.2.3' })
   const checked = await fixtureState.service.check(undefined, caller())
 
   fixtureState.context.client = { ...fixtureState.context.client }
@@ -125,8 +125,8 @@ test('a confirmation cannot be reused against a replacement server with the same
   expect(fixtureState.installs).toEqual([])
 })
 
-test('an exact-pin registry failure is an error rather than evidence that Navigator is current', async () => {
-  const fixtureState = fixture({ type: 'package', target: 'opencode-navigator@1.2.3', version: '1.2.3' })
+test('an exact-pin registry failure is an error rather than evidence that MCP Deck is current', async () => {
+  const fixtureState = fixture({ type: 'package', target: 'opencode-mcp-deck@1.2.3', version: '1.2.3' })
   const service = createMainPluginUpdate(fixtureState.context as unknown as MainContext, undefined, async () => {
     throw new Error('Synthetic registry unavailable')
   })

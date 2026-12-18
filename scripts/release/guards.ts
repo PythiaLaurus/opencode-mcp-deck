@@ -67,7 +67,7 @@ export function assertPolicies(
 ) {
   if (audit) {
     assert.equal(audit.version, 1)
-    assert.equal(audit.repository, 'St1ggy/opencode-navigator')
+    assert.equal(audit.repository, 'PythiaLaurus/opencode-mcp-deck')
     assert.equal(audit.appId, appId)
   }
 

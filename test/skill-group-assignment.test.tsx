@@ -288,7 +288,7 @@ test('built Skill group dialogs retain the parent Settings state across nested n
     expect(view.captureCharFrame()).toContain('Skill groups · user-wide')
     stack.back()
     await view.flush()
-    expect(view.captureCharFrame()).toContain('Navigator settings')
+    expect(view.captureCharFrame()).toContain('MCP Deck settings')
     expect(view.captureCharFrame()).toContain('Groups')
   } finally {
     view.renderer.destroy()

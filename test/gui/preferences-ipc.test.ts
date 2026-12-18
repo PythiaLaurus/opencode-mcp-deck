@@ -40,7 +40,7 @@ test.each([
 
   await Promise.resolve(
     expect(handlers.update({ change: JSON.stringify(change) }, caller())).rejects.toThrow(
-      'Invalid Navigator preferences update',
+      'Invalid MCP Deck preferences update',
     ),
   )
   expect(writes).toBe(0)

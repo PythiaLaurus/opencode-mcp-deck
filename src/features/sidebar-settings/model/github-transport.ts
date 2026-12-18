@@ -50,7 +50,9 @@ export function createGitHubBugReportTransport(
         draft.body,
         signal,
       )
-      const url = /^https:\/\/github\.com\/St1ggy\/opencode-navigator\/issues\/\d+\s*$/m.exec(result.stdout)?.[0].trim()
+      const url = /^https:\/\/github\.com\/PythiaLaurus\/opencode-mcp-deck\/issues\/\d+\s*$/m
+        .exec(result.stdout)?.[0]
+        .trim()
 
       if (url)
         return result.code === 0

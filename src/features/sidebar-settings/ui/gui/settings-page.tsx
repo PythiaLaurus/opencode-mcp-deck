@@ -44,7 +44,7 @@ export function GuiNavigatorSettings(props: GuiSettingsServices & { target?: str
 
   return (
     <Layout
-      title="Navigator"
+      title="MCP Deck"
       description="Shared sidebar settings for this Desktop and your local TUI instances."
       actions={
         <Show when={props.preferences.ready() && selected() !== 'about'}>
@@ -53,10 +53,10 @@ export function GuiNavigatorSettings(props: GuiSettingsServices & { target?: str
       }
     >
       <GuiSettingsSurface>
-        <Show when={props.preferences.ready()} fallback={<p role="status">Loading Navigator preferences…</p>}>
+        <Show when={props.preferences.ready()} fallback={<p role="status">Loading MCP Deck preferences…</p>}>
           <GuiTabs
             ui={props.ui}
-            label="Navigator settings categories"
+            label="MCP Deck settings categories"
             selected={selected()}
             options={tabs}
             onSelect={select}

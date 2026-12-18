@@ -16,7 +16,7 @@ const repository = environment('GITHUB_REPOSITORY')
 const contexts = requiredContexts()
 const sha = environment('RELEASE_SHA')
 
-assert.equal(repository, 'St1ggy/opencode-navigator')
+assert.equal(repository, 'PythiaLaurus/opencode-mcp-deck')
 assert.match(sha, /^[a-f\d]{40}$/u)
 assert.match(metadata.version, /^\d+\.\d+\.\d+$/u)
 assert.equal(command('git', ['rev-parse', 'HEAD']), sha, 'Checkout does not match the release target')

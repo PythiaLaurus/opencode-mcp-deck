@@ -50,7 +50,7 @@ export function createOpenCodeV2TodoSetup(
       {
         id: 'opencode-navigator.todo.enable',
         title: 'Enable native Todo',
-        group: 'Navigator',
+        group: 'MCP Deck',
         palette: true,
         enabled: () => {
           const id = sessionID()

@@ -1909,7 +1909,7 @@ let isPersistenceWarningShown=false
 function showPersistenceWarning(cause){if(isPersistenceWarningShown)
 return
 isPersistenceWarningShown=true
-ports.notifications.show({variant:"warning",title:"Navigator settings",message:cause instanceof Error?cause.message:"Navigator settings could not be saved"
+ports.notifications.show({variant:"warning",title:"MCP Deck settings",message:cause instanceof Error?cause.message:"MCP Deck settings could not be saved"
 })
 }
 function persist(request){request.catch(showPersistenceWarning)
@@ -2049,7 +2049,7 @@ if(!isApplied){ports.notifications.show({variant:"warning",title:"MCP presets",m
 }
 function requireHydration(){load()
 if(!isHydrated)
-throw new Error("Navigator preferences are still loading")
+throw new Error("MCP Deck preferences are still loading")
 }
 function toggleFavoriteSkill(skill){if(!isHydrated){load()?.then(()=>toggleFavoriteSkill(skill))
 return
@@ -3096,14 +3096,14 @@ function getNavigatorAboutServices(api){return slot(api).read()
 }
 
 function openMcpSettings(api,preferences,mcp){const dialogs=createDialogStack(api,preferences.lspIconStyle,()=>true,preferences.cornerFont)
-dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"Navigator \xB7 MCP settings",get options(){return [{title:"MCP groups",value:"groups",description:"Manage user-wide group assignments"
+dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"MCP Deck \xB7 MCP settings",get options(){return [{title:"MCP groups",value:"groups",description:"Manage user-wide group assignments"
 },{title:"MCP presets",value:"presets",description:"Save, manage and apply connection presets"
 },{title:"Preference scope",value:"scope",description:preferences.preferenceScopeLabel()
 },{title:"Remember MCP states",value:"persist",description:preferences.selectedPersistMcp()?"On":"Off"
 },{title:"MCP item limit",value:"limit",description:String(preferences.selectedSectionItemLimit("mcp")||"All")
 },{title:"Reload preferences",value:"reload",description:"Read saved changes from other clients"
 },{title:"Clear remembered MCP states",value:"clear",description:"Current connections stay unchanged"
-},{title:`Navigator ${"1.2.3"}`,value:"version",description:"MCP-only fork; revision pinned"
+},{title:`MCP Deck ${"1.2.3"}`,value:"version",description:"MCP-only fork; revision pinned"
 }]
 },onSelect:({value
 })=>{switch(value){case "groups":{dialogs.open(()=>_$createComponent(McpGroupsDialog,{api,preferences,mcp
@@ -3429,8 +3429,8 @@ select(id)
 if(!select(id))
 return false
 return activate()
-},baseCommands(){return [{name:FOCUS_COMMAND,title:"Focus sidebar",category:"Navigator",namespace:"palette",enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:()=>deferFocus()
-},...SECTION_COMMANDS.filter(({section})=>(!sections||sections.includes(section))&&supportsSidebarSection(api,section)).map(({section,title})=>({name:`${PLUGIN_ID}.focus.${section}`,title,category:"Navigator",namespace:"palette",enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:()=>deferFocus(section)
+},baseCommands(){return [{name:FOCUS_COMMAND,title:"Focus sidebar",category:"MCP Deck",namespace:"palette",enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:()=>deferFocus()
+},...SECTION_COMMANDS.filter(({section})=>(!sections||sections.includes(section))&&supportsSidebarSection(api,section)).map(({section,title})=>({name:`${PLUGIN_ID}.focus.${section}`,title,category:"MCP Deck",namespace:"palette",enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:()=>deferFocus(section)
 }))]
 },dispose(){isDisposed=true
 unregisterTargeted?.()
@@ -4806,7 +4806,7 @@ var ACTIONS=[{key:"h",label:"Toggle sidebar",icon:"sections",group:"navigate",co
 },{key:"s",label:"Skills",icon:"skills",group:"navigate",command:`${PLUGIN_ID}.focus.skills`,section:"skills"
 },{key:"q",label:"Quick actions",icon:"actions",group:"navigate",command:`${PLUGIN_ID}.focus.quick_actions`,section:"quick_actions"
 },{key:"l",label:"LSP",icon:"lsp",group:"navigate",command:`${PLUGIN_ID}.focus.lsp`,section:"lsp"},{key:"m",label:"MCP",icon:"mcp",group:"navigate",command:`${PLUGIN_ID}.focus.mcp`,section:"mcp"},{key:"c",label:"Check update",icon:"search",group:"updates",command:`${PLUGIN_ID}.check-update`,section:undefined
-},{key:"u",label:"Update Navigator",icon:"update",group:"updates",command:`${PLUGIN_ID}.update-navigator`,section:undefined
+},{key:"u",label:"Update MCP Deck",icon:"update",group:"updates",command:`${PLUGIN_ID}.update-navigator`,section:undefined
 }]
 function sidebarShortcutActions(api){return ACTIONS.filter(({section})=>!section||supportsSidebarSection(api,section))
 }
@@ -4848,7 +4848,7 @@ timeout=setTimeout(cancel,timeoutMs)
 setActive(true)
 return true
 }
-const unregisterCommands=api.keymap.registerLayer({mode:"base",commands:[{name:TOGGLE_COMMAND,title:"Toggle sidebar",category:"Navigator",namespace:"palette",enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:()=>api.keymap.dispatchCommand("session.sidebar.toggle")
+const unregisterCommands=api.keymap.registerLayer({mode:"base",commands:[{name:TOGGLE_COMMAND,title:"Toggle sidebar",category:"MCP Deck",namespace:"palette",enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:()=>api.keymap.dispatchCommand("session.sidebar.toggle")
 },{name:`${LEGACY_PLUGIN_ID}.toggle`,run:()=>api.keymap.dispatchCommand("session.sidebar.toggle")
 },{name:ENTRY_COMMAND,enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:enter
 }]
@@ -6171,7 +6171,7 @@ _$insert(_el$,_$createComponent(Show48,{get when(){return managed()?.missing(pro
 },get navigationOffset(){return setupState()?.enabled===false||setupState()?.status==="error"?1:0
 }})
 }})
-},get children(){var _el$2=_$createElement("text"),_el$3=_$createTextNode(` Navigator Todo needs a separate OpenCode 2 server plugin. See the README setup steps and restart OpenCode.`)
+},get children(){var _el$2=_$createElement("text"),_el$3=_$createTextNode(` MCP Deck Todo needs a separate OpenCode 2 server plugin. See the README setup steps and restart OpenCode.`)
 _$insertNode(_el$2,_el$3)
 _$setProp(_el$2,"wrapMode","word")
 _$insert(_el$2,()=>icons.icon("info"),_el$3)
@@ -6238,7 +6238,7 @@ throw new Error(`${source}: ${error instanceof Error ? error.message : "could no
 }}
 async function loadConfiguredDefaults(api,options,readProject){const userPath=api.state.path.config?join2(dirname(api.state.path.config),".opencode-navigator","settings.json"):undefined
 const safe=async (request)=>{try{return await request
-} catch(error){api.ui.toast({variant:"warning",title:"Navigator configuration",message:error instanceof Error?error.message:"Navigator configuration could not be loaded",duration:5000
+} catch(error){api.ui.toast({variant:"warning",title:"MCP Deck configuration",message:error instanceof Error?error.message:"MCP Deck configuration could not be loaded",duration:5000
 })
 return
 }}
@@ -6625,7 +6625,7 @@ mcp.refresh().catch(()=>{})
 api.lifecycle.onDispose(api.event.on("server.connected",()=>{if(api.state.ready&&api.kv.ready)
 mcp.reconnect().catch(()=>{})
 }))
-api.lifecycle.onDispose(api.keymap.registerLayer({mode:"base",commands:[{name:`${PLUGIN_ID}.settings`,title:"Navigator settings",category:"Navigator",namespace:"palette",run:settings
+api.lifecycle.onDispose(api.keymap.registerLayer({mode:"base",commands:[{name:`${PLUGIN_ID}.settings`,title:"MCP Deck settings",category:"MCP Deck",namespace:"palette",run:settings
 }],bindings:[{key:{name:",",ctrl:true
 },cmd:`${PLUGIN_ID}.settings`
 }]
@@ -6643,7 +6643,7 @@ _$insertNode(_el$2,_el$3)
 _$insertNode(_el$2,_el$5)
 _$setProp(_el$2,"flexDirection","row")
 _$setProp(_el$2,"justifyContent","space-between")
-_$insertNode(_el$3,_$createTextNode(`Navigator`))
+_$insertNode(_el$3,_$createTextNode(`MCP Deck`))
 _$insertNode(_el$5,_$createTextNode(`Settings`))
 _$setProp(_el$5,"onMouseUp",settings)
 _$insert(_el$,_$createComponent(McpSection,{api,controller:mcp,preferences,interaction,navigationSection:1

@@ -90,7 +90,7 @@ export function createSettingsSelection(input: {
       .then(() =>
         input.api.ui.toast({
           variant: 'success',
-          title: 'Navigator settings',
+          title: 'MCP Deck settings',
           message: 'Current layout saved as default',
           duration: 3000,
         }),
@@ -98,7 +98,7 @@ export function createSettingsSelection(input: {
       .catch((error) =>
         input.api.ui.toast({
           variant: 'error',
-          title: 'Navigator settings',
+          title: 'MCP Deck settings',
           message: error instanceof Error ? error.message : 'Failed to save the default layout',
           duration: 5000,
         }),
@@ -185,7 +185,7 @@ export function createSettingsSelection(input: {
             .then(() =>
               input.api.ui.toast({
                 variant: 'success',
-                title: 'Navigator settings',
+                title: 'MCP Deck settings',
                 message: 'Saved settings reloaded',
                 duration: 3000,
               }),
@@ -193,7 +193,7 @@ export function createSettingsSelection(input: {
             .catch((error) =>
               input.api.ui.toast({
                 variant: 'error',
-                title: 'Navigator settings',
+                title: 'MCP Deck settings',
                 message: error instanceof Error ? error.message : 'Could not reload saved settings',
                 duration: 5000,
               }),

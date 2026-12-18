@@ -30,7 +30,7 @@ export function NavigatorMiniWindow(props: {
 
   return (
     <aside
-      aria-label={`Navigator mini-window: ${props.title}`}
+      aria-label={`MCP Deck mini-window: ${props.title}`}
       aria-hidden={props.modal}
       inert={props.modal}
       data-navigator-floating
@@ -94,7 +94,7 @@ export function NavigatorMiniWindow(props: {
             title="Drag or use arrow keys; Shift moves ten pixels"
             onKeyDown={(event) => interaction.key(event, 'move')}
           >
-            <GuiIconAction ui={props.ui} icon="dot-grid" label="Move Navigator mini-window" />
+            <GuiIconAction ui={props.ui} icon="dot-grid" label="Move MCP Deck mini-window" />
           </span>
           <GuiIconAction ui={props.ui} icon="layout-right" label="Dock" onClick={props.redock} />
         </div>
@@ -114,7 +114,7 @@ export function NavigatorMiniWindow(props: {
           onLostPointerCapture={interaction.end}
           onKeyDown={(event) => interaction.key(event, 'resize')}
         >
-          <GuiIconAction ui={props.ui} icon="outline-expand" label="Resize Navigator mini-window" />
+          <GuiIconAction ui={props.ui} icon="outline-expand" label="Resize MCP Deck mini-window" />
         </span>
       </footer>
     </aside>

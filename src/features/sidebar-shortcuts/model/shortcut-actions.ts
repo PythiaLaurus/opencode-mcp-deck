@@ -49,7 +49,7 @@ const ACTIONS = [
   },
   {
     key: 'u',
-    label: 'Update Navigator',
+    label: 'Update MCP Deck',
     icon: 'update',
     group: 'updates',
     command: `${PLUGIN_ID}.update-navigator`,

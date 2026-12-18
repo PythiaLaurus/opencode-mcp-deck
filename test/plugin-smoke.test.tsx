@@ -179,7 +179,7 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
 
     const frame = sidebar.captureCharFrame()
 
-    expect(frame).toContain('Navigator')
+    expect(frame).toContain('MCP Deck')
     expect(frame).toContain(`${sectionIcon('mcp')} MCP`)
     expect(frame).toContain('Settings')
     for (const removed of ['TODO', 'SKILLS', 'QUICK ACTIONS', 'LSP', 'SUBAGENTS', 'LIMITS'])

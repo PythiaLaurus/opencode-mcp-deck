@@ -73,7 +73,7 @@ const pack = JSON.parse(
 const packedFiles = new Set(pack.files.map((file) => file.path))
 
 for (const name of ['dist/tui.js', 'dist/gui-experimental.cjs', 'dist/server.js', 'dist/rpc.js']) {
-  if (!packedFiles.has(name)) throw new Error(`The packed Navigator fixture is missing ${name}; build before packing.`)
+  if (!packedFiles.has(name)) throw new Error(`The packed MCP Deck fixture is missing ${name}; build before packing.`)
 }
 
 console.log(`Packaged OpenCode Desktop ${desktopVersion} (${driver}); isolated smoke artifacts: ${artifacts}`)

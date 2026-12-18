@@ -47,7 +47,7 @@ export function OnboardingStep(props: {
             </For>
           </box>
           <text fg={theme().textMuted} wrapMode="word">
-            Navigator: {props.preferences.toggleKey()} · Focus: {props.preferences.focusKey()} · Settings: Ctrl+, ·
+            MCP Deck: {props.preferences.toggleKey()} · Focus: {props.preferences.focusKey()} · Settings: Ctrl+, ·
             Icons: {icons.style() === 'text' ? 'Text fallback' : 'Nerd Font'}
           </text>
         </box>

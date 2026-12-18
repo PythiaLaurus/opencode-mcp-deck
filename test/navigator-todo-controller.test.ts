@@ -59,7 +59,7 @@ test('the OpenCode 2 Todo controller ignores stale snapshots and events from ano
   expect(controller.list('ses_one')).toEqual([])
 })
 
-test('missing Navigator server leaves Todo retryable and does not enable guidance', async () => {
+test('missing MCP Deck server leaves Todo retryable and does not enable guidance', async () => {
   const context = {
     client: {
       rpc: () => ({

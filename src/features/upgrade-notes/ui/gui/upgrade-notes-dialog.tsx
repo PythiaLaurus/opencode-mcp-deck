@@ -16,7 +16,7 @@ export function GuiUpgradeNotesDialog(props: {
 
   return (
     <Dialog
-      title="Navigator updated"
+      title="MCP Deck updated"
       description={`${props.previous} → ${props.current}. You can browse these notes again in Settings → About.`}
       size="large"
       footer={
@@ -25,7 +25,7 @@ export function GuiUpgradeNotesDialog(props: {
         </Button>
       }
     >
-      <div tabIndex={0} aria-label="Navigator upgrade notes" style={{ 'max-height': '52vh', 'overflow-y': 'auto' }}>
+      <div tabIndex={0} aria-label="MCP Deck upgrade notes" style={{ 'max-height': '52vh', 'overflow-y': 'auto' }}>
         <For each={props.entries}>
           {(entry) => (
             <section>

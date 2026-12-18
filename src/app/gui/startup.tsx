@@ -62,7 +62,7 @@ export function registerGuiStartup(
         void start().catch(() => {
           if (!disposed && !context.signal.aborted)
             context.toast.show({
-              title: 'Navigator startup notes could not be loaded. Release notes remain available in About.',
+              title: 'MCP Deck startup notes could not be loaded. Release notes remain available in About.',
               variant: 'error',
             })
         }),

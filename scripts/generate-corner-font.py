@@ -78,8 +78,8 @@ def build_font(reference=None):
             "psName": "OpenCodeNavigatorCorners-Regular",
             "version": "Version 1.001",
             "copyright": "Copyright (c) 2026 St1ggy",
-            "licenseDescription": "MIT License; see the OpenCode Navigator LICENSE file.",
-            "licenseInfoURL": "https://github.com/St1ggy/opencode-navigator/blob/main/LICENSE",
+            "licenseDescription": "MIT License; see the OpenCode MCP Deck LICENSE file.",
+            "licenseInfoURL": "https://github.com/PythiaLaurus/opencode-mcp-deck/blob/main/LICENSE",
         }
     )
     builder.setupOS2(

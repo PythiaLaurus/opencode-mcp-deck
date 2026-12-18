@@ -14,7 +14,7 @@ const resets = {
     description: 'Clear saved and temporary layout overrides in the selected scope.',
   },
   behavior: {
-    title: 'Restore shared Navigator behavior?',
+    title: 'Restore shared MCP Deck behavior?',
     description:
       'Clear all behavior overrides in this scope, including settings shared with TUI instances. Host themes and client configuration stay unchanged.',
   },
@@ -84,7 +84,7 @@ export function createGuiSettingsActions(
 
         apply[kind]()
         await preferences.flush()
-        context.toast.show({ title: 'Navigator preferences reset', variant: 'success' })
+        context.toast.show({ title: 'MCP Deck preferences reset', variant: 'success' })
       } catch (error) {
         context.toast.show({
           title: error instanceof Error ? error.message : 'Could not reset preferences. Try again.',

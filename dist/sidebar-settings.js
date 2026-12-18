@@ -3,7 +3,7 @@ import {SIDEBAR_SECTIONS,SECTION_DEFINITIONS,PLUGIN_ID,DEFAULT_SEARCH_KEY
 import {FirstRunWizard2,openToolbarManager2
 } from "./chunk-m8nnk44g.js"
 import {navigatorUpdateAction
-} from "./chunk-tq2z58v5.js"
+} from "./chunk-xajtp065.js"
 import {isNewerVersion
 } from "./chunk-4rh7rb74.js"
 import"./chunk-qmntexwm.js";
@@ -47,7 +47,7 @@ import {createComponent as _$createComponent} from "@opentui/solid"
 import {useTerminalDimensions} from "@opentui/solid"
 import {onCleanup} from "solid-js"
 import {DialogAction,DialogHeader,DialogSurface,GuardedConfirmation,useDialogState} from "./tui.js"
-var BUG_REPORT_REPOSITORY="St1ggy/opencode-navigator"
+var BUG_REPORT_REPOSITORY="PythiaLaurus/opencode-mcp-deck"
 var BUG_REPORT_BASE=`https://github.com/${BUG_REPORT_REPOSITORY}/issues`
 function bugReportBrowserTarget(draft){const target=new URL(`${BUG_REPORT_BASE}/new`)
 target.searchParams.set("template","bug_report.yml")
@@ -394,7 +394,7 @@ function initialBugReport(environment){return{title:"",body:`## What happened
 ## Expected behavior
 
 ## Environment
-- Navigator: ${environment.navigatorVersion}
+- MCP Deck: ${environment.navigatorVersion}
 - OpenCode: ${environment.openCodeVersion}
 - Platform: ${environment.platform}
 - Runtime: ${environment.runtime}
@@ -460,7 +460,7 @@ if(auth.code!==0)
 return{status:"unauthenticated",message:"Sign in with gh auth login, or open the browser."}
 const help=await run(["gh","issue","create","--help"],"",signal)
 return help.code===0&&help.stdout.includes("--type")?{status:"ready",message:"Ready to send through your authenticated GitHub CLI."}:{status:"unsupported",message:"Update gh to support the Bug issue type, or use the browser."}},async send(draft,signal){const result=await run(["gh","issue","create","--repo",`github.com/${BUG_REPORT_REPOSITORY}`,"--type","Bug",`--title=${draft.title.trim()}`,"--body-file","-"],draft.body,signal)
-const url=/^https:\/\/github\.com\/St1ggy\/opencode-navigator\/issues\/\d+\s*$/m.exec(result.stdout)?.[0].trim()
+const url=/^https:\/\/github\.com\/PythiaLaurus\/opencode-mcp-deck\/issues\/\d+\s*$/m.exec(result.stdout)?.[0].trim()
 if(url)
 return result.code===0?{status:"created",message:"Bug report created.",url}:{status:"partial",message:"Issue created; open it to review the Bug type.",url}
 if(result.timedOut||![-1,4,127].includes(result.code))
@@ -513,7 +513,7 @@ return [{title:`${icons.icon(title ? "checked" : "unchecked")} Session title`,va
 }]
 }
 function createSettingsGroups(api,preferences,icons){const supportedSections=()=>SIDEBAR_SECTIONS.filter((name)=>supportsSidebarSection(api,name))
-const groups=createMemo2(()=>[{id:"about",tab:"About",title:"About Navigator",options:aboutSettingsOptions(api,icons)},{id:"scope",tab:"Scope",title:"Preference scope",options:[{title:`${icons.icon(preferences.preferenceScope() === "global" ? "radioOn" : "radioOff")} Global`,value:"scope:global",description:"applies to every worktree"
+const groups=createMemo2(()=>[{id:"about",tab:"About",title:"About MCP Deck",options:aboutSettingsOptions(api,icons)},{id:"scope",tab:"Scope",title:"Preference scope",options:[{title:`${icons.icon(preferences.preferenceScope() === "global" ? "radioOn" : "radioOff")} Global`,value:"scope:global",description:"applies to every worktree"
 },{title:`${icons.icon(preferences.preferenceScope() === "worktree" ? "radioOn" : "radioOff")} Current worktree`,value:"scope:worktree",description:preferences.canUseWorktreeScope()?preferences.preferenceScopeLabel():"unavailable outside a worktree"
 }]
 },{id:"presets",tab:"Presets",title:"Layout presets",options:[...Object.keys(preferences.layoutPresets()).sort((left,right)=>left.localeCompare(right)).map((name)=>({title:`${icons.icon("presets")} ${name}`,value:`preset:custom:${encodeURIComponent(name)}`,description:preferences.workspaceProfiles?.()[name]?`profile \xB7 ${preferences.workspaceProfiles()[name]}`:"enter to apply or edit"
@@ -612,7 +612,7 @@ const unregister=props.api.keymap.registerLayer({mode:"modal",commands:keys.map(
 onCleanup4(unregister)
 return _$createComponent4(DialogSurface3,{get api(){return props.api
 },lift:true,get children(){return [_$createComponent4(DialogHeader3,{get api(){return props.api
-},get title(){return `Navigator ${props.entry.version}`
+},get title(){return `MCP Deck ${props.entry.version}`
 },get onBack(){return dialogs.back
 }}),(()=>{var _el$=_$createElement4("text")
 _$insertNode3(_el$,_$createTextNode3(`Release notes`))
@@ -680,7 +680,7 @@ onCleanup5(unregister)
 return _$createComponent5(Show2,{get when(){return entries()
 },get fallback(){return _$createComponent5(DialogSurface4,{get api(){return props.api
 },lift:true,get children(){return [_$createComponent5(DialogHeader4,{get api(){return props.api
-},title:"Navigator changelog",get onBack(){return dialogs.back
+},title:"MCP Deck changelog",get onBack(){return dialogs.back
 }}),(()=>{var _el$=_$createElement5("text")
 _$setProp5(_el$,"wrapMode","word")
 _$insert4(_el$,()=>error()||"Loading bundled release notes\u2026")
@@ -695,7 +695,7 @@ return _el$
 },children:(versions)=>_$createComponent5(Show2,{get when(){return versions().length>0
 },get fallback(){return _$createComponent5(DialogSurface4,{get api(){return props.api
 },lift:true,get children(){return [_$createComponent5(DialogHeader4,{get api(){return props.api
-},title:"Navigator changelog",get onBack(){return dialogs.back
+},title:"MCP Deck changelog",get onBack(){return dialogs.back
 }}),(()=>{var _el$2=_$createElement5("text")
 _$insertNode4(_el$2,_$createTextNode4(`No release notes are bundled with this installation.`))
 _$effect5((_$p)=>_$setProp5(_el$2,"fg",props.api.theme.current.textMuted,_$p))
@@ -703,7 +703,7 @@ return _el$2
 })()]
 }})
 },get children(){return _$createComponent5(SelectionMenu,{get api(){return props.api
-},title:"Navigator changelog",get options(){return versions().map((entry)=>({title:`Navigator ${entry.version}`,value:entry.version,description:entry.changes.length>0?`${entry.changes.length} changes`:"No user-facing changes"
+},title:"MCP Deck changelog",get options(){return versions().map((entry)=>({title:`MCP Deck ${entry.version}`,value:entry.version,description:entry.changes.length>0?`${entry.changes.length} changes`:"No user-facing changes"
 }))
 },onSelect:(option)=>{const entry=versions().find((item)=>item.version===option.value)
 if(entry)
@@ -781,8 +781,8 @@ return _el$3
 input.dialogs.back()
 }})
 }
-function saveLayout(){input.preferences.saveLayoutAsDefault().then(()=>input.api.ui.toast({variant:"success",title:"Navigator settings",message:"Current layout saved as default",duration:3000
-})).catch((error)=>input.api.ui.toast({variant:"error",title:"Navigator settings",message:error instanceof Error?error.message:"Failed to save the default layout",duration:5000
+function saveLayout(){input.preferences.saveLayoutAsDefault().then(()=>input.api.ui.toast({variant:"success",title:"MCP Deck settings",message:"Current layout saved as default",duration:3000
+})).catch((error)=>input.api.ui.toast({variant:"error",title:"MCP Deck settings",message:error instanceof Error?error.message:"Failed to save the default layout",duration:5000
 }))
 }
 function exportSettings(){const copied=input.api.renderer.copyToClipboardOSC52(input.preferences.exportPortableSettings())
@@ -831,8 +831,8 @@ break
 case "import_settings":{importSettings()
 break
 }
-case "reload_settings":{input.preferences.reloadFromFile().then(()=>input.api.ui.toast({variant:"success",title:"Navigator settings",message:"Saved settings reloaded",duration:3000
-})).catch((error)=>input.api.ui.toast({variant:"error",title:"Navigator settings",message:error instanceof Error?error.message:"Could not reload saved settings",duration:5000
+case "reload_settings":{input.preferences.reloadFromFile().then(()=>input.api.ui.toast({variant:"success",title:"MCP Deck settings",message:"Saved settings reloaded",duration:3000
+})).catch((error)=>input.api.ui.toast({variant:"error",title:"MCP Deck settings",message:error instanceof Error?error.message:"Could not reload saved settings",duration:5000
 }))
 break
 }
@@ -1052,17 +1052,17 @@ function AboutVersionStatus(props){const service=()=>getNavigatorAboutServices4(
 const status=()=>{const state=service()?.checkState()
 if(!state)
 return "Version information is loading\u2026"
-switch(state.status){case "checking":{return "Checking for Navigator updates\u2026"
+switch(state.status){case "checking":{return "Checking for MCP Deck updates\u2026"
 }
-case "current":{return "Navigator is up to date."
+case "current":{return "MCP Deck is up to date."
 }
-case "available":{return `Navigator ${state.latest} is available.`
+case "available":{return `MCP Deck ${state.latest} is available.`
 }
 case "error":{return "Could not check updates. Check again to retry."
 }
 case "idle":{return "Updates have not been checked yet."
 }}}
-return(()=>{var _el$=_$createElement8("box"),_el$2=_$createElement8("text"),_el$3=_$createTextNode7(`Navigator `),_el$4=_$createElement8("text"),_el$5=_$createTextNode7(`OpenCode `),_el$6=_$createElement8("text"),_el$7=_$createElement8("text")
+return(()=>{var _el$=_$createElement8("box"),_el$2=_$createElement8("text"),_el$3=_$createTextNode7(`MCP Deck `),_el$4=_$createElement8("text"),_el$5=_$createTextNode7(`OpenCode `),_el$6=_$createElement8("text"),_el$7=_$createElement8("text")
 _$insertNode7(_el$,_el$2)
 _$insertNode7(_el$,_el$4)
 _$insertNode7(_el$,_el$6)
@@ -1083,7 +1083,7 @@ _$insert5(_el$4,()=>service()?.openCodeVersion??props.api.app?.version??"version
 _$setProp8(_el$6,"height",1)
 _$setProp8(_el$6,"truncate",true)
 _$setProp8(_el$6,"wrapMode","none")
-_$insert5(_el$6,()=>service()?.installation?.navigatorError()||(service()?.updating()?"Keep OpenCode open while Navigator updates.":status()))
+_$insert5(_el$6,()=>service()?.installation?.navigatorError()||(service()?.updating()?"Keep OpenCode open while MCP Deck updates.":status()))
 _$setProp8(_el$7,"height",1)
 _$setProp8(_el$7,"truncate",true)
 _$setProp8(_el$7,"wrapMode","none")
@@ -1091,7 +1091,7 @@ _$insert5(_el$7,(()=>{var _c$=_$memo2(()=>!!service()?.checkState().checkedAt)
 return()=>_c$()?`Last check: ${new Date(service().checkState().checkedAt).toLocaleTimeString()}`:"Check manually when needed."
 })())
 _$insert5(_el$,_$createComponent9(Show3,{get when(){return service()?.installed?.()
-},children:(version)=>(()=>{var _el$8=_$createElement8("text"),_el$9=_$createTextNode7(`Restart OpenCode to use Navigator `),_el$0=_$createTextNode7(`.`)
+},children:(version)=>(()=>{var _el$8=_$createElement8("text"),_el$9=_$createTextNode7(`Restart OpenCode to use MCP Deck `),_el$0=_$createTextNode7(`.`)
 _$insertNode7(_el$8,_el$9)
 _$insertNode7(_el$8,_el$0)
 _$setProp8(_el$8,"height",1)
@@ -1213,7 +1213,7 @@ return _el$3
 }
 function SettingsDialog(props){const model=createSettingsDialogController(props)
 return _$createComponent11(DialogSurface5,{get api(){return props.api
-},get children(){return [(()=>{var _el$=_$createElement10("box"),_el$2=_$createElement10("text"),_el$3=_$createTextNode9(` Navigator settings`),_el$4=_$createElement10("text")
+},get children(){return [(()=>{var _el$=_$createElement10("box"),_el$2=_$createElement10("text"),_el$3=_$createTextNode9(` MCP Deck settings`),_el$4=_$createElement10("text")
 _$insertNode9(_el$,_el$2)
 _$insertNode9(_el$,_el$4)
 _$setProp10(_el$,"flexDirection","row")

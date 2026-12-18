@@ -167,7 +167,7 @@ expect <<'EXPECT'
   send -- "\033]99;i=opentui-notifications:p=0;\007"
   send -- "\033]1337;Capabilities=\007"
   expect {
-    -re {OpenCode Navigator 2.x smoke} {}
+    -re {OpenCode MCP Deck 2.x smoke} {}
     eof { puts stderr "OpenCode 2 exited before rendering the existing session"; exit 1 }
     timeout { puts stderr "OpenCode 2 did not render the existing session"; exit 1 }
   }
@@ -178,14 +178,14 @@ expect <<'EXPECT'
       after 1000
       close
       wait
-      puts stderr "Timed out waiting for Navigator in OpenCode 2"
+      puts stderr "Timed out waiting for MCP Deck in OpenCode 2"
       exit 124
     }
     set timeout 1
     expect {
       -re {.+} {}
       eof {
-        puts stderr "OpenCode 2 exited before rendering Navigator"
+        puts stderr "OpenCode 2 exited before rendering MCP Deck"
         exit 1
       }
       timeout {}
@@ -197,9 +197,9 @@ expect <<'EXPECT'
   send -- "\033\[44;5u"
   set timeout 10
   expect {
-    -re {Navigator settings} {}
-    timeout { puts stderr "Navigator Settings did not open in OpenCode 2"; exit 1 }
-    eof { puts stderr "OpenCode 2 exited while opening Navigator Settings"; exit 1 }
+    -re {MCP Deck settings} {}
+    timeout { puts stderr "MCP Deck Settings did not open in OpenCode 2"; exit 1 }
+    eof { puts stderr "OpenCode 2 exited while opening MCP Deck Settings"; exit 1 }
   }
   after 300
   send -- "\t\t\t"
@@ -223,9 +223,9 @@ expect <<'EXPECT'
   after 300
   send -- "\033\[66;6u"
   expect {
-    -re {Navigator shortcuts} {}
-    timeout { puts stderr "Navigator shortcut hint did not render in OpenCode 2"; exit 1 }
-    eof { puts stderr "OpenCode 2 exited while opening Navigator shortcuts"; exit 1 }
+    -re {MCP Deck shortcuts} {}
+    timeout { puts stderr "MCP Deck shortcut hint did not render in OpenCode 2"; exit 1 }
+    eof { puts stderr "OpenCode 2 exited while opening MCP Deck shortcuts"; exit 1 }
   }
   send -- "\033\[27u"
   after 300
@@ -271,12 +271,12 @@ bun --eval 'const source = await Bun.file(process.env.OPENCODE_V2_SMOKE_SERVER_C
 perl -pe 's/\e\[[0-?]*[ -\/]*[@-~]//g; s/\e\][^\a]*(?:\a|\e\\)//g' "$OPENCODE_V2_SMOKE_TRANSCRIPT" >"$plain_transcript"
 
 if ! grep -Eq '"onboardingCompleted"[[:space:]]*:[[:space:]]*true' "$OPENCODE_V2_SMOKE_MARKER"; then
-  printf 'OpenCode 2 started, but Navigator did not finish bootstrap.\n' >&2
+  printf 'OpenCode 2 started, but MCP Deck did not finish bootstrap.\n' >&2
   exit 1
 fi
 
 if grep -Eqi 'failed to load.*opencode-navigator|error.*dist/tui\.js' "$plain_transcript"; then
-  printf 'OpenCode 2 reported a Navigator load error.\n' >&2
+  printf 'OpenCode 2 reported a MCP Deck load error.\n' >&2
   printf 'Transcript: %s\n' "$plain_transcript" >&2
   exit 1
 fi
@@ -307,7 +307,7 @@ expect <<'EXPECT'
   send -- "\033]99;i=opentui-notifications:p=0;\007"
   send -- "\033]1337;Capabilities=\007"
   expect {
-    -re {OpenCode Navigator 2.x smoke} {}
+    -re {OpenCode MCP Deck 2.x smoke} {}
     eof { puts stderr "OpenCode 2 exited before rendering the existing session"; exit 1 }
     timeout { puts stderr "OpenCode 2 did not render the existing session"; exit 1 }
   }

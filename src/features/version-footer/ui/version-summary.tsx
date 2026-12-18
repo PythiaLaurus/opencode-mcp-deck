@@ -28,7 +28,7 @@ export function VersionSummary(props: {
       )}
       <VersionControl
         api={props.api}
-        label="Navigator"
+        label="MCP Deck"
         version={props.navigatorVersion}
         update={props.status.navigatorUpdate()}
         onUpdate={props.onNavigatorUpdate}

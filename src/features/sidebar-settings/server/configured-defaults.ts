@@ -22,9 +22,7 @@ export async function readServerConfiguredDefaults(host: Context, project: boole
       return parseConfiguredDefaults(JSON.parse(source))
     } catch (error) {
       if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'ENOENT')
-        warnings.push(
-          `${label} could not be loaded. Check its JSON and permissions, then reload Navigator preferences.`,
-        )
+        warnings.push(`${label} could not be loaded. Check its JSON and permissions, then reload MCP Deck preferences.`)
 
       return
     }
@@ -33,9 +31,9 @@ export async function readServerConfiguredDefaults(host: Context, project: boole
   const configRoot = process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
   const userPath = join(configRoot, '.opencode-navigator/settings.json')
   const [user, local] = await Promise.all([
-    read(userPath, 'User Navigator defaults'),
+    read(userPath, 'User MCP Deck defaults'),
     project && !host.location.workspaceID
-      ? read(join(host.location.directory, '.opencode/navigator.json'), 'Project Navigator defaults')
+      ? read(join(host.location.directory, '.opencode/navigator.json'), 'Project MCP Deck defaults')
       : undefined,
   ])
 

@@ -5,7 +5,7 @@ test('README uses real status sources, both host lines and no npm-version badge'
   const readme = await readFile('README.md', 'utf8')
   const header = readme.slice(0, readme.indexOf('Search, navigate,'))
 
-  expect(header).toContain('github/v/release/St1ggy/opencode-navigator')
+  expect(header).toContain('github/v/release/PythiaLaurus/opencode-mcp-deck')
   expect(header).toContain('ci.yml/badge.svg?branch=main&event=push')
   expect(header).toContain('publish.yml/badge.svg?event=release')
   expect(header).toContain('[Unit coverage reports](')
@@ -13,13 +13,13 @@ test('README uses real status sources, both host lines and no npm-version badge'
   expect(header).not.toContain('shields.io/npm/v/')
   expect(header).toContain('OpenCode%201.x-TUI-')
   expect(header).toContain('OpenCode%202.x-TUI-')
-  expect(header).toContain('npm/dm/opencode-navigator')
+  expect(header).toContain('npm/dm/opencode-mcp-deck')
   const footer = readme.slice(readme.lastIndexOf('\n## '))
 
   expect(footer).toStartWith('\n## Star History\n')
   expect(footer).toContain('(prefers-color-scheme: dark)')
   expect(footer).toContain('(prefers-color-scheme: light)')
-  expect(footer).toContain('alt="Star history for OpenCode Navigator"')
+  expect(footer).toContain('alt="Star history for OpenCode MCP Deck"')
   expect(footer).not.toContain('sealed_token')
 })
 

@@ -30,7 +30,7 @@ beside their individual settings in `oxlint.config.ts`.
 
 ## Historical TypeScript 7 Coverage Exclusions
 
-Navigator 0.25.0 used native substitutions for six SonarJS rules and excluded
+MCP Deck 0.25.0 used native substitutions for six SonarJS rules and excluded
 the following 155 rule names from preset 8 for TS7 compatibility. This list is
 historical, not the current configuration. Preset 10 now supplies its complete
 rule set, subject only to the documented project-specific exceptions.

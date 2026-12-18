@@ -23,7 +23,7 @@ export type OnboardingStep = {
 export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
   {
     title: 'A control center that stays compact',
-    summary: "Navigator brings session state, search, and controls into OpenCode's existing sidebar.",
+    summary: "MCP Deck brings session state, search, and controls into OpenCode's existing sidebar.",
     icon: 'help',
     features: [
       { icon: 'sections', title: 'Progressive disclosure', description: 'Expand only the context you need right now.' },
@@ -104,7 +104,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
   },
   {
     title: 'Control MCP without losing context',
-    summary: 'Manage individual servers or entire working sets directly from Navigator.',
+    summary: 'Manage individual servers or entire working sets directly from MCP Deck.',
     icon: 'mcp',
     features: [
       { icon: 'mcp', title: 'Live server controls', description: 'Connect, disconnect, filter, and favorite servers.' },
@@ -118,7 +118,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
     ],
   },
   {
-    title: 'Make Navigator fit each workspace',
+    title: 'Make MCP Deck fit each workspace',
     summary: 'Use the same controls with mouse or keyboard and keep only the context you need.',
     icon: 'settings',
     features: [

@@ -12,7 +12,7 @@ export async function advanceCliPin(
   valid: () => boolean = () => true,
 ) {
   if (process.env.OPENCODE_CLI_CONFIG_CONTENT !== undefined)
-    throw new Error('Inline CLI configuration is active; update its Navigator pin explicitly')
+    throw new Error('Inline CLI configuration is active; update its MCP Deck pin explicitly')
 
   let resolved: string
 
@@ -42,7 +42,7 @@ export async function advanceCliPin(
     await rename(temporary, resolved)
 
     if ((await readFile(resolved, 'utf8')) !== next)
-      throw new Error('Could not verify the Navigator configuration update')
+      throw new Error('Could not verify the MCP Deck configuration update')
   } finally {
     await unlink(temporary).catch(() => {})
   }

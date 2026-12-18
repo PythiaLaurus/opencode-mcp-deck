@@ -21,7 +21,7 @@ export function SearchBinding(props: SearchServices & { interaction: SearchInter
       {
         name: SEARCH_COMMAND,
         title: 'Search Everything',
-        category: 'Navigator',
+        category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => ['home', 'session'].includes(props.api.route.current.name),
         run: () => {

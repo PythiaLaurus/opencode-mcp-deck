@@ -85,8 +85,8 @@ async function assertNavigatorMain(root) {
 
   assertNoHostUpdate(native)
 
-  if (!native.includes(`Navigator ${process.env.NAVIGATOR_VERSION} Desktop main ready`))
-    throw new Error('Packaged Desktop did not execute the Navigator main entry')
+  if (!native.includes(`MCP Deck ${process.env.NAVIGATOR_VERSION} Desktop main ready`))
+    throw new Error('Packaged Desktop did not execute the MCP Deck main entry')
 }
 
 async function accessibilitySmoke(root) {
@@ -146,7 +146,7 @@ async function main() {
     { stdio: 'inherit', timeout: 180_000 },
   )
 
-  if (install.status !== 0) throw new Error('Packaged Navigator fixture install failed')
+  if (install.status !== 0) throw new Error('Packaged MCP Deck fixture install failed')
 
   const fixture = join(root, 'node_modules/navigator-desktop-fixture')
 
@@ -301,8 +301,8 @@ async function main() {
     const search = page.locator('.command-palette input').first()
 
     const nativeProbe = process.env.NAVIGATOR_GUI_NATIVE_DIALOG_PROBE === '1'
-    const ping = nativeProbe ? 'Synthetic fixture ping' : 'Navigator version'
-    const ready = nativeProbe ? 'Synthetic fixture ready' : `Navigator ${process.env.NAVIGATOR_VERSION}`
+    const ping = nativeProbe ? 'Synthetic fixture ping' : 'MCP Deck version'
+    const ready = nativeProbe ? 'Synthetic fixture ready' : `MCP Deck ${process.env.NAVIGATOR_VERSION}`
 
     await search.fill(ping, { timeout: 60_000 })
     await page.getByText(ping, { exact: true }).last().click()
@@ -355,12 +355,12 @@ async function main() {
     }
 
     await command('Create synthetic monitoring session')
-    await command('Open Navigator')
+    await command('Open MCP Deck')
     const panel = page.locator('[data-navigator-panel]')
 
     await panel.getByRole('heading', { name: 'Todo', exact: true }).waitFor({ timeout: 30_000 })
     await panel.getByRole('heading', { name: /^Subagents/u }).waitFor()
-    await verifyNavigatorHeader(page, panel, 'Navigator actions')
+    await verifyNavigatorHeader(page, panel, 'MCP Deck actions')
     await verifyObservedVersion(preferencesDirectory)
     await verifyIdleSubagent(panel)
     await captureGui(panel, '01-desktop-panel')
@@ -368,9 +368,9 @@ async function main() {
     // Keep Home palette registration coverage above; dispatch session commands
     // through the public API so host context failures do not block plugin tests.
     fixtureDispatch = true
-    await command('Search Everything in Navigator')
+    await command('Search Everything in MCP Deck')
     const navigatorSearch = page.getByRole('dialog').last()
-    const query = navigatorSearch.getByRole('textbox', { name: 'Search Navigator', exact: true })
+    const query = navigatorSearch.getByRole('textbox', { name: 'Search MCP Deck', exact: true })
 
     await query.fill('synthetic-monitoring')
     await captureGui(navigatorSearch, '02-desktop-search-skills')
@@ -455,7 +455,7 @@ async function main() {
 
     await panel.getByRole('textbox', { name: 'Filter Todo', exact: true }).fill('preserved filter')
     await panel.getByRole('button', { name: 'Legacy archive', exact: true }).click()
-    await page.getByRole('dialog').last().getByText('No archived Navigator tasks.', { exact: true }).waitFor()
+    await page.getByRole('dialog').last().getByText('No archived MCP Deck tasks.', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
     await panel.getByRole('button', { name: 'Float', exact: true }).click()
     const floating = page.locator('[data-navigator-floating]')
@@ -480,9 +480,9 @@ async function main() {
 
     await page.keyboard.press('Escape')
     await floating.waitFor({ state: 'visible' })
-    await floating.getByRole('button', { name: 'Move Navigator mini-window', exact: true }).focus()
+    await floating.getByRole('button', { name: 'Move MCP Deck mini-window', exact: true }).focus()
     await page.keyboard.press('Shift+ArrowLeft')
-    await floating.getByRole('button', { name: 'Resize Navigator mini-window', exact: true }).focus()
+    await floating.getByRole('button', { name: 'Resize MCP Deck mini-window', exact: true }).focus()
     await page.keyboard.press('Shift+ArrowDown')
     await floating.getByRole('button', { name: 'Reset position', exact: true }).click()
     await floating.getByRole('button', { name: 'Dock', exact: true }).click()
@@ -492,13 +492,13 @@ async function main() {
     await page.setViewportSize({ width: 650, height: 760 })
     await floating.waitFor({ state: 'detached' })
     await page.getByRole('tab', { name: 'More...', exact: true }).click()
-    await page.getByRole('button', { name: 'Navigator', exact: true }).click()
+    await page.getByRole('button', { name: 'MCP Deck', exact: true }).click()
     await page
       .locator('[data-navigator-panel]:visible')
       .getByRole('textbox', { name: 'Filter Todo', exact: true })
       .waitFor()
     await page.setViewportSize({ width: 1280, height: 850 })
-    await command('Float Navigator')
+    await command('Float MCP Deck')
     await floating.waitFor()
     await command('Close synthetic fixture tabs')
     await floating.waitFor({ state: 'detached' })
@@ -508,7 +508,7 @@ async function main() {
 
     const pluginFailure = /\[plugin\] opencode-navigator\.todo-server (?:AbortError|Error|TypeError)[^\n]*/u.exec(logs)
 
-    if (pluginFailure) throw new Error(`Navigator renderer contribution failed: ${pluginFailure[0]}`)
+    if (pluginFailure) throw new Error(`MCP Deck renderer contribution failed: ${pluginFailure[0]}`)
 
     // The GUI command proves renderer setup ran in the packaged host, not a DOM substitute.
     console.log('Packaged OpenCode Desktop GUI smoke passed.')
@@ -561,5 +561,5 @@ async function verifyObservedVersion(directory) {
   const preferences = JSON.parse(await readFile(join(directory, 'preferences.json'), 'utf8'))
 
   if (preferences.user.lastNavigatorVersion !== process.env.NAVIGATOR_VERSION)
-    throw new Error('Desktop startup did not persist its observed Navigator version')
+    throw new Error('Desktop startup did not persist its observed MCP Deck version')
 }

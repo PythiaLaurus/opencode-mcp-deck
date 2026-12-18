@@ -1,4 +1,4 @@
-# Navigator corner font
+# MCP Deck corner font
 
 `OpenCodeNavigatorCorners.ttf` is an original, MIT-licensed fallback font containing
 rounded corner masks. It supplements the terminal's existing font.

@@ -173,7 +173,7 @@ test('updated launches open release notes once and leave first-run onboarding un
       await modal.renderOnce()
       const frame = modal.captureCharFrame()
 
-      expect(frame).toContain('Navigator updated')
+      expect(frame).toContain('MCP Deck updated')
       expect(frame).toMatch(/Changes from \d+\.\d+\.\d+ to \d+\.\d+\.\d+/)
       expect(frame).toContain('Make version labels clickable.')
     } finally {

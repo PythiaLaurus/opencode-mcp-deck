@@ -5,7 +5,7 @@ import { setup } from './setup'
 
 export default Plugin.define({
   os: ['macos', 'linux', 'windows'],
-  i18n: { en: { 'command.version': 'Navigator version' } },
+  i18n: { en: { 'command.version': 'MCP Deck version' } },
   setup,
   main,
 })

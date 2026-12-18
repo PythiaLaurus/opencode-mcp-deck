@@ -7,7 +7,7 @@ import type { Ruleset } from './guards'
 
 // Run once locally with the already authenticated owner, never from Actions.
 // No owner token is read, serialized, printed or copied into the audit secret.
-const repository = 'St1ggy/opencode-navigator'
+const repository = 'PythiaLaurus/opencode-mcp-deck'
 const ci = api<Ruleset>(`repos/${repository}/rulesets/27108667`)
 const review = api<Ruleset>(`repos/${repository}/rulesets/27109858`)
 const appId = Number(command('gh', ['variable', 'get', 'RELEASE_APP_ID', '--repo', repository]))

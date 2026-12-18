@@ -38,7 +38,7 @@ export function createNativeQuotaAdapter(context: Plugin.Context) {
         if (typeof rpc.read !== 'function')
           return {
             ...base,
-            message: 'Enable the Navigator OpenCode 2 server plugin for native provider quotas and balances.',
+            message: 'Enable the MCP Deck OpenCode 2 server plugin for native provider quotas and balances.',
           }
 
         const value = (await rpc.read(
@@ -77,7 +77,7 @@ export function createNativeQuotaAdapter(context: Plugin.Context) {
 
         return {
           ...base,
-          message: 'Enable the Navigator OpenCode 2 server plugin for native provider quotas and balances.',
+          message: 'Enable the MCP Deck OpenCode 2 server plugin for native provider quotas and balances.',
         }
       }
     },

@@ -158,12 +158,12 @@ test('GUI setup contributes a host-owned version command without a TUI API', asy
   expect(settings).toEqual(['synthetic.navigator.settings'])
   expect(toasts).toEqual([])
   await Promise.resolve(commands.find((command) => command.id === 'version')!.run())
-  expect(toasts).toEqual([{ title: `Navigator ${metadata.version}`, variant: 'default' }])
+  expect(toasts).toEqual([{ title: `MCP Deck ${metadata.version}`, variant: 'default' }])
   expect(menu?.()).toBeUndefined()
   session.current = { id: 'synthetic-session', pending: true }
   const item = menu!()!
 
-  expect(item.title).toBe('Navigator')
+  expect(item.title).toBe('MCP Deck')
   expect(item.menu).toBe('session.panel')
   expect(item.opened).toBe(false)
   item.run()
@@ -185,5 +185,5 @@ test('GUI main starts only when called by its real host', () => {
       },
     },
   })
-  expect(logs).toEqual([`Navigator ${metadata.version} MCP-only Desktop main ready`])
+  expect(logs).toEqual([`MCP Deck ${metadata.version} MCP-only Desktop main ready`])
 })

@@ -22,7 +22,7 @@ export async function snapshotVerifier(directory, probe) {
   const requirements = JSON.parse(source)
 
   if (requirements.version !== 1 || ['bun', 'node'].some((name) => !/^\d+\.\d+\.\d+$/.test(requirements[name])))
-    throw new Error('Navigator package has invalid runtime requirements')
+    throw new Error('MCP Deck package has invalid runtime requirements')
 
   for (const runtime of ['bun', 'node']) {
     const version = await probe(runtime).catch(() => '')

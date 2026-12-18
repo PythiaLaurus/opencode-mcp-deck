@@ -48,7 +48,7 @@ export function GuiToolbarManager(props: {
 
   return (
     <Dialog
-      title="Navigator toolbar"
+      title="MCP Deck toolbar"
       size="large"
       description="Private pins are shared across sessions and worktrees. Changes here do not run a Skill or command."
       footer={<Button onClick={props.close}>Close</Button>}

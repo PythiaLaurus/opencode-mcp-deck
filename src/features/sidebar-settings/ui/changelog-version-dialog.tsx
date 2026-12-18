@@ -27,7 +27,7 @@ export function ChangelogVersionDialog(props: { api: TuiPluginApi; entry: Change
 
   return (
     <DialogSurface api={props.api} lift>
-      <DialogHeader api={props.api} title={`Navigator ${props.entry.version}`} onBack={dialogs.back} />
+      <DialogHeader api={props.api} title={`MCP Deck ${props.entry.version}`} onBack={dialogs.back} />
       <text fg={props.api.theme.current.textMuted}>Release notes</text>
       <scrollbox
         id="opencode-navigator.changelog.body"

@@ -20,7 +20,7 @@ export function GuiSettingsResets(props: GuiSettingsServices & { section: 'layou
       <Show when={props.section === 'behavior'}>
         <Row
           title="Shared behavior"
-          description="Restore all Navigator behavior defaults in this scope, including terminal-only settings shared with TUI instances."
+          description="Restore all MCP Deck behavior defaults in this scope, including terminal-only settings shared with TUI instances."
         >
           <Button onClick={() => void props.reset('behavior')}>Restore shared behavior</Button>
         </Row>

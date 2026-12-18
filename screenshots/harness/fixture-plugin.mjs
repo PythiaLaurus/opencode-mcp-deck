@@ -371,7 +371,7 @@ const plugin = {
       configurable: true,
       writable: true,
       value: (input, init) =>
-        String(input) === 'https://registry.npmjs.org/opencode-navigator/latest'
+        String(input) === 'https://registry.npmjs.org/opencode-mcp-deck/latest'
           ? Promise.resolve(Response.json({ version: latestNavigator }))
           : originalFetch(input, init),
     })

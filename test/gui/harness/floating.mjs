@@ -1,7 +1,7 @@
 export async function verifyFloatingPointer(page, floating, title = false) {
   const handle = title
     ? floating.locator('header strong')
-    : floating.getByRole('button', { name: 'Move Navigator mini-window', exact: true })
+    : floating.getByRole('button', { name: 'Move MCP Deck mini-window', exact: true })
   const before = await floating.boundingBox()
   const grip = await handle.boundingBox()
 

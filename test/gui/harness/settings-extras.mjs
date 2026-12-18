@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { clickNativeSwitch } from './native-controls.mjs'
 
 export async function extraSettingsInteractions(page) {
-  const tabs = page.getByRole('navigation', { name: 'Navigator settings categories', exact: true })
+  const tabs = page.getByRole('navigation', { name: 'MCP Deck settings categories', exact: true })
 
   await tabs.getByRole('button', { name: 'Layout', exact: true }).click()
   const skills = page.getByRole('group', { name: 'Skills section controls', exact: true })
@@ -40,7 +40,7 @@ export async function extraSettingsInteractions(page) {
   await tabs.getByRole('button', { name: 'MCP', exact: true }).click()
   await page.getByRole('button', { name: 'Clear remembered MCP states', exact: true }).click()
   await page.getByRole('dialog').last().getByRole('button', { name: 'Reset', exact: true }).click()
-  await page.getByText('Navigator preferences reset', { exact: true }).waitFor()
+  await page.getByText('MCP Deck preferences reset', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Reload preferences', exact: true }).click()
   await page.getByText('Private preferences reloaded.', { exact: true }).waitFor()
   const saved = JSON.parse(

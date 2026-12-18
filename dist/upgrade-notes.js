@@ -22,7 +22,7 @@ const dialogs=useDialogs(props.api)
 const icons=useIcons()
 const theme=()=>props.api.theme.current
 return _$createComponent2(DialogSurface,{get api(){return props.api
-},lift:true,get children(){return [(()=>{var _el$=_$createElement2("text"),_el$2=_$createTextNode(` Navigator updated`)
+},lift:true,get children(){return [(()=>{var _el$=_$createElement2("text"),_el$2=_$createTextNode(` MCP Deck updated`)
 _$insertNode(_el$,_el$2)
 _$insert(_el$,()=>icons.icon("update"),_el$2)
 _$effect((_p$)=>{var _v$=theme().text,_v$2=TextAttributes.BOLD
@@ -49,7 +49,7 @@ _$setProp(_el$6,"verticalScrollbarOptions",{visible:true
 _$setProp(_el$7,"gap",1)
 _$setProp(_el$7,"paddingRight",1)
 _$insert(_el$7,_$createComponent2(For,{get each(){return props.entries
-},children:(entry)=>(()=>{var _el$0=_$createElement2("box"),_el$1=_$createElement2("text"),_el$10=_$createTextNode(`Navigator `)
+},children:(entry)=>(()=>{var _el$0=_$createElement2("box"),_el$1=_$createElement2("text"),_el$10=_$createTextNode(`MCP Deck `)
 _$insertNode(_el$0,_el$1)
 _$setProp(_el$0,"gap",1)
 _$insertNode(_el$1,_el$10)

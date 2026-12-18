@@ -10,7 +10,7 @@ export function openSettingsImport(input: {
 }) {
   input.dialogs.prompt({
     title: 'Import portable settings',
-    description: () => <text fg={input.api.theme.current.textMuted}>Paste versioned Navigator JSON.</text>,
+    description: () => <text fg={input.api.theme.current.textMuted}>Paste versioned MCP Deck JSON.</text>,
     onConfirm(source) {
       const preview = input.preferences.previewPortableSettings(source)
       const options: SelectionOption[] = [

@@ -1,33 +1,35 @@
-# OpenCode Navigator
+# OpenCode MCP Deck
 
-> **MCP-only fork** — the running plugin exposes MCP server and group switches,
-> favorites, filtering, presets and remembered connection states. Open Navigator
+> **MCP-only** — the running plugin exposes MCP server and group switches,
+> favorites, filtering, presets and remembered connection states. Open MCP Deck
 > from the Desktop side-panel **+** menu or the command palette. TUI settings are
-> available through Navigator settings. The original preference location and MCP
-> group assignments are retained. Install this fork by its exact Git commit;
-> the upstream package is not automatically substituted for this pinned build.
+> available through MCP Deck settings. The existing preference location and MCP
+> group assignments are retained, and the historical internal plugin ID
+> `opencode-navigator` remains for compatibility. Install this repository by its
+> exact Git commit; the upstream package is not automatically substituted for
+> this pinned build.
 >
-> The remaining documentation describes the upstream project for reference;
-> its non-MCP features are not activated by this fork.
+> The remaining documentation describes the inherited project for reference;
+> its non-MCP features are not activated by the MCP-only plugin.
 
-[![GitHub Release](https://img.shields.io/github/v/release/St1ggy/opencode-navigator?display_name=tag&label=release)](https://github.com/St1ggy/opencode-navigator/releases/latest)
-[![CI: tests, builds, types, lint and host smokes](https://github.com/St1ggy/opencode-navigator/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/St1ggy/opencode-navigator/actions/workflows/ci.yml)
-[![Publish](https://github.com/St1ggy/opencode-navigator/actions/workflows/publish.yml/badge.svg?event=release)](https://github.com/St1ggy/opencode-navigator/actions/workflows/publish.yml)
-[![License](https://img.shields.io/github/license/St1ggy/opencode-navigator)](LICENSE)
+[![GitHub Release](https://img.shields.io/github/v/release/PythiaLaurus/opencode-mcp-deck?display_name=tag&label=release)](https://github.com/PythiaLaurus/opencode-mcp-deck/releases/latest)
+[![CI: tests, builds, types, lint and host smokes](https://github.com/PythiaLaurus/opencode-mcp-deck/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/PythiaLaurus/opencode-mcp-deck/actions/workflows/ci.yml)
+[![Publish](https://github.com/PythiaLaurus/opencode-mcp-deck/actions/workflows/publish.yml/badge.svg?event=release)](https://github.com/PythiaLaurus/opencode-mcp-deck/actions/workflows/publish.yml)
+[![License](https://img.shields.io/github/license/PythiaLaurus/opencode-mcp-deck)](LICENSE)
 
 [![OpenCode 1.x TUI](https://img.shields.io/badge/OpenCode%201.x-TUI-4c8bf5)](#installation)
 [![OpenCode 2.x TUI](https://img.shields.io/badge/OpenCode%202.x-TUI-4c8bf5)](#installation)
 [![Desktop experimental](https://img.shields.io/badge/Desktop-experimental-orange)](#experimental-opencode-desktop)
-[![Monthly npm downloads](https://img.shields.io/npm/dm/opencode-navigator?label=npm%20downloads%2Fmonth)](https://www.npmjs.com/package/opencode-navigator)
+[![Monthly npm downloads](https://img.shields.io/npm/dm/opencode-mcp-deck?label=npm%20downloads%2Fmonth)](https://www.npmjs.com/package/opencode-mcp-deck)
 
-[Unit coverage reports](https://github.com/St1ggy/opencode-navigator/actions/workflows/ci.yml)
+[Unit coverage reports](https://github.com/PythiaLaurus/opencode-mcp-deck/actions/workflows/ci.yml)
 
 Search, navigate, and manage OpenCode sessions from the TUI, with an experimental
-OpenCode Desktop interface. Navigator combines
+OpenCode Desktop interface. MCP Deck combines
 Search Everything, task and subagent views, skills, MCP presets, and quick actions
 with a configurable sidebar.
 
-![OpenCode Navigator](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/01-hero-sidebar.png)
+![OpenCode MCP Deck](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/01-hero-sidebar.png)
 
 See the [changelog](CHANGELOG.md) for release-by-release changes.
 
@@ -57,20 +59,20 @@ See the [changelog](CHANGELOG.md) for release-by-release changes.
 - Save visibility, expansion, and order globally or for the current worktree
 - Copy the selected scope's layout and MCP states as versioned JSON, then validate and preview imports
 - Focus the sidebar with `Ctrl+Shift+F`, then navigate with arrows or `j`/`k`
-- Open sidebar shortcut mode with `Ctrl+Shift+B`; press `h` to toggle the panel, `c` to check Navigator updates, or `u` to check and confirm an update
+- Open sidebar shortcut mode with `Ctrl+Shift+B`; press `h` to toggle the panel, `c` to check MCP Deck updates, or `u` to check and confirm an update
 - Scan an icon-led shortcut hint with highlighted keys, separate navigation/update groups, and a clear Escape action; narrow terminals and Text fallback use the same controls
 - Optionally open new sessions directly in an empty chat with the sidebar, skipping Home on startup and from New session
-- Keep OpenCode's compact footer while showing host and Navigator versions with independent update indicators; click a version label or its update icon to confirm an in-place update through the current installation method and scope
+- Keep OpenCode's compact footer while showing host and MCP Deck versions with independent update indicators; click a version label or its update icon to confirm an in-place update through the current installation method and scope
 
 Todo starts expanded. Subagents, skills, quick actions, LSP, and MCP start
 collapsed. Use `Save current layout as default` in sidebar settings to reuse the
 current visible/hidden, expanded/collapsed, and ordering states in new sessions.
 
-**Navigator supports both OpenCode 1.x and 2.x TUI lines.**
+**MCP Deck supports both OpenCode 1.x and 2.x TUI lines.**
 
 The package metadata describes the base plugin API requirements. Optional features
 follow the public APIs exposed by the running host and selected server, not a
-version list. Navigator hides unsupported controls or explains the limitation
+version list. MCP Deck hides unsupported controls or explains the limitation
 where the feature is already expected. Disabled settings, loading, connection
 failures, and retryable errors are not reported as unsupported.
 CI checks both these floors and the current stable endpoints, **1.19.6** and
@@ -78,9 +80,9 @@ CI checks both these floors and the current stable endpoints, **1.19.6** and
 integration uses the host's OpenTUI runtime
 and public host caches, events, keymap layers, and client APIs while retaining
 the separate 1.x adapter. See [Host API boundaries](HOST_API.md) for remaining
-capability gaps and removal conditions. On OpenCode 2, Navigator reads the same native Todo history as
+capability gaps and removal conditions. On OpenCode 2, MCP Deck reads the same native Todo history as
 the host sidebar, including completed `todowrite` calls and the current revert
-boundary. Viewing Todo needs no Navigator server plugin. OpenCode 2.1 exposes
+boundary. Viewing Todo needs no MCP Deck server plugin. OpenCode 2.1 exposes
 content and four statuses, without priorities or direct Todo CRUD. LSP is hidden on 2.x while retaining Subagents,
 Skills, Quick Actions, MCP, Search, settings, and presets. All TUI interface icons use Nerd Font glyphs by
 default (Codicons for controls, keyboard symbols for hints, language logos for LSP). Use a Nerd Fonts v3
@@ -97,7 +99,7 @@ custom glyphs. Without it, disable **Multiline corner font** in Behavior: Nerd F
 icons and single-line rounded controls remain enabled, while multiline highlights
 become clean rectangles. Text fallback changes all icons as well. Rounded edges
 stay inside the control's padding and remain clickable.
-Navigator uses the full available sidebar slot width; the current OpenCode TUI
+MCP Deck uses the full available sidebar slot width; the current OpenCode TUI
 fixes the outer panel at 42 columns. Long preset labels are truncated to keep the
 MCP heading and server count on one line.
 
@@ -108,16 +110,16 @@ status icon. Todo and live Subagents remain readable while the rest of the
 session stays uncluttered. Filters expose active and finished tasks, live
 workers, and recent failures without mixing their states:
 
-![Active Todo tasks](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/02-todo-active.png)
+![Active Todo tasks](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/02-todo-active.png)
 
-![Subagent errors](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/05-subagents-errors.png)
+![Subagent errors](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/05-subagents-errors.png)
 
 Skills, Quick Actions, compact LSP badges, MCP controls, favorites, filters, and
 muted section dividers share the same narrow sidebar:
 
-![Quick Actions and LSP](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/07-quick-actions-lsp.png)
+![Quick Actions and LSP](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/07-quick-actions-lsp.png)
 
-![MCP sidebar](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/08-mcp-sidebar.png)
+![MCP sidebar](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/08-mcp-sidebar.png)
 
 MCP groups are managed from **Settings → Sections → MCP → Groups**. Favorites
 remain in a leading bucket; custom groups and their servers sort alphabetically.
@@ -130,9 +132,9 @@ usual retry control. The heading has no action label: its radio-style icon is
 filled only when every server in the group is connected, empty if any still
 needs connecting, and pending while the group changes.
 
-![MCP group manager](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/31-mcp-groups.png)
+![MCP group manager](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/31-mcp-groups.png)
 
-![MCP error details](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/32-mcp-error.png)
+![MCP error details](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/32-mcp-error.png)
 
 Manage Skill groups from **Settings → Sections → Skills → Groups**. Favorites
 stay first, named groups sort alphabetically, and Ungrouped stays last. Groups
@@ -146,41 +148,41 @@ bookmarks appear on hover or keyboard focus, while favorites stay visible.
 Labels do not shift when the control appears. MCP server status icons align with
 their group status icons, including when a server has an error detail control.
 
-![Skill group manager](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/38-skill-groups.png)
+![Skill group manager](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/38-skill-groups.png)
 
 Search Everything preserves one query across Skills, Subagents, MCP, and Actions:
 
-![Search Everything skills](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/09-search-skills.png)
+![Search Everything skills](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/09-search-skills.png)
 
-![Search Everything MCP](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/11-search-mcp.png)
+![Search Everything MCP](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/11-search-mcp.png)
 
 Settings and preset previews keep layout and MCP changes explicit before Apply:
 
-![Navigator settings](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/13-settings-sections.png)
+![MCP Deck settings](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/13-settings-sections.png)
 
-![Layout preset preview](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/20-layout-preset-preview.png)
+![Layout preset preview](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/20-layout-preset-preview.png)
 
-![MCP preset preview](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/23-mcp-preset-preview.png)
+![MCP preset preview](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/23-mcp-preset-preview.png)
 
 Portable settings use the terminal clipboard for export and pasted JSON for import.
 The preview separates supported layout/MCP changes from future fields that will
 be skipped:
 
-![Settings import preview](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/34-settings-import-preview.png)
+![Settings import preview](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/34-settings-import-preview.png)
 
 The first-run guide configures visible sections, while Text fallback keeps every
 control readable without Nerd Font icons or the corner font:
 
-![First-run capability tour](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/26-setup-tour.png)
+![First-run capability tour](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/26-setup-tour.png)
 
-![First-run section configuration](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/27-setup-sections.png)
+![First-run section configuration](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/27-setup-sections.png)
 
-![Text fallback](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/28-text-fallback.png)
+![Text fallback](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/28-text-fallback.png)
 
 The harness also captures Nerd Font mode without the additional corner font, so
 the uninstalled-font result remains visible rather than being documented only in text:
 
-![Nerd Font without Navigator corner font](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/35-no-corner-font-layout-preview.png)
+![Nerd Font without MCP Deck corner font](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/35-no-corner-font-layout-preview.png)
 
 The [complete screenshot gallery](screenshots/README.md) shows every
 Todo and Subagent filter, sidebar section, Search and Settings tab, preset menu
@@ -193,23 +195,23 @@ and preview, confirmation, keyboard-help, setup, and icon-fallback state.
 Install the plugin for the current project:
 
 ```sh
-opencode plugin opencode-navigator
+opencode plugin opencode-mcp-deck
 ```
 
 Use `--global` to install it for every project:
 
 ```sh
-opencode plugin --global opencode-navigator
+opencode plugin --global opencode-mcp-deck
 ```
 
 `opencode plug` is an alias for `opencode plugin`.
 
 ### OpenCode 2.x
 
-Install Navigator through the OpenCode 2 plugin manager:
+Install MCP Deck through the OpenCode 2 plugin manager:
 
 ```sh
-opencode plugin add opencode-navigator
+opencode plugin add opencode-mcp-deck
 ```
 
 This installs the package and adds it to the `plugins` array in the global
@@ -218,20 +220,20 @@ This installs the package and adds it to the `plugins` array in the global
 ```json
 {
   "$schema": "https://opencode.ai/v2/cli.json",
-  "plugins": ["opencode-navigator"]
+  "plugins": ["opencode-mcp-deck"]
 }
 ```
 
 OpenCode 2.x CLI plugins are global terminal settings; there is no project-local
-`cli.json`. Navigator replaces the `sidebar.content` slot, so no built-in sidebar
+`cli.json`. MCP Deck replaces the `sidebar.content` slot, so no built-in sidebar
 plugin overrides are required. OpenCode validates `cli.json` strictly, so keep it
 within the linked schema and restart OpenCode after changing it.
 
 OpenCode 2's built-in Todo tool is opt-in. When its effective configuration
-disables the tool, Navigator offers **Enable Todo…** in the section and
+disables the tool, MCP Deck offers **Enable Todo…** in the section and
 **Enable native Todo** in the command palette. Choose an existing discovered
 server configuration file, review `experimental.todo → true`, then confirm
-**Enable Todo**. Cancel and Escape preserve the file. Navigator retains JSONC
+**Enable Todo**. Cancel and Escape preserve the file. MCP Deck retains JSONC
 comments, formatting and unrelated settings, and checks for changed files,
 configuration sources, sessions and workspaces before writing.
 
@@ -252,7 +254,7 @@ Alternatively, enable the tool manually in the server configuration used by that
 ```
 
 Ask the agent in ordinary chat to create or change the list through `todowrite`.
-Navigator displays the latest completed native call before the session's revert
+MCP Deck displays the latest completed native call before the session's revert
 boundary, reacts to host updates, and offers All / Active / Finished filters,
 status groups, progress, Refresh, and retry after read failures. It does not start
 model requests from Todo controls. Running or failed writes leave the last
@@ -264,25 +266,25 @@ Native tasks have `content` and one of `pending`, `in_progress`, `completed`, or
 
 ![Review the server configuration change before enabling Todo](screenshots/86-native-todo-enable-preview.png)
 
-The optional **server** half of Navigator is used for provider-native quotas and
-read-only access to the previous Navigator Todo archive. Add it to the server
+The optional **server** half of MCP Deck is used for provider-native quotas and
+read-only access to the previous MCP Deck Todo archive. Add it to the server
 configuration only when those integrations are needed:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-navigator"]
+  "plugin": ["opencode-mcp-deck"]
 }
 ```
 
-For a local source installation, use the directory containing Navigator's
+For a local source installation, use the directory containing MCP Deck's
 `server.js` in the `plugin` array. Keep the TUI package in `cli.json` as above;
 the server configuration alone does not replace it. Restart OpenCode after
 configuring both. OpenCode owns native Todo persistence and tool instructions;
-the separate `navigator_todo_write` tool and Navigator Todo-instructions control
+the separate `navigator_todo_write` tool and MCP Deck Todo-instructions control
 are retired. OpenCode 1.x continues to show its supported host Todo source.
 
-Previous Navigator tasks stay in their original plugin-scoped storage. Their
+Previous MCP Deck tasks stay in their original plugin-scoped storage. Their
 existing RPC is now a read-only archive; it never replaces native history or
 deletes the saved list. To inspect a previous session explicitly:
 
@@ -299,14 +301,14 @@ that shared server config compatible with 1.x. Place the 2.x experimental Todo
 setting and optional server-plugin entry
 in a separate JSON file and set `OPENCODE_CONFIG` to its path **only when
 launching OpenCode 2.x**. The TUI configuration in `cli.json` remains separate;
-the OpenCode 1.x launch must not load Navigator's 2.x server plugin.
+the OpenCode 1.x launch must not load MCP Deck's 2.x server plugin.
 
 ### Experimental OpenCode Desktop
 
-Navigator exports `./gui-experimental` for **OpenCode Desktop 2.x** builds with
+MCP Deck exports `./gui-experimental` for **OpenCode Desktop 2.x** builds with
 its public GUI plugin API. CI checks an earlier published contract and the current
 stable package. This is not browser Web
-support or a detached operating-system window. Navigator versions before
+support or a detached operating-system window. MCP Deck versions before
 0.27.0 do not include the GUI export.
 
 Desktop discovers the GUI from its **global server plugin configuration**,
@@ -317,7 +319,7 @@ than replacing the configuration:
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "opencode-navigator" }],
+  "plugins": [{ "package": "opencode-mcp-deck" }],
 }
 ```
 
@@ -327,9 +329,9 @@ Do not add this v2 server package to a configuration shared with OpenCode 1.x;
 keep the separate v2 launch configuration described above. The same package
 contains independent TUI, server, RPC and GUI entries.
 
-- Open **Open Navigator** from the command palette after selecting a session.
+- Open **Open MCP Deck** from the command palette after selecting a session.
   The native panel can be placed beside or below the chat with host controls.
-  Narrow windows use **More → Navigator**.
+  Narrow windows use **More → MCP Deck**.
 - Choose **Float** for an opt-in mini-window inside the application. It follows
   the selected session, hides on Home and yields to native dialogs. Move, resize,
   reset and redock controls support keyboard input too. Both placements share
@@ -339,13 +341,13 @@ contains independent TUI, server, RPC and GUI entries.
 - The session title has its own full-width header row in both placements.
   Familiar actions use native icon buttons with tooltips and accessible names;
   account linking, Banked Resets and other ambiguous operations retain text.
-- **Navigator settings** opens native Settings with icon tabs for Layout,
+- **MCP Deck settings** opens native Settings with icon tabs for Layout,
   Behavior, Quick Actions, Skills, MCP, Presets and About. Choose Global or
   Worktree in the header on tabs with scoped settings. Behavior groups controls
   by task, and About shows update status beside the running version. Left/Right
   navigates the category buttons without discarding unsaved drafts. Use
   **Reload preferences** in the header to pick up changes from another local
-  Navigator instance.
+  MCP Deck instance.
 - MCP connections use native switches for individual servers and whole groups,
   including members hidden by filters. Pending operations disable duplicate changes;
   connection errors remain available through a separate information action.
@@ -356,9 +358,9 @@ contains independent TUI, server, RPC and GUI entries.
   private preferences file and lock shared with local TUI instances. Only window
   placement lives in the native GUI store. Project profiles and configuration
   requests use the selected server, including remote servers.
-- Todo is native and read-only; chat owns edits. Legacy Navigator tasks remain a
+- Todo is native and read-only; chat owns edits. Legacy MCP Deck tasks remain a
   read-only archive. Completed and cancelled rows use muted, struck-through text
-  and native-style status indicators. Search and tabs remain in Navigator because
+  and native-style status indicators. Search and tabs remain in MCP Deck because
   the host does not expose an extension point inside its own Todo popover.
   LSP and startup/Home interception are not exposed by this
   Desktop contract. Permissions opens native host Settings rather than toggling
@@ -375,7 +377,7 @@ contains independent TUI, server, RPC and GUI entries.
   Successful quota reads show only their update time above the data; account/model
   scope remains in the quota model rather than a persistent explanatory sentence.
   Model and reasoning-effort selection stays in the native chat controls, not
-  the Navigator sidebar; quotas still follow the selected model.
+  the MCP Deck sidebar; quotas still follow the selected model.
 - During a confirmed update, About shows the installation stage inline.
   The TUI temporarily replaces the running-version label with progress.
   Percentages require real byte totals; opaque native installers show an
@@ -402,9 +404,9 @@ gallery above is rendered separately through Ghostty.
 
 ![Production update indicators with synthetic transfer and installation stages](screenshots/gui/31-desktop-update-stages.png)
 
-![Desktop Settings categories and scoped behavior controls](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/gui/33-desktop-settings-behavior.png)
+![Desktop Settings categories and scoped behavior controls](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/gui/33-desktop-settings-behavior.png)
 
-![Native Desktop MCP connection switches and separate error information](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/gui/32-desktop-mcp-switches.png)
+![Native Desktop MCP connection switches and separate error information](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/gui/32-desktop-mcp-switches.png)
 
 ![Desktop layout preview with a separate Apply action](screenshots/gui/07-desktop-layout-preview.png)
 
@@ -418,7 +420,7 @@ installer on the computer displaying your terminal, even if OpenCode runs over
 SSH on another machine:
 
 ```sh
-npx --yes --package=opencode-navigator opencode-navigator-font
+npx --yes --package=opencode-mcp-deck opencode-mcp-deck-font
 ```
 
 This command requires Node.js 20+ and npm. It installs the small bundled
@@ -445,7 +447,7 @@ Font icons are also unavailable.
 To remove only the additional font:
 
 ```sh
-npx --yes --package=opencode-navigator opencode-navigator-font --uninstall
+npx --yes --package=opencode-mcp-deck opencode-mcp-deck-font --uninstall
 ```
 
 Turn off **Multiline corner font** before uninstalling it, then restart the terminal.
@@ -458,7 +460,7 @@ duplicating sidebar sections, also disable the overlapping built-in plugins:
 ```json
 {
   "$schema": "https://opencode.ai/tui.json",
-  "plugin": ["opencode-navigator"],
+  "plugin": ["opencode-mcp-deck"],
   "plugin_enabled": {
     "internal:sidebar-context": false,
     "internal:sidebar-mcp": false,
@@ -474,20 +476,20 @@ changing the configuration.
 
 ### Upgrading from Pretty Sidebar
 
-OpenCode Navigator is the new name of `opencode-pretty-sidebar`. Replace the old
-package entry in `tui.json` with `opencode-navigator` rather than loading both.
+OpenCode MCP Deck is the new name of `opencode-pretty-sidebar`. Replace the old
+package entry in `tui.json` with `opencode-mcp-deck` rather than loading both.
 If you disabled the plugin through `plugin_enabled`, rename that key to
-`opencode-navigator` as well.
+`opencode-mcp-deck` as well.
 
 Existing settings, presets, favorites, recent skills, Quick Action bookmarks, and shortcuts are retained:
-Navigator uses the established `opencode-pretty-sidebar/preferences.json` and its
+MCP Deck uses the established `opencode-pretty-sidebar/preferences.json` and its
 lock under OpenCode's state directory. No file copying is required. Public
 `opencode-pretty-sidebar.toggle`, `.focus`, `.focus.<section>`, and `.search`
 commands remain available as aliases for custom keybindings.
 
 ## Develop locally
 
-OpenCode uses your configured global Navigator installation when opened in this
+OpenCode uses your configured global MCP Deck installation when opened in this
 repository. Local `.opencode/tui.json` and `.opencode/cli.json` files are ignored
 by Git; keep any host-specific preferences and plugin paths there if needed.
 Rebuilding `dist/tui.js` does not replace the global installation. The PTY
@@ -537,7 +539,7 @@ scope; Restore configured behavior removes that scope's limit overrides.
 On the Quick Actions row, click `Actions` or press `A` to choose individual
 actions and their order. Enter toggles visibility; Left/Right or Shift+Up/Down
 reorders the selected action. Changes save in the selected Global or Current
-worktree scope. Escape returns to the Quick Actions row in Sections. Navigator
+worktree scope. Escape returns to the Quick Actions row in Sections. MCP Deck
 keeps an explicit allowlist of argument-free host commands. On OpenCode 1.x,
 `permission.mode` toggles auto-approve directly. On OpenCode 2.x, the same
 Quick Action opens the host Settings dialog, where **Session → Permissions**
@@ -587,18 +589,18 @@ Pins, their order, icons, and exact Skill sources are private user-wide preferen
 and are excluded from portable exports. Use **Reload settings from file** in other
 running sessions after saving changes in another instance.
 
-![Pinned Action and Skill toolbar](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/53-toolbar-permissions-off.png)
+![Pinned Action and Skill toolbar](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/53-toolbar-permissions-off.png)
 
-![Searchable toolbar icon picker](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/57-toolbar-icon-picker.png)
+![Searchable toolbar icon picker](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/57-toolbar-icon-picker.png)
 
 ![Toolbar buttons with multiple icons and optional text](screenshots/81-toolbar-icons-and-text.png)
 
 ![Toolbar appearance configuration](screenshots/83-toolbar-appearance.png)
 
-In OpenCode 1.x, Navigator saves changes to the auto-approve mode as a user-wide
+In OpenCode 1.x, MCP Deck saves changes to the auto-approve mode as a user-wide
 default, including changes made through OpenCode's own command palette. Set the
-default under **Navigator Settings → Behavior → Default auto-approve permissions**;
-new sessions restore it. Until you set a Navigator default, an explicit OpenCode
+default under **MCP Deck Settings → Behavior → Default auto-approve permissions**;
+new sessions restore it. Until you set a MCP Deck default, an explicit OpenCode
 startup mode is respected. OpenCode 2.x owns this setting: use the host Settings
 dialog for the current session and `session.permissions` in the user-wide
 `cli.json` (`"prompt"` or `"autoaccept"`) for its startup default. Restart
@@ -606,12 +608,12 @@ OpenCode after changing `cli.json`.
 
 ### About, release history, and support
 
-Open **Navigator Settings → About** with the settings control or `Ctrl+,`.
-The tab shows the running Navigator and OpenCode versions, the last update-check
+Open **MCP Deck Settings → About** with the settings control or `Ctrl+,`.
+The tab shows the running MCP Deck and OpenCode versions, the last update-check
 result, and **Check for updates**. A failed check is reported as a failure rather
-than an up-to-date result. **Update Navigator…** uses the same confirmation,
+than an up-to-date result. **Update MCP Deck…** uses the same confirmation,
 installation method/scope, stale-target guards and restart guidance as the footer
-and Navigator shortcuts.
+and MCP Deck shortcuts.
 
 **Changelog by version…** browses the `CHANGELOG.md` shipped with the plugin.
 Choose a version to read its scrollable notes; Escape returns to the selected
@@ -620,20 +622,20 @@ Manual browsing does not consume or reset the one-time upgrade notes shown after
 an update.
 
 **Report a bug…** opens an editable title and Markdown body. The visible default
-context contains software versions, platform and runtime only. Navigator does
+context contains software versions, platform and runtime only. MCP Deck does
 not collect chat, source, workspace paths, logs or credentials for the report.
 
 - **Send to GitHub…** uses an installed, already authenticated [GitHub CLI](https://cli.github.com/)
   with support for `gh issue create --type`. A separate preview confirms the
   repository, the real **Bug** issue type, title and body before sending. GitHub
-  credentials stay with `gh`, never in Navigator preferences.
+  credentials stay with `gh`, never in MCP Deck preferences.
 - **Open in browser** opens the same draft in the repository's Bug issue form,
   independently of CLI installation or authentication. Large reports use an
   explicit **Copy report & open browser** action; browser-launch failures offer
   a copyable link without discarding the draft.
 - A partial result retains its issue URL. An uncertain outcome opens the issues
   list for review and requires an explicit **Retry after checking GitHub** before
-  another confirmed send. Navigator never automatically retries issue creation.
+  another confirmed send. MCP Deck never automatically retries issue creation.
 
 Enter inserts a newline in the body; Tab moves between fields and actions, and
 `Ctrl+Enter` opens the send preview. Escape/Cancel returns to the previous screen
@@ -650,12 +652,12 @@ refresh immediately.
 
 ## Limits: provider quotas and banked resets
 
-Navigator keeps subscription limits separate from OpenCode's session token and
+MCP Deck keeps subscription limits separate from OpenCode's session token and
 cost statistics. Codex subscription data comes from its documented app-server
 `account/rateLimits/read` RPC. It reports provider-owned usage windows, reset
 times, account identity, and any available banked reset credits. The installed
 Codex 0.160.0 protocol also exposes the separate
-`account/rateLimitResetCredit/consume` RPC. Navigator requires explicit
+`account/rateLimitResetCredit/consume` RPC. MCP Deck requires explicit
 confirmation before using it and never redeems credits in the background.
 Limits follows the model and verified connection selected in the current OpenCode
 session. Codex's ordinary `codex` windows describe verified account quota shared
@@ -666,10 +668,10 @@ Switching provider, model, session, or account invalidates stale reads and credi
 In OpenCode 2.x, Limits follows the prompt's selected model immediately, before a
 message is sent, through the public reactive `ui.model.current()` API. OpenCode
 1.x, rechecked at 1.19.5, exposes only the saved session model: a newly selected prompt
-model becomes visible to Navigator when the host saves it, normally on submission.
+model becomes visible to MCP Deck when the host saves it, normally on submission.
 An immediate pre-submission switch in 1.x needs a new public host accessor or event.
 CodexBar is useful for discovering providers, but its cookie, credential-file,
-and undocumented endpoint integrations are not Navigator data sources.
+and undocumented endpoint integrations are not MCP Deck data sources.
 
 | Source | Native measurement | Banked reset credits |
 | --- | --- | --- |
@@ -684,13 +686,13 @@ and undocumented endpoint integrations are not Navigator data sources.
 | Other providers | Capability guidance until a documented source and model/account mapping are verified | No action without a documented consume API |
 
 OpenCode Console and Go use OpenCode 2.2's **public usage API directly**, without
-the Navigator server plugin or credential reads. Workspace identity stays separate
+the MCP Deck server plugin or credential reads. Workspace identity stays separate
 from provider account identity. Shared and per-model budgets retain their native
 scope; free models and unrelated model budgets are excluded. Missing data does
 not mean zero spend or an unlimited allowance. Authentication and request failures
 stay on the native source with explicit guidance or Retry.
 
-Other additional sources use the **OpenCode 2 Navigator server plugin** and its
+Other additional sources use the **OpenCode 2 MCP Deck server plugin** and its
 public integration/HTTP APIs. Configure it on the 2.x launch path as described in
 the installation section. Native Todo remains independent. OpenCode 1.x retains
 Codex support; sources requiring the 2.x server show setup guidance when it is absent.
@@ -704,7 +706,7 @@ response bodies. HTTP-only observations may be absent on WebSocket transports.
 REST reads use a short in-memory cache; Refresh bypasses it. Observed headers older
 than two minutes are marked stale instead of presented as current remaining quota.
 
-Navigator shares the host's Solid/OpenTUI runtime. Development and CI use Bun 1.4.5
+MCP Deck shares the host's Solid/OpenTUI runtime. Development and CI use Bun 1.4.5
 and Node 26.13.1; OpenTUI's supported Node path starts at 26.4.0. A confirmed
 pinned-snapshot update verifies its target with supported Bun (at least 1.3.14)
 or Node before switching the wrapper. If neither is available, the running snapshot
@@ -744,10 +746,10 @@ reset-credit count.
 
 Install a Codex CLI exposing the documented read and consume RPCs (verified with
 0.160.0), ensure `codex` is on the same machine's `PATH`, and sign in with a ChatGPT
-account. Navigator starts `codex app-server --stdio` lazily after the account is
+account. MCP Deck starts `codex app-server --stdio` lazily after the account is
 associated with the selected ChatGPT connection.
 
-OpenCode 2's built-in ChatGPT OAuth integration reports an account ID. Navigator
+OpenCode 2's built-in ChatGPT OAuth integration reports an account ID. MCP Deck
 automatically associates that identity and verifies it against Codex's reported
 account. API-key OpenAI connections use API measurements instead of a ChatGPT
 subscription.
@@ -803,7 +805,7 @@ or Escape returns to the credit list without spending anything.
 
 The provider must report ordinary usage blocked, an applicable account or model window, and an
 available reset credit. A displayed percentage alone does not establish
-eligibility. A reset can affect other eligible Codex windows as well. Navigator
+eligibility. A reset can affect other eligible Codex windows as well. MCP Deck
 checks the account and eligibility again before submission. Read-only providers
 do not gain a consume action.
 
@@ -816,14 +818,14 @@ attempt on another account must be resolved on its original binding first.
 ![Separate account-bound banked reset confirmation](screenshots/41-reset-confirmation.png)
 
 An absent Codex credit detail list does not mean there are zero credits: the
-provider may report a count without individual rows. Navigator does not read
+provider may report a count without individual rows. MCP Deck does not read
 provider credential files or save credentials in preferences.
 
 ## Configuration sources
 
-Navigator validates and deep-merges three simultaneous sources in this order:
+MCP Deck validates and deep-merges three simultaneous sources in this order:
 
-1. The `options` dictionary in Navigator's `opencode.json` plugin tuple. OpenCode
+1. The `options` dictionary in MCP Deck's `opencode.json` plugin tuple. OpenCode
    1.x also passes the same dictionary from its `tui.json` tuple.
 2. `~/.config/.opencode-navigator/settings.json` for user-wide configured defaults.
 3. `.opencode/navigator.json` in the current worktree for commit-safe project defaults.
@@ -835,7 +837,7 @@ preferences remain above all three configured sources; current-session layout is
 the final temporary layer.
 
 Use this object directly as either settings file, or as the second item in the
-Navigator plugin tuple:
+MCP Deck plugin tuple:
 
 ```json
 {
@@ -880,12 +882,12 @@ For example, the schema-valid `opencode.json` entry is:
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": [["opencode-navigator", { "behavior": { "rowDensity": "comfortable" } }]]
+  "plugin": [["opencode-mcp-deck", { "behavior": { "rowDensity": "comfortable" } }]]
 }
 ```
 
 Behavior keys control the optional start-in-chat flow, shortcuts, MCP persistence, Limits refresh cadence, `nerd`/`text` icon style, row
-density, item limits, and Navigator's safe Quick Action allowlist. Unknown values,
+density, item limits, and MCP Deck's safe Quick Action allowlist. Unknown values,
 sections, actions, and MCP states are discarded. The previous snake_case tuple
 options (`toggle_key`, `focus_key`, `search_key`, `persist_mcp`, `limits_refresh_minutes`, `start_in_chat`, `show_session_title`,
 `show_session_date`, `corner_font`, `icon_style`,
@@ -898,10 +900,10 @@ Behavior** to open an empty session directly when starting OpenCode on Home or
 choosing New session. Opening an existing session or explicitly navigating Home
 is unaffected. The setting follows the selected Global or Current worktree scope.
 
-Navigator also records its last observed version in private preferences. On the
+MCP Deck also records its last observed version in private preferences. On the
 first launch after an update, it shows the release notes between that version
 and the new installation from the bundled [changelog](CHANGELOG.md). Updates
-through Navigator save the previous version before installation; updates made
+through MCP Deck save the previous version before installation; updates made
 outside OpenCode are detected on the next launch. Fresh installations show no
 upgrade dialog, and each updated version is shown once.
 When upgrading from an older version that did not record version history, the
@@ -913,7 +915,7 @@ worktree scope, and hiding both leaves the settings control available. OpenCode
 2.x renders its own title and has no supported visibility slot for these
 switches, so they are omitted there.
 
-For a recognized pinned local Navigator snapshot, a confirmed update downloads
+For a recognized pinned local MCP Deck snapshot, a confirmed update downloads
 the next version into a separate snapshot and switches its existing local
 wrapper only after installation succeeds. The OpenCode plugin source in
 `tui.json` or `cli.json` does not change. This update path requires Node.js and
@@ -921,23 +923,23 @@ npm on the machine running OpenCode; restart OpenCode afterward. Unknown local
 sources are left untouched.
 
 Configured files may define behavior, layout, desired MCP states, layout and MCP
-presets, workspace-profile links, and MCP groups. Navigator deliberately ignores
+presets, workspace-profile links, and MCP groups. MCP Deck deliberately ignores
 favorites, recent-item history, trusted skills, onboarding state, paths, and other
 private mutable data. UI changes normally use the concurrency-safe preferences
 file under OpenCode's state directory. Resetting a scope removes only its saved
 override and reveals configured values again.
 
 To deliberately save a named, commit-safe project profile, choose **Current
-worktree** in Navigator Settings, copy the portable settings JSON, and paste it
+worktree** in MCP Deck Settings, copy the portable settings JSON, and paste it
 into a temporary file. From that project's root, preview and then save it:
 
 ```sh
-opencode-navigator-profile save Focus < /path/to/portable-settings.json
-opencode-navigator-profile save Focus --apply < /path/to/portable-settings.json
+opencode-mcp-deck-profile save Focus < /path/to/portable-settings.json
+opencode-mcp-deck-profile save Focus --apply < /path/to/portable-settings.json
 ```
 
 If the command is not installed globally, run it with
-`npx --yes --package=opencode-navigator opencode-navigator-profile` instead.
+`npx --yes --package=opencode-mcp-deck opencode-mcp-deck-profile` instead.
 The command writes only the validated layout preset, desired MCP states, and
 their optional link into `.opencode/navigator.json`. It preserves other project
 configuration, rejects stale or symlinked targets, and never copies favorites,
@@ -970,7 +972,7 @@ as skipped; malformed versions or invalid known values are rejected. Apply
 replaces only the supplied layout and MCP blocks in the still-selected scope in
 one atomic preferences update. Paths, Skill group assignments, shortcuts, favorites, history, trust choices,
 and other private preferences are never imported or exported.
-**Reload settings from file** reads Navigator's saved private preferences on
+**Reload settings from file** reads MCP Deck's saved private preferences on
 demand. It picks up layout defaults, behavior, favorites, groups, and presets
 saved in another OpenCode session without restarting; temporary layout edits in
 the receiving session are cleared so they cannot hide the reloaded settings.
@@ -980,7 +982,7 @@ Save a session's layout as the default before reloading it elsewhere.
 
 Press `Ctrl+Shift+F` to focus the sidebar. Use `Up`/`Down` or `k`/`j` to move,
 `Enter` to activate the selected row, `Escape` to return to the previous focus,
-`?` to open the keyboard help, and `Ctrl+,` to open Navigator Settings directly.
+`?` to open the keyboard help, and `Ctrl+,` to open MCP Deck Settings directly.
 When a Skills or MCP filter owns focus,
 typing edits the query and the first `Escape` returns to sidebar navigation.
 The filter icon, placeholder, entered text, clear control, and cursor use the same
@@ -990,14 +992,14 @@ The command palette also exposes `Focus sidebar` and direct commands for Todo,
 Subagents, Skills, Quick Actions, LSP, and MCP. Both sidebar shortcuts can be
 changed at runtime in settings.
 
-Press `Ctrl+Shift+B` to enter Navigator shortcuts, then choose an action:
+Press `Ctrl+Shift+B` to enter MCP Deck shortcuts, then choose an action:
 
 | Key | Action |
 | --- | --- |
 | `h` | Toggle sidebar visibility |
 | `t` / `a` / `s` / `q` / `l` / `m` | Focus Todo / Subagents / Skills / Quick Actions / LSP / MCP |
-| `c` | Check for a Navigator update and report whether one is available |
-| `u` | Check for a Navigator update, then open its confirmation if available |
+| `c` | Check for a MCP Deck update and report whether one is available |
+| `u` | Check for a MCP Deck update, then open its confirmation if available |
 | `Escape` | Cancel shortcut mode |
 
 The mode ends after an action or five seconds of inactivity. Its compact,
@@ -1008,13 +1010,13 @@ setting without taking focus from the prompt. Keyboard help uses the same
 action inventory and supports arrow-key and page-key scrolling. Only actions
 supported by the current host are listed; LSP is omitted on OpenCode 2.x. Change the
 entry shortcut under **Settings → Behavior**. The command palette also offers
-**Check Navigator updates** and **Update Navigator**.
+**Check MCP Deck updates** and **Update MCP Deck**.
 
-Manual checks report when Navigator is current or the update source is unavailable.
+Manual checks report when MCP Deck is current or the update source is unavailable.
 Updates require confirmation, preserve the existing installation method and scope,
 and show a restart reminder after completion. OpenCode updates stay on the running
 major line; moving from 1.x to 2.x remains a separate installation decision.
-Confirmed pinned-source Navigator updates install the target release's runtime
+Confirmed pinned-source MCP Deck updates install the target release's runtime
 dependencies in a new snapshot before switching its wrapper. The previous
 snapshot and private settings remain intact. Background check failures stay quiet.
 
@@ -1086,11 +1088,11 @@ servers. The bookmark does not connect or disconnect the server.
 
 LSP servers with connection errors appear first, followed by alphabetical ID and
 root order. Activate any badge, including a custom server, to toggle its full ID
-in place. Navigator does not open a root/status dialog because OpenCode may report
+in place. MCP Deck does not open a root/status dialog because OpenCode may report
 an empty root and does not expose the underlying diagnostic error text.
 
 Todo priorities are read-only in the sidebar. OpenCode 1.x provides host Todo
-data without a TUI mutation API; on 2.x, Navigator's agent tool writes tasks.
+data without a TUI mutation API; on 2.x, MCP Deck's agent tool writes tasks.
 
 Todo offers `All`, `Active`, and `Finished` views with counts. Active shows running
 tasks before pending tasks. Finished contains separate Completed and Cancelled
@@ -1099,7 +1101,7 @@ The header always reports completed tasks against the full task count.
 
 Subagents show run duration, retry countdowns, and execution errors. OpenCode 2
 uses its public execution-start timestamp for exact active durations, including
-children already running when Navigator opens. Missing or invalid native timing
+children already running when MCP Deck opens. Missing or invalid native timing
 and OpenCode 1 retain observed durations. An already-running child whose exact
 start is unknown has a clock icon (`~` in Text fallback). Recent keeps the last 10 observed
 finished runs per parent session in memory across navigation, until OpenCode exits.
@@ -1211,7 +1213,7 @@ through Ghostty on Xvfb. The image includes the bundled corner font and a pinned
 JetBrainsMono Nerd Font; every displayed task, session, workspace, path, skill,
 server, error, and preset is synthetic. `bun run screenshots:verify` renders the
 same scenes to a temporary directory and fails if any PNG differs. Additional scenes
-keep the pinned Nerd Font but remove the Navigator corner font so the uninstalled-font
+keep the pinned Nerd Font but remove the MCP Deck corner font so the uninstalled-font
 experience remains reproducible beside the required-font captures. The harness
 requires Docker with Linux ARM64 support. These commands are available for harness
 development; committed release captures are generated by the `Prepare Release`
@@ -1295,7 +1297,7 @@ Actions secret `RELEASE_APP_PRIVATE_KEY`; never use the owner's personal token.
 Short-lived installation tokens are narrowed per job and revoked afterwards.
 
 Add that App as a **pull-request-only** bypass actor in the separate owner-review
-ruleset. Keep `* @St1ggy` as the sole code owner and keep all seven required CI
+ruleset. Keep `* @PythiaLaurus` as the sole code owner and keep all seven required CI
 checks, strict up-to-date enforcement and **no bypass actors** in the CI ruleset.
 Ordinary contributor PRs still need owner review. The workflow verifies these
 policies before doing release work. Do not add an approval-protected environment
@@ -1313,17 +1315,17 @@ or changed policies stop publication. Re-run the audit only after deliberately
 changing a policy, not for every release.
 
 The existing `publish.yml` uses npm Trusted Publishing with provenance. Configure
-`St1ggy/opencode-navigator` and `publish.yml` as the trusted GitHub Actions
+`PythiaLaurus/opencode-mcp-deck` and `publish.yml` as the trusted GitHub Actions
 publisher in the package settings on npmjs.com before publishing a release.
 The new npm package needs its own trusted-publisher configuration; the old
 package's settings are not transferred by renaming the GitHub repository.
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=St1ggy%2Fopencode-navigator&amp;type=date&amp;legend=top-left">
+<a href="https://www.star-history.com/?repos=PythiaLaurus%2Fopencode-mcp-deck&amp;type=date&amp;legend=top-left">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=St1ggy/opencode-navigator&amp;type=date&amp;theme=dark&amp;legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=St1ggy/opencode-navigator&amp;type=date&amp;legend=top-left" />
-    <img alt="Star history for OpenCode Navigator" src="https://api.star-history.com/chart?repos=St1ggy/opencode-navigator&amp;type=date&amp;legend=top-left" width="800" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=PythiaLaurus/opencode-mcp-deck&amp;type=date&amp;theme=dark&amp;legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=PythiaLaurus/opencode-mcp-deck&amp;type=date&amp;legend=top-left" />
+    <img alt="Star history for OpenCode MCP Deck" src="https://api.star-history.com/chart?repos=PythiaLaurus/opencode-mcp-deck&amp;type=date&amp;legend=top-left" width="800" />
   </picture>
 </a>

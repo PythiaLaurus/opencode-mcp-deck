@@ -57,7 +57,7 @@ export function createGuiNativeQuotaAdapter(
         return {
           ...base,
           availability: 'setup_required',
-          message: 'Enable the Navigator server plugin on the selected server to read provider quotas.',
+          message: 'Enable the MCP Deck server plugin on the selected server to read provider quotas.',
         }
       }
     },

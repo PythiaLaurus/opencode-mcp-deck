@@ -54,8 +54,8 @@ export async function loadConfiguredDefaults(
     } catch (error) {
       api.ui.toast({
         variant: 'warning',
-        title: 'Navigator configuration',
-        message: error instanceof Error ? error.message : 'Navigator configuration could not be loaded',
+        title: 'MCP Deck configuration',
+        message: error instanceof Error ? error.message : 'MCP Deck configuration could not be loaded',
         duration: 5000,
       })
 

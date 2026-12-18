@@ -30,7 +30,7 @@ export function createMainPreferencesHandlers(store: PreferencesStore) {
     async update(input: { change: string }, caller: { signal: AbortSignal }) {
       caller.signal.throwIfAborted()
 
-      if (input.change.length > 1_000_000) throw new Error('Navigator preferences update is too large')
+      if (input.change.length > 1_000_000) throw new Error('MCP Deck preferences update is too large')
 
       let change
 
@@ -47,9 +47,9 @@ export function createMainPreferencesHandlers(store: PreferencesStore) {
           Object.keys(change.behavior?.quickActionVisibility ?? {}).some((id) => !actionIDs.has(id)) ||
           Object.keys(change.behavior?.sectionItemLimits ?? {}).some((id) => !sectionIDs.has(id))
         )
-          throw new Error('Unknown Navigator preference key')
+          throw new Error('Unknown MCP Deck preference key')
       } catch {
-        throw new Error('Invalid Navigator preferences update')
+        throw new Error('Invalid MCP Deck preferences update')
       }
 
       // The existing lock/reducer performs one atomic mutation. Do not race a cancelled

@@ -37,8 +37,8 @@ export function todoGuidance(state: NavigatorTodoState) {
   const lines = state.todos.map((todo) => `- [${todo.status}] ${todo.content}`)
 
   return [
-    'Navigator Todo: when work has multiple steps, use navigator_todo_write to keep the session Todo list current.',
+    'MCP Deck Todo: when work has multiple steps, use navigator_todo_write to keep the session Todo list current.',
     'Mark work in progress, completed, or cancelled as it changes; avoid claiming unfinished work is done.',
-    ...(lines.length > 0 ? ['Current Navigator Todo items:', ...lines] : []),
+    ...(lines.length > 0 ? ['Current MCP Deck Todo items:', ...lines] : []),
   ].join('\n')
 }

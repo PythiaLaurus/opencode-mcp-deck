@@ -84,7 +84,7 @@ export function GuiSettingsBehavior(props: GuiSettingsServices) {
         </Row>
         <Row
           title="Theme, fonts and keyboard shortcuts"
-          description="Use OpenCode Desktop preferences. Navigator does not change cli.json, tui.json, terminal corner fonts or host themes."
+          description="Use OpenCode Desktop preferences. MCP Deck does not change cli.json, tui.json, terminal corner fonts or host themes."
         >
           <Button icon="settings-gear" onClick={props.hostSettings}>
             Open host settings
@@ -100,7 +100,7 @@ export function GuiSettingsBehavior(props: GuiSettingsServices) {
           description="The mini-window stays inside the application and follows the current session. Narrow screens use the native drawer."
         >
           <Select
-            label="Navigator placement"
+            label="MCP Deck placement"
             value={props.presentation()}
             options={[
               { value: 'panel', label: 'Native panel' },

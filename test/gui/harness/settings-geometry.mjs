@@ -18,7 +18,7 @@ async function verifyNativeTabs(page, navigation, category, width) {
   const current = navigation.getByRole('button', { name: category, exact: true })
 
   await expect(current.locator('svg')).toHaveCount(1)
-  const scope = page.getByLabel('Navigator preference scope', { exact: true })
+  const scope = page.getByLabel('MCP Deck preference scope', { exact: true })
 
   await (category === 'About' || category === 'Skills' ? expect(scope).toHaveCount(0) : expect(scope).toBeVisible())
 
@@ -82,7 +82,7 @@ export async function verifySettingsGeometry(page) {
       [800, 600],
     ]) {
       await page.setViewportSize({ width, height })
-      const navigation = page.getByRole('navigation', { name: 'Navigator settings categories', exact: true })
+      const navigation = page.getByRole('navigation', { name: 'MCP Deck settings categories', exact: true })
 
       for (const category of ['Layout', 'Behavior', 'Quick Actions', 'Skills', 'MCP', 'Presets', 'About']) {
         await navigation.getByRole('button', { name: category, exact: true }).click()
@@ -121,7 +121,7 @@ export async function verifySettingsGeometry(page) {
         })
 
         if (failures.length > 0)
-          throw new Error(`Navigator Settings geometry fails at ${width}px: ${JSON.stringify(failures)}`)
+          throw new Error(`MCP Deck Settings geometry fails at ${width}px: ${JSON.stringify(failures)}`)
 
         await verifySettingsScroll(page, width, category)
 
@@ -131,7 +131,7 @@ export async function verifySettingsGeometry(page) {
   } finally {
     await page.setViewportSize(original)
     await page
-      .getByRole('navigation', { name: 'Navigator settings categories', exact: true })
+      .getByRole('navigation', { name: 'MCP Deck settings categories', exact: true })
       .getByRole('button', { name: 'Layout', exact: true })
       .click()
   }

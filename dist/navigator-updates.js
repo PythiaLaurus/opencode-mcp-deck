@@ -21,7 +21,7 @@ import {
 
 // src/features/version-footer/model/version-status.ts
 import { createSignal } from "solid-js";
-var NAVIGATOR_PACKAGE_URL = "https://registry.npmjs.org/opencode-navigator/latest";
+var NAVIGATOR_PACKAGE_URL = "https://registry.npmjs.org/opencode-mcp-deck/latest";
 var REQUEST_TIMEOUT_MS = 5000;
 async function readNavigatorVersion(request, signal) {
   const response = await request(NAVIGATOR_PACKAGE_URL, { headers: { accept: "application/json" }, signal });
@@ -144,7 +144,7 @@ function createManualUpdateCheck(api, status, current, onUpdate) {
       if (!current() || checking)
         return;
       checking = true;
-      api.ui.toast({ variant: "info", title: "Navigator update", message: "Checking for updates\u2026" });
+      api.ui.toast({ variant: "info", title: "MCP Deck update", message: "Checking for updates\u2026" });
       try {
         const result = await read();
         if (!current())
@@ -155,11 +155,11 @@ function createManualUpdateCheck(api, status, current, onUpdate) {
         }
         api.ui.toast({
           variant: result === "unavailable" ? "warning" : "info",
-          title: "Navigator update",
+          title: "MCP Deck update",
           message: {
-            update: `Navigator ${status.navigatorUpdate()} is available. Use u in Navigator shortcuts to update.`,
-            current: "Navigator is up to date.",
-            unavailable: "Could not check Navigator updates. Try again."
+            update: `MCP Deck ${status.navigatorUpdate()} is available. Use u in MCP Deck shortcuts to update.`,
+            current: "MCP Deck is up to date.",
+            unavailable: "Could not check MCP Deck updates. Try again."
           }[result]
         });
       } finally {
@@ -230,7 +230,7 @@ function createVersionUpdateActions(api, status, updater, rememberNavigatorVersi
     return kind === "openCode" ? status.openCodeUpdate() : status.navigatorUpdate();
   }
   function label(kind) {
-    return kind === "openCode" ? "OpenCode" : "Navigator";
+    return kind === "openCode" ? "OpenCode" : "MCP Deck";
   }
   function update(kind, version, navigation) {
     if (disposed || busy.has(kind))
@@ -375,22 +375,22 @@ function createVersionUpdateActions(api, status, updater, rememberNavigatorVersi
   const unregister = api.keymap.registerLayer({
     commands: [{
       name: `${PLUGIN_ID}.check-update`,
-      title: "Check Navigator updates",
-      category: "Navigator",
+      title: "Check MCP Deck updates",
+      category: "MCP Deck",
       namespace: "palette",
       enabled: () => !manual.checking() && !busy.has("navigator"),
       run: () => void manual.run()
     }, {
       name: `${PLUGIN_ID}.update-opencode`,
       title: "Update OpenCode",
-      category: "Navigator",
+      category: "MCP Deck",
       namespace: "palette",
       enabled: () => Boolean(target("openCode")) && !busy.has("openCode"),
       run: () => open("openCode")
     }, {
       name: `${PLUGIN_ID}.update-navigator`,
-      title: "Update Navigator",
-      category: "Navigator",
+      title: "Update MCP Deck",
+      category: "MCP Deck",
       namespace: "palette",
       enabled: () => !manual.checking() && !busy.has("navigator"),
       run: () => void manual.run(true)
@@ -423,16 +423,16 @@ import { join } from "path";
 
 // src/app/plugin-pin.ts
 function exactNavigatorPin(target) {
-  return /^opencode-navigator@(\d+\.\d+\.\d+)$/.exec(target)?.[1];
+  return /^opencode-mcp-deck@(\d+\.\d+\.\d+)$/.exec(target)?.[1];
 }
 function pluginPinEdit(text, target, version) {
   const old = exactNavigatorPin(target);
   if (!old || !isNewerVersion(version, old))
-    throw new Error("Invalid pinned Navigator update target");
+    throw new Error("Invalid pinned MCP Deck update target");
   const errors = [];
   const root = parseTree(text, errors, { allowTrailingComma: true });
   if (!root || errors.length > 0)
-    throw new Error("Navigator configuration is invalid; no changes were made");
+    throw new Error("MCP Deck configuration is invalid; no changes were made");
   const paths = [];
   for (const key of ["plugins", "plugin"]) {
     const list = findNodeAtLocation(root, [key]);
@@ -451,9 +451,9 @@ function pluginPinEdit(text, target, version) {
   if (paths.length === 0)
     return;
   if (paths.length !== 1)
-    throw new Error("Navigator pin is ambiguous; no changes were made");
+    throw new Error("MCP Deck pin is ambiguous; no changes were made");
   const node = findNodeAtLocation(root, paths[0]);
-  return text.slice(0, node.offset) + JSON.stringify(`opencode-navigator@${version}`) + text.slice(node.offset + node.length);
+  return text.slice(0, node.offset) + JSON.stringify(`opencode-mcp-deck@${version}`) + text.slice(node.offset + node.length);
 }
 async function advanceServerPin(client, location, target, version, signal, valid = () => true) {
   const entries = await client.config.get(location, { signal });
@@ -468,26 +468,26 @@ async function advanceServerPin(client, location, target, version, signal, valid
       candidates.push({ file, text, next });
   }
   if (candidates.length !== 1)
-    throw new Error("Cannot identify one owning Navigator configuration; no changes were made");
+    throw new Error("Cannot identify one owning MCP Deck configuration; no changes were made");
   const selected = candidates[0];
   const current = new TextDecoder().decode(await client.file.read(selected.file, { signal }));
   if (current !== selected.text)
-    throw new Error("Navigator configuration changed; check again before updating");
+    throw new Error("MCP Deck configuration changed; check again before updating");
   const active = await client.plugin.list(location, { signal });
   if (!valid() || active.data.every((item) => !(item.source.type === "package" && item.source.target === target)))
-    throw new Error("Navigator installation changed; check again before updating");
+    throw new Error("MCP Deck installation changed; check again before updating");
   if (new TextDecoder().decode(await client.file.read(selected.file, { signal })) !== selected.text || !valid())
-    throw new Error("Navigator configuration changed; check again before updating");
+    throw new Error("MCP Deck configuration changed; check again before updating");
   signal.throwIfAborted();
   await client.experimental.file.write({ ...selected.file, payload: new TextEncoder().encode(selected.next) }, { signal });
   if (new TextDecoder().decode(await client.file.read(selected.file, { signal })) !== selected.next)
-    throw new Error("Could not verify the Navigator configuration update; inspect it before retrying");
+    throw new Error("Could not verify the MCP Deck configuration update; inspect it before retrying");
 }
 
 // src/app/cli-pin.ts
 async function advanceCliPin(target, version, path = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "cli.json"), valid = () => true) {
   if (process.env.OPENCODE_CLI_CONFIG_CONTENT !== undefined)
-    throw new Error("Inline CLI configuration is active; update its Navigator pin explicitly");
+    throw new Error("Inline CLI configuration is active; update its MCP Deck pin explicitly");
   let resolved;
   try {
     resolved = await realpath(path);
@@ -509,7 +509,7 @@ async function advanceCliPin(target, version, path = join(process.env.XDG_CONFIG
       throw new Error("CLI configuration changed; check again before updating");
     await rename(temporary, resolved);
     if (await readFile(resolved, "utf8") !== next)
-      throw new Error("Could not verify the Navigator configuration update");
+      throw new Error("Could not verify the MCP Deck configuration update");
   } finally {
     await unlink(temporary).catch(() => {});
   }
@@ -576,8 +576,8 @@ var readConfig = async (path) => {
   return await file.exists() ? Bun.JSONC.parse(await file.text()) : undefined;
 };
 function pinnedUpdate(wrapper, target, execute, progress) {
-  if (basename(wrapper) !== "tui.js" || basename(dirname(wrapper)) !== "opencode-navigator")
-    throw new Error("Unrecognized local Navigator source");
+  if (basename(wrapper) !== "tui.js" || !["opencode-navigator", "opencode-mcp-deck"].includes(basename(dirname(wrapper))))
+    throw new Error("Unrecognized local MCP Deck source");
   const installer = fileURLToPath(new URL("../scripts/update-local-snapshot.mjs", import.meta.url));
   const command = ["node", installer, wrapper, target];
   if (progress)
@@ -617,8 +617,8 @@ function createOpenCodeV1VersionUpdater(api, meta, execute = run, read = readCon
         return pinnedUpdate(wrapper, target, execute, progress);
       }
       if (meta.source !== "npm")
-        throw new Error("Unrecognized local Navigator source");
-      const result = await api.plugins.install(`opencode-navigator@${target}`, {
+        throw new Error("Unrecognized local MCP Deck source");
+      const result = await api.plugins.install(`opencode-mcp-deck@${target}`, {
         global: await v1Global(api, meta.spec, read)
       });
       if (!result.ok)
@@ -636,21 +636,21 @@ function createOpenCodeV2VersionUpdater(context, execute = run) {
       const response = await client.plugin.list(context.location ? { location: context.location } : {});
       const item = response.data.find((plugin) => plugin.id === "opencode-navigator.todo-server" || plugin.id === PLUGIN_ID);
       if (!item)
-        throw new Error("Navigator is not in the active plugin list");
+        throw new Error("MCP Deck is not in the active plugin list");
       if (item.source.type === "local")
         return pinnedUpdate(basename(item.source.path) === "tui.js" ? item.source.path : join2(item.source.path, "tui.js"), target, execute, progress);
       if (item.source.type !== "package")
-        throw new Error("Unrecognized local Navigator source");
+        throw new Error("Unrecognized local MCP Deck source");
       if (isAbsolute(item.source.target))
         return pinnedUpdate(join2(item.source.target, "tui.js"), target, execute, progress);
       if (item.source.target.startsWith("file://"))
         return pinnedUpdate(join2(fileURLToPath(item.source.target), "tui.js"), target, execute, progress);
       if (item.source.target.startsWith("."))
-        throw new Error("Unrecognized local Navigator source");
+        throw new Error("Unrecognized local MCP Deck source");
       if (exactNavigatorPin(item.source.target)) {
         if (context.client !== client || JSON.stringify(context.location) !== location)
-          throw new Error("Navigator installation changed; check again");
-        const loadedPin = typeof __NAVIGATOR_VERSION__ === "string" ? `opencode-navigator@${__NAVIGATOR_VERSION__}` : item.source.target;
+          throw new Error("MCP Deck installation changed; check again");
+        const loadedPin = typeof __NAVIGATOR_VERSION__ === "string" ? `opencode-mcp-deck@${__NAVIGATOR_VERSION__}` : item.source.target;
         if (exactNavigatorPin(loadedPin) !== target && await advanceCliPin(loadedPin, target, undefined, () => context.client === client && JSON.stringify(context.location) === location)) {
           progress?.({ phase: "verifying" });
           return;

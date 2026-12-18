@@ -26,7 +26,7 @@ export async function snapshotRuntime(directory, fallback) {
     Object.keys(dependencies).length !== PACKAGES.length ||
     PACKAGES.some((name) => typeof dependencies[name] !== 'string' || !/^\d+\.\d+\.\d+$/.test(dependencies[name]))
   )
-    throw new Error('Navigator package has an invalid runtime dependency manifest')
+    throw new Error('MCP Deck package has an invalid runtime dependency manifest')
 
   return Object.fromEntries(PACKAGES.map((name) => [name, dependencies[name]]))
 }

@@ -1,6 +1,6 @@
 # Provider Quota Sources
 
-Navigator follows the currently selected host model and active provider connection.
+MCP Deck follows the currently selected host model and active provider connection.
 It never treats session token/cost totals as remaining provider quota. Subscription
 windows, API rate limits, configured capacities, and monetary balances are different
 measurements and are labelled separately.
@@ -28,7 +28,7 @@ network failure does not switch to a credential-based or external reader.
 
 | Provider | Native source | Scope and prerequisites | Reference |
 | --- | --- | --- | --- |
-| OpenCode Console / Go | Public OpenCode 2.2 `usage.limits` client API | Workspace identity, applicable USD budgets and percent-based Go windows; no Navigator server required | [Published client](https://cdn.jsdelivr.net/npm/@opencode/client@2.2.5/dist/promise/generated/client.d.ts), [Usage schema](https://github.com/anomalyco/opencode/blob/v2.2.5/packages/schema/src/usage-limits.ts) |
+| OpenCode Console / Go | Public OpenCode 2.2 `usage.limits` client API | Workspace identity, applicable USD budgets and percent-based Go windows; no MCP Deck server required | [Published client](https://cdn.jsdelivr.net/npm/@opencode/client@2.2.5/dist/promise/generated/client.d.ts), [Usage schema](https://github.com/anomalyco/opencode/blob/v2.2.5/packages/schema/src/usage-limits.ts) |
 | OpenAI / Codex ChatGPT | Codex app-server account/rate-limit RPC, native credit balance and manual reset credits | Verified account identity; ordinary `codex` quota and `credits.balance` are account-scoped even with null model metadata. Keep the provider's balance string precision and explicit unlimited state; missing balance is not zero. Balances are independent of `rateLimitResetCredits`. Separate model buckets need explicit association; native durations describe quota windows, not time until reset | [Codex protocol](https://github.com/openai/codex/tree/main/codex-rs/app-server-protocol) |
 | OpenAI API | HTTP request/token/project-token rate-limit headers | Actual response for the selected model/account; HTTP transport | [Rate limits](https://developers.openai.com/api/docs/guides/rate-limits) |
 | Anthropic API | Native response headers and organization rate-limits API | Per-model headers; configured limits need an eligible org/admin credential and explicit model association | [Rate limits API](https://platform.claude.com/docs/en/manage-claude/rate-limits-api) |
@@ -92,9 +92,9 @@ network failure does not switch to a credential-based or external reader.
 - A confirmation is saved once per connection, or per provider when the host has
   no connection API. Models do not need separate confirmations. Conflicting older
   model-specific records remain isolated until an explicit relink.
-- Additional read-only sources use Navigator's OpenCode 2 server plugin and public
+- Additional read-only sources use MCP Deck's OpenCode 2 server plugin and public
   integration/HTTP-response hooks. Secrets remain on the server and are never
-  returned by quota RPCs, written to Navigator preferences, or included in logs.
+  returned by quota RPCs, written to MCP Deck preferences, or included in logs.
 - Native response observations do not issue extra model requests. No quota read
   triggers inference, a credit purchase, a reset, or an authorization flow.
 - HTTP-only observations may be absent for WebSocket transports. Report that

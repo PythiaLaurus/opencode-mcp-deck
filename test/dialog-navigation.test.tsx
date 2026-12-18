@@ -219,7 +219,7 @@ test('settings preserve their tab through nested preset actions, rename cancella
   try {
     h.preferences.saveLayoutPreset('Work')
     openSettings(h.api, h.preferences, 'preset:custom:Work')
-    await waitForDialog(h, 'Navigator settings')
+    await waitForDialog(h, 'MCP Deck settings')
     await h.flush()
     h.mockInput.pressEnter()
     await waitForDialog(h, 'Update from current')
@@ -258,7 +258,7 @@ test('portable settings preview skipped fields and apply only after confirmation
 
   try {
     openSettings(h.api, h.preferences, 'import_settings')
-    await waitForDialog(h, 'Navigator settings')
+    await waitForDialog(h, 'MCP Deck settings')
     await h.flush()
     h.mockInput.pressEnter()
     await h.flush()
@@ -290,7 +290,7 @@ test('portable settings preview skipped fields and apply only after confirmation
     await h.flush()
     expect(h.preferences.selectedSections().todo).toBe(false)
     expect(h.preferences.desiredMcpState('global', 'wiki')).toBe('disabled')
-    expect(h.captureCharFrame()).toContain('Navigator settings')
+    expect(h.captureCharFrame()).toContain('MCP Deck settings')
   } finally {
     h.renderer.destroy()
   }
@@ -343,7 +343,7 @@ test('layout presets are previewed without mutation and only applied after confi
     h.preferences.saveLayoutPreset('Focus')
     h.preferences.toggleSelectedSection('mcp')
     openSettings(h.api, h.preferences, 'preset:custom:Focus')
-    await waitForDialog(h, 'Navigator settings')
+    await waitForDialog(h, 'MCP Deck settings')
     await h.flush()
     h.mockInput.pressEnter()
     await h.flush()
@@ -362,7 +362,7 @@ test('layout presets are previewed without mutation and only applied after confi
     h.mockInput.pressEnter()
     await h.flush()
     expect(h.preferences.selectedSections().mcp).toBe(false)
-    expect(h.captureCharFrame()).toContain('Navigator settings')
+    expect(h.captureCharFrame()).toContain('MCP Deck settings')
     expect(h.size()).toBe('xlarge')
   } finally {
     h.renderer.destroy()
@@ -392,7 +392,7 @@ test('workspace profiles preview and apply linked layout and MCP presets togethe
     h.preferences.saveMcpPreset('Work', { wiki: 'enabled' })
     h.preferences.linkWorkspaceProfile('Focus', 'Work')
     openSettings(h.api, h.preferences, 'preset:custom:Focus', controller)
-    await waitForDialog(h, 'Navigator settings')
+    await waitForDialog(h, 'MCP Deck settings')
     await h.flush()
     h.mockInput.pressEnter()
     await h.flush()
@@ -429,7 +429,7 @@ test('layout preset actions link and unlink an MCP preset through the profile pr
     h.preferences.saveLayoutPreset('Focus')
     h.preferences.saveMcpPreset('Work', { wiki: 'enabled' })
     openSettings(h.api, h.preferences, 'preset:custom:Focus', controller)
-    await waitForDialog(h, 'Navigator settings')
+    await waitForDialog(h, 'MCP Deck settings')
     await h.flush()
     h.mockInput.pressEnter()
     await h.flush()
@@ -459,7 +459,7 @@ test('preset preview keeps its actions visible in a 24-row terminal', async () =
   try {
     h.preferences.saveLayoutPreset('Focus')
     openSettings(h.api, h.preferences, 'preset:custom:Focus')
-    await waitForDialog(h, 'Navigator settings')
+    await waitForDialog(h, 'MCP Deck settings')
     await h.flush()
     h.mockInput.pressEnter()
     await h.flush()
@@ -482,7 +482,7 @@ test('layout preview disables a removed preset and closes when its preference sc
 
   async function open() {
     openSettings(h.api, h.preferences, 'preset:custom:Focus')
-    await waitForDialog(h, 'Navigator settings')
+    await waitForDialog(h, 'MCP Deck settings')
     await h.flush()
     h.mockInput.pressEnter()
     await h.flush()

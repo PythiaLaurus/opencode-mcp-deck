@@ -35,7 +35,7 @@ export function GuiBugReportDialog(props: {
 
   return (
     <Dialog
-      title="Report a Navigator bug"
+      title="Report a MCP Deck bug"
       size="large"
       description="Only the text you review below is sent. Chat, source files, paths and logs are not collected."
       footer={

@@ -132,7 +132,7 @@ function createCodexAppServerClient2(input) {
     process.exited.then(() => stop(process, new Error("Codex app-server closed")));
     try {
       await send("initialize", {
-        clientInfo: { name: "opencode-navigator", title: "Navigator", version: input.version },
+        clientInfo: { name: "opencode-navigator", title: "MCP Deck", version: input.version },
         capabilities: null
       });
       write({ method: "initialized" });
@@ -1737,7 +1737,7 @@ function createNativeQuotaAdapter(context) {
         if (typeof rpc.read !== "function")
           return {
             ...base,
-            message: "Enable the Navigator OpenCode 2 server plugin for native provider quotas and balances."
+            message: "Enable the MCP Deck OpenCode 2 server plugin for native provider quotas and balances."
           };
         const value = await rpc.read({
           providerID: model.providerID,
@@ -1770,7 +1770,7 @@ function createNativeQuotaAdapter(context) {
           throw error;
         return {
           ...base,
-          message: "Enable the Navigator OpenCode 2 server plugin for native provider quotas and balances."
+          message: "Enable the MCP Deck OpenCode 2 server plugin for native provider quotas and balances."
         };
       }
     },

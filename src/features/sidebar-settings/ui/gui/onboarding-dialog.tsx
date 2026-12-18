@@ -17,7 +17,7 @@ export function GuiOnboardingDialog(props: GuiSettingsServices & { close(): void
   return (
     <Dialog
       title={step()?.title ?? 'Choose your sidebar sections'}
-      description={`Navigator guide · ${index() + 1} of 7`}
+      description={`MCP Deck guide · ${index() + 1} of 7`}
       footer={
         <>
           <Button onClick={props.close}>Close guide</Button>
@@ -32,7 +32,7 @@ export function GuiOnboardingDialog(props: GuiSettingsServices & { close(): void
     >
       <div
         tabIndex={0}
-        aria-label="Navigator guide content"
+        aria-label="MCP Deck guide content"
         style={{ 'max-height': 'min(52vh, 560px)', 'overflow-y': 'auto' }}
       >
         <Show when={step()} fallback={<GuiSettingsSections {...props} />}>

@@ -56,7 +56,7 @@ test('keyboard help uses the shortcut inventory and scrolls within a short modal
     const text = allText.join(' ').replaceAll(/\s+/g, ' ')
 
     expect(text).toContain('Check update')
-    expect(text).toContain('Update Navigator')
+    expect(text).toContain('Update MCP Deck')
     expect(text).toContain('Ctrl+,')
   } finally {
     setup.renderer.destroy()

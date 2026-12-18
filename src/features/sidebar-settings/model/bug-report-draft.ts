@@ -9,7 +9,7 @@ export type BugReportEnvironment = {
 export function initialBugReport(environment: BugReportEnvironment): BugReportDraft {
   return {
     title: '',
-    body: `## What happened\n\n## Steps to reproduce\n\n## Expected behavior\n\n## Environment\n- Navigator: ${environment.navigatorVersion}\n- OpenCode: ${environment.openCodeVersion}\n- Platform: ${environment.platform}\n- Runtime: ${environment.runtime}\n`,
+    body: `## What happened\n\n## Steps to reproduce\n\n## Expected behavior\n\n## Environment\n- MCP Deck: ${environment.navigatorVersion}\n- OpenCode: ${environment.openCodeVersion}\n- Platform: ${environment.platform}\n- Runtime: ${environment.runtime}\n`,
   }
 }
 

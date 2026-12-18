@@ -235,7 +235,7 @@ test('switching the shared icon preference updates every section and dialog with
         let attempt = 0;
         attempt < 30 &&
         (entry.name === 'setup'
-          ? !setup.captureCharFrame().includes('Navigator setup')
+          ? !setup.captureCharFrame().includes('MCP Deck setup')
           : !setup.captureCharFrame().trim());
         attempt++
       ) {

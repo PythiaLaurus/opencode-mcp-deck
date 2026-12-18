@@ -6,10 +6,10 @@ const { previewProjectProfile, saveProjectProfile } = await import(modulePath)
 const [command, name, ...flags] = process.argv.slice(2)
 
 if (command !== 'save' || !name || flags.some((flag) => flag !== '--apply' && flag !== '--replace')) {
-  console.error('Usage: opencode-navigator-profile save <name> [--apply] [--replace] < portable-settings.json')
+  console.error('Usage: opencode-mcp-deck-profile save <name> [--apply] [--replace] < portable-settings.json')
   process.exitCode = 1
 } else if (process.stdin.isTTY) {
-  console.error('Paste the JSON exported by Navigator through standard input.')
+  console.error('Paste the JSON exported by MCP Deck through standard input.')
   process.exitCode = 1
 } else {
   try {

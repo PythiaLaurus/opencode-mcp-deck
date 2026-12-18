@@ -20,7 +20,7 @@ export function assertProvenance(
   assert.ok(
     statement.subject.some(
       (subject) =>
-        subject.name === `pkg:npm/opencode-navigator@${expected.version}` && subject.digest.sha512 === expected.sha512,
+        subject.name === `pkg:npm/opencode-mcp-deck@${expected.version}` && subject.digest.sha512 === expected.sha512,
     ),
   )
   const definition = statement.predicate.buildDefinition

@@ -133,8 +133,8 @@ export function createPreferencesModel(
     isPersistenceWarningShown = true
     ports.notifications.show({
       variant: 'warning',
-      title: 'Navigator settings',
-      message: cause instanceof Error ? cause.message : 'Navigator settings could not be saved',
+      title: 'MCP Deck settings',
+      message: cause instanceof Error ? cause.message : 'MCP Deck settings could not be saved',
     })
   }
 
@@ -403,7 +403,7 @@ export function createPreferencesModel(
   function requireHydration() {
     void load()
 
-    if (!isHydrated) throw new Error('Navigator preferences are still loading')
+    if (!isHydrated) throw new Error('MCP Deck preferences are still loading')
   }
 
   function toggleFavoriteSkill(skill: PreferenceSkill) {

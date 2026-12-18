@@ -16,8 +16,8 @@ export function navigatorUpdateAction(input: {
       label: 'Restart OpenCode',
       detail:
         typeof input.restart === 'string'
-          ? `Load Navigator ${input.restart} after restarting`
-          : 'Restart to load the updated Navigator',
+          ? `Load MCP Deck ${input.restart} after restarting`
+          : 'Restart to load the updated MCP Deck',
     }
 
   if (input.progress)
@@ -31,7 +31,7 @@ export function navigatorUpdateAction(input: {
     return {
       kind: 'waiting' as const,
       label: 'Checking for updates…',
-      detail: 'Checking the published Navigator version',
+      detail: 'Checking the published MCP Deck version',
     }
 
   if (input.busy)
@@ -44,9 +44,9 @@ export function navigatorUpdateAction(input: {
   if (input.available)
     return {
       kind: 'update' as const,
-      label: 'Update Navigator…',
+      label: 'Update MCP Deck…',
       detail: input.latest ? `Install ${input.latest}` : 'Review and confirm the available update',
     }
 
-  return { kind: 'check' as const, label: 'Check for updates', detail: 'Check the published Navigator version' }
+  return { kind: 'check' as const, label: 'Check for updates', detail: 'Check the published MCP Deck version' }
 }

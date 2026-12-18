@@ -1,6 +1,6 @@
 import type { BugReportDraft } from './bug-report-draft'
 
-export const BUG_REPORT_REPOSITORY = 'St1ggy/opencode-navigator'
+export const BUG_REPORT_REPOSITORY = 'PythiaLaurus/opencode-mcp-deck'
 export const BUG_REPORT_BASE = `https://github.com/${BUG_REPORT_REPOSITORY}/issues`
 
 export function bugReportBrowserTarget(draft: BugReportDraft) {

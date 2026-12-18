@@ -9,7 +9,7 @@ import { advanceServerPin, pluginPinEdit } from '../src/app/plugin-pin'
 import type { OpenCodeClient } from '@opencode/client'
 
 const directories: string[] = []
-const target = 'opencode-navigator@1.2.3'
+const target = 'opencode-mcp-deck@1.2.3'
 const source = `{
   // Preserve the source, options and every unrelated setting.
   "plugin": [{"package":"${target}","options":{"synthetic":true}},"other-plugin"],
@@ -23,9 +23,9 @@ afterEach(async () => {
 })
 
 test('advancing an exact pin changes only its JSONC string, preserving comments, legacy fields and options', () => {
-  expect(pluginPinEdit(source, target, '1.2.4')).toBe(source.replace(target, 'opencode-navigator@1.2.4'))
+  expect(pluginPinEdit(source, target, '1.2.4')).toBe(source.replace(target, 'opencode-mcp-deck@1.2.4'))
   expect(pluginPinEdit('{"plugins":["different-plugin"]}', target, '1.2.4')).toBeUndefined()
-  expect(pluginPinEdit(`{"plugins":[["${target}",{"x":1}]]}`, target, '1.2.4')).toContain('opencode-navigator@1.2.4')
+  expect(pluginPinEdit(`{"plugins":[["${target}",{"x":1}]]}`, target, '1.2.4')).toContain('opencode-mcp-deck@1.2.4')
   expect(() => pluginPinEdit(`{"plugin":["${target}","${target}"]}`, target, '1.2.4')).toThrow('ambiguous')
   expect(() => pluginPinEdit(source, target, '1.2.2')).toThrow('Invalid')
 })
@@ -41,7 +41,7 @@ test('a TUI pin update preserves its cli.json symlink and never rewrites unrelat
   await symlink(file, link)
   expect(await advanceCliPin(target, '1.2.4', link)).toBe(true)
   expect(await realpath(link)).toBe(await realpath(file))
-  expect(await readFile(file, 'utf8')).toBe(source.replace(target, 'opencode-navigator@1.2.4'))
+  expect(await readFile(file, 'utf8')).toBe(source.replace(target, 'opencode-mcp-deck@1.2.4'))
   expect(await advanceCliPin(target, '1.2.4', link)).toBe(false)
 })
 
@@ -127,6 +127,6 @@ test.each([false, true])(
 
     await (stale ? expect(update).rejects.toThrow('configuration changed') : update)
 
-    expect(writes).toEqual(stale ? [] : [source.replace(target, 'opencode-navigator@1.2.4')])
+    expect(writes).toEqual(stale ? [] : [source.replace(target, 'opencode-mcp-deck@1.2.4')])
   },
 )

@@ -10,7 +10,7 @@ export function createGuiCatalogSources(
 ) {
   function assertTarget(target: { routing: { directory?: string; workspace?: string } }) {
     if (target.routing.directory !== scope.target.directory || target.routing.workspace !== scope.target.workspace)
-      throw new DOMException('Navigator catalog location changed', 'AbortError')
+      throw new DOMException('MCP Deck catalog location changed', 'AbortError')
   }
 
   async function refresh<T>(target: Parameters<typeof assertTarget>[0], signal: AbortSignal, run: () => Promise<T>) {
@@ -21,7 +21,7 @@ export function createGuiCatalogSources(
 
     signal.throwIfAborted()
 
-    if (!request.current()) throw new DOMException('Navigator catalog connection changed', 'AbortError')
+    if (!request.current()) throw new DOMException('MCP Deck catalog connection changed', 'AbortError')
 
     return result
   }

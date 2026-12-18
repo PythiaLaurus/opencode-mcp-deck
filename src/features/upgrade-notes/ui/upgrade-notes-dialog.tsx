@@ -21,7 +21,7 @@ export function UpgradeNotesDialog(props: {
   return (
     <DialogSurface api={props.api} lift>
       <text fg={theme().text} attributes={TextAttributes.BOLD}>
-        {icons.icon('update')} Navigator updated
+        {icons.icon('update')} MCP Deck updated
       </text>
       <text fg={theme().textMuted}>
         Changes from {props.previous} to {props.current}
@@ -37,7 +37,7 @@ export function UpgradeNotesDialog(props: {
             {(entry) => (
               <box gap={1}>
                 <text fg={theme().accent} attributes={TextAttributes.BOLD}>
-                  Navigator {entry.version}
+                  MCP Deck {entry.version}
                 </text>
                 <For each={entry.changes}>
                   {(change) => (

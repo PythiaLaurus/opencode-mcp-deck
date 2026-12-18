@@ -31,7 +31,7 @@ function run(scenario: string) {
 
   const state = {
     scenario,
-    repository: 'St1ggy/opencode-navigator',
+    repository: 'PythiaLaurus/opencode-mcp-deck',
     base: 'a'.repeat(40),
     head: 'b'.repeat(40),
     merge: 'c'.repeat(40),

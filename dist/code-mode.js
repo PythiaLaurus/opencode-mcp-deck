@@ -6,7 +6,7 @@ import {
   modify,
   applyEdits
 } from "./chunk-v6qckzat.js";
-import"./chunk-qxzzd0v2.js";
+import"./chunk-fywvtw2r.js";
 import {
   PLUGIN_ID
 } from "./chunk-g1wvkbk3.js";
@@ -15,7 +15,7 @@ import {
   useSidebarItem,
   Section,
   SectionWithHeaderAction
-} from "./chunk-0b8e7yd9.js";
+} from "./chunk-jzyahpbq.js";
 import {
   McpPresetPreview
 } from "./chunk-9knhpk79.js";
@@ -5985,7 +5985,7 @@ function TodoSection(props) {
                 });
               },
               get children() {
-                var _el$2 = _$createElement41("text"), _el$3 = _$createTextNode20(` Navigator Todo needs a separate OpenCode 2 server plugin. See the README setup steps and restart OpenCode.`);
+                var _el$2 = _$createElement41("text"), _el$3 = _$createTextNode20(` MCP Deck Todo needs a separate OpenCode 2 server plugin. See the README setup steps and restart OpenCode.`);
                 _$insertNode23(_el$2, _el$3);
                 _$setProp37(_el$2, "wrapMode", "word");
                 _$insert36(_el$2, () => icons.icon("info"), _el$3);

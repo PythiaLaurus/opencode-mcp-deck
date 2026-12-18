@@ -53,7 +53,7 @@ export function createGuiAbout(context: Context): GuiAboutServices {
 
         if (result.status === 'current' && result.latest && isNewerVersion(result.latest, guiRelease.version)) {
           setRestart(true)
-          setStatus(`Navigator ${result.latest} is installed. Restart OpenCode to load it.`)
+          setStatus(`MCP Deck ${result.latest} is installed. Restart OpenCode to load it.`)
 
           return
         }
@@ -74,10 +74,10 @@ export function createGuiAbout(context: Context): GuiAboutServices {
       setBusy(true)
       try {
         const confirmed = await context.dialogs.confirm({
-          title: 'Update Navigator?',
+          title: 'Update MCP Deck?',
           description:
             'Update the existing package in its current configuration scope. Exact version pins stay pinned; OpenCode loads the new package after reloading or restarting. No unrelated settings will change.',
-          confirm: 'Update Navigator',
+          confirm: 'Update MCP Deck',
           cancel: 'Cancel',
         })
 
@@ -87,7 +87,7 @@ export function createGuiAbout(context: Context): GuiAboutServices {
           { token: expected },
           { signal: AbortSignal.any([context.signal, AbortSignal.timeout(125_000)]) },
         )
-        setStatus('Navigator update prepared. Restart OpenCode to load it.')
+        setStatus('MCP Deck update prepared. Restart OpenCode to load it.')
         setRestart(true)
         setToken(undefined)
       } catch (error) {

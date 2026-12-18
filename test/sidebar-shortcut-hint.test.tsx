@@ -72,7 +72,7 @@ test.each(['nerd', 'text'] as const)('shortcut hint groups every action with hig
   try {
     const frame = h.captureCharFrame()
 
-    expect(frame).toContain('Navigator shortcuts')
+    expect(frame).toContain('MCP Deck shortcuts')
     expect(frame).toContain('Navigate')
     expect(frame).toContain('Updates')
     expect(frame).toContain('Esc')

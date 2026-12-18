@@ -79,7 +79,7 @@ export function createSidebarShortcutMode(api: TuiPluginApi, options: SidebarSho
       {
         name: TOGGLE_COMMAND,
         title: 'Toggle sidebar',
-        category: 'Navigator',
+        category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => api.route.current.name === 'session' && !api.ui?.dialog?.open,
         run: () => api.keymap.dispatchCommand('session.sidebar.toggle'),

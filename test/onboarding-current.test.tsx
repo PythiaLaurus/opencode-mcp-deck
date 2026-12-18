@@ -35,7 +35,7 @@ test('short-terminal wizard keeps heading and navigation visible while slide con
   try {
     h.renderer.resize(76, 18)
     openFirstRunWizard(h.api, h.preferences)
-    await h.wait('Navigator setup')
+    await h.wait('MCP Deck setup')
     await h.wait('Next')
     const body = h.renderer.root.findDescendantById('opencode-navigator.wizard.body') as ScrollBoxRenderable
 

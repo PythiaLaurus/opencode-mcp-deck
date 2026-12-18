@@ -45,8 +45,11 @@ const readConfig: ReadConfig = async (path) => {
 }
 
 function pinnedUpdate(wrapper: string, target: string, execute: Run, progress?: (value: UpdateProgress) => void) {
-  if (basename(wrapper) !== 'tui.js' || basename(dirname(wrapper)) !== 'opencode-navigator')
-    throw new Error('Unrecognized local Navigator source')
+  if (
+    basename(wrapper) !== 'tui.js' ||
+    !['opencode-navigator', 'opencode-mcp-deck'].includes(basename(dirname(wrapper)))
+  )
+    throw new Error('Unrecognized local MCP Deck source')
 
   const installer = fileURLToPath(new URL('../scripts/update-local-snapshot.mjs', import.meta.url))
 
@@ -105,9 +108,9 @@ export function createOpenCodeV1VersionUpdater(
         return pinnedUpdate(wrapper, target, execute, progress)
       }
 
-      if (meta.source !== 'npm') throw new Error('Unrecognized local Navigator source')
+      if (meta.source !== 'npm') throw new Error('Unrecognized local MCP Deck source')
 
-      const result = await api.plugins.install(`opencode-navigator@${target}`, {
+      const result = await api.plugins.install(`opencode-mcp-deck@${target}`, {
         global: await v1Global(api, meta.spec, read),
       })
 
@@ -128,7 +131,7 @@ export function createOpenCodeV2VersionUpdater(context: Plugin.Context, execute:
         (plugin) => plugin.id === 'opencode-navigator.todo-server' || plugin.id === PLUGIN_ID,
       )
 
-      if (!item) throw new Error('Navigator is not in the active plugin list')
+      if (!item) throw new Error('MCP Deck is not in the active plugin list')
 
       if (item.source.type === 'local')
         return pinnedUpdate(
@@ -138,7 +141,7 @@ export function createOpenCodeV2VersionUpdater(context: Plugin.Context, execute:
           progress,
         )
 
-      if (item.source.type !== 'package') throw new Error('Unrecognized local Navigator source')
+      if (item.source.type !== 'package') throw new Error('Unrecognized local MCP Deck source')
 
       if (isAbsolute(item.source.target))
         return pinnedUpdate(join(item.source.target, 'tui.js'), target, execute, progress)
@@ -146,14 +149,14 @@ export function createOpenCodeV2VersionUpdater(context: Plugin.Context, execute:
       if (item.source.target.startsWith('file://'))
         return pinnedUpdate(join(fileURLToPath(item.source.target), 'tui.js'), target, execute, progress)
 
-      if (item.source.target.startsWith('.')) throw new Error('Unrecognized local Navigator source')
+      if (item.source.target.startsWith('.')) throw new Error('Unrecognized local MCP Deck source')
 
       if (exactNavigatorPin(item.source.target)) {
         if (context.client !== client || JSON.stringify(context.location) !== location)
-          throw new Error('Navigator installation changed; check again')
+          throw new Error('MCP Deck installation changed; check again')
 
         const loadedPin =
-          typeof __NAVIGATOR_VERSION__ === 'string' ? `opencode-navigator@${__NAVIGATOR_VERSION__}` : item.source.target
+          typeof __NAVIGATOR_VERSION__ === 'string' ? `opencode-mcp-deck@${__NAVIGATOR_VERSION__}` : item.source.target
 
         if (
           exactNavigatorPin(loadedPin) !== target &&

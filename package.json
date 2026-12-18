@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "opencode-navigator",
+  "name": "opencode-mcp-deck",
   "version": "1.2.3",
   "description": "MCP management for OpenCode TUI and Desktop",
   "type": "module",
@@ -9,21 +9,20 @@
   "author": "St1ggy",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/PythiaLaurus/opencode-navigator.git"
+    "url": "git+https://github.com/PythiaLaurus/opencode-mcp-deck.git"
   },
-  "homepage": "https://github.com/PythiaLaurus/opencode-navigator#readme",
+  "homepage": "https://github.com/PythiaLaurus/opencode-mcp-deck#readme",
   "bugs": {
-    "url": "https://github.com/PythiaLaurus/opencode-navigator/issues"
+    "url": "https://github.com/PythiaLaurus/opencode-mcp-deck/issues"
   },
   "keywords": [
     "opencode",
     "opencode-plugin",
     "tui",
-    "sidebar",
-    "search",
-    "navigator",
-    "skills",
-    "mcp"
+    "desktop",
+    "mcp",
+    "mcp-manager",
+    "mcp-presets"
   ],
   "files": [
     "dist",
@@ -44,6 +43,8 @@
     "LICENSE"
   ],
   "bin": {
+    "opencode-mcp-deck-font": "scripts/install-font.mjs",
+    "opencode-mcp-deck-profile": "scripts/save-project-profile.mjs",
     "opencode-navigator-font": "scripts/install-font.mjs",
     "opencode-navigator-profile": "scripts/save-project-profile.mjs"
   },

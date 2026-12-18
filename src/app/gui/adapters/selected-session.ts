@@ -41,7 +41,7 @@ export function createReferenceSessionAccess(selected: () => { reference: Sessio
     const current = scopeFor(session, selection?.visit)
 
     if (!session || current?.target.sessionKey !== scope.target.sessionKey || current.visit !== scope.visit)
-      throw new DOMException('Navigator session or server changed', 'AbortError')
+      throw new DOMException('MCP Deck session or server changed', 'AbortError')
 
     if (requireConnection && (!session.server.connected || !session.server.compatible))
       throw new Error('The selected OpenCode server is offline or incompatible')

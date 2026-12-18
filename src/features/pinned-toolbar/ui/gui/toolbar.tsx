@@ -55,7 +55,7 @@ export function GuiPinnedToolbar(props: {
         data-navigator-toolbar
         role="toolbar"
         tabIndex={-1}
-        aria-label="Navigator pins"
+        aria-label="MCP Deck pins"
         onKeyDown={navigate}
         style={{
           position: 'relative',

@@ -37,7 +37,7 @@ export function TodoArchiveDialog(props: {
   return (
     <Dialog
       title="Legacy Todo archive"
-      description="Read-only Navigator tasks from the selected server. Native Todo is managed separately through chat."
+      description="Read-only MCP Deck tasks from the selected server. Native Todo is managed separately through chat."
       footer={
         <>
           <Button busy={busy()} onClick={() => void refresh()}>
@@ -50,7 +50,7 @@ export function TodoArchiveDialog(props: {
       <Show when={error()}>
         <p role="alert">{error()}</p>
       </Show>
-      <Show when={items().length > 0} fallback={<p>{busy() ? 'Reading archive…' : 'No archived Navigator tasks.'}</p>}>
+      <Show when={items().length > 0} fallback={<p>{busy() ? 'Reading archive…' : 'No archived MCP Deck tasks.'}</p>}>
         <ul>
           <For each={items()}>
             {(item) => (

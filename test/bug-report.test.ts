@@ -25,7 +25,9 @@ test('reports use argv/stdin and the native Bug type, without reading or retaini
 
       return {
         code: 0,
-        stdout: command.includes('--help') ? '--type' : 'https://github.com/St1ggy/opencode-navigator/issues/123\n',
+        stdout: command.includes('--help')
+          ? '--type'
+          : 'https://github.com/PythiaLaurus/opencode-mcp-deck/issues/123\n',
       }
     },
   )
@@ -38,7 +40,7 @@ test('reports use argv/stdin and the native Bug type, without reading or retaini
     'issue',
     'create',
     '--repo',
-    'github.com/St1ggy/opencode-navigator',
+    'github.com/PythiaLaurus/opencode-mcp-deck',
     '--type',
     'Bug',
     `--title=${report.title}`,
@@ -67,7 +69,7 @@ test('controller retains drafts, rejects stale confirmations, and prevents resub
   expect(report.canSend()).toBe(false)
   expect(report.draft().body).toBe('Steps and details')
   expect(report.canBrowse()).toBe(true)
-  expect(report.browser().url).toBe('https://github.com/St1ggy/opencode-navigator/issues')
+  expect(report.browser().url).toBe('https://github.com/PythiaLaurus/opencode-mcp-deck/issues')
   report.retryAfterReview()
   expect(report.canSend()).toBe(true)
 })
@@ -95,7 +97,7 @@ test.each(['missing', 'unauthenticated', 'unsupported'] as const)(
 test('partial success and timeouts never become an automatic duplicate issue', async () => {
   const partial = createGitHubBugReportTransport(
     async () => true,
-    async () => ({ code: 1, stdout: 'https://github.com/St1ggy/opencode-navigator/issues/456\n' }),
+    async () => ({ code: 1, stdout: 'https://github.com/PythiaLaurus/opencode-mcp-deck/issues/456\n' }),
   )
   const timeout = createGitHubBugReportTransport(
     async () => true,

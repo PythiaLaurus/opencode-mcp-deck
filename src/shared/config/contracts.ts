@@ -45,7 +45,7 @@ export type PluginSettings = {
   showSessionTitle: boolean
   showSessionDate: boolean
   cornerFont: boolean
-  // Legacy persisted key; the style now controls every Navigator icon.
+  // Legacy persisted key; the style now controls every MCP Deck icon.
   lspIconStyle: 'nerd' | 'text'
   rowDensity: SidebarRowDensity
   toolbarOverflow: 'menu' | 'wrap'

@@ -21,7 +21,7 @@ export function createSettingsGroups(
 ) {
   const supportedSections = () => SIDEBAR_SECTIONS.filter((name) => supportsSidebarSection(api, name))
   const groups = createMemo<SettingsGroup[]>(() => [
-    { id: 'about', tab: 'About', title: 'About Navigator', options: aboutSettingsOptions(api, icons) },
+    { id: 'about', tab: 'About', title: 'About MCP Deck', options: aboutSettingsOptions(api, icons) },
     {
       id: 'scope',
       tab: 'Scope',

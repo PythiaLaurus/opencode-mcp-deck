@@ -44,7 +44,7 @@ test('a confirmed pinned update stages a complete new snapshot and only then rep
         await mkdir(join(staging, 'dist'))
         await writeFile(
           join(staging, 'package.json'),
-          JSON.stringify({ name: 'opencode-navigator', version, optionalDependencies }),
+          JSON.stringify({ name: 'opencode-mcp-deck', version, optionalDependencies }),
         )
         await writeFile(join(staging, 'dist', 'tui.js'), 'export default { id: "opencode-navigator" };\n')
         await writeFile(join(staging, 'CHANGELOG.md'), `## [${version}]\n\n`)
@@ -79,7 +79,7 @@ test('failed or unrecognized pinned updates preserve the currently installed wra
 
   try {
     await Promise.resolve(
-      expect(updateLocalSnapshot(wrapper, `../${TARGET_VERSION}`)).rejects.toThrow('Invalid Navigator update version'),
+      expect(updateLocalSnapshot(wrapper, `../${TARGET_VERSION}`)).rejects.toThrow('Invalid MCP Deck update version'),
     )
     await Promise.resolve(
       expect(
@@ -116,7 +116,7 @@ test('a target runtime manifest advances dependencies without changing the prede
         await mkdir(join(staging, 'dist'))
         await writeFile(
           join(staging, 'package.json'),
-          JSON.stringify({ name: 'opencode-navigator', version: TARGET_VERSION }),
+          JSON.stringify({ name: 'opencode-mcp-deck', version: TARGET_VERSION }),
         )
         await writeFile(join(staging, 'dist', 'tui.js'), 'export default { id: "opencode-navigator" };\n')
         await writeFile(
@@ -167,7 +167,7 @@ test.each([
             await mkdir(join(staging, 'dist'))
             await writeFile(
               join(staging, 'package.json'),
-              JSON.stringify({ name: 'opencode-navigator', version: TARGET_VERSION }),
+              JSON.stringify({ name: 'opencode-mcp-deck', version: TARGET_VERSION }),
             )
             await writeFile(join(staging, 'dist', 'runtime-dependencies.json'), JSON.stringify(manifest))
           },
@@ -190,9 +190,9 @@ const liveTest = process.env.NAVIGATOR_LIVE_SNAPSHOT_UPDATE === '1' ? test : tes
 liveTest(
   'a registry package installs as an isolated snapshot without replacing its predecessor',
   async () => {
-    const response = await fetch('https://registry.npmjs.org/opencode-navigator/latest')
+    const response = await fetch('https://registry.npmjs.org/opencode-mcp-deck/latest')
 
-    if (!response.ok) throw new Error('Could not resolve the published Navigator version')
+    if (!response.ok) throw new Error('Could not resolve the published MCP Deck version')
 
     const { version } = (await response.json()) as { version: string }
     const { temporary, root, current, wrapper } = await fixture('0.0.0')

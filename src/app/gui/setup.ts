@@ -26,7 +26,7 @@ export const setup: Plugin.Setup = (context) => {
 
   context.add(Command, () => ({
     id: 'open',
-    title: 'Open Navigator',
+    title: 'Open MCP Deck',
     enabled: Boolean(context.sessions.current()),
     run: open,
   }))
@@ -40,7 +40,7 @@ export const setup: Plugin.Setup = (context) => {
       return {
         menu: 'session.panel',
         id: 'open',
-        title: 'Navigator',
+        title: 'MCP Deck',
         icon: 'mcp',
         keybind: `${context.id}.open`,
         opened: context.layout.state(panelKey, session) !== 'closed',
@@ -52,9 +52,9 @@ export const setup: Plugin.Setup = (context) => {
     id: 'navigator',
     region: 'side',
     width: 340,
-    mobile: { title: 'Navigator', order: 50, kind: 'drawer', icon: 'mcp' },
+    mobile: { title: 'MCP Deck', order: 50, kind: 'drawer', icon: 'mcp' },
     list: (input) =>
-      input.open.includes('navigator') ? [{ id: 'navigator', title: 'Navigator', closable: 'hover' }] : [],
+      input.open.includes('navigator') ? [{ id: 'navigator', title: 'MCP Deck', closable: 'hover' }] : [],
     render: () =>
       createComponent(McpPanel, {
         ui: context.ui,
@@ -68,7 +68,7 @@ export const setup: Plugin.Setup = (context) => {
   })
   context.add(SettingsPage, {
     id: settingsID,
-    title: 'Navigator',
+    title: 'MCP Deck',
     icon: 'mcp',
     render: () =>
       createComponent(McpSettings, {
@@ -78,12 +78,12 @@ export const setup: Plugin.Setup = (context) => {
         browsePresets: dialogs.presets,
       }),
   })
-  context.add(Command, { id: 'settings', title: 'Navigator settings', run: settings })
+  context.add(Command, { id: 'settings', title: 'MCP Deck settings', run: settings })
   context.add(Command, {
     id: 'version',
-    title: 'Navigator version',
+    title: 'MCP Deck version',
     run: () => {
-      context.toast.show({ title: `Navigator ${__NAVIGATOR_VERSION__}`, variant: 'default' })
+      context.toast.show({ title: `MCP Deck ${__NAVIGATOR_VERSION__}`, variant: 'default' })
     },
   })
 }

@@ -46,7 +46,7 @@ export function SidebarShortcutHint(props: ShortcutHintProps) {
         gap={dimensions().height < 8 ? 0 : 1}
       >
         <text fg={theme().text} attributes={TextAttributes.BOLD} wrapMode="none">
-          {icons.icon('help')} Navigator shortcuts
+          {icons.icon('help')} MCP Deck shortcuts
         </text>
         <Show when={dimensions().height >= 10}>
           <scrollbox

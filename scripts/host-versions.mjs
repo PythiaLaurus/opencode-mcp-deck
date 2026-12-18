@@ -10,7 +10,7 @@ export function hostVersion(line, endpoint = 'latest') {
   return hostVersions(line)[endpoint]
 }
 
-// Exact overrides are test inputs, not part of the Navigator runtime or its package metadata.
+// Exact overrides are test inputs, not part of the MCP Deck runtime or its package metadata.
 export function smokeHostVersion(line, endpoint = 'latest', version = process.env.NAVIGATOR_HOST_VERSION) {
   const defaultVersion = hostVersion(line, endpoint)
 

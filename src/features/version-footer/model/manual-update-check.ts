@@ -23,7 +23,7 @@ export function createManualUpdateCheck(
       if (!current() || checking) return
 
       checking = true
-      api.ui.toast({ variant: 'info', title: 'Navigator update', message: 'Checking for updates…' })
+      api.ui.toast({ variant: 'info', title: 'MCP Deck update', message: 'Checking for updates…' })
       try {
         const result = await read()
 
@@ -37,11 +37,11 @@ export function createManualUpdateCheck(
 
         api.ui.toast({
           variant: result === 'unavailable' ? 'warning' : 'info',
-          title: 'Navigator update',
+          title: 'MCP Deck update',
           message: {
-            update: `Navigator ${status.navigatorUpdate()} is available. Use u in Navigator shortcuts to update.`,
-            current: 'Navigator is up to date.',
-            unavailable: 'Could not check Navigator updates. Try again.',
+            update: `MCP Deck ${status.navigatorUpdate()} is available. Use u in MCP Deck shortcuts to update.`,
+            current: 'MCP Deck is up to date.',
+            unavailable: 'Could not check MCP Deck updates. Try again.',
           }[result],
         })
       } finally {

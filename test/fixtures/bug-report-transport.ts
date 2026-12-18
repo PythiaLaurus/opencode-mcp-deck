@@ -12,7 +12,7 @@ export function bugReportTransportFixture() {
   let response: BugReportResult = {
     status: 'created',
     message: 'Bug report created.',
-    url: 'https://github.com/St1ggy/opencode-navigator/issues/123',
+    url: 'https://github.com/PythiaLaurus/opencode-mcp-deck/issues/123',
   }
   let openResult = true
   const transport: BugReportTransport = {

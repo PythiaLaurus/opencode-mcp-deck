@@ -6,7 +6,7 @@ import {insertNode as _$insertNode} from "@opentui/solid"
 import {createElement as _$createElement} from "@opentui/solid"
 import {SelectionMenu} from "./tui.js"
 function openSettingsImport(input){input.dialogs.prompt({title:"Import portable settings",description:()=>(()=>{var _el$=_$createElement("text")
-_$insertNode(_el$,_$createTextNode(`Paste versioned Navigator JSON.`))
+_$insertNode(_el$,_$createTextNode(`Paste versioned MCP Deck JSON.`))
 _$effect((_$p)=>_$setProp(_el$,"fg",input.api.theme.current.textMuted,_$p))
 return _el$
 })(),onConfirm(source){const preview=input.preferences.previewPortableSettings(source)

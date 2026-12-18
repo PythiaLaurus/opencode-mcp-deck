@@ -23,7 +23,7 @@ import type { SearchServices } from '../src/dialogs/search'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { BoxRenderable } from '@opentui/core'
 
-test('Navigator reads and updates the existing Pretty Sidebar preferences file', async () => {
+test('MCP Deck reads and updates the existing Pretty Sidebar preferences file', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'navigator-compat-'))
   const legacy = join(directory, LEGACY_PLUGIN_ID)
 
@@ -80,7 +80,7 @@ test('Navigator reads and updates the existing Pretty Sidebar preferences file',
   }
 })
 
-test('legacy toggle, focus-section and search commands forward to Navigator', async () => {
+test('legacy toggle, focus-section and search commands forward to MCP Deck', async () => {
   let api!: TuiPluginApi
   let interaction!: ReturnType<typeof createSidebarInteraction>
   let toggles = 0

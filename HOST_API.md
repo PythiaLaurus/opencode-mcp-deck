@@ -6,11 +6,11 @@
 
 - A bounded lexical reader extracts only literal source references such as `tools.namespace.method` and bracket/optional-chain equivalents. It skips comments and strings and stops conservatively at ambiguous slash/template syntax, private identifiers or unsupported non-ASCII syntax outside strings/comments. Dynamic references and exhausted bounds remain partial/unknown. Labels explicitly say In code: references are not confirmed calls, per-method outcomes or nested-call counts. Each execute run keeps only its own public status/duration.
 
-- Effective configuration documents use the native MCP shape, but a discovered source file may retain the supported legacy `mcp.<server>` form. Routing previews locate that exact source definition (including partial overriding definitions) without migrating it, copying credentials or modifying connection flags. Ambiguous mixed forms and duplicate keys are refused. Desktop routing and other configuration/preset/import previews use native settings sections/rows and code blocks; only layout and semantic metadata are Navigator-owned.
+- Effective configuration documents use the native MCP shape, but a discovered source file may retain the supported legacy `mcp.<server>` form. Routing previews locate that exact source definition (including partial overriding definitions) without migrating it, copying credentials or modifying connection flags. Ambiguous mixed forms and duplicate keys are refused. Desktop routing and other configuration/preset/import previews use native settings sections/rows and code blocks; only layout and semantic metadata are MCP Deck-owned.
 
 - OpenCode 2.x TUI and Desktop use the selected server's public message cache and tool events for `execute` runs. IDs, statuses, input, output/error and timestamps are projected independently of source-reference inspection, without treating an execute run as an MCP call. Reverted messages are excluded. Unknown timing stays unknown; clock ticks do not request snapshots.
 - Configured MCP routing comes from ordered public configuration documents, not connection state. Actual per-agent tool availability and a stable nested-call/payload contract are not exposed by the audited client; both remain explicitly unavailable. Generic metadata is not interpreted as undocumented telemetry.
-- The audited `experimental.config.update` only updates the shell. `experimental.mcp.add` takes an entire server definition without a source selector; it is not equivalent to changing one routing field. Navigator uses the selected server's existing config/file APIs to preview and confirm a precise JSONC `codemode` edit in the highest-precedence defining file. It does not copy server definitions, change permissions, or reconnect/cancel running work. Replace this focused file adapter when a public source-aware routing mutation becomes equivalent.
+- The audited `experimental.config.update` only updates the shell. `experimental.mcp.add` takes an entire server definition without a source selector; it is not equivalent to changing one routing field. MCP Deck uses the selected server's existing config/file APIs to preview and confirm a precise JSONC `codemode` edit in the highest-precedence defining file. It does not copy server definitions, change permissions, or reconnect/cancel running work. Replace this focused file adapter when a public source-aware routing mutation becomes equivalent.
 - Preview/apply rechecks server/session/location identity, configuration precedence and exact file contents. Non-file definitions, unavailable sources, malformed/duplicate JSONC and request/authentication failures are errors, not permission to select a different write path. A server-discovered file may be shared with other projects; no unsupported Global/Project scope is inferred from its basename.
 - The audited 1.x SDK does not expose the matching routing/execute contract. Existing MCP connection controls stay available with a Code Mode capability notice; this does not claim that Code Mode cannot exist anywhere in that host line.
 
@@ -28,7 +28,7 @@ The provider display name comes from the selected server's public reactive
 `data.location.provider.list(location)` cache, with the selected provider ID as
 the loading fallback, and does not issue a quota request.
 
-Navigator supports stable OpenCode **1.x from 1.19.5** and **2.x from 2.2.6**.
+MCP Deck supports stable OpenCode **1.x from 1.19.5** and **2.x from 2.2.6**.
 The host engine, SDK peers and development SDK requirements use compatible
 ranges. The lockfile resolves **1.19.6** and **2.3.2** for reproducible checks.
 The required CI checks cover both endpoints in each line. Published SDK
@@ -38,12 +38,12 @@ are not plugin APIs.
 ## Approved Desktop Integration Contract
 
 Desktop support uses the independent `./gui-experimental` entry available from
-Navigator 0.27.0, not the TUI entrypoint. Earlier packages do not include this GUI.
+MCP Deck 0.27.0, not the TUI entrypoint. Earlier packages do not include this GUI.
 The two TUI host lines remain behind explicit adapters. Base loader requirements
 are reported in the package metadata; optional behavior is checked at the API
 boundary rather than by version.
 
-| Capability | Published Desktop contract | Navigator integration constraint |
+| Capability | Published Desktop contract | MCP Deck integration constraint |
 | --- | --- | --- |
 | GUI loading | `./gui-experimental`, `@opencode/plugin/gui`, one CJS bundle through `gui/vite` | Load from global server configuration; a CLI-only plugin entry does not enable Desktop. Preserve the server plugin's historical identity. |
 | Data and requests | Reactive session `server.data` and live `server.client` | Resolve the selected session's server on every operation; the plugin-level client is the desktop sidecar, not an arbitrary remote session. |
@@ -70,7 +70,7 @@ unminified TUI remains limited to 360,000 bytes; the single-file GUI has its own
 675,000-byte budget.
 
 Native Settings temporarily has no mounted session and may have no active tab.
-Navigator retains only a previously observed public session reference still
+MCP Deck retains only a previously observed public session reference still
 confirmed by the public tab list, server and location; Home, closing that tab or
 changing its target clears it. Settings/profile operations use that reference's
 live client/cache rather than substituting the sidecar.
@@ -88,9 +88,9 @@ interception or LSP status contract was found; those terminal capabilities are n
 simulated. Revisit the gaps when equivalent public APIs become available. Changelog
 browsing is independent of the one-time version claim used by startup notes.
 
-On narrow Desktop windows, Navigator uses **More → Navigator**, the host's
+On narrow Desktop windows, MCP Deck uses **More → MCP Deck**, the host's
 native drawer. The floating view redocks when the viewport becomes narrow.
-Desktop 2.2.6 keeps drawer opening in its own mobile navigation; Navigator does
+Desktop 2.2.6 keeps drawer opening in its own mobile navigation; MCP Deck does
 not click or move host elements to force it open. Revisit automatic drawer
 opening when the public layout API exposes that operation.
 
@@ -108,7 +108,7 @@ provider-timestamp model and accessible progress semantics rather than implying
 that a missing date means unlimited credit lifetime.
 
 Desktop model and reasoning-effort selection belongs to the native chat controls.
-Navigator does not duplicate these selectors in its sidebar. Limits continue to
+MCP Deck does not duplicate these selectors in its sidebar. Limits continue to
 follow the host's reactive selected model; the TUI retains its model/variant controls.
 
 The public UI facade also has no sortable list or tab component. Accessible
@@ -120,7 +120,7 @@ Revisit these wrappers when the host exposes equivalent accessible components.
 
 Desktop's Extensions page does have native pill tabs: the packaged 2.2.6 renderer
 uses its internal Tabs root, List, Trigger and Content components. They are not
-exported by the plugin UI facade. Navigator therefore composes its category
+exported by the plugin UI facade. MCP Deck therefore composes its category
 navigation from public small neutral/ghost-muted Buttons, matching its Todo filters,
 without importing the private Tabs module or copying the host DOM. Settings panels
 mount on first visit and remain hidden rather than unmounting on category changes,
@@ -129,7 +129,7 @@ through to reveal the Behavior category for the registered entries. Replace this
 wrapper when public tabs support selection, keyboard navigation and retained panels.
 
 The native Todo popover has no public content slot. Composer pill contributions
-are adjacent pills, not extensions of native Todo, so Navigator cannot add search
+are adjacent pills, not extensions of native Todo, so MCP Deck cannot add search
 or tabs there through Desktop 2.2.6's public API. Its read-only Todo rows follow
 the native `todo-pill.tsx`/`todo-pill.css` geometry, status colors and completed or
 cancelled strikethrough. `TodoGlyph` is private; remove the focused SVG fallback
@@ -143,8 +143,8 @@ fabricates transfer percentages or bypasses confirmation and source guards.
 The isolated Desktop 2.2.6 host also has a native dialog-context defect: opening
 its command palette after a plugin dialog in a session can fail with
 `Command context must be used within a context provider`. The same minimal
-fixture reproduces this with Navigator disabled; Home does not reproduce it.
-Navigator does not patch host contexts. Interaction smokes keep this native-only
+fixture reproduces this with MCP Deck disabled; Home does not reproduce it.
+MCP Deck does not patch host contexts. Interaction smokes keep this native-only
 probe separate and exercise subsequent plugin commands through the public
 `commands.run` API. Recheck this limitation on the next audited Desktop target.
 
@@ -161,7 +161,7 @@ The candidate's frozen install and peer graph pass, but its security audit is
 not clean. The supported 1.x plugin pins an older Effect beta and Zod; its Effect
 graph also carries TOML denial-of-service advisories. The supported 2.x utility
 package pins Glob and Minimatch versions with denial-of-service advisories.
-Navigator does not force incompatible transitive-major overrides or suppress the
+MCP Deck does not force incompatible transitive-major overrides or suppress the
 audit. Removal depends on compatible upstream fixes in the supported host graph;
 review these advisories again before publication.
 
@@ -194,7 +194,7 @@ review, refresh or account linking.
 | Provider usage | Codex's documented external protocol | Public Console/Go usage first; documented external sources outside coverage |
 | Package updates | Public plugin manager | Public plugin manager |
 
-## Focused Navigator Implementations
+## Focused MCP Deck Implementations
 
 Each row records a missing capability, rather than a request failure that would
 justify bypassing a native API.
@@ -202,8 +202,8 @@ justify bypassing a native API.
 | Implementation | Missing equivalent / preserved semantics | Removal condition |
 | --- | --- | --- |
 | Shared private preferences and atomic lock | A common 1.x/2.x store with existing data, Global/Worktree overrides, portable-default precedence and user-wide pins/groups/trust. The 2.x host store is per-channel/plugin, not this cross-host contract. No mirrored store is created. | A public shared store and supported migration preserving scopes and concurrency. |
-| Nested dialog frames | The host has one active dialog, not the preceding frame's query, selection, scroll and unsaved draft. OpenCode 1 prompts and standalone confirmations delegate to native APIs. The 2.x promise prompt replaces its owner and loses Navigator's return callback, reproduced in the real toolbar-text smoke; Navigator-owned nested one-line prompts use a focused Shared editor. | Native nested frames and prompt ownership/dismissal semantics with equivalent restore and stale-target behavior. |
-| About service port and manual release history | Navigator-specific metadata/update state must be shared between footer, shortcuts and deferred Settings. The shipped changelog is read separately from the first-launch claim; no second updater or preference mirror is created. Nested update confirmations stay in the existing frame stack. | Public host facilities preserving Navigator release identity, changelog browsing and nested return state. |
+| Nested dialog frames | The host has one active dialog, not the preceding frame's query, selection, scroll and unsaved draft. OpenCode 1 prompts and standalone confirmations delegate to native APIs. The 2.x promise prompt replaces its owner and loses MCP Deck's return callback, reproduced in the real toolbar-text smoke; MCP Deck-owned nested one-line prompts use a focused Shared editor. | Native nested frames and prompt ownership/dismissal semantics with equivalent restore and stale-target behavior. |
+| About service port and manual release history | MCP Deck-specific metadata/update state must be shared between footer, shortcuts and deferred Settings. The shipped changelog is read separately from the first-launch claim; no second updater or preference mirror is created. Nested update confirmations stay in the existing frame stack. | Public host facilities preserving MCP Deck release identity, changelog browsing and nested return state. |
 | Bug-report transport and external browser launch | Neither supported public TUI contract provides GitHub issue creation or an external browser opener. Direct sending uses the user's authenticated `gh` without reading credential files; a `type: Bug` repository form handles browser reports. Bounded argv-based OS launch has a visible link/clipboard fallback on remote or headless hosts. | Equivalent public host issue/browser APIs preserving authentication ownership, editable draft, real issue type and confirmation semantics. |
 | Literal Ctrl+, hook on 2.x | Public plugin bindings are strings; the comma expander splits literal commas into alternatives. The named parser does not normalize `comma` to the actual comma event. Dispatch still uses the native command API. | A documented literal-comma binding passing the real Settings smoke. |
 | Subagent child discovery | Published TUI Data caches sessions but has no complete children-sync operation. Initial/manual/reconnect discovery uses the public paginated API and syncs unknown IDs into the host cache. | A complete children-sync/query on the supplied public Data interface. |

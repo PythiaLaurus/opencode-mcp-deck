@@ -334,3 +334,4 @@
 - Preserve the MIT `LICENSE`, including its original copyright and attribution.
 - Keep the MCP-only product scope, existing private preferences, groups, presets and desired states compatible unless the user explicitly authorizes a migration.
 - Future host adaptation and larger refactors may change the internal structure, but do not publish to npm, update local OpenCode hosts or change installed snapshots without a separate request.
+- Use `opencode-mcp-deck` for external package, repository, documentation, UI branding, bug-report and release identity (GitHub `PythiaLaurus/opencode-mcp-deck`). Preserve historical `opencode-navigator` internal plugin/RPC/command IDs, preference paths and legacy CLI aliases required for existing installations.

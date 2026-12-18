@@ -7,18 +7,18 @@ import type { OpenCodeClient } from '@opencode/client'
 import type { ParseError } from 'jsonc-parser'
 
 export function exactNavigatorPin(target: string) {
-  return /^opencode-navigator@(\d+\.\d+\.\d+)$/.exec(target)?.[1]
+  return /^opencode-mcp-deck@(\d+\.\d+\.\d+)$/.exec(target)?.[1]
 }
 
 export async function latestNavigator(signal: AbortSignal) {
-  const response = await fetch('https://registry.npmjs.org/opencode-navigator/latest', { signal, cache: 'no-store' })
+  const response = await fetch('https://registry.npmjs.org/opencode-mcp-deck/latest', { signal, cache: 'no-store' })
 
-  if (!response.ok) throw new Error(`Navigator registry check failed (${response.status})`)
+  if (!response.ok) throw new Error(`MCP Deck registry check failed (${response.status})`)
 
   const data = (await response.json()) as { version?: unknown }
 
   if (typeof data.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(data.version))
-    throw new Error('The registry returned an invalid Navigator version')
+    throw new Error('The registry returned an invalid MCP Deck version')
 
   return data.version
 }
@@ -26,12 +26,12 @@ export async function latestNavigator(signal: AbortSignal) {
 export function pluginPinEdit(text: string, target: string, version: string) {
   const old = exactNavigatorPin(target)
 
-  if (!old || !isNewerVersion(version, old)) throw new Error('Invalid pinned Navigator update target')
+  if (!old || !isNewerVersion(version, old)) throw new Error('Invalid pinned MCP Deck update target')
 
   const errors: ParseError[] = []
   const root = parseTree(text, errors, { allowTrailingComma: true })
 
-  if (!root || errors.length > 0) throw new Error('Navigator configuration is invalid; no changes were made')
+  if (!root || errors.length > 0) throw new Error('MCP Deck configuration is invalid; no changes were made')
 
   const paths: (string | number)[][] = []
 
@@ -52,12 +52,12 @@ export function pluginPinEdit(text: string, target: string, version: string) {
 
   if (paths.length === 0) return
 
-  if (paths.length !== 1) throw new Error('Navigator pin is ambiguous; no changes were made')
+  if (paths.length !== 1) throw new Error('MCP Deck pin is ambiguous; no changes were made')
 
   const node = findNodeAtLocation(root, paths[0])!
 
   return (
-    text.slice(0, node.offset) + JSON.stringify(`opencode-navigator@${version}`) + text.slice(node.offset + node.length)
+    text.slice(0, node.offset) + JSON.stringify(`opencode-mcp-deck@${version}`) + text.slice(node.offset + node.length)
   )
 }
 
@@ -83,20 +83,20 @@ export async function advanceServerPin(
   }
 
   if (candidates.length !== 1)
-    throw new Error('Cannot identify one owning Navigator configuration; no changes were made')
+    throw new Error('Cannot identify one owning MCP Deck configuration; no changes were made')
 
   const selected = candidates[0]
   const current = new TextDecoder().decode(await client.file.read(selected.file, { signal }))
 
-  if (current !== selected.text) throw new Error('Navigator configuration changed; check again before updating')
+  if (current !== selected.text) throw new Error('MCP Deck configuration changed; check again before updating')
 
   const active = await client.plugin.list(location, { signal })
 
   if (!valid() || active.data.every((item) => !(item.source.type === 'package' && item.source.target === target)))
-    throw new Error('Navigator installation changed; check again before updating')
+    throw new Error('MCP Deck installation changed; check again before updating')
 
   if (new TextDecoder().decode(await client.file.read(selected.file, { signal })) !== selected.text || !valid())
-    throw new Error('Navigator configuration changed; check again before updating')
+    throw new Error('MCP Deck configuration changed; check again before updating')
 
   signal.throwIfAborted()
   await client.experimental.file.write(
@@ -105,5 +105,5 @@ export async function advanceServerPin(
   )
 
   if (new TextDecoder().decode(await client.file.read(selected.file, { signal })) !== selected.next)
-    throw new Error('Could not verify the Navigator configuration update; inspect it before retrying')
+    throw new Error('Could not verify the MCP Deck configuration update; inspect it before retrying')
 }

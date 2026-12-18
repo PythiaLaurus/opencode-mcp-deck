@@ -44,7 +44,7 @@ export async function verifyNavigatorHeader(page, surface, groupName) {
     group.y < geometry.bottom - 1
   )
     throw new Error(
-      `Navigator actions squeezed or overlapped the long session title: ${JSON.stringify({ geometry, group })}`,
+      `MCP Deck actions squeezed or overlapped the long session title: ${JSON.stringify({ geometry, group })}`,
     )
 
   if (
@@ -62,7 +62,7 @@ export async function verifyNavigatorHeader(page, surface, groupName) {
     )
 
   const action = actions.getByRole('button', {
-    name: groupName === 'Navigator actions' ? 'Search' : 'Dock',
+    name: groupName === 'MCP Deck actions' ? 'Search' : 'Dock',
     exact: true,
   })
   const label = await action.getAttribute('aria-label')
@@ -74,7 +74,7 @@ export async function verifyNavigatorHeader(page, surface, groupName) {
   await title.hover()
   await page.getByRole('tooltip').filter({ hasText: label }).waitFor({ state: 'hidden' })
   console.log(`${groupName}: full-width long title, native icons and tooltip verified.`)
-  await verifySectionIcons(surface, groupName === 'Navigator actions')
+  await verifySectionIcons(surface, groupName === 'MCP Deck actions')
 }
 
 async function verifySectionIcons(surface, initialLayout) {

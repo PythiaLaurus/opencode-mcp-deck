@@ -178,12 +178,12 @@ if(source.length>1e6)
 throw new Error("Configuration is too large")
 return parseConfiguredDefaults(JSON.parse(source))
 } catch(error){if(!error||typeof error!=="object"||!("code" in error)||error.code!=="ENOENT")
-warnings.push(`${label} could not be loaded. Check its JSON and permissions, then reload Navigator preferences.`)
+warnings.push(`${label} could not be loaded. Check its JSON and permissions, then reload MCP Deck preferences.`)
 return
 }}
 const configRoot=process.env.XDG_CONFIG_HOME??join2(homedir(),".config")
 const userPath=join2(configRoot,".opencode-navigator/settings.json")
-const [user,local]=await Promise.all([read(userPath,"User Navigator defaults"),project&&!host.location.workspaceID?read(join2(host.location.directory,".opencode/navigator.json"),"Project Navigator defaults"):undefined])
+const [user,local]=await Promise.all([read(userPath,"User MCP Deck defaults"),project&&!host.location.workspaceID?read(join2(host.location.directory,".opencode/navigator.json"),"Project MCP Deck defaults"):undefined])
 return{defaults:mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(host.options),user,local),warnings
 }}
 async function configuredDefaultsRequest(host,input,signal){signal.throwIfAborted()

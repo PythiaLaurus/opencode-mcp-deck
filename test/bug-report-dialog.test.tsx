@@ -87,7 +87,7 @@ test('editable report preserves multiline text and nested confirmation; only con
     expect(transport.sent).toHaveLength(1)
     expect(transport.sent[0].body).toContain('First line\nSecond line')
     await h.click('Open in browser')
-    expect(transport.opened).toEqual(['https://github.com/St1ggy/opencode-navigator/issues/123'])
+    expect(transport.opened).toEqual(['https://github.com/PythiaLaurus/opencode-mcp-deck/issues/123'])
     await h.click('New report')
     const nextTitle = h.renderer.root.findDescendantById('opencode-navigator.bug-report.title') as InputRenderable
     const nextBody = h.renderer.root.findDescendantById('opencode-navigator.bug-report.body') as TextareaRenderable
@@ -97,7 +97,7 @@ test('editable report preserves multiline text and nested confirmation; only con
     expect(nextBody.plainText).toContain('## Environment')
     expect(transport.sent).toHaveLength(1)
     h.mockInput.pressEscape()
-    await h.wait('Navigator settings')
+    await h.wait('MCP Deck settings')
   } finally {
     info.dispose()
     h.renderer.destroy()

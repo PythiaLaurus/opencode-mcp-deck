@@ -12,7 +12,7 @@ export function createV2UI(context: Plugin.Context, api: () => TuiPluginApi) {
   let handingOff = false
 
   function DialogPrompt(props: TuiDialogPromptProps) {
-    // Native promise prompts replace Navigator frames; keep nested drafts in-frame.
+    // Native promise prompts replace MCP Deck frames; keep nested drafts in-frame.
     return <SingleLinePrompt api={api()} {...props} />
   }
 

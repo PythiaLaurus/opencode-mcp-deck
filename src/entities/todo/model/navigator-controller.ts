@@ -43,7 +43,7 @@ export function createNavigatorTodoController(context: Plugin.Context, api: TuiP
     if (pending && !force) return pending
 
     const revision = revisions.get(current.key) ?? 0
-    const requestState = requests.start(current.key, 'refresh Navigator todos', current.key in sessions(), force)
+    const requestState = requests.start(current.key, 'refresh MCP Deck todos', current.key in sessions(), force)
 
     if (!requestState) return pending!
 

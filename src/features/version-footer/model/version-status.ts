@@ -7,7 +7,7 @@ import type { UpdateProgress } from '../../../entities/navigator-release/model'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { Accessor } from 'solid-js'
 
-const NAVIGATOR_PACKAGE_URL = 'https://registry.npmjs.org/opencode-navigator/latest'
+const NAVIGATOR_PACKAGE_URL = 'https://registry.npmjs.org/opencode-mcp-deck/latest'
 const REQUEST_TIMEOUT_MS = 5000
 
 export type VersionStatus = {

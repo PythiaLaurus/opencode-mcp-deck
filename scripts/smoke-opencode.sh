@@ -126,7 +126,7 @@ bun --eval '
   try {
     const result = await client.session.create({
       directory: process.env.OPENCODE_SMOKE_WORKSPACE,
-      title: "OpenCode Navigator PTY smoke",
+      title: "OpenCode MCP Deck PTY smoke",
     })
     if (!result.data?.id) throw new Error("OpenCode did not create a smoke session")
     await Bun.write(process.env.OPENCODE_SMOKE_SESSION_FILE, result.data.id)
@@ -210,9 +210,9 @@ expect <<'EXPECT'
   after 200
   send -- "\033\[44;5u"
   expect {
-    -re {Navigator settings} {}
-    timeout { puts stderr "Navigator Settings did not open via Ctrl+,"; exit 1 }
-    eof { puts stderr "OpenCode exited while opening Navigator Settings"; exit 1 }
+    -re {MCP Deck settings} {}
+    timeout { puts stderr "MCP Deck Settings did not open via Ctrl+,"; exit 1 }
+    eof { puts stderr "OpenCode exited while opening MCP Deck Settings"; exit 1 }
   }
   after 300
   send -- "\t\t\t"
@@ -234,9 +234,9 @@ expect <<'EXPECT'
   for {set index 0} {$index < 5} {incr index} { send -- "\033\[27u"; after 350 }
   send -- "\033\[66;6u"
   expect {
-    -re {Navigator shortcuts} {}
-    timeout { puts stderr "Navigator shortcut hint did not render"; exit 1 }
-    eof { puts stderr "OpenCode exited while opening Navigator shortcuts"; exit 1 }
+    -re {MCP Deck shortcuts} {}
+    timeout { puts stderr "MCP Deck shortcut hint did not render"; exit 1 }
+    eof { puts stderr "OpenCode exited while opening MCP Deck shortcuts"; exit 1 }
   }
   send -- "\033\[27u"
   after 300

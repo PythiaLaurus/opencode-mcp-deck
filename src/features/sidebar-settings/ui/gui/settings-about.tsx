@@ -22,11 +22,11 @@ export function GuiSettingsAbout(props: { ui: Ui; about: GuiAboutServices; showG
 
   return (
     <>
-      <Section title="About Navigator">
+      <Section title="About MCP Deck">
         <Row
           title={
             <GuiSettingsRowIcon ui={props.ui} icon="cube">
-              Navigator {props.about.version}
+              MCP Deck {props.about.version}
             </GuiSettingsRowIcon>
           }
           description={
@@ -40,9 +40,9 @@ export function GuiSettingsAbout(props: { ui: Ui; about: GuiAboutServices; showG
         </Row>
       </Section>
       <Section title="Help and support">
-        <Row title="Navigator guide" description="Reopen the seven-slide capability and section-configuration guide.">
+        <Row title="MCP Deck guide" description="Reopen the seven-slide capability and section-configuration guide.">
           <Button icon="graduation-cap" onClick={props.showGuide}>
-            Open Navigator guide
+            Open MCP Deck guide
           </Button>
         </Row>
         <Row title="Report a bug" description="Review an editable Bug report; use authenticated gh or your browser.">

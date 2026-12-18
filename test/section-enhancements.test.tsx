@@ -41,7 +41,7 @@ const theme = {
   selectedListItemText: '#000000',
 }
 
-test('Navigator Settings registers Ctrl+, and opens from its command', async () => {
+test('MCP Deck Settings registers Ctrl+, and opens from its command', async () => {
   let layer: {
     bindings?: { key: { name: string; ctrl?: boolean }; cmd: string }[]
     commands?: { name: string; run: () => void }[]
@@ -747,7 +747,7 @@ test('sidebar settings uses a three-cell control aligned to the title edge', asy
   const setup = await testRender(
     () => (
       <IconProvider style={() => 'nerd'}>
-        <SidebarTitle api={api} preferences={preferences} interaction={interaction} sessionID="one" title="Navigator" />
+        <SidebarTitle api={api} preferences={preferences} interaction={interaction} sessionID="one" title="MCP Deck" />
       </IconProvider>
     ),
     { width: 24, height: 4 },

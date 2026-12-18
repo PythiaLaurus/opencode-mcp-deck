@@ -19,8 +19,8 @@ const { values } = parseArgs({
 })
 
 if (values.help) {
-  console.log('Usage: opencode-navigator-font [--uninstall] [--directory PATH] [--source FONT.ttf]')
-  console.log('Installs the Navigator corner font for the current user. Keep your main terminal font unchanged.')
+  console.log('Usage: opencode-mcp-deck-font [--uninstall] [--directory PATH] [--source FONT.ttf]')
+  console.log('Installs the MCP Deck corner font for the current user. Keep your main terminal font unchanged.')
 } else {
   const directories = {
     darwin: join(homedir(), 'Library', 'Fonts'),

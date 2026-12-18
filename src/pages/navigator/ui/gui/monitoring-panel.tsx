@@ -47,7 +47,7 @@ export function MonitoringPanel(
         </strong>
         <div
           role="group"
-          aria-label="Navigator actions"
+          aria-label="MCP Deck actions"
           style={{ display: 'flex', gap: '4px', 'align-items': 'center', 'flex-wrap': 'wrap' }}
         >
           <GuiIconAction ui={props.ui} icon="magnifying-glass" label="Search" onClick={props.search} />
@@ -67,8 +67,8 @@ export function MonitoringPanel(
         when={!props.floating}
         fallback={
           <div style={{ padding: '12px' }}>
-            <p>Navigator is in its mini-window.</p>
-            <GuiIconAction ui={props.ui} icon="layout-right" label="Dock Navigator" onClick={props.dock} />
+            <p>MCP Deck is in its mini-window.</p>
+            <GuiIconAction ui={props.ui} icon="layout-right" label="Dock MCP Deck" onClick={props.dock} />
           </div>
         }
       >
@@ -76,7 +76,7 @@ export function MonitoringPanel(
           when={props.runtime}
           fallback={
             <p role="status">
-              <Loader size="small" /> Loading Navigator…
+              <Loader size="small" /> Loading MCP Deck…
             </p>
           }
         >

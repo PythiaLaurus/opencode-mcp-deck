@@ -35,7 +35,7 @@ export const NavigatorGuiContext = createContext<NavigatorGuiServices>()
 export function useNavigatorGui() {
   const services = useContext(NavigatorGuiContext)
 
-  if (!services) throw new Error('Navigator GUI services are unavailable')
+  if (!services) throw new Error('MCP Deck GUI services are unavailable')
 
   return services
 }

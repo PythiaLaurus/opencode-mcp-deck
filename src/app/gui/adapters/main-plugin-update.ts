@@ -14,7 +14,7 @@ function packageTarget(item: PluginInfo | undefined) {
 
   // Only the established npm package may use the native package updater.
   // Local paths, file snapshots and unrelated packages must retain their source.
-  return /^opencode-navigator(?:@[^/\\]+)?$/.test(target) ? target : undefined
+  return /^opencode-mcp-deck(?:@[^/\\]+)?$/.test(target) ? target : undefined
 }
 
 function sourceIdentity(item: PluginInfo | undefined) {
@@ -46,7 +46,7 @@ export function createMainPluginUpdate(context: MainContext, changed: () => void
   return {
     state: () => ({ phase }),
     async check(_input: void, caller: { signal: AbortSignal }) {
-      if (busy) throw new Error('Navigator installation is already in progress')
+      if (busy) throw new Error('MCP Deck installation is already in progress')
 
       prepared = undefined
       const client = context.client
@@ -68,19 +68,19 @@ export function createMainPluginUpdate(context: MainContext, changed: () => void
       signal.throwIfAborted()
 
       if (context.client !== client || sourceIdentity(current) !== sourceIdentity(item))
-        throw new Error('Navigator installation changed during the check. Check again.')
+        throw new Error('MCP Deck installation changed during the check. Check again.')
 
       const pinned = exactNavigatorPin(target)
       const version = pinned ? await latest(signal) : undefined
 
       signal.throwIfAborted()
 
-      if (context.client !== client) throw new Error('Navigator installation changed during the check. Check again.')
+      if (context.client !== client) throw new Error('MCP Deck installation changed during the check. Check again.')
 
       if (current?.source.type !== 'package' || (pinned ? !isNewerVersion(version!, pinned) : !current.source.outdated))
         return {
           status: 'current' as const,
-          message: 'The checked Navigator installation is up to date.',
+          message: 'The checked MCP Deck installation is up to date.',
           latest: current?.source.type === 'package' ? current.source.version : undefined,
         }
 
@@ -98,7 +98,7 @@ export function createMainPluginUpdate(context: MainContext, changed: () => void
       return {
         status: 'available' as const,
         message: version
-          ? `Navigator ${version} is available. Confirmation advances this installation's exact pin without removing it.`
+          ? `MCP Deck ${version} is available. Confirmation advances this installation's exact pin without removing it.`
           : 'The native plugin manager found an update for this installation.',
         token,
         latest: version,
@@ -126,7 +126,7 @@ export function createMainPluginUpdate(context: MainContext, changed: () => void
           sourceIdentity(item) !== expected.source ||
           packageTarget(item) !== expected.target
         )
-          throw new Error('Navigator installation changed. Check again before installing.')
+          throw new Error('MCP Deck installation changed. Check again before installing.')
 
         report(expected.version ? 'preparing' : 'installing')
 

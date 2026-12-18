@@ -13,7 +13,9 @@ test('Desktop report transport binds the reviewed draft to its window and sends 
 
     return {
       code: 0,
-      stdout: args.includes('--body-file') ? 'https://github.com/St1ggy/opencode-navigator/issues/123\n' : '--type',
+      stdout: args.includes('--body-file')
+        ? 'https://github.com/PythiaLaurus/opencode-mcp-deck/issues/123\n'
+        : '--type',
     }
   })
   const token = await service.prepare(draft, caller())
@@ -37,7 +39,7 @@ test('Desktop report transport binds the reviewed draft to its window and sends 
         'issue',
         'create',
         '--repo',
-        'github.com/St1ggy/opencode-navigator',
+        'github.com/PythiaLaurus/opencode-mcp-deck',
         '--type',
         'Bug',
         '--title=Synthetic report',

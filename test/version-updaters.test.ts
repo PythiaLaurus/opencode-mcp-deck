@@ -24,36 +24,36 @@ test('OpenCode 1 updates through the current executable and preserves the global
       },
     },
   } as unknown as TuiPluginApi
-  const meta = { source: 'npm', spec: 'opencode-navigator' } as TuiPluginMeta
+  const meta = { source: 'npm', spec: 'opencode-mcp-deck' } as TuiPluginMeta
   const updater = createOpenCodeV1VersionUpdater(
     api,
     meta,
     async (command) => {
       commands.push(command)
     },
-    async (path) => (path.includes('/.config/opencode/') ? { plugin: ['opencode-navigator'] } : undefined),
+    async (path) => (path.includes('/.config/opencode/') ? { plugin: ['opencode-mcp-deck'] } : undefined),
   )
 
   await updater.openCode(hostTarget)
   await updater.navigator(packageTarget)
 
   expect(commands).toEqual([[process.execPath, 'upgrade', hostTarget]])
-  expect(installs).toEqual([{ spec: `opencode-navigator@${packageTarget}`, global: true }])
+  expect(installs).toEqual([{ spec: `opencode-mcp-deck@${packageTarget}`, global: true }])
 
   const projectUpdater = createOpenCodeV1VersionUpdater(
     api,
     meta,
     async () => {},
-    async (path) => (path.startsWith('/workspace/') ? { plugin: ['opencode-navigator'] } : undefined),
+    async (path) => (path.startsWith('/workspace/') ? { plugin: ['opencode-mcp-deck'] } : undefined),
   )
 
   await projectUpdater.navigator(projectTarget)
-  expect(installs.at(-1)).toEqual({ spec: `opencode-navigator@${projectTarget}`, global: false })
+  expect(installs.at(-1)).toEqual({ spec: `opencode-mcp-deck@${projectTarget}`, global: false })
 
   const localUpdater = createOpenCodeV1VersionUpdater(api, { ...meta, source: 'file' }, async () => {})
 
   await Promise.resolve(
-    expect(localUpdater.navigator(projectTarget)).rejects.toThrow('Unrecognized local Navigator source'),
+    expect(localUpdater.navigator(projectTarget)).rejects.toThrow('Unrecognized local MCP Deck source'),
   )
 })
 
@@ -76,7 +76,7 @@ test('OpenCode 1 advances a recognized pinned local wrapper without changing its
   expect(commands[0].slice(2)).toEqual(['/snapshots/opencode-navigator/tui.js', target])
 })
 
-test('OpenCode 2 updates the current package target and rejects local Navigator sources', async () => {
+test('OpenCode 2 updates the current package target and rejects local MCP Deck sources', async () => {
   const target = '1.2.4'
   const updates: unknown[] = []
   let source: 'package' | 'local' = 'package'
@@ -90,7 +90,7 @@ test('OpenCode 2 updates the current package target and rejects local Navigator 
               id: 'opencode-navigator',
               source:
                 source === 'package'
-                  ? { type: 'package', target: 'opencode-navigator', version: '1.2.3', path: '/plugins' }
+                  ? { type: 'package', target: 'opencode-mcp-deck', version: '1.2.3', path: '/plugins' }
                   : { type: 'local', path: '/workspace/plugin.ts' },
             },
           ],
@@ -105,10 +105,10 @@ test('OpenCode 2 updates the current package target and rejects local Navigator 
   const updater = createOpenCodeV2VersionUpdater(context)
 
   await updater.navigator(target)
-  expect(updates).toEqual([{ location: '/workspace', targets: ['opencode-navigator'] }])
+  expect(updates).toEqual([{ location: '/workspace', targets: ['opencode-mcp-deck'] }])
 
   source = 'local'
-  await Promise.resolve(expect(updater.navigator(target)).rejects.toThrow('Unrecognized local Navigator source'))
+  await Promise.resolve(expect(updater.navigator(target)).rejects.toThrow('Unrecognized local MCP Deck source'))
 })
 
 test('OpenCode 2 keeps an absolute directory package source when updating a pinned snapshot', async () => {
@@ -147,7 +147,7 @@ test('OpenCode 2 resolves the historical server plugin ID instead of its TUI ID'
           data: [
             {
               id: 'opencode-navigator.todo-server',
-              source: { type: 'package', target: 'opencode-navigator', version: '1.2.3' },
+              source: { type: 'package', target: 'opencode-mcp-deck', version: '1.2.3' },
             },
           ],
         }),
@@ -159,7 +159,7 @@ test('OpenCode 2 resolves the historical server plugin ID instead of its TUI ID'
   } as unknown as Plugin.Context)
 
   await updater.navigator('1.2.4')
-  expect(updates).toEqual([{ location: { directory: '/synthetic/project' }, targets: ['opencode-navigator'] }])
+  expect(updates).toEqual([{ location: { directory: '/synthetic/project' }, targets: ['opencode-mcp-deck'] }])
 })
 
 test('the packaged update chunk resolves the shipped pinned-snapshot installer for both hosts', async () => {

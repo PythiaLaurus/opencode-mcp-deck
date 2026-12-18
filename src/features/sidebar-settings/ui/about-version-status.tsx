@@ -14,15 +14,15 @@ export function AboutVersionStatus(props: { api: TuiPluginApi }) {
 
     switch (state.status) {
       case 'checking': {
-        return 'Checking for Navigator updates…'
+        return 'Checking for MCP Deck updates…'
       }
 
       case 'current': {
-        return 'Navigator is up to date.'
+        return 'MCP Deck is up to date.'
       }
 
       case 'available': {
-        return `Navigator ${state.latest} is available.`
+        return `MCP Deck ${state.latest} is available.`
       }
 
       case 'error': {
@@ -38,7 +38,7 @@ export function AboutVersionStatus(props: { api: TuiPluginApi }) {
   return (
     <box width="100%" minWidth={0} gap={0}>
       <text height={1} truncate wrapMode="none" attributes={TextAttributes.BOLD} fg={props.api.theme.current.text}>
-        Navigator {service()?.navigatorVersion ?? 'version unavailable'}
+        MCP Deck {service()?.navigatorVersion ?? 'version unavailable'}
       </text>
       <text height={1} truncate wrapMode="none" fg={props.api.theme.current.textMuted}>
         OpenCode {service()?.openCodeVersion ?? props.api.app?.version ?? 'version unavailable'}
@@ -54,7 +54,7 @@ export function AboutVersionStatus(props: { api: TuiPluginApi }) {
         }
       >
         {service()?.installation?.navigatorError() ||
-          (service()?.updating() ? 'Keep OpenCode open while Navigator updates.' : status())}
+          (service()?.updating() ? 'Keep OpenCode open while MCP Deck updates.' : status())}
       </text>
       <text height={1} truncate wrapMode="none" fg={props.api.theme.current.textMuted}>
         {service()?.checkState().checkedAt
@@ -64,7 +64,7 @@ export function AboutVersionStatus(props: { api: TuiPluginApi }) {
       <Show when={service()?.installed?.()}>
         {(version) => (
           <text height={1} truncate wrapMode="none" fg={props.api.theme.current.textMuted}>
-            Restart OpenCode to use Navigator {version()}.
+            Restart OpenCode to use MCP Deck {version()}.
           </text>
         )}
       </Show>

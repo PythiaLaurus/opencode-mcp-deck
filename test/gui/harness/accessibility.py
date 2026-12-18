@@ -72,11 +72,11 @@ def main():
     assert windows, "Missing packaged Desktop window on the virtual display"
     input_key("windowfocus", "--sync", windows[-1])
 
-    command("Navigator version")
-    wait("Navigator " + os.environ["NAVIGATOR_VERSION"])
+    command("MCP Deck version")
+    wait("MCP Deck " + os.environ["NAVIGATOR_VERSION"])
     command("Create synthetic monitoring session")
     wait("Synthetic monitoring session", prefix=True)
-    command("Open Navigator")
+    command("Open MCP Deck")
     wait("Todo")
     subagents = wait("Subagents", prefix=True, role=pyatspi.ROLE_PUSH_BUTTON)
     if not subagents.getState().contains(pyatspi.STATE_EXPANDED):

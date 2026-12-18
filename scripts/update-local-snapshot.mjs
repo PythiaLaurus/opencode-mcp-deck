@@ -28,13 +28,16 @@ function command(program, args, capture = false) {
 }
 
 export function pinnedSnapshot(wrapper, read = readFile) {
-  if (basename(wrapper) !== 'tui.js' || basename(dirname(wrapper)) !== 'opencode-navigator')
-    throw new Error('This local Navigator source is not a recognized pinned snapshot')
+  if (
+    basename(wrapper) !== 'tui.js' ||
+    !['opencode-navigator', 'opencode-mcp-deck'].includes(basename(dirname(wrapper)))
+  )
+    throw new Error('This local MCP Deck source is not a recognized pinned snapshot')
 
   return read(wrapper, 'utf8').then((source) => {
     const match = /^export \{ default \} from "\.\/releases\/v(\d+\.\d+\.\d+)\/dist\/tui\.js";\s*$/.exec(source)
 
-    if (!match) throw new Error('This local Navigator source is not a recognized pinned snapshot')
+    if (!match) throw new Error('This local MCP Deck source is not a recognized pinned snapshot')
 
     return { root: dirname(wrapper), version: match[1], source }
   })
@@ -73,12 +76,12 @@ async function verifySnapshot(directory, runtime) {
   await command(verifier, [
     '--input-type=module',
     '--eval',
-    `const plugin=(await import(${importURL})).default;if(plugin?.id!=='opencode-navigator')throw Error('Invalid Navigator plugin bundle')`,
+    `const plugin=(await import(${importURL})).default;if(plugin?.id!=='opencode-navigator')throw Error('Invalid MCP Deck plugin bundle')`,
   ])
 }
 
 export async function updateLocalSnapshot(wrapper, target, operations = {}) {
-  if (!/^\d+\.\d+\.\d+$/.test(target)) throw new Error('Invalid Navigator update version')
+  if (!/^\d+\.\d+\.\d+$/.test(target)) throw new Error('Invalid MCP Deck update version')
 
   const { root, version, source } = await pinnedSnapshot(resolve(wrapper))
   const progress = operations.progress ?? (() => {})
@@ -94,7 +97,7 @@ export async function updateLocalSnapshot(wrapper, target, operations = {}) {
   const dependencies = previousMetadata.dependencies
 
   if (!dependencies?.['@opentui/core'] || !dependencies['@opentui/solid'] || !dependencies['solid-js'])
-    throw new Error('Pinned Navigator runtime dependencies are missing')
+    throw new Error('Pinned MCP Deck runtime dependencies are missing')
 
   const staging = join(root, 'releases', `.v${target}-${randomUUID()}.tmp`)
   const replacement = join(root, `.tui-${randomUUID()}.tmp`)
@@ -111,21 +114,21 @@ export async function updateLocalSnapshot(wrapper, target, operations = {}) {
       if (operations.stage) await operations.stage(staging, target)
       else {
         progress({ phase: 'downloading' })
-        await command('npm', ['pack', `opencode-navigator@${target}`, '--pack-destination', staging, '--silent'])
+        await command('npm', ['pack', `opencode-mcp-deck@${target}`, '--pack-destination', staging, '--silent'])
         await command('tar', [
           '-xzf',
-          join(staging, `opencode-navigator-${target}.tgz`),
+          join(staging, `opencode-mcp-deck-${target}.tgz`),
           '-C',
           staging,
           '--strip-components=1',
         ])
-        await rm(join(staging, `opencode-navigator-${target}.tgz`))
+        await rm(join(staging, `opencode-mcp-deck-${target}.tgz`))
       }
 
       const metadata = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'))
 
-      if (metadata.name !== 'opencode-navigator' || metadata.version !== target)
-        throw new Error('Downloaded Navigator package does not match the requested version')
+      if (metadata.name !== 'opencode-mcp-deck' || metadata.version !== target)
+        throw new Error('Downloaded MCP Deck package does not match the requested version')
 
       const verifier = operations.verify
         ? undefined
@@ -134,7 +137,7 @@ export async function updateLocalSnapshot(wrapper, target, operations = {}) {
       await writeFile(
         join(staging, 'package.json'),
         JSON.stringify({
-          name: 'opencode-navigator-local-snapshot',
+          name: 'opencode-mcp-deck-local-snapshot',
           version: target,
           private: true,
           type: 'module',
@@ -165,7 +168,7 @@ export async function updateLocalSnapshot(wrapper, target, operations = {}) {
     }
 
     if ((await readFile(wrapper, 'utf8')) !== source)
-      throw new Error('Navigator source changed during the update; restart OpenCode and retry')
+      throw new Error('MCP Deck source changed during the update; restart OpenCode and retry')
 
     progress({ phase: 'installing' })
     await writeFile(replacement, `export { default } from "./releases/v${target}/dist/tui.js";\n`)

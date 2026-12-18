@@ -491,7 +491,7 @@ export function createSidebarInteraction(
         {
           name: FOCUS_COMMAND,
           title: 'Focus sidebar',
-          category: 'Navigator',
+          category: 'MCP Deck',
           namespace: 'palette',
           enabled: () => api.route.current.name === 'session' && !api.ui?.dialog?.open,
           run: () => deferFocus(),
@@ -501,7 +501,7 @@ export function createSidebarInteraction(
         ).map(({ section, title }) => ({
           name: `${PLUGIN_ID}.focus.${section}`,
           title,
-          category: 'Navigator',
+          category: 'MCP Deck',
           namespace: 'palette',
           enabled: () => api.route.current.name === 'session' && !api.ui?.dialog?.open,
           run: () => deferFocus(section),

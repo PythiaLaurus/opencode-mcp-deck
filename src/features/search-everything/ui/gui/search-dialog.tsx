@@ -67,7 +67,7 @@ export function GuiSearchDialog(props: {
   return (
     <Dialog title="Search Everything" size="large" footer={<Button onClick={props.close}>Close</Button>}>
       <TextInput
-        label="Search Navigator"
+        label="Search MCP Deck"
         autofocus
         placeholder="Search Skills, Subagents, MCP and Actions"
         value={props.model.query()}

@@ -4,11 +4,11 @@ import { join } from 'node:path'
 export const capturesEnabled = process.env.NAVIGATOR_GUI_CAPTURE === '1'
 
 export async function assertNoConfigurationError(page) {
-  const error = page.getByText('Navigator configuration could not be loaded; use Reload preferences to retry', {
+  const error = page.getByText('MCP Deck configuration could not be loaded; use Reload preferences to retry', {
     exact: true,
   })
 
-  if (await error.count()) throw new Error('The synthetic happy path left a Navigator configuration error visible')
+  if (await error.count()) throw new Error('The synthetic happy path left a MCP Deck configuration error visible')
 }
 
 export function captureArguments() {

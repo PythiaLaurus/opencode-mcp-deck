@@ -32,7 +32,7 @@ export function createVersionUpdateActions(
   }
 
   function label(kind: UpdateKind) {
-    return kind === 'openCode' ? 'OpenCode' : 'Navigator'
+    return kind === 'openCode' ? 'OpenCode' : 'MCP Deck'
   }
 
   function update(kind: UpdateKind, version: string, navigation?: DialogNavigation) {
@@ -181,8 +181,8 @@ export function createVersionUpdateActions(
     commands: [
       {
         name: `${PLUGIN_ID}.check-update`,
-        title: 'Check Navigator updates',
-        category: 'Navigator',
+        title: 'Check MCP Deck updates',
+        category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => !manual.checking() && !busy.has('navigator'),
         run: () => void manual.run(),
@@ -190,15 +190,15 @@ export function createVersionUpdateActions(
       {
         name: `${PLUGIN_ID}.update-opencode`,
         title: 'Update OpenCode',
-        category: 'Navigator',
+        category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => Boolean(target('openCode')) && !busy.has('openCode'),
         run: () => open('openCode'),
       },
       {
         name: `${PLUGIN_ID}.update-navigator`,
-        title: 'Update Navigator',
-        category: 'Navigator',
+        title: 'Update MCP Deck',
+        category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => !manual.checking() && !busy.has('navigator'),
         run: () => void manual.run(true),

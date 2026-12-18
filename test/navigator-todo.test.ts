@@ -8,7 +8,7 @@ import server from '../src/server'
 
 import type { Plugin } from '@opencode/plugin'
 
-test('Navigator Todo persists isolated session lists and serializes simultaneous changes', async () => {
+test('MCP Deck Todo persists isolated session lists and serializes simultaneous changes', async () => {
   const stored = new Map<string, NavigatorTodoState>()
   const events: { sessionID: string; state: NavigatorTodoState }[] = []
   const storage = {

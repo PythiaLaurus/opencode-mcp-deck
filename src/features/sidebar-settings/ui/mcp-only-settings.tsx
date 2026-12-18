@@ -14,7 +14,7 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
     () => (
       <SelectionMenu
         api={api}
-        title="Navigator · MCP settings"
+        title="MCP Deck · MCP settings"
         options={[
           { title: 'MCP groups', value: 'groups', description: 'Manage user-wide group assignments' },
           { title: 'MCP presets', value: 'presets', description: 'Save, manage and apply connection presets' },
@@ -32,7 +32,7 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
           { title: 'Reload preferences', value: 'reload', description: 'Read saved changes from other clients' },
           { title: 'Clear remembered MCP states', value: 'clear', description: 'Current connections stay unchanged' },
           {
-            title: `Navigator ${__NAVIGATOR_VERSION__}`,
+            title: `MCP Deck ${__NAVIGATOR_VERSION__}`,
             value: 'version',
             description: 'MCP-only fork; revision pinned',
           },

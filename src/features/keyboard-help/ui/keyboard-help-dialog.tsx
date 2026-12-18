@@ -32,8 +32,8 @@ export function KeyboardHelpDialog(props: KeyboardHelpProps) {
     `MCP: ${icons.key('enter')} toggles a group`,
     'Show all / Show less expands or limits the filtered list',
     `Skills: ${icons.key('enter')} shows description and source · ${icons.icon('recent')} marks recent skills`,
-    'Navigator Settings: Ctrl+,',
-    `Navigator shortcuts: ${props.shortcuts?.map(({ key, label }) => `${key} ${label}`).join(' · ') || 'use the configured sidebar shortcut'}`,
+    'MCP Deck Settings: Ctrl+,',
+    `MCP Deck shortcuts: ${props.shortcuts?.map(({ key, label }) => `${key} ${label}`).join(' · ') || 'use the configured sidebar shortcut'}`,
     `Search Everything: shortcut in Settings ${icons.icon('right')} Behavior`,
     `Search: type · ${icons.key('up/down')} results · ${icons.key('tab/shift+tab')} tabs · ${icons.key('enter')} run`,
     `${icons.key('esc')} leaves the sidebar · ${icons.key('?')} opens this help`,
@@ -42,7 +42,7 @@ export function KeyboardHelpDialog(props: KeyboardHelpProps) {
   return (
     <DialogSurface api={props.api} lift>
       <text attributes={TextAttributes.BOLD} fg={theme().text}>
-        {icons.icon('help')} Navigator keyboard help
+        {icons.icon('help')} MCP Deck keyboard help
       </text>
       <scrollbox
         id="opencode-navigator.keyboard-help.body"

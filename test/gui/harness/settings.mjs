@@ -14,20 +14,20 @@ import { clickNativeSwitch } from './native-controls.mjs'
 
 export async function settingsInteractions(page, panel, command) {
   await verifyDisclosure(panel)
-  await command('Navigator settings')
+  await command('MCP Deck settings')
   // Desktop Settings is a native route, not a plugin dialog layer.
   const settings = page
 
-  await settings.getByRole('heading', { name: 'Navigator', exact: true }).waitFor()
+  await settings.getByRole('heading', { name: 'MCP Deck', exact: true }).waitFor()
   await verifySettingsGeometry(page)
   await verifySectionDrag(page)
   await clickNativeSwitch(settings, 'Show Limits')
   await page.getByRole('button', { name: 'Back to app', exact: true }).click()
   await panel.getByRole('region', { name: 'Limits', exact: true }).waitFor({ state: 'detached' })
-  await command('Navigator settings')
+  await command('MCP Deck settings')
   await settings.getByRole('switch', { name: 'Show Limits', exact: true }).focus()
   await page.keyboard.press('Space')
-  const tabs = settings.getByRole('navigation', { name: 'Navigator settings categories', exact: true })
+  const tabs = settings.getByRole('navigation', { name: 'MCP Deck settings categories', exact: true })
 
   await tabs.getByRole('button', { name: 'Behavior', exact: true }).click()
   await settings.getByRole('textbox', { name: 'Limits refresh in minutes', exact: true }).fill('0')
@@ -51,7 +51,7 @@ export async function settingsInteractions(page, panel, command) {
   await page.keyboard.press('ArrowLeft')
   await settings.getByRole('region', { name: 'Presets settings', exact: true }).waitFor()
   await page.keyboard.press('ArrowRight')
-  await settings.getByRole('heading', { name: 'About Navigator', exact: true }).waitFor()
+  await settings.getByRole('heading', { name: 'About MCP Deck', exact: true }).waitFor()
   await settings.getByRole('button', { name: 'Check for updates', exact: true }).click()
   const versionRow = settings.locator('[data-component="settings-row"]').filter({
     has: settings.locator('[data-navigator-update-control]'),
@@ -61,15 +61,15 @@ export async function settingsInteractions(page, panel, command) {
 
   if (
     (await settings.locator('[data-navigator-update-control] button').count()) !== 1 ||
-    (await settings.getByRole('button', { name: 'Update Navigator…', exact: true }).count()) !== 0
+    (await settings.getByRole('button', { name: 'Update MCP Deck…', exact: true }).count()) !== 0
   )
     throw new Error('Local packaged GUI fixture duplicated update controls or offered a package-replacing update')
 
   await settings.getByRole('heading', { name: 'Changelog', exact: true }).waitFor()
-  await settings.getByRole('button', { name: 'Open Navigator guide', exact: true }).click()
+  await settings.getByRole('button', { name: 'Open MCP Deck guide', exact: true }).click()
 
   for (let slide = 1; slide < 7; slide++) {
-    await page.getByRole('dialog').last().getByText(`Navigator guide · ${slide} of 7`, { exact: true }).waitFor()
+    await page.getByRole('dialog').last().getByText(`MCP Deck guide · ${slide} of 7`, { exact: true }).waitFor()
     await captureGui(page.getByRole('dialog').last(), `04-desktop-onboarding-${slide}`)
     await page.getByRole('dialog').last().getByRole('button', { name: 'Next', exact: true }).click()
   }
@@ -80,7 +80,7 @@ export async function settingsInteractions(page, panel, command) {
     .getByRole('heading', { name: 'Choose your sidebar sections', exact: true })
     .waitFor()
   await page.getByRole('dialog').last().getByRole('button', { name: 'Back', exact: true }).click()
-  await page.getByRole('dialog').last().getByText('Navigator guide · 6 of 7', { exact: true }).waitFor()
+  await page.getByRole('dialog').last().getByText('MCP Deck guide · 6 of 7', { exact: true }).waitFor()
   await page.getByRole('dialog').last().getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByRole('dialog').last().getByRole('button', { name: 'Finish', exact: true }).click()
   await settings.getByRole('button', { name: 'Report a bug', exact: true }).click()

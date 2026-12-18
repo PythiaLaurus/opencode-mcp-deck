@@ -409,7 +409,7 @@ test('manual reload reads other sessions settings and clears temporary layout ov
   }
 })
 
-test('a failed manual reload retains the current Navigator settings', async () => {
+test('a failed manual reload retains the current MCP Deck settings', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'navigator-manual-reload-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
 

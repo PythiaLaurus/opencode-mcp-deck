@@ -52,7 +52,7 @@ test('restricted ruleset responses need a matching revision-bound owner audit, n
   const { ci, review } = policies()
   const audit = {
     version: 1 as const,
-    repository: 'St1ggy/opencode-navigator',
+    repository: 'PythiaLaurus/opencode-mcp-deck',
     appId: 42,
     ci: structuredClone(ci),
     review: structuredClone(review),
@@ -222,7 +222,7 @@ test('registry provenance binds the package digest to the tag, commit and origin
     repository: 'synthetic/navigator',
   }
   const statement = {
-    subject: [{ name: 'pkg:npm/opencode-navigator@1.2.3', digest: { sha512: 'digest' } }],
+    subject: [{ name: 'pkg:npm/opencode-mcp-deck@1.2.3', digest: { sha512: 'digest' } }],
     predicate: {
       buildDefinition: {
         externalParameters: {
@@ -284,7 +284,7 @@ test('all repository paths retain the sole designated code owner', () => {
     .split('\n')
     .filter((line) => line.trim() && !line.startsWith('#'))
 
-  expect(rules).toEqual(['* @St1ggy'])
+  expect(rules).toEqual(['* @PythiaLaurus'])
 })
 
 test('submitted reviews retain full read-only PR-associated CI without skipped required jobs', () => {

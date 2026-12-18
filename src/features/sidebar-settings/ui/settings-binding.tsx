@@ -21,8 +21,8 @@ export function SettingsBinding(props: {
     commands: [
       {
         name: `${PLUGIN_ID}.settings`,
-        title: 'Navigator settings',
-        category: 'Navigator',
+        title: 'MCP Deck settings',
+        category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => ['home', 'session'].includes(props.api.route.current.name),
         run: () => openSettings(props.api, props.preferences, undefined, props.mcp, props.skills),
@@ -30,7 +30,7 @@ export function SettingsBinding(props: {
       {
         name: `${PLUGIN_ID}.toolbar`,
         title: 'Manage pinned toolbar',
-        category: 'Navigator',
+        category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => ['home', 'session'].includes(props.api.route.current.name),
         run: () => {

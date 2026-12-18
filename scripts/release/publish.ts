@@ -42,7 +42,7 @@ if (existing) {
   const section = changelog.slice(start).split('\n## [', 1)[0].split('\n').slice(1).join('\n').trim()
   const notes = [
     section && `## Highlights\n\n${section}`,
-    '## Upgrade notes\n\nRestart OpenCode after updating Navigator. The existing Navigator Corners font requirement and Text fallback are unchanged.',
+    '## Upgrade notes\n\nRestart OpenCode after updating MCP Deck. The existing Navigator Corners font requirement and Text fallback are unchanged.',
     generated.body,
   ]
     .filter(Boolean)

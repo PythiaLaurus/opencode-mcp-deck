@@ -5,7 +5,7 @@ import { captureGui } from './capture.mjs'
 export async function presetInteractions(page) {
   const category = (name) =>
     page
-      .getByRole('navigation', { name: 'Navigator settings categories', exact: true })
+      .getByRole('navigation', { name: 'MCP Deck settings categories', exact: true })
       .getByRole('button', { name, exact: true })
       .click()
 

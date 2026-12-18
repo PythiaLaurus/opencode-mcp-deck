@@ -60,16 +60,16 @@ module.exports.default = Plugin.define({
           context.ui.Menu({
             label: 'Synthetic fixture commands',
             items: [
-              ['Configure Navigator toolbar', 'opencode-navigator.todo-server.toolbar'],
-              ['Navigator settings', 'opencode-navigator.todo-server.settings'],
-              ['Search Everything in Navigator', 'opencode-navigator.todo-server.search'],
+              ['Configure MCP Deck toolbar', 'opencode-navigator.todo-server.toolbar'],
+              ['MCP Deck settings', 'opencode-navigator.todo-server.settings'],
+              ['Search Everything in MCP Deck', 'opencode-navigator.todo-server.search'],
               ['Synthetic Todo states', 'navigator-desktop-fixture.todo-states'],
               ['Synthetic Code Mode', 'navigator-desktop-fixture.code-mode'],
               ['Synthetic startup skeletons', 'navigator-desktop-fixture.startup-skeletons'],
               ['Synthetic update stages', 'navigator-desktop-fixture.update-stages'],
               ['Synthetic quota scales', 'navigator-desktop-fixture.quota-scales'],
               ['Synthetic MCP switches', 'navigator-desktop-fixture.mcp-switches'],
-              ['Float Navigator', 'opencode-navigator.todo-server.float'],
+              ['Float MCP Deck', 'opencode-navigator.todo-server.float'],
               ['Close synthetic fixture tabs', 'navigator-desktop-fixture.home'],
               ['Select synthetic quota model', 'navigator-desktop-fixture.quota'],
             ].map(([label, id]) => ({

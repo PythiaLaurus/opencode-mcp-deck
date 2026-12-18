@@ -104,7 +104,7 @@ export function GuiPortableSettingsDialog(props: {
                     {(field) => (
                       <Row
                         title={<span style={{ 'overflow-wrap': 'anywhere' }}>{field}</span>}
-                        description="Not supported by this Navigator version."
+                        description="Not supported by this MCP Deck version."
                       />
                     )}
                   </For>

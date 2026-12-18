@@ -48,13 +48,13 @@ test('update progress replaces the running version in a narrow footer and restor
     const frame = view.captureCharFrame()
 
     expect(frame).toContain('Download 25%')
-    expect(frame).not.toContain(`Navigator ${packageJSON.version}`)
+    expect(frame).not.toContain(`MCP Deck ${packageJSON.version}`)
     setProgress({ phase: 'installing' })
     await view.renderOnce()
     expect(view.captureCharFrame()).not.toContain('%')
     setProgress(undefined)
     await view.renderOnce()
-    expect(view.captureCharFrame()).toContain(`Navigator ${packageJSON.version}`)
+    expect(view.captureCharFrame()).toContain(`MCP Deck ${packageJSON.version}`)
   } finally {
     view.renderer.destroy()
   }
@@ -76,7 +76,7 @@ test('version comparison handles stable and prerelease versions', () => {
   expect(isNewerVersion('not-a-version', '1.2.3')).toBe(false)
 })
 
-test('version status tracks OpenCode events and the Navigator registry release', async () => {
+test('version status tracks OpenCode events and the MCP Deck registry release', async () => {
   const hostVersion = resolvedHostVersion('v1')
   const hostUpdate = nextPatch(hostVersion)
   const navigatorVersion = packageJSON.version
@@ -142,7 +142,7 @@ test('footer keeps each label, version, and update icon independently clickable'
     const frame = view.captureCharFrame()
 
     expect(frame).toContain('/workspace/project:main')
-    expect(frame).toMatch(/OpenCode \d+\.\d+\.\d+\^ \| Navigator \d+\.\d+\.\d+\^/)
+    expect(frame).toMatch(/OpenCode \d+\.\d+\.\d+\^ \| MCP Deck \d+\.\d+\.\d+\^/)
 
     const lines = frame.split('\n')
     const row = lines.findIndex((line) => line.includes('OpenCode'))
@@ -150,7 +150,7 @@ test('footer keeps each label, version, and update icon independently clickable'
     const openCodeVersion = lines[row].indexOf(hostVersion)
     const openCodeIcon = lines[row].indexOf('^')
     const separator = lines[row].indexOf('|')
-    const navigatorLabel = lines[row].indexOf('Navigator')
+    const navigatorLabel = lines[row].indexOf('MCP Deck')
     const navigatorVersionColumn = lines[row].indexOf(navigatorVersion)
     const navigatorIcon = lines[row].indexOf('^', openCodeIcon + 1)
 
@@ -198,7 +198,7 @@ test('available versions render the prominent Nerd Font update indicator', async
     const frame = view.captureCharFrame()
 
     expect(frame).toMatch(/OpenCode \d+\.\d+\.\d+/)
-    expect(frame).toContain(' | Navigator')
+    expect(frame).toContain(' | MCP Deck')
     expect(frame.split(uiIcon('update'))).toHaveLength(3)
   } finally {
     view.renderer.destroy()

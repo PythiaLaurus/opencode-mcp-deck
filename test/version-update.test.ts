@@ -40,7 +40,7 @@ test('version updates require confirmation and report restart and update failure
     { openCodeUpdate: () => hostTarget, navigatorUpdate: () => navigatorTarget },
     updater,
     async () => {
-      updated.push('remember current Navigator version')
+      updated.push('remember current MCP Deck version')
     },
   )
 
@@ -54,7 +54,7 @@ test('version updates require confirmation and report restart and update failure
   actions.navigator(navigatorTarget)
   confirm?.onConfirm?.()
   await Bun.sleep(0)
-  expect(updated.at(-1)).toBe('remember current Navigator version')
+  expect(updated.at(-1)).toBe('remember current MCP Deck version')
   expect(toasts.at(-1)).toMatchObject({
     variant: 'error',
     message: 'Package download failed',
@@ -134,7 +134,7 @@ test('manual check/update commands report results, require confirmation, and rej
   rejectRead = false
   result = 'update'
   await run('update-navigator')
-  expect(confirm?.title).toBe('Update Navigator')
+  expect(confirm?.title).toBe('Update MCP Deck')
   expect(installations).toBe(0)
   const cancelled = confirm!
 

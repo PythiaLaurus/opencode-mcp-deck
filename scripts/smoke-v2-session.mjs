@@ -48,7 +48,7 @@ try {
     await delay(100, undefined, { signal: controller.signal })
   }
 
-  const session = await request(url, '/api/session', { title: 'OpenCode Navigator 2.x smoke' })
+  const session = await request(url, '/api/session', { title: 'OpenCode MCP Deck 2.x smoke' })
   const id = session.value.data?.id ?? session.value.id
 
   assert.ok(session.response.ok && id, JSON.stringify(session.value))

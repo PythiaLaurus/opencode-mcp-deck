@@ -39,7 +39,7 @@ export async function toolbarInteractions(page, panel, command) {
 
   if (before.height !== after.height) throw new Error('Toolbar hint changed its height')
 
-  await command('Configure Navigator toolbar')
+  await command('Configure MCP Deck toolbar')
   dialog = page.getByRole('dialog').last()
   await captureGui(dialog, '16-desktop-toolbar-manager')
   await dialog.getByRole('button', { name: 'Configure', exact: true }).click()
@@ -67,7 +67,7 @@ export async function toolbarInteractions(page, panel, command) {
   await toolbar.getByRole('button', { name: 'More toolbar items', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Rename', exact: true }).waitFor()
   await page.keyboard.press('Escape')
-  await command('Configure Navigator toolbar')
+  await command('Configure MCP Deck toolbar')
   await page.getByRole('dialog').last().getByRole('button', { name: 'Reorder Rename', exact: true }).focus()
   await page.keyboard.press('Space')
   await page.keyboard.press('ArrowUp')

@@ -50,7 +50,7 @@ function KeyboardHelpDialog2(props) {
   });
   onCleanup(unregister);
   const theme = () => props.api.theme.current;
-  const hints = () => [`${icons.key("up")}/k and ${icons.key("down")}/j move \xB7 ${icons.key("enter")} activates`, `${icons.key("enter")} on a filter starts typing \xB7 ${icons.key("esc")} returns`, `Todo: ${icons.key("enter")} on All / Active / Finished changes the view`, `MCP: ${icons.key("enter")} toggles a group`, "Show all / Show less expands or limits the filtered list", `Skills: ${icons.key("enter")} shows description and source \xB7 ${icons.icon("recent")} marks recent skills`, "Navigator Settings: Ctrl+,", `Navigator shortcuts: ${props.shortcuts?.map(({
+  const hints = () => [`${icons.key("up")}/k and ${icons.key("down")}/j move \xB7 ${icons.key("enter")} activates`, `${icons.key("enter")} on a filter starts typing \xB7 ${icons.key("esc")} returns`, `Todo: ${icons.key("enter")} on All / Active / Finished changes the view`, `MCP: ${icons.key("enter")} toggles a group`, "Show all / Show less expands or limits the filtered list", `Skills: ${icons.key("enter")} shows description and source \xB7 ${icons.icon("recent")} marks recent skills`, "MCP Deck Settings: Ctrl+,", `MCP Deck shortcuts: ${props.shortcuts?.map(({
     key,
     label
   }) => `${key} ${label}`).join(" \xB7 ") || "use the configured sidebar shortcut"}`, `Search Everything: shortcut in Settings ${icons.icon("right")} Behavior`, `Search: type \xB7 ${icons.key("up/down")} results \xB7 ${icons.key("tab/shift+tab")} tabs \xB7 ${icons.key("enter")} run`, `${icons.key("esc")} leaves the sidebar \xB7 ${icons.key("?")} opens this help`];
@@ -61,7 +61,7 @@ function KeyboardHelpDialog2(props) {
     lift: true,
     get children() {
       return [(() => {
-        var _el$ = _$createElement2("text"), _el$2 = _$createTextNode(` Navigator keyboard help`);
+        var _el$ = _$createElement2("text"), _el$2 = _$createTextNode(` MCP Deck keyboard help`);
         _$insertNode(_el$, _el$2);
         _$insert2(_el$, () => icons.icon("help"), _el$2);
         _$effect((_p$) => {
@@ -158,7 +158,7 @@ var ACTIONS = [
   },
   {
     key: "u",
-    label: "Update Navigator",
+    label: "Update MCP Deck",
     icon: "update",
     group: "updates",
     command: `${PLUGIN_ID}.update-navigator`,
@@ -360,7 +360,7 @@ function SidebarShortcutHint(props) {
       },
       get children() {
         return [(() => {
-          var _el$2 = _$createElement5("text"), _el$3 = _$createTextNode2(` Navigator shortcuts`);
+          var _el$2 = _$createElement5("text"), _el$3 = _$createTextNode2(` MCP Deck shortcuts`);
           _$insertNode4(_el$2, _el$3);
           _$setProp4(_el$2, "wrapMode", "none");
           _$insert5(_el$2, () => icons.icon("help"), _el$3);

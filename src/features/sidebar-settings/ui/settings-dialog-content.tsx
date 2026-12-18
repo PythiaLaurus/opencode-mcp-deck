@@ -27,7 +27,7 @@ export function SettingsDialog(props: {
     <DialogSurface api={props.api}>
       <box flexDirection="row" justifyContent="space-between">
         <text attributes={TextAttributes.BOLD} fg={model.theme().text}>
-          {model.icons.icon('settings')} Navigator settings
+          {model.icons.icon('settings')} MCP Deck settings
         </text>
         <text
           fg={model.theme().textMuted}

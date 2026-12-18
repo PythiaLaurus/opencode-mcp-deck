@@ -64,7 +64,7 @@ export function McpSettings(props: {
 
   return (
     <SettingsLayout
-      title="Navigator"
+      title="MCP Deck"
       description="MCP management settings."
       actions={
         <Show when={preferences.ready()}>
@@ -168,7 +168,7 @@ export function McpSettings(props: {
           </SettingsSection>
           <SettingsSection title="About">
             <SettingsRow
-              title={`Navigator ${__NAVIGATOR_VERSION__}`}
+              title={`MCP Deck ${__NAVIGATOR_VERSION__}`}
               description="MCP-only fork; installed revision is pinned."
             />
           </SettingsSection>

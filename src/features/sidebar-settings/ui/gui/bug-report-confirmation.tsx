@@ -34,7 +34,7 @@ export function GuiBugReportConfirmation(props: {
     <Dialog
       title="Submit this Bug report?"
       size="large"
-      description="Creates a Bug issue in St1ggy/opencode-navigator using your already authenticated GitHub CLI."
+      description="Creates a Bug issue in PythiaLaurus/opencode-mcp-deck using your already authenticated GitHub CLI."
       footer={
         <>
           <Button disabled={busy()} onClick={props.close}>
@@ -48,7 +48,7 @@ export function GuiBugReportConfirmation(props: {
     >
       <GuiReviewBody>
         <Section title="Issue preview">
-          <Row title={props.draft.title} description="St1ggy/opencode-navigator · Bug" />
+          <Row title={props.draft.title} description="PythiaLaurus/opencode-mcp-deck · Bug" />
         </Section>
         <div aria-label="Bug report confirmation" style={{ 'overflow-wrap': 'anywhere' }}>
           <Markdown text={props.draft.body} />

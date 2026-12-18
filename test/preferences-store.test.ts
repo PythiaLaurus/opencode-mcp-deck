@@ -90,7 +90,7 @@ test('stores and clears the default layout', async () => {
   }
 })
 
-test('persists Navigator version history privately across other preference updates', async () => {
+test('persists MCP Deck version history privately across other preference updates', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'navigator-versions-'))
   const previous = '1.2.3'
   const installed = '1.2.4'

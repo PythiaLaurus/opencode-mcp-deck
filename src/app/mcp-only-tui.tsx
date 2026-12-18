@@ -74,8 +74,8 @@ async function setupMcp(
       commands: [
         {
           name: `${PLUGIN_ID}.settings`,
-          title: 'Navigator settings',
-          category: 'Navigator',
+          title: 'MCP Deck settings',
+          category: 'MCP Deck',
           namespace: 'palette',
           run: settings,
         },
@@ -98,7 +98,7 @@ async function setupMcp(
           on:blurred={interaction.syncFocus}
         >
           <box flexDirection="row" justifyContent="space-between">
-            <text fg={api.theme.current.textMuted}>Navigator</text>
+            <text fg={api.theme.current.textMuted}>MCP Deck</text>
             <text fg={api.theme.current.accent} onMouseUp={settings}>
               Settings
             </text>

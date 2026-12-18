@@ -58,7 +58,7 @@ export function ChangelogVersionsDialog(props: { api: TuiPluginApi; service: Nav
       when={entries()}
       fallback={
         <DialogSurface api={props.api} lift>
-          <DialogHeader api={props.api} title="Navigator changelog" onBack={dialogs.back} />
+          <DialogHeader api={props.api} title="MCP Deck changelog" onBack={dialogs.back} />
           <text wrapMode="word" fg={props.api.theme.current.textMuted}>
             {error() || 'Loading bundled release notes…'}
           </text>
@@ -81,16 +81,16 @@ export function ChangelogVersionsDialog(props: { api: TuiPluginApi; service: Nav
           when={versions().length > 0}
           fallback={
             <DialogSurface api={props.api} lift>
-              <DialogHeader api={props.api} title="Navigator changelog" onBack={dialogs.back} />
+              <DialogHeader api={props.api} title="MCP Deck changelog" onBack={dialogs.back} />
               <text fg={props.api.theme.current.textMuted}>No release notes are bundled with this installation.</text>
             </DialogSurface>
           }
         >
           <SelectionMenu
             api={props.api}
-            title="Navigator changelog"
+            title="MCP Deck changelog"
             options={versions().map((entry) => ({
-              title: `Navigator ${entry.version}`,
+              title: `MCP Deck ${entry.version}`,
               value: entry.version,
               description: entry.changes.length > 0 ? `${entry.changes.length} changes` : 'No user-facing changes',
             }))}

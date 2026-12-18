@@ -80,7 +80,7 @@ export function createNodeCodexClient(input: {
     process.stdin?.on('error', ended)
     try {
       await peer.request('initialize', {
-        clientInfo: { name: 'opencode-navigator', title: 'Navigator', version: input.version },
+        clientInfo: { name: 'opencode-navigator', title: 'MCP Deck', version: input.version },
         capabilities: null,
       })
       write({ method: 'initialized' })

@@ -68,29 +68,29 @@ export function registerMonitoring(context: Context, preferences: PreferencesCon
     onBankedResets: limits.resets,
     onSettings: settings,
   }
-  const tab = { id: 'navigator', title: 'Navigator', closable: 'hover' } satisfies PanelTab
+  const tab = { id: 'navigator', title: 'MCP Deck', closable: 'hover' } satisfies PanelTab
 
   context.add(Command, () => ({
     id: 'toolbar',
-    title: 'Configure Navigator toolbar',
+    title: 'Configure MCP Deck toolbar',
     enabled: preferences.ready(),
     run: pins.manage,
   }))
   context.add(Command, () => ({
     id: 'search',
-    title: 'Search Everything in Navigator',
+    title: 'Search Everything in MCP Deck',
     enabled: Boolean(registry.active()),
     run: search.open,
   }))
   context.add(Command, () => ({
     id: 'open',
-    title: 'Open Navigator',
+    title: 'Open MCP Deck',
     enabled: Boolean(context.sessions.current()),
     run: presentation.open,
   }))
   context.add(Command, () => ({
     id: 'float',
-    title: 'Float Navigator',
+    title: 'Float MCP Deck',
     enabled: Boolean(context.sessions.current()),
     run: float,
   }))
@@ -98,7 +98,7 @@ export function registerMonitoring(context: Context, preferences: PreferencesCon
     id: 'navigator',
     region: 'side',
     width: 340,
-    mobile: { title: 'Navigator', order: 50, kind: 'drawer', icon: 'bullet-list' },
+    mobile: { title: 'MCP Deck', order: 50, kind: 'drawer', icon: 'bullet-list' },
     list: (input) => (input.open.includes('navigator') ? [tab] : []),
     render: () => (
       <MonitoringPanel
@@ -127,7 +127,7 @@ export function registerMonitoring(context: Context, preferences: PreferencesCon
         {(runtime) => (
           <NavigatorMiniWindow
             ui={context.ui}
-            title={`Navigator · ${title()}`}
+            title={`MCP Deck · ${title()}`}
             rect={presentation.state.rect}
             mode={context.appearance.mode()}
             modal={context.dialogs.active()}

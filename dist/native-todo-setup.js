@@ -339,7 +339,7 @@ return
 const id=route.params?.sessionID
 return typeof id==="string"?id:undefined
 }
-context.keymap.layer(()=>({mode:"global",commands:[{id:"opencode-navigator.todo.enable",title:"Enable native Todo",group:"Navigator",palette:true,enabled:()=>{const id=sessionID()
+context.keymap.layer(()=>({mode:"global",commands:[{id:"opencode-navigator.todo.enable",title:"Enable native Todo",group:"MCP Deck",palette:true,enabled:()=>{const id=sessionID()
 const state=id?model.state(id):undefined
 return Boolean(state&&state.enabled!==true&&!state.enableUnavailable)
 },run:()=>{const id=sessionID()

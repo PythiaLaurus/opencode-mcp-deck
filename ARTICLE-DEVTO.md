@@ -3,7 +3,7 @@ title: I Got Tired of Scanning OpenCode's Sidebar, So I Rebuilt It
 published: false
 description: Building a searchable, keyboard-first OpenCode sidebar and testing the bundled plugin inside a terminal.
 tags: opencode, typescript, tui, opensource
-cover_image: https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/01-hero-sidebar.png
+cover_image: https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/01-hero-sidebar.png
 ---
 
 I kept losing the useful lines in my OpenCode sidebar.
@@ -14,11 +14,11 @@ Mine had stopped feeling like context. It had become a directory.
 
 As I added MCP servers, the panel filled with services that were configured but usually disconnected. LSP status and Todo appeared farther down. To answer a simple question such as "What is still running?" I had to scan past information that rarely changed. The panel still worked; it just made the common path unnecessarily noisy.
 
-I wanted the opposite: a compact view of what matters now, with every configured tool one search away. So I built [OpenCode Navigator](https://github.com/St1ggy/opencode-navigator), a TUI plugin that replaces the overlapping built-in sidebar sections instead of adding another dashboard.
+I wanted the opposite: a compact view of what matters now, with every configured tool one search away. So I built [OpenCode Navigator](https://github.com/PythiaLaurus/opencode-mcp-deck), a TUI plugin that replaces the overlapping built-in sidebar sections instead of adding another dashboard.
 
 In OpenCode 1.x, the footer keeps the project path and branch, then shows the OpenCode and Navigator versions with a separate update marker beside whichever one has a newer release.
 
-![OpenCode Navigator with Todo, Subagents, Skills, Quick Actions, LSP, and MCP sections](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/01-hero-sidebar.png)
+![OpenCode Navigator with Todo, Subagents, Skills, Quick Actions, LSP, and MCP sections](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/01-hero-sidebar.png)
 
 The visible part was straightforward. The state-management bugs and the work needed to test the plugin inside a real terminal were not.
 
@@ -28,7 +28,7 @@ The first question I ask while an agent is working is not "What integrations are
 
 That put Todo at the top. It starts expanded and shows progress across the complete task list. `All`, `Active`, and `Finished` views separate current work from completed and cancelled items. Running tasks sort before pending ones, and the header still reports completed tasks against the full count.
 
-![Active Todo tasks in the Navigator sidebar](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/02-todo-active.png)
+![Active Todo tasks in the Navigator sidebar](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/02-todo-active.png)
 
 Subagents sit close by. OpenCode can launch child sessions, so I wanted to see active workers, retries, observed durations, recent runs, and execution errors without leaving the parent session.
 
@@ -36,7 +36,7 @@ Selecting a row opens that child session. `All`, `Active`, `Recent`, and `Errors
 
 I also had to resist making uncertain data look precise. If Navigator discovers a child that was already running, it marks the duration with a clock icon (`~` in Text fallback) because the exact start time is unknown. An idle transition is labelled `Finished`; I do not present it as proof that the task succeeded. Local events update immediately, while snapshot and worker-status polling runs every five seconds and stays visually quiet.
 
-![Subagent errors and observed run details](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/05-subagents-errors.png)
+![Subagent errors and observed run details](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/05-subagents-errors.png)
 
 ## Skills need a safety step
 
@@ -46,13 +46,13 @@ I added two ways to keep useful skills near the top. Bookmarked favorites are us
 
 For a larger collection, I file each Skill by its exact source path. Favorites remain first, then named groups and Ungrouped; a recent Skill keeps its clock marker. I change assignments in Settings or search by group name without executing anything.
 
-![Skill groups in Navigator settings](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/38-skill-groups.png)
+![Skill groups in Navigator settings](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/38-skill-groups.png)
 
 Selecting a skill does not immediately insert an unfamiliar command. Navigator first opens its description and source path.
 
 From there I can accept, cancel, or choose "Don't show again for this skill." The same compact bookmark control appears in both the sidebar row and the confirmation dialog. Skipped confirmations can be restored from settings.
 
-![Skill description, source, bookmark, and confirmation controls](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/24-skill-confirmation.png)
+![Skill description, source, bookmark, and confirmation controls](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/24-skill-confirmation.png)
 
 ## MCP controls belong beside MCP state
 
@@ -64,17 +64,17 @@ A failed row keeps its full error behind a dedicated information control instead
 
 Bookmarks are separate from connection state. A favorite is saved user-wide by server name and only moves that server to the top, alphabetically within the favorite group; it never connects or disconnects it. That distinction matters when a misplaced click could start a service.
 
-![MCP connection controls and favorite bookmarks](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/08-mcp-sidebar.png)
+![MCP connection controls and favorite bookmarks](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/08-mcp-sidebar.png)
 
 For larger catalogs, I added user-wide custom groups. Favorites stay in a leading bucket, named groups and their servers sort alphabetically, and assignments survive when a server is absent from the current workspace. Members sit beneath indented headings, with their status icons aligned to the group icon. An unselected bookmark appears before an item on hover or keyboard focus; a selected one stays visible. Clicking a group heading connects the members that still need it, or disconnects the connected ones once all are up, even if some rows are hidden by a filter. The heading's single radio-style icon shows whether the entire group is connected, disconnected, or changing; it doesn't label the next action. Group names are searchable in both the sidebar and Search Everything.
 
-![MCP custom group manager](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/31-mcp-groups.png)
+![MCP custom group manager](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/31-mcp-groups.png)
 
 For repeatable setups, I added named MCP presets that record the desired enabled and disabled states. I can also link a layout preset to one MCP preset as a workspace profile.
 
 Applying either kind of preset starts with a preview. MCP previews separate connections, disconnections, unchanged servers, and unavailable or missing servers that will be skipped. A workspace-profile preview shows both the layout and MCP changes. Nothing changes until I select `Apply`, and that action is disabled whenever the preview may be stale. Entering a workspace never applies its profile automatically, and applying one does not save the layout as the default.
 
-![MCP preset preview with connection changes and skipped servers](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/23-mcp-preset-preview.png)
+![MCP preset preview with connection changes and skipped servers](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/23-mcp-preset-preview.png)
 
 Navigator can also remember MCP state globally or per worktree, meaning the current project checkout. This has one unavoidable timing limitation: OpenCode initializes enabled MCP servers before TUI plugins. A server remembered as disabled can therefore connect briefly during startup before Navigator disconnects it.
 
@@ -84,7 +84,7 @@ An execute run can mention several MCP tools. I keep those references together u
 
 The activity list lives inside MCP by default; a Behavior setting moves it to a separate section. I can open a run to browse Code, Response or Error and expand the full public JSON. Each view keeps its scroll position. A server's Code Mode/Direct action is separate from its connection switch and always opens a configuration preview before anything is written.
 
-![Code Mode activity and source references](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/97-code-mode-activity.png)
+![Code Mode activity and source references](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/97-code-mode-activity.png)
 
 ## Search should ignore the sidebar's size
 
@@ -92,7 +92,7 @@ Once I made the sidebar compact, I had another problem: where should everything 
 
 `Ctrl+Shift+K` opens Search Everything. It searches the full Skills, Subagents, MCP, and Actions lists, regardless of whether a section is hidden or limited to five rows. One query carries across all four tabs. Each tab remembers its own selection and scroll position until the query changes.
 
-![Search Everything showing Skills results](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/09-search-skills.png)
+![Search Everything showing Skills results](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/09-search-skills.png)
 
 The result action depends on the tab: insert a skill, open a child session, toggle an MCP server, or run a built-in OpenCode action.
 
@@ -119,9 +119,9 @@ Behavior setting: one row with More, or wrapping rows. Skill confirmation still
 runs, unavailable buttons explain why they cannot run, and an empty toolbar uses
 no space. On 2.x, the host title stays above it.
 
-![Pinned Quick Actions and Skill](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/53-toolbar-permissions-off.png)
+![Pinned Quick Actions and Skill](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/53-toolbar-permissions-off.png)
 
-![Searchable icon picker](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/57-toolbar-icon-picker.png)
+![Searchable icon picker](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/57-toolbar-icon-picker.png)
 
 The hint now has icons and highlighted key tokens instead of a pipe-separated paragraph. Section navigation and updates have their own groups, with Escape on a separate row. I use `c` to check for an update and `u` to check then confirm it. The panel keeps focus in the prompt, wraps for narrower terminals, and respects the icon and corner-font settings. Keyboard help gets its action list from the same source.
 
@@ -135,9 +135,9 @@ When I am moving between tasks, I want New session to land in an empty chat inst
 
 I can also export the selected scope's effective layout and desired MCP states as deterministic, versioned JSON through the terminal clipboard. On import, Navigator validates the pasted JSON and previews unsupported fields as skipped. Nothing changes until I select `Apply`; then it updates the supported layout and MCP blocks atomically. Worktree paths, shortcuts, favorites, history, and trust choices stay out of the export.
 
-![Section visibility, ordering, and item limits](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/13-settings-sections.png)
+![Section visibility, ordering, and item limits](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/13-settings-sections.png)
 
-![Settings import preview](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/34-settings-import-preview.png)
+![Settings import preview](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/34-settings-import-preview.png)
 
 ## Quotas need a verified source
 
@@ -153,7 +153,7 @@ For banked resets, the available count survives a missing credit detail list. Th
 
 Each credit now has a separate card. Status, expiry and the review action stay inside its boundary, with icons from the host or terminal icon set. Longer provider messages appear on demand in Desktop, or during review in the terminal, so they do not drown out the dates.
 
-![Account-bound confirmation before using a reset credit](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/41-reset-confirmation.png)
+![Account-bound confirmation before using a reset credit](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/41-reset-confirmation.png)
 
 ## Versions, reports and a steadier sidebar
 
@@ -162,7 +162,7 @@ confirmation. Setup changes the flag, not the task list, and never invokes the
 model. The seven-slide tour covers that flow, toolbar customization and About,
 with scrollable content that keeps navigation visible in short terminals.
 
-![The short-terminal setup guide keeps its navigation visible](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/94-setup-short.png)
+![The short-terminal setup guide keeps its navigation visible](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/94-setup-short.png)
 
 Settings now has an About tab for version information, update checks and
 reopening release notes by version. Reading that history does not consume the
@@ -180,9 +180,9 @@ Quick Action rows. Using stable command IDs preserves their hover/focus state
 while labels and availability still update. Toolbar hints use the existing gap,
 so pointing at a button no longer pushes Limits down.
 
-![About and update status](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/67-settings-about.png)
+![About and update status](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/67-settings-about.png)
 
-![A separate preview before sending a Bug report](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/74-bug-report-confirmation.png)
+![A separate preview before sending a Bug report](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/74-bug-report-confirmation.png)
 
 ## The bug was a second copy of Solid
 
@@ -202,7 +202,7 @@ Navigator stores validated, unversioned preferences under OpenCode's state direc
 
 A lock file records the owner's PID to serialize writers. If that process has died, a later process recognizes and removes the stale lock.
 
-That one file holds layout and behavior overrides, remembered MCP states, onboarding state, Skill confirmation choices, favorites, recent skills, and presets. Configured defaults can come from the plugin options, `~/.config/.opencode-navigator/settings.json`, and a commit-safe `.opencode/navigator.json`; those sources deep-merge in that order. For a team profile, I copy the worktree's portable settings, preview `opencode-navigator-profile save Focus`, then write it with `--apply` and commit the project file. A teammate still chooses Preview & apply after restarting OpenCode. Saved global preferences, worktree overrides, and temporary session state remain above the configured defaults. Personal history, favorites, trust decisions, and paths are deliberately excluded from the declarative files.
+That one file holds layout and behavior overrides, remembered MCP states, onboarding state, Skill confirmation choices, favorites, recent skills, and presets. Configured defaults can come from the plugin options, `~/.config/.opencode-navigator/settings.json`, and a commit-safe `.opencode/navigator.json`; those sources deep-merge in that order. For a team profile, I copy the worktree's portable settings, preview `opencode-mcp-deck-profile save Focus`, then write it with `--apply` and commit the project file. A teammate still chooses Preview & apply after restarting OpenCode. Saved global preferences, worktree overrides, and temporary session state remain above the configured defaults. Personal history, favorites, trust decisions, and paths are deliberately excluded from the declarative files.
 
 ## Test the bundle users actually load
 
@@ -216,15 +216,15 @@ Screenshots go through an equally concrete path. A pinned Linux ARM64 Docker ima
 
 Every displayed task, session, workspace, path, skill, server, error, and preset is synthetic and deterministic. Verification renders the scenes again to a temporary directory and fails if any PNG differs.
 
-![Text fallback mode rendered by the screenshot harness](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/28-text-fallback.png)
+![Text fallback mode rendered by the screenshot harness](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/28-text-fallback.png)
 
 Screenshots are documentation, but in this project they are also rendering regression tests.
 
 ## One core, separate terminal and Desktop views
 
-![Search Everything in Desktop](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/gui/02-desktop-search-skills.png)
+![Search Everything in Desktop](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/gui/02-desktop-search-skills.png)
 
-![Navigator mini-window inside Desktop](https://raw.githubusercontent.com/St1ggy/opencode-navigator/main/screenshots/gui/14-desktop-mini-window.png)
+![Navigator mini-window inside Desktop](https://raw.githubusercontent.com/PythiaLaurus/opencode-mcp-deck/main/screenshots/gui/14-desktop-mini-window.png)
 
 Navigator 0.27 adds an experimental Desktop interface. The package has a separate `./gui-experimental` export built with OpenCode's official GUI preset. The TUI keeps its own build and renderer.
 
@@ -319,7 +319,7 @@ LSP remains hidden on 2.x.
 Nerd Fonts, which add icon glyphs to programming fonts, provide Navigator's normal icons. They do not contain the four mask glyphs used to round multiline selection corners. For those, install the small OpenCode Navigator Corners fallback font on the computer that displays the terminal:
 
 ```sh
-npx --yes --package=opencode-navigator opencode-navigator-font
+npx --yes --package=opencode-mcp-deck opencode-mcp-deck-font
 ```
 
 The installer requires Node.js 20+ and npm. Run it on the local computer even when OpenCode runs over SSH. Keep your primary Nerd Font selected, fully quit and reopen the terminal application, and then restart OpenCode. Restarting only OpenCode may leave the terminal's previous font cache active.
@@ -338,6 +338,6 @@ I would rather state those boundaries plainly than add controls that pretend the
 
 Navigator now covers the sidebar workflow I wanted: monitor current work, find hidden or limited items quickly, and keep configuration close to the controls it affects. That workflow is personal, though. Some people never touch a mouse. Some have two MCP servers; others have fifty. Some do not use Todo at all.
 
-The source and documentation are on [GitHub](https://github.com/St1ggy/opencode-navigator), and the package is on [npm](https://www.npmjs.com/package/opencode-navigator). The repository also contains the [screenshot gallery](https://github.com/St1ggy/opencode-navigator/tree/main/screenshots).
+The source and documentation are on [GitHub](https://github.com/PythiaLaurus/opencode-mcp-deck), and the package is on [npm](https://www.npmjs.com/package/opencode-navigator). The repository also contains the [screenshot gallery](https://github.com/PythiaLaurus/opencode-mcp-deck/tree/main/screenshots).
 
-If you try it, I'd like to know what still feels hard to reach, which section you'd remove, and what breaks with your terminal, theme, or configuration. Bugs and feature requests are welcome in [GitHub Issues](https://github.com/St1ggy/opencode-navigator/issues), or tell me in the comments how you use OpenCode's sidebar.
+If you try it, I'd like to know what still feels hard to reach, which section you'd remove, and what breaks with your terminal, theme, or configuration. Bugs and feature requests are welcome in [GitHub Issues](https://github.com/PythiaLaurus/opencode-mcp-deck/issues), or tell me in the comments how you use OpenCode's sidebar.

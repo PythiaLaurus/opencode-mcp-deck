@@ -12,7 +12,7 @@ export function GuiSettingsHeaderActions(
     <div style={{ display: 'flex', gap: '8px', 'align-items': 'center', 'flex-wrap': 'wrap' }}>
       <Show when={props.scoped}>
         <Select
-          label="Navigator preference scope"
+          label="MCP Deck preference scope"
           value={props.preferences.preferenceScope()}
           options={[
             { value: 'global', label: 'Global' },

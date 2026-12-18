@@ -108,20 +108,20 @@ export async function presentationInteractions(page, command) {
   const slot = updates.locator('[data-navigator-update-control]')
 
   await slot.getByRole('button', { name: 'Check for updates', exact: true }).click()
-  await slot.getByRole('button', { name: 'Update Navigator…', exact: true }).click()
+  await slot.getByRole('button', { name: 'Update MCP Deck…', exact: true }).click()
   await slot.getByRole('progressbar', { name: 'Downloading 40%', exact: true }).waitFor()
   await updates.getByRole('button', { name: 'Finish synthetic update', exact: true }).click()
   await slot.getByText('Restart OpenCode to load the update.', { exact: true }).waitFor()
 
   if (await slot.getByRole('button').count()) throw new Error('Restart state retained an update button')
 
-  const transfer = updates.getByRole('progressbar', { name: 'Navigator · Downloading 40%', exact: true })
+  const transfer = updates.getByRole('progressbar', { name: 'MCP Deck · Downloading 40%', exact: true })
 
   if ((await transfer.getAttribute('aria-valuenow')) !== '40') throw new Error('Real-byte progress lost its percentage')
 
   if (
     (await updates
-      .getByRole('progressbar', { name: 'Navigator · Downloading / installing', exact: true })
+      .getByRole('progressbar', { name: 'MCP Deck · Downloading / installing', exact: true })
       .getAttribute('aria-valuenow')) !== null
   )
     throw new Error('An opaque installation stage fabricated a percentage')

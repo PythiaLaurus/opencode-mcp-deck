@@ -67,7 +67,7 @@ export function createGuiConfiguredDefaults(context: Context, preferences: Prefe
       signal.throwIfAborted()
 
       if (!current() || revision !== generation)
-        throw new DOMException('Navigator configuration target changed', 'AbortError')
+        throw new DOMException('MCP Deck configuration target changed', 'AbortError')
 
       const decoded = JSON.parse(result as string) as { defaults: Record<string, unknown>; warnings: string[] }
       const defaults = parseConfiguredDefaults({ ...decoded.defaults, mcp: decoded.defaults.desiredMcpStates })
@@ -75,7 +75,7 @@ export function createGuiConfiguredDefaults(context: Context, preferences: Prefe
       preferences.setConfiguredDefaults(mergeConfiguredDefaults(base, defaults))
 
       for (const message of decoded.warnings.slice(0, 3))
-        context.toast.show({ title: 'Navigator configuration', description: message, variant: 'error' })
+        context.toast.show({ title: 'MCP Deck configuration', description: message, variant: 'error' })
     }
     const refresh = () =>
       untrack(() => {
@@ -85,7 +85,7 @@ export function createGuiConfiguredDefaults(context: Context, preferences: Prefe
         void request.catch((error: unknown) => {
           if (revision === generation && current() && !(error instanceof DOMException && error.name === 'AbortError'))
             context.toast.show({
-              title: 'Navigator configuration could not be loaded; use Reload preferences to retry',
+              title: 'MCP Deck configuration could not be loaded; use Reload preferences to retry',
               variant: 'error',
             })
         })

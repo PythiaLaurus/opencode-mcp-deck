@@ -17,7 +17,7 @@ export function registerGuiSettings(context: Context, services: GuiSettingsServi
 
   context.add(SettingsPage, {
     id,
-    title: 'Navigator',
+    title: 'MCP Deck',
     icon: 'settings-gear',
     entries: [
       { id: 'navigator-overflow', title: 'Toolbar overflow', keywords: 'pins wrap More' },
@@ -25,7 +25,7 @@ export function registerGuiSettings(context: Context, services: GuiSettingsServi
     ],
     render: (input) => <GuiNavigatorSettings {...services} target={input.target} showGuide={showGuide} />,
   })
-  context.add(Command, { id: 'settings', title: 'Navigator settings', run: open })
+  context.add(Command, { id: 'settings', title: 'MCP Deck settings', run: open })
 
   return open
 }

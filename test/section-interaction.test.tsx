@@ -540,10 +540,10 @@ test('the built first-run wizard explains controls and changes section settings'
 
   try {
     await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain('Navigator setup')
+    expect(setup.captureCharFrame()).toContain('MCP Deck setup')
     expect(setup.captureCharFrame()).toContain('A control center that stays compact')
     expect(setup.captureCharFrame()).toContain('Progressive disclosure')
-    expect(setup.captureCharFrame()).toContain('Navigator: ctrl+shift+b')
+    expect(setup.captureCharFrame()).toContain('MCP Deck: ctrl+shift+b')
     expect(setup.captureCharFrame()).toContain('Focus: ctrl+shift+f')
     expect(setup.captureCharFrame()).toContain('Icons: Nerd Font')
     layer?.commands.find((command) => command.name.endsWith('.wizard.select'))?.run()
@@ -561,7 +561,7 @@ test('the built first-run wizard explains controls and changes section settings'
     expect(setup.captureCharFrame()).toContain('Control MCP without losing context')
     layer?.commands.find((command) => command.name.endsWith('.wizard.select'))?.run()
     await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain('Make Navigator fit each workspace')
+    expect(setup.captureCharFrame()).toContain('Make MCP Deck fit each workspace')
     layer?.commands.find((command) => command.name.endsWith('.wizard.select'))?.run()
     await setup.renderOnce()
     expect(setup.captureCharFrame()).toContain('Choose your sidebar sections')
@@ -1174,7 +1174,7 @@ test('the built settings dialog saves the current layout as default', async () =
     await setup.flush()
     const initialFrame = setup.captureCharFrame()
 
-    expect(initialFrame).toContain('Navigator settings')
+    expect(initialFrame).toContain('MCP Deck settings')
     expect(initialFrame).toContain('Scope')
     expect(initialFrame).toContain('Presets')
     expect(initialFrame).toContain('Sections')
@@ -1264,7 +1264,7 @@ test('the built settings dialog saves the current layout as default', async () =
     const defaultFrame = setup.captureCharFrame()
     const saveLine = defaultFrame.split('\n').find((line) => line.includes('Save current layout as default'))
 
-    expect(defaultFrame).toContain('Navigator settings')
+    expect(defaultFrame).toContain('MCP Deck settings')
     expect(defaultFrame).toContain('Defaults')
     expect(defaultFrame).toContain(`${keyHint('tab')} switch · ${keyHint('up/down')} navigate`)
     expect(defaultFrame).toContain(`${keyHint('enter')} run`)
