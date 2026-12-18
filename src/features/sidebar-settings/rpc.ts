@@ -72,10 +72,6 @@ export const McpDeckPreferencesRpc = {
       output: preferencesOutput,
     },
     setPersistMcp: { input: preferencesInput({ value: { type: 'boolean' } }), output: preferencesOutput },
-    setItemLimit: {
-      input: preferencesInput({ value: { type: 'number', minimum: 0, maximum: 100_000 } }),
-      output: preferencesOutput,
-    },
     savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
     updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
     renamePreset: { input: preferencesInput({ name: text, next: text }), output: preferencesOutput },

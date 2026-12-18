@@ -794,8 +794,7 @@ var preferencesInput=(properties={})=>({type:"object",properties:{...preferenceC
 })
 var preferencesOutput={type:"string",maxLength:1e6}
 var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},toggleFavorite:{input:preferencesInput({server:text}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text,group:{type:"string",minLength:1,maxLength:64}}),output:preferencesOutput
-},setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},setItemLimit:{input:preferencesInput({value:{type:"number",minimum:0,maximum:1e5}}),output:preferencesOutput
-},savePreset:{input:preferencesInput({name:text,states:text}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text,states:text}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text,next:text}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text,server:text,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
+},setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},savePreset:{input:preferencesInput({name:text,states:text}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text,states:text}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text,next:text}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text,server:text,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
 },setDesiredMcpStates:{input:preferencesInput({scope:text,states:text}),output:preferencesOutput
 }},events:{}};
 import {readFile as readFile3} from "fs/promises"
@@ -863,7 +862,7 @@ const worktree=scopedValues(worktreeDocument)
 const active=resolvePreferences({builtIns,pluginOptions:state.defaults,global,worktree
 })
 const selected=state.preferenceScope==="worktree"?active:resolvePreferences({builtIns,pluginOptions:state.defaults,global})
-return JSON.stringify({scopeKey:state.scopeKey??"global",preferenceScope:state.preferenceScope,canUseWorktreeScope:Boolean(state.scopeKey),favoriteMcpServers:state.document.user.favoriteMcpServers??[],mcpServerGroups:state.mcpServerGroups,mcpPresets:state.mcpPresets,persistMcp:active.behavior.persistMcp,selectedPersistMcp:selected.behavior.persistMcp,itemLimit:active.behavior.sectionItemLimits.mcp??0,selectedItemLimit:selected.behavior.sectionItemLimits.mcp??0,folderOverrides:{persistMcp:worktreeDocument?.behavior?.persistMcp!==undefined,itemLimit:worktreeDocument?.behavior?.sectionItemLimits?.mcp!==undefined
+return JSON.stringify({scopeKey:state.scopeKey??"global",preferenceScope:state.preferenceScope,canUseWorktreeScope:Boolean(state.scopeKey),favoriteMcpServers:state.document.user.favoriteMcpServers??[],mcpServerGroups:state.mcpServerGroups,mcpPresets:state.mcpPresets,persistMcp:active.behavior.persistMcp,selectedPersistMcp:selected.behavior.persistMcp,folderOverrides:{persistMcp:worktreeDocument?.behavior?.persistMcp!==undefined
 },desiredMcpStates:active.desiredMcpStates,warnings:state.warnings
 })
 }
@@ -907,10 +906,6 @@ async function setPersistMcpRequest(host,input){if(typeof input.value!=="boolean
 throw new Error("MCP persistence value is required")
 return apply(host,input,(state)=>({target:selectedTarget(state.preferenceScope,state.activeTarget),behavior:{persistMcp:input.value}}))
 }
-async function setItemLimitRequest(host,input){if(typeof input.value!=="number"||!Number.isSafeInteger(input.value)||input.value<0)
-throw new Error("Enter a non-negative whole number (0 for All)")
-return apply(host,input,(state)=>({target:selectedTarget(state.preferenceScope,state.activeTarget),behavior:{sectionItemLimits:{mcp:input.value}}}))
-}
 async function savePresetRequest(host,input){const name=normalizePresetName(requireText(input.name,"Preset name"))
 const states=presetStates(requireText(input.states,"Preset states"))
 return apply(host,input,(state)=>{if(Object.keys(state.mcpPresets).some((candidate)=>candidate.toLocaleLowerCase()===name.toLocaleLowerCase()))
@@ -950,7 +945,7 @@ async function setDesiredMcpStatesRequest(host,input){const scope=requireText(in
 const states=parseDesiredMcpStates(presetStates(requireText(input.states,"Preset states")))
 return apply(host,input,()=>({target:targetForScope(scope),mcp:{states}}))
 }
-async function setupMcpDeckPreferencesServer(host){const rpc=await host.rpc.register(McpDeckPreferencesRpc,{state:(input)=>stateRequest(host,input),toggleFavorite:(input)=>toggleFavoriteRequest(host,input),setGroup:(input)=>setGroupRequest(host,input),setPersistMcp:(input)=>setPersistMcpRequest(host,input),setItemLimit:(input)=>setItemLimitRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
+async function setupMcpDeckPreferencesServer(host){const rpc=await host.rpc.register(McpDeckPreferencesRpc,{state:(input)=>stateRequest(host,input),toggleFavorite:(input)=>toggleFavoriteRequest(host,input),setGroup:(input)=>setGroupRequest(host,input),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
 })
 return()=>rpc.dispose()
 }

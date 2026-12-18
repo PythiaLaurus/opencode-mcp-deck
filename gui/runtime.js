@@ -26,7 +26,6 @@ function createRuntime(ctx) {
   const filterEditor = ctx.CreateEditor('')
   const presetNameEditor = ctx.CreateEditor('')
   const presetFilterEditor = ctx.CreateEditor('')
-  const limitEditor = ctx.CreateEditor('0')
   const warningsShown = new Set()
   let loadGeneration = 0
   let prefsGeneration = 0
@@ -52,13 +51,10 @@ function createRuntime(ctx) {
       bulk: undefined,
       retry: [],
     },
-    panel: { showAllKey: undefined },
     settings: {
       busy: false,
       status: '',
       statusError: false,
-      limitError: '',
-      limitBusy: false,
     },
     dialog: {
       info: { name: '', status: '', error: '' },
@@ -68,7 +64,7 @@ function createRuntime(ctx) {
 
   const notify = () => changed.Fire()
   const version = () =>
-    `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${limitEditor.Version()}:${Theme.IsDark() ? 1 : 0}`
+    `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${Theme.IsDark() ? 1 : 0}`
 
   function sameTarget(target) {
     return targetKey(state.target) === targetKey(target)
@@ -139,10 +135,6 @@ function createRuntime(ctx) {
     if (scope === 'worktree' && hasFolderTarget()) return `This folder — ${folderName() || 'current folder'}`
 
     return 'All folders'
-  }
-
-  function syncLimitEditor(prefs = state.prefs) {
-    limitEditor.SetText(String(prefs?.selectedItemLimit ?? 0))
   }
 
   function showWarnings(warnings) {
@@ -288,7 +280,6 @@ function createRuntime(ctx) {
     if (prefsResult.status === 'fulfilled') {
       state.prefs = prefsResult.value
       showWarnings(prefsResult.value.warnings)
-      syncLimitEditor(prefsResult.value)
     } else state.prefsError = errorMessage(prefsResult.reason)
 
     if (target) {
@@ -340,7 +331,6 @@ function createRuntime(ctx) {
 
       state.prefs = prefs
       showWarnings(prefs.warnings)
-      syncLimitEditor(prefs)
     } catch (error) {
       if (generation === prefsGeneration && sameTarget(target)) state.prefsError = errorMessage(error)
     } finally {
@@ -376,11 +366,8 @@ function createRuntime(ctx) {
       state.mcp.mutating = 0
       state.mcp.bulk = undefined
       state.mcp.retry = []
-      state.panel.showAllKey = undefined
       state.settings.status = ''
       state.settings.statusError = false
-      state.settings.limitError = ''
-      state.settings.limitBusy = false
       filterEditor.SetText('')
       bulkGeneration++
 
@@ -715,7 +702,6 @@ function createRuntime(ctx) {
     scopeFolderKey = next === 'worktree' ? (state.target?.scopeKey ?? '') : ''
     state.settings.status = ''
     state.settings.statusError = false
-    state.settings.limitError = ''
     notify()
     task.spawn(() => reloadPreferences())
   }
@@ -730,69 +716,6 @@ function createRuntime(ctx) {
 
       if (target && sameTarget(target) && prefs.persistMcp) await loadMcpOnly(target, true)
     })
-  }
-
-  async function setItemLimit(value) {
-    if (state.settings.busy || state.settings.limitBusy) return false
-
-    const raw = (value ?? limitEditor.Text()).trim()
-    const target = state.target
-    const scope = state.preferenceScope
-
-    if (!/^\d+$/.test(raw)) {
-      state.settings.limitError = 'Enter a whole number from 0 to 100000.'
-      notify()
-
-      return false
-    }
-
-    const limit = Number(raw)
-
-    if (!Number.isSafeInteger(limit) || limit > 100_000) {
-      state.settings.limitError = 'Enter a whole number from 0 to 100000.'
-      notify()
-
-      return false
-    }
-
-    if (state.prefs?.selectedItemLimit === limit) {
-      const normalized = String(limit)
-      const changedText = limitEditor.Text() !== normalized
-      const hadError = Boolean(state.settings.limitError)
-
-      state.settings.limitError = ''
-
-      if (changedText) limitEditor.SetText(normalized)
-
-      if (hadError || changedText) notify()
-
-      return true
-    }
-
-    state.settings.limitBusy = true
-    state.settings.limitError = ''
-    const context = { ...contextFor(target), value: limit }
-
-    try {
-      const prefs = await preferencesCall(Server, target, 'setItemLimit', context)
-
-      if (!sameTarget(target) || state.preferenceScope !== scope) return false
-
-      state.prefs = prefs
-      limitEditor.SetText(String(limit))
-      notify()
-
-      return true
-    } catch (error) {
-      if (sameTarget(target) && state.preferenceScope === scope) {
-        state.settings.limitError = errorMessage(error)
-        notify()
-      }
-
-      return false
-    } finally {
-      state.settings.limitBusy = false
-    }
   }
 
   async function clearMcpStates() {
@@ -1093,28 +1016,13 @@ function createRuntime(ctx) {
 
   function panelView() {
     const prefs = state.prefs
-    const query = filterEditor.Text()
-    const limit = prefs?.itemLimit ?? 0
-    const showKey = `${targetKey(state.target)}:${JSON.stringify(prefs?.favoriteMcpServers ?? [])}:${JSON.stringify(prefs?.mcpServerGroups ?? {})}:${limit}:${query}`
-    const expanded = state.panel.showAllKey === showKey
 
-    return {
-      showKey,
-      expanded,
-      ...buildPanelView({
-        items: state.mcp.items,
-        favorites: prefs?.favoriteMcpServers ?? [],
-        groups: prefs?.mcpServerGroups ?? {},
-        query,
-        limit,
-        expanded,
-      }),
-    }
-  }
-
-  function toggleShowAll(key) {
-    state.panel.showAllKey = state.panel.showAllKey === key ? undefined : key
-    notify()
+    return buildPanelView({
+      items: state.mcp.items,
+      favorites: prefs?.favoriteMcpServers ?? [],
+      groups: prefs?.mcpServerGroups ?? {},
+      query: filterEditor.Text(),
+    })
   }
 
   function openPanel(sessionId) {
@@ -1134,12 +1042,6 @@ function createRuntime(ctx) {
     if (initialized) return
 
     initialized = true
-    limitEditor.FocusChanged.Connect((focused) => {
-      if (!focused) void setItemLimit(limitEditor.Text())
-    })
-    limitEditor.Submitted.Connect((value) => {
-      void setItemLimit(value)
-    })
     Sessions.RoutedChanged.Connect(() => syncTarget())
     Sessions.Changed.Connect(() => syncTarget())
     Tabs.Changed.Connect(() => syncTarget())
@@ -1162,7 +1064,6 @@ function createRuntime(ctx) {
       filter: filterEditor,
       presetName: presetNameEditor,
       presetFilter: presetFilterEditor,
-      limit: limitEditor,
     },
     version,
     folderPath,
@@ -1185,7 +1086,6 @@ function createRuntime(ctx) {
     presetBackToMenu,
     setPreferenceScope,
     setPersistMcp,
-    setItemLimit,
     clearMcpStates,
     savePresetFromCurrent,
     renamePreset,
@@ -1193,7 +1093,6 @@ function createRuntime(ctx) {
     deletePreset,
     selectGroup,
     panelView,
-    toggleShowAll,
     openPanel,
     openSettings,
     closeDialog,

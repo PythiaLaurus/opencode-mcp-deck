@@ -336,9 +336,10 @@ The manifest targets contract `1.21` and keeps MCP Deck's MCP-only surface:
 - The header matches saved MCP presets by name, refresh MCP states, and opens
   **MCP Deck settings**. Preset previews list changes, skipped servers and
   unchanged states with a separate explicit Apply action.
-- Settings manages MCP groups (existing groups and creating new ones), remembered
-  states for Global or Worktree scope, the MCP item limit, clearing remembered
-  states, saving/renaming/updating/deleting presets, and About/reload controls.
+- Settings shows MCP servers grouped by their assigned group (Ungrouped last)
+  with a group selector per server, manages remembered states for All folders or
+  This folder scope, clears remembered states, saves/renames/updates/deletes
+  presets, and exposes About/reload controls.
 - Preferences use the established private preferences file and lock through the
   `opencode-mcp-deck.preferences` server RPC on the selected server and
   location, so local TUI and Desktop instances continue sharing one store.

@@ -73,7 +73,6 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       'setDesiredMcpState',
       'setDesiredMcpStates',
       'setGroup',
-      'setItemLimit',
       'setPersistMcp',
       'state',
       'toggleFavorite',
@@ -91,8 +90,6 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       mcpPresets: {},
       persistMcp: true,
       selectedPersistMcp: true,
-      itemLimit: 0,
-      selectedItemLimit: 0,
       desiredMcpStates: {},
       warnings: [],
     })
@@ -118,10 +115,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect((await call('state', { scopeKey: 'global', preferenceScope: 'global' })).selectedPersistMcp).toBe(true)
     expect((await call('setPersistMcp', { ...scoped, value: true })).selectedPersistMcp).toBe(true)
 
-    expect((await call('setItemLimit', { ...scoped, value: 7 })).selectedItemLimit).toBe(7)
-    expect((await call('setItemLimit', { ...scoped, value: 0 })).selectedItemLimit).toBe(0)
-    expect((await call('state', { scopeKey: 'global', preferenceScope: 'global' })).selectedItemLimit).toBe(0)
-    expect((await call('state', scoped)).folderOverrides).toEqual({ persistMcp: true, itemLimit: true })
+    expect((await call('state', scoped)).folderOverrides).toEqual({ persistMcp: true })
 
     const enabled = await call('setDesiredMcpState', {
       ...scoped,

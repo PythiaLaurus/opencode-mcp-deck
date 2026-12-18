@@ -119,30 +119,24 @@ function buildMcpGroupedView(items, favorites, assignments) {
 }
 
 function buildPanelView(options) {
-  const { items = [], favorites = [], groups = {}, query = '', limit = 0, expanded = false } = options
+  const { items = [], favorites = [], groups = {}, query = '' } = options
   const all = buildMcpGroupedView(items, new Set(favorites), groups)
   const filtered = all.filter((item) => matchesFilter(query, item.name, item.title, item.assignedGroup))
-  const canToggle = limit > 0 && filtered.length > limit
-  const showAll = !canToggle || expanded
-  const visible = showAll ? filtered : filtered.slice(0, limit)
-  const buckets = [...new Set(visible.map((item) => item.bucket))].map((name) => {
+  const buckets = [...new Set(filtered.map((item) => item.bucket))].map((name) => {
     const bucketItems = all.filter((item) => item.bucket === name)
 
     return {
       name,
       allItems: bucketItems,
-      visibleItems: visible.filter((item) => item.bucket === name),
+      visibleItems: filtered.filter((item) => item.bucket === name),
     }
   })
 
   return {
     all,
     filtered,
-    visible,
+    visible: filtered,
     buckets,
-    canToggle,
-    expanded: canToggle && expanded,
-    hiddenCount: filtered.length - visible.length,
   }
 }
 

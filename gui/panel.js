@@ -170,15 +170,6 @@ function renderBody(view, ui, runtime) {
           { key: 'groups', gap: 12 },
           panel.buckets.map((group) => renderGroup(view, ui, runtime, group.name, group)),
         ),
-    panel.canToggle
-      ? ui.button({
-          key: 'show-more',
-          size: 'small',
-          variant: 'ghost',
-          text: panel.expanded ? 'Show less' : `Show ${panel.hiddenCount} more`,
-          onPress: view.Handler(() => runtime.toggleShowAll(panel.showKey)),
-        })
-      : null,
   ])
 }
 

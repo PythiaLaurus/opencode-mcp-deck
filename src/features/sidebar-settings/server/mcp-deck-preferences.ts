@@ -116,11 +116,8 @@ function serializeState(host: Context, state: PreferenceState) {
     mcpPresets: state.mcpPresets,
     persistMcp: active.behavior.persistMcp,
     selectedPersistMcp: selected.behavior.persistMcp,
-    itemLimit: active.behavior.sectionItemLimits.mcp ?? 0,
-    selectedItemLimit: selected.behavior.sectionItemLimits.mcp ?? 0,
     folderOverrides: {
       persistMcp: worktreeDocument?.behavior?.persistMcp !== undefined,
-      itemLimit: worktreeDocument?.behavior?.sectionItemLimits?.mcp !== undefined,
     },
     desiredMcpStates: active.desiredMcpStates,
     warnings: state.warnings,
@@ -200,16 +197,6 @@ async function setPersistMcpRequest(host: Context, input: PreferenceInput & { va
   return apply(host, input, (state) => ({
     target: selectedTarget(state.preferenceScope, state.activeTarget),
     behavior: { persistMcp: input.value },
-  }))
-}
-
-async function setItemLimitRequest(host: Context, input: PreferenceInput & { value?: number }) {
-  if (typeof input.value !== 'number' || !Number.isSafeInteger(input.value) || input.value < 0)
-    throw new Error('Enter a non-negative whole number (0 for All)')
-
-  return apply(host, input, (state) => ({
-    target: selectedTarget(state.preferenceScope, state.activeTarget),
-    behavior: { sectionItemLimits: { mcp: input.value as number } },
   }))
 }
 
@@ -304,7 +291,6 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
     toggleFavorite: (input) => toggleFavoriteRequest(host, input as PreferenceInput & { server?: string }),
     setGroup: (input) => setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string }),
     setPersistMcp: (input) => setPersistMcpRequest(host, input as PreferenceInput & { value?: boolean }),
-    setItemLimit: (input) => setItemLimitRequest(host, input as PreferenceInput & { value?: number }),
     savePreset: (input) => savePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
     updatePreset: (input) => updatePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
     renamePreset: (input) => renamePresetRequest(host, input as PreferenceInput & { name?: string; next?: string }),

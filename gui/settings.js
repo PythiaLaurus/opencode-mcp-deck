@@ -48,17 +48,63 @@ function renderGroupControl(view, ui, runtime, server, prefs, groups) {
   )
 }
 
-function renderGroups(view, ui, runtime, prefs) {
-  const merged = [
-    ...new Set([...runtime.state.mcp.items.map((item) => item.name), ...Object.keys(prefs.mcpServerGroups ?? {})]),
-  ].sort((a, b) => a.localeCompare(b))
-  const groups = [...new Set(Object.values(prefs.mcpServerGroups ?? {}))].sort((a, b) => a.localeCompare(b))
-  const rows =
-    merged.length > 0
-      ? merged.map((server) => renderGroupControl(view, ui, runtime, server, prefs, groups))
-      : [ui.settingsRow({ key: 'empty', id: 'mcp-deck-groups-empty', title: 'No MCP servers' })]
+function renderGroupBlock(view, ui, runtime, prefs, group, servers, groups) {
+  return ui.col({ key: `group-block-${group}`, gap: 4, w: 'full' }, [
+    ui.row({ key: 'heading', gap: 6, align: 'center', px: 2 }, [
+      ui.text(group, { size: 12, weight: 'semibold', color: 'text-strong' }),
+      ui.text(String(servers.length), { size: 11, color: 'text-weak' }),
+    ]),
+    ui.settingsList(
+      { key: `list-${group}`, w: 'full' },
+      servers.map((server) => renderGroupControl(view, ui, runtime, server, prefs, groups)),
+    ),
+  ])
+}
 
-  return section(ui, 'MCP groups', rows, 'Shared across all folders. Choose a group for each MCP server.')
+function renderGroups(view, ui, runtime, prefs) {
+  const assignments = prefs.mcpServerGroups ?? {}
+  const servers = [...new Set([...runtime.state.mcp.items.map((item) => item.name), ...Object.keys(assignments)])].sort(
+    (a, b) => a.localeCompare(b),
+  )
+  const groups = [...new Set(Object.values(assignments))].sort((a, b) => a.localeCompare(b))
+  const grouped = new Map()
+
+  for (const server of servers) {
+    const group = assignments[server] || 'Ungrouped'
+    const list = grouped.get(group) ?? []
+
+    list.push(server)
+    grouped.set(group, list)
+  }
+
+  const ordered = [...grouped.keys()].sort((left, right) => {
+    if (left === right) return 0
+
+    if (left === 'Ungrouped') return 1
+
+    if (right === 'Ungrouped') return -1
+
+    return left.localeCompare(right)
+  })
+
+  return ui.col({ key: 'MCP groups', gap: 10, w: 'full' }, [
+    ui.col({ key: 'heading', gap: 2 }, [
+      ui.text('MCP groups', { size: 13, weight: 'semibold', color: 'text-strong' }),
+      ui.text('Shared across all folders. Choose a group for each MCP server.', {
+        size: 11,
+        color: 'text-weak',
+        wrap: true,
+      }),
+    ]),
+    servers.length > 0
+      ? ui.col(
+          { key: 'group-blocks', gap: 12, w: 'full' },
+          ordered.map((group) => renderGroupBlock(view, ui, runtime, prefs, group, grouped.get(group) ?? [], groups)),
+        )
+      : ui.settingsList({ key: 'empty-list', w: 'full' }, [
+          ui.settingsRow({ key: 'empty', id: 'mcp-deck-groups-empty', title: 'No MCP servers' }),
+        ]),
+  ])
 }
 
 function renderScopeCard(view, ui, runtime, prefs) {
@@ -75,7 +121,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
         ? `Applies only to this folder (${name}) and overrides All folders.`
         : 'Applies to all folders unless a folder has its own saved settings.'
 
-  const hasFolderOverride = Boolean(prefs.folderOverrides?.persistMcp || prefs.folderOverrides?.itemLimit)
+  const hasFolderOverride = Boolean(prefs.folderOverrides?.persistMcp)
 
   return ui.col(
     {
@@ -187,36 +233,6 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
           disabled,
           onChange: view.Handler((event) => void runtime.setPersistMcp(Boolean(event.checked))),
         }),
-      ),
-      ui.settingsRow(
-        {
-          key: 'limit',
-          id: 'mcp-deck-limit',
-          title: 'MCP item limit',
-          description: `Enter 0 to show all servers.${overrideNote(runtime, prefs, 'itemLimit')}`,
-        },
-        ui.col({ key: 'limit-control', gap: 3, align: 'end', w: 260 }, [
-          ui.field({
-            key: 'limit',
-            editor: runtime.editors.limit,
-            label: 'MCP item limit',
-            placeholder: '0',
-            size: 'small',
-            w: 96,
-            invalid: Boolean(runtime.state.settings.limitError),
-            disabled,
-            onSubmit: view.Handler((event) => void runtime.setItemLimit(event?.text ?? runtime.editors.limit.Text())),
-          }),
-          runtime.state.settings.limitError
-            ? ui.text(runtime.state.settings.limitError, {
-                key: 'error',
-                size: 11,
-                color: 'status-danger-strong',
-                w: 'full',
-                wrap: true,
-              })
-            : null,
-        ]),
       ),
       ui.settingsRow(
         {

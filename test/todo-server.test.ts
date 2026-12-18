@@ -102,7 +102,6 @@ test('the MCP-only server restores read-only defaults without Todo, quota or wri
       'setDesiredMcpState',
       'setDesiredMcpStates',
       'setGroup',
-      'setItemLimit',
       'setPersistMcp',
       'state',
       'toggleFavorite',
