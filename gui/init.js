@@ -52,14 +52,14 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddDialog({
     id: 'mcp-deck-info',
     title: 'MCP server details',
-    size: 'large',
+    size: 'tall',
     render: (view) => renderInfoDialog(view, runtime, ui),
   })
 
   ctx.AddDialog({
     id: 'mcp-deck-presets',
     title: 'MCP presets',
-    size: 'large',
+    size: 'tall',
     render: (view) => renderPresetDialog(view, runtime, ui),
   })
 })

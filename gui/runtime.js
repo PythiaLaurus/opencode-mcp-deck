@@ -25,7 +25,6 @@ function createRuntime(ctx) {
   const changed = ctx.CreateSignal()
   const filterEditor = ctx.CreateEditor('')
   const presetNameEditor = ctx.CreateEditor('')
-  const newGroupEditor = ctx.CreateEditor('')
   const presetFilterEditor = ctx.CreateEditor('')
   const warningsShown = new Set()
   let loadGeneration = 0
@@ -52,9 +51,6 @@ function createRuntime(ctx) {
     },
     panel: { showAllKey: undefined },
     settings: {
-      groupDrafts: {},
-      groupBusy: {},
-      newGroupFor: undefined,
       busy: false,
       status: '',
     },
@@ -66,7 +62,7 @@ function createRuntime(ctx) {
 
   const notify = () => changed.Fire()
   const version = () =>
-    `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${newGroupEditor.Version()}:${presetFilterEditor.Version()}:${Theme.IsDark() ? 1 : 0}`
+    `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${Theme.IsDark() ? 1 : 0}`
 
   function sameTarget(target) {
     return Boolean(target) && targetKey(state.target) === targetKey(target)
@@ -347,9 +343,6 @@ function createRuntime(ctx) {
       state.mcp.bulk = undefined
       state.mcp.retry = []
       state.panel.showAllKey = undefined
-      state.settings.groupDrafts = {}
-      state.settings.groupBusy = {}
-      state.settings.newGroupFor = undefined
       state.settings.status = ''
       filterEditor.SetText('')
       bulkGeneration++
@@ -692,7 +685,7 @@ function createRuntime(ctx) {
         throw new Error('Enter a non-negative whole number (0 for All).')
 
       if (!sameTarget(target) || state.preferenceScope !== scope)
-        throw new Error('Preference scope or session changed. Try again.')
+        throw new Error('Session or preference changed. Try again.')
 
       const prefs = await preferencesCall(Server, target, 'setItemLimit', { ...contextFor(target), value: limit })
 
@@ -708,7 +701,7 @@ function createRuntime(ctx) {
       const target = state.target
       const confirmed = await Dialog.ConfirmAsync({
         title: 'Clear remembered MCP states?',
-        body: 'This clears remembered choices for this scope. Current connections will not change.',
+        body: `This clears remembered choices for ${scope === 'worktree' ? 'this folder' : 'all folders'}. Current connections will not change.`,
         confirmLabel: 'Clear',
         destructive: true,
       })
@@ -716,14 +709,14 @@ function createRuntime(ctx) {
       if (!confirmed) return false
 
       if (!sameTarget(target) || state.preferenceScope !== scope)
-        throw new Error('Preference scope or session changed. Try again.')
+        throw new Error('Session or preference changed. Try again.')
 
       const prefs = await preferencesCall(Server, target, 'clearMcpStates', contextFor(target))
 
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preferences refreshed.')
+    }, 'Remembered states cleared.')
   }
 
   async function savePresetFromCurrent() {
@@ -768,7 +761,7 @@ function createRuntime(ctx) {
         JSON.stringify(before) !== JSON.stringify(state.prefs?.mcpPresets?.[current]) ||
         !state.prefs?.mcpPresets?.[current]
       )
-        throw new Error('Preset, scope or session changed. Try again.')
+        throw new Error('Preset or session changed. Try again.')
 
       const prefs = await preferencesCall(Server, target, 'renamePreset', {
         ...contextFor(target),
@@ -779,7 +772,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset saved.')
+    }, 'Preset renamed.')
   }
 
   async function updatePreset(name) {
@@ -800,10 +793,10 @@ function createRuntime(ctx) {
 
       if (!confirmed) return false
 
-      if (!sameTarget(target)) throw new Error('Preset, scope or session changed. Review the action again.')
+      if (!sameTarget(target)) throw new Error('Preset or session changed. Review the action again.')
 
       if (JSON.stringify(before) !== JSON.stringify(state.prefs?.mcpPresets?.[name]))
-        throw new Error('Preset, scope or session changed. Review the action again.')
+        throw new Error('Preset or session changed. Review the action again.')
 
       if (
         !state.mcp.loadedKey ||
@@ -823,7 +816,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset saved.')
+    }, 'Preset updated.')
   }
 
   async function deletePreset(name) {
@@ -841,79 +834,81 @@ function createRuntime(ctx) {
       if (!confirmed) return false
 
       if (!sameTarget(target) || !state.prefs?.mcpPresets?.[name])
-        throw new Error('Preset, scope or session changed. Try again.')
+        throw new Error('Preset or session changed. Try again.')
 
       const prefs = await preferencesCall(Server, target, 'deletePreset', { ...contextFor(target), name })
 
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset saved.')
+    }, 'Preset deleted.')
   }
 
-  function groupDraft(server) {
-    return state.settings.groupDrafts[server] ?? state.prefs?.mcpServerGroups?.[server] ?? ''
-  }
+  async function setGroup(server, value) {
+    const group = value.trim()
 
-  function setGroupDraft(server, value) {
-    state.settings.groupDrafts = { ...state.settings.groupDrafts, [server]: value }
-    state.settings.newGroupFor = undefined
-    notify()
-  }
-
-  function startNewGroup(server) {
-    newGroupEditor.SetText('')
-    state.settings.newGroupFor = server
-    state.settings.groupDrafts = { ...state.settings.groupDrafts, [server]: '' }
-    notify()
-  }
-
-  function cancelGroupEdit(server) {
-    const nextDrafts = { ...state.settings.groupDrafts }
-
-    delete nextDrafts[server]
-    state.settings.groupDrafts = nextDrafts
-
-    if (state.settings.newGroupFor === server) state.settings.newGroupFor = undefined
-
-    notify()
-  }
-
-  async function saveGroup(server) {
-    await settingsAction(async () => {
-      const target = state.target
-      const creating = state.settings.newGroupFor === server
-      const raw = creating ? newGroupEditor.Text() : groupDraft(server)
-      const group = raw.trim() || undefined
-
-      if (creating && !group) throw new Error('Enter a group name.')
-
-      if (raw.trim().length > 64) throw new Error('Group names can contain at most 64 characters.')
-
-      state.settings.groupBusy = { ...state.settings.groupBusy, [server]: true }
+    if (group.length > 64) {
+      state.settings.status = 'Group names can contain at most 64 characters.'
       notify()
-      try {
-        const prefs = await preferencesCall(Server, target, 'setGroup', {
-          ...contextFor(target),
-          server,
-          ...(group && { group }),
-        })
 
-        if (sameTarget(target)) state.prefs = prefs
+      return false
+    }
 
-        const nextDrafts = { ...state.settings.groupDrafts }
+    return settingsAction(async () => {
+      const target = state.target
 
-        delete nextDrafts[server]
-        state.settings.groupDrafts = nextDrafts
+      if (!target) throw new Error('Open a session to manage MCP servers.')
 
-        if (state.settings.newGroupFor === server) state.settings.newGroupFor = undefined
+      const prefs = await preferencesCall(Server, target, 'setGroup', {
+        ...contextFor(target),
+        server,
+        ...(group && { group }),
+      })
 
-        return true
-      } finally {
-        state.settings.groupBusy = { ...state.settings.groupBusy, [server]: false }
-        notify()
-      }
+      if (sameTarget(target)) state.prefs = prefs
+
+      return true
     }, 'MCP group saved.')
+  }
+
+  async function promptNewGroup(server) {
+    if (state.settings.busy) return false
+
+    return settingsAction(async () => {
+      const target = state.target
+
+      if (!target) throw new Error('Open a session to manage MCP servers.')
+
+      const raw = await Dialog.PromptAsync({
+        title: `New group for ${server}`,
+        placeholder: 'Group name',
+        confirmLabel: 'Save',
+      })
+
+      if (raw === null || raw === undefined) return false
+
+      const group = raw.trim()
+
+      if (!group) throw new Error('Enter a group name.')
+
+      if (group.length > 64) throw new Error('Group names can contain at most 64 characters.')
+
+      if (!sameTarget(target)) throw new Error('Session or server changed. Try again.')
+
+      const prefs = await preferencesCall(Server, target, 'setGroup', {
+        ...contextFor(target),
+        server,
+        group,
+      })
+
+      if (sameTarget(target)) state.prefs = prefs
+
+      return true
+    }, 'MCP group saved.')
+  }
+
+  async function selectGroup(server, value) {
+    return value === '__new__' ? promptNewGroup(server) : setGroup(server, value)
   }
 
   function panelView() {
@@ -980,7 +975,6 @@ function createRuntime(ctx) {
     editors: {
       filter: filterEditor,
       presetName: presetNameEditor,
-      newGroup: newGroupEditor,
       presetFilter: presetFilterEditor,
     },
     version,
@@ -1007,11 +1001,7 @@ function createRuntime(ctx) {
     renamePreset,
     updatePreset,
     deletePreset,
-    groupDraft,
-    setGroupDraft,
-    startNewGroup,
-    cancelGroupEdit,
-    saveGroup,
+    selectGroup,
     panelView,
     toggleShowAll,
     openPanel,

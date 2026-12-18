@@ -123,7 +123,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
         retry: [],
       },
       panel: { showAllKey: undefined },
-      settings: { groupDrafts: {}, groupBusy: {}, newGroupFor: undefined, busy: false, status: '' },
+      settings: { busy: false, status: '' },
       dialog: {
         info: { name: 'beta', status: 'disabled', error: 'transport failed' },
         preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: 'target' },
@@ -132,7 +132,6 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     editors: {
       filter: { Text: () => '', Version: () => 0 },
       presetName: { Text: () => '', Version: () => 0 },
-      newGroup: { Text: () => '', Version: () => 0 },
       presetFilter: { Text: () => '', Version: () => 0 },
     },
     version: () => 'v1',
@@ -161,7 +160,6 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       canToggle: true,
       hiddenCount: 1,
     }),
-    groupDraft: (server: string) => prefs.mcpServerGroups?.[server] ?? '',
     presetDialogState: () => ({
       dialog: runtime.state.dialog.preset,
       blocked: '',
@@ -187,6 +185,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   const tree = renderPanel(view, idle, ui)
 
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Filter MCP')
+  expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.w).toBe('full')
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'preset')?.props.text).toBe('Preset')
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')?.props.text).toBe('Show 1 more')
 
@@ -222,6 +221,15 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(
     find(guidance, (node) => node.type === 'text' && node.props.content === 'Open a session to manage MCP servers.'),
   ).toBeDefined()
+
+  const failed = baseRuntime()
+
+  failed.state.mcp.error = 'MCP endpoint offline'
+  const failure = renderPanel(view, failed, ui)
+  const errorCard = find(failure, (node) => node.type === 'col' && node.props.key === 'error')
+
+  expect(errorCard).toBeDefined()
+  expect(find(errorCard!, (node) => node.props.key === 'retry')?.props.text).toBe('Retry')
 })
 
 test('settings pages expose groups, connection preferences, presets, scope and reload actions', () => {
@@ -242,10 +250,19 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   )
   expect(JSON.stringify(page)).not.toContain('MCP-only fork')
   expect(JSON.stringify(page)).not.toContain('Assignments are user-wide')
+  expect(JSON.stringify(page)).not.toContain('Save group')
+
+  const groupSelects = findAll(page, (node) => node.type === 'select' && String(node.props.key).startsWith('group-'))
+
+  expect(groupSelects.map((select) => select.props.key)).toEqual(['group-alpha', 'group-beta', 'group-gamma'])
+  expect(find(page, (node) => node.type === 'select' && node.props.key === 'group-alpha')?.props.value).toBe('Core')
 
   const actions = renderSettingsActions(view, runtime, ui)
+  const scope = find(actions, (node) => node.type === 'select')
 
-  expect(find(actions, (node) => node.type === 'select')?.props.value).toBe('global')
+  expect(scope?.props.value).toBe('global')
+  expect(scope?.props.label).toBe('Preferences scope')
+  expect(scope?.props.options).toContainEqual({ value: 'worktree', label: 'This folder' })
   expect(find(actions, (node) => node.type === 'iconButton')?.props.label).toBe('Reload preferences')
 
   runtime.state.prefsError = 'Malformed preferences JSON'
@@ -266,6 +283,8 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
   expect(find(info, (node) => node.type === 'dialogHeader')?.props.title).toBe('MCP · beta')
   expect(find(info, (node) => node.type === 'text' && node.props.content === 'transport failed')).toBeDefined()
   expect(find(info, (node) => node.type === 'button' && node.props.key === 'close')?.props.text).toBe('Close')
+  expect(find(info, (node) => node.props.key === 'content')?.props.px).toBe(16)
+  expect(find(info, (node) => node.props.key === 'content')?.props.pb).toBe(16)
 
   const menu = renderPresetDialog(view, runtime, ui)
 
@@ -276,6 +295,8 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
   expect(find(menu, (node) => node.type === 'button' && node.props.label === 'Preview Daily')?.props.text).toBe(
     'Preview',
   )
+  expect(find(menu, (node) => node.type === 'field' && node.props.key === 'filter')?.props.w).toBe('full')
+  expect(find(menu, (node) => node.props.key === 'content')?.props.px).toBe(16)
 
   runtime.state.dialog.preset = { mode: 'preview', name: 'Daily', error: '', busy: false, targetKey: 'target' }
   const preview = renderPresetDialog(view, runtime, ui)
@@ -290,10 +311,15 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
   expect(find(preview, (node) => node.type === 'button' && node.props.key === 'apply')?.props.disabled).toBe(false)
   expect(find(preview, (node) => node.type === 'text' && node.props.content === 'Changes')).toBeDefined()
   expect(find(preview, (node) => node.type === 'text' && node.props.content === 'Skipped')).toBeDefined()
+  expect(find(preview, (node) => node.type === 'col' && node.props.key === 'notice')).toBeDefined()
+  expect(find(preview, (node) => node.props.key === 'content')?.props.px).toBe(16)
+  expect(JSON.stringify(preview)).not.toContain('this scope')
+  expect(JSON.stringify(preview)).not.toContain('worktree')
 
   runtime.state.dialog.preset.error = 'stale preview'
   const blocked = renderPresetDialog(view, runtime, ui)
 
   expect(find(blocked, (node) => node.type === 'button' && node.props.key === 'apply')?.props.disabled).toBe(true)
+  expect(find(blocked, (node) => node.props.key === 'blocked')?.type).toBe('col')
   expect(find(blocked, (node) => node.type === 'text' && node.props.content === 'stale preview')).toBeDefined()
 })

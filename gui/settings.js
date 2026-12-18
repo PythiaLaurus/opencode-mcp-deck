@@ -7,11 +7,11 @@ function section(ui, title, rows) {
   ])
 }
 
-function groupSelect(view, ui, runtime, server, groups, draft, busy) {
+function groupSelect(view, ui, runtime, server, groups, current, busy) {
   return ui.select({
-    key: 'select',
+    key: `group-${server}`,
     label: `${server} group`,
-    value: groups.includes(draft) ? draft : '',
+    value: groups.includes(current) ? current : '',
     options: [
       { value: '', label: 'Ungrouped' },
       ...groups.map((value) => ({ value, label: value })),
@@ -19,74 +19,20 @@ function groupSelect(view, ui, runtime, server, groups, draft, busy) {
     ],
     disabled: busy,
     onChange: view.Handler((event) => {
-      const value = event.value ?? ''
-
-      if (value === '__new__') runtime.startNewGroup(server)
-      else runtime.setGroupDraft(server, value)
+      void runtime.selectGroup(server, event?.value ?? '')
     }),
   })
 }
 
-function saveGroupButton(view, ui, runtime, server, text, busy) {
-  return ui.button({
-    key: 'save',
-    size: 'small',
-    text: 'Save group',
-    label: `Save group for ${server}`,
-    disabled: busy || text.length > 64 || !text.trim(),
-    onPress: view.Handler(() => void runtime.saveGroup(server)),
-  })
-}
-
-function cancelGroupButton(view, ui, runtime, server, busy) {
-  return ui.button({
-    key: 'cancel',
-    size: 'small',
-    variant: 'ghost',
-    text: 'Cancel',
-    onPress: view.Handler(() => runtime.cancelGroupEdit(server)),
-    disabled: busy,
-  })
-}
-
 function renderGroupControl(view, ui, runtime, server, prefs, groups) {
-  const at = runtime.state
-  const busy = Boolean(at.settings.groupBusy[server] || at.settings.busy)
-  const current = prefs.mcpServerGroups?.[server]
-  const draft = runtime.groupDraft(server)
-  const creating = at.settings.newGroupFor === server
-  let controls
-
-  if (creating) {
-    const text = runtime.editors.newGroup.Text()
-
-    controls = [
-      ui.field({
-        key: 'new-name',
-        editor: runtime.editors.newGroup,
-        label: `${server} new group`,
-        placeholder: 'Group name',
-        size: 'small',
-        w: 160,
-        invalid: text.length > 64,
-        disabled: busy,
-      }),
-      saveGroupButton(view, ui, runtime, server, text, busy),
-      cancelGroupButton(view, ui, runtime, server, busy),
-    ]
-  } else if (draft === (current ?? '')) {
-    controls = [groupSelect(view, ui, runtime, server, groups, draft, busy)]
-  } else {
-    controls = [
-      groupSelect(view, ui, runtime, server, groups, draft, busy),
-      saveGroupButton(view, ui, runtime, server, draft, busy),
-      cancelGroupButton(view, ui, runtime, server, busy),
-    ]
-  }
+  const busy = Boolean(runtime.state.settings.busy)
+  const current = prefs.mcpServerGroups?.[server] ?? ''
 
   return ui.settingsRow(
     { key: server, id: `mcp-deck-group-${server}`, title: server },
-    ui.row({ gap: 8, wrap: true, align: 'center', justify: 'end' }, controls),
+    ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end' }, [
+      groupSelect(view, ui, runtime, server, groups, current, busy),
+    ]),
   )
 }
 
@@ -138,7 +84,12 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
       }),
     ),
     ui.settingsRow(
-      { key: 'clear', id: 'mcp-deck-clear', title: 'Remembered MCP states' },
+      {
+        key: 'clear',
+        id: 'mcp-deck-clear',
+        title: 'Remembered MCP states',
+        description: 'Forget saved choices without changing current connections.',
+      },
       ui.button({
         key: 'clear',
         size: 'small',
@@ -274,11 +225,11 @@ function renderSettingsActions(view, runtime, ui) {
     return ui.row({ key: 'actions', gap: 8, align: 'center', wrap: true }, [
       ui.select({
         key: 'scope',
-        label: 'MCP Deck preference scope',
+        label: 'Preferences scope',
         value: at.preferenceScope,
         options: [
           { value: 'global', label: 'Global' },
-          ...(prefs?.canUseWorktreeScope ? [{ value: 'worktree', label: 'Worktree' }] : []),
+          ...(prefs?.canUseWorktreeScope ? [{ value: 'worktree', label: 'This folder' }] : []),
         ],
         disabled: !prefs?.canUseWorktreeScope,
         onChange: view.Handler((event) => runtime.setPreferenceScope(event.value ?? 'global')),

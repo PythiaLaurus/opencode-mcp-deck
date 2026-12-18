@@ -85,9 +85,10 @@ function renderGroup(view, ui, runtime, group, buckets) {
 }
 
 function errorNotice(view, ui, key, message, label, onAction) {
-  return ui.box(
+  return ui.col(
     {
       key,
+      w: 'full',
       pad: 8,
       gap: 6,
       fill: 'status-danger-bg',
@@ -114,7 +115,7 @@ function renderBody(view, ui, runtime) {
   const mcp = at.mcp
   const panel = runtime.panelView()
 
-  return ui.col({ key: 'body', gap: 12 }, [
+  return ui.col({ key: 'body', gap: 12, w: 'full' }, [
     runtime.canWrite()
       ? null
       : ui.text('Some MCP actions are unavailable on this server.', {
@@ -130,6 +131,7 @@ function renderBody(view, ui, runtime) {
       size: 'small',
       icon: 'magnifying-glass',
       clearable: runtime.editors.filter.Text().length > 0,
+      w: 'full',
     }),
     mcp.error ? errorNotice(view, ui, 'error', mcp.error, 'Retry', () => void runtime.refreshAll()) : null,
     mcp.bulk?.status === 'error'

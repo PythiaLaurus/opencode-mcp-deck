@@ -32,14 +32,14 @@ type Runtime = {
       mutating: number
       bulk?: { status: string; completed: number; total: number; failed: string[]; action?: string }
     }
-    settings: { groupDrafts: Record<string, string>; groupBusy: Record<string, boolean>; status: string; busy: boolean }
+    settings: { status: string; busy: boolean }
     panel: { showAllKey?: string }
     dialog: {
       info: { name: string; status: string; error: string }
       preset: { mode: string; name: string; error: string; busy: boolean; targetKey: string }
     }
   }
-  editors: { filter: Editor; presetName: Editor; newGroup: Editor; presetFilter: Editor }
+  editors: { filter: Editor; presetName: Editor; presetFilter: Editor }
   version: () => string
   start: () => void
   refreshAll: () => Promise<void>
@@ -67,11 +67,7 @@ type Runtime = {
   renamePreset: (name: string) => Promise<void>
   updatePreset: (name: string) => Promise<void>
   deletePreset: (name: string) => Promise<void>
-  groupDraft: (server: string) => string
-  setGroupDraft: (server: string, value: string) => void
-  startNewGroup: (server: string) => void
-  cancelGroupEdit: (server: string) => void
-  saveGroup: (server: string) => Promise<void>
+  selectGroup: (server: string, value: string) => Promise<boolean>
   panelView: () => {
     filtered: { name: string }[]
     visible: { name: string }[]
@@ -226,6 +222,8 @@ function createFixture(
     requests: [] as { method: string; path: string; body: unknown; options: unknown }[],
     posts: [] as { name: string; action: string; options: unknown }[],
     toasts: [] as { title?: string; description?: string; variant?: string }[],
+    prompts: [] as Record<string, unknown>[],
+    confirms: [] as Record<string, unknown>[],
     openedPanels: [] as unknown[],
     openedSettings: [] as unknown[],
     openedDialogs: [] as string[],
@@ -423,8 +421,16 @@ function createFixture(
       openDialog = undefined
       calls.closedDialogs++
     },
-    ConfirmAsync: () => (confirmations.shift() ?? (() => Promise.resolve(false)))(),
-    PromptAsync: () => (prompts.shift() ?? (() => Promise.resolve(null)))(),
+    ConfirmAsync: (spec: Record<string, unknown>) => {
+      calls.confirms.push(spec)
+
+      return (confirmations.shift() ?? (() => Promise.resolve(false)))()
+    },
+    PromptAsync: (spec: Record<string, unknown>) => {
+      calls.prompts.push(spec)
+
+      return (prompts.shift() ?? (() => Promise.resolve(null)))()
+    },
   }
   const toast = {
     Show: (spec: { title?: string; description?: string; variant?: string }) => calls.toasts.push(spec),
@@ -722,7 +728,11 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   fixture.queueConfirm(true)
   await runtime.clearMcpStates()
   expect(fixture.backend.desiredMcpStates).toEqual({})
-  expect(runtime.state.settings.status).toBe('Preferences refreshed.')
+  expect(runtime.state.settings.status).toBe('Remembered states cleared.')
+  expect(fixture.calls.confirms.at(-1)).toMatchObject({
+    title: 'Clear remembered MCP states?',
+    body: 'This clears remembered choices for this folder. Current connections will not change.',
+  })
 
   runtime.editors.presetName.SetText('Fresh')
   await runtime.savePresetFromCurrent()
@@ -733,29 +743,48 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   fixture.queueConfirm(true)
   await runtime.updatePreset('Daily')
   expect(fixture.backend.mcpPresets.Daily).toEqual({ alpha: 'enabled', beta: 'disabled' })
-  expect(runtime.state.settings.status).toBe('Preset saved.')
+  expect(runtime.state.settings.status).toBe('Preset updated.')
 
   fixture.queuePrompt('Renamed')
   await runtime.renamePreset('Daily')
   expect(Object.keys(fixture.backend.mcpPresets).sort()).toEqual(['Fresh', 'Renamed'])
+  expect(runtime.state.settings.status).toBe('Preset renamed.')
 
   fixture.queueConfirm(true)
   await runtime.deletePreset('Fresh')
   expect(Object.keys(fixture.backend.mcpPresets)).toEqual(['Renamed'])
+  expect(runtime.state.settings.status).toBe('Preset deleted.')
 
-  runtime.setGroupDraft('alpha', 'Core')
-  expect(runtime.groupDraft('alpha')).toBe('Core')
-  await runtime.saveGroup('alpha')
+  expect(await runtime.selectGroup('alpha', 'Core')).toBe(true)
   expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Core' })
-  expect(runtime.groupDraft('alpha')).toBe('Core')
+  expect(runtime.state.settings.status).toBe('MCP group saved.')
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'setGroup',
+    input: { sessionID: 'ses_demo', server: 'alpha', group: 'Core' },
+  })
 
-  runtime.startNewGroup('beta')
-  runtime.editors.newGroup.SetText('Tools')
-  await runtime.saveGroup('beta')
-  expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Core', beta: 'Tools' })
-  runtime.startNewGroup('beta')
-  runtime.cancelGroupEdit('beta')
-  expect(runtime.state.settings.groupDrafts).toEqual({})
+  expect(await runtime.selectGroup('alpha', '')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({})
+
+  fixture.queuePrompt('Tools')
+  expect(await runtime.selectGroup('beta', '__new__')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({ beta: 'Tools' })
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({
+    title: 'New group for beta',
+    placeholder: 'Group name',
+    confirmLabel: 'Save',
+  })
+
+  const beforeCancel = fixture.calls.rpc.length
+
+  fixture.queuePrompt(null)
+  expect(await runtime.selectGroup('beta', '__new__')).toBe(false)
+  expect(fixture.calls.rpc).toHaveLength(beforeCancel)
+
+  fixture.queuePrompt(' '.repeat(3))
+  expect(await runtime.selectGroup('beta', '__new__')).toBe(false)
+  expect(runtime.state.settings.status).toBe('Enter a group name.')
+  expect(fixture.backend.mcpServerGroups).toEqual({ beta: 'Tools' })
 
   await runtime.reloadFromFile()
   expect(runtime.state.settings.status).toBe('Preferences reloaded.')
