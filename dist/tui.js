@@ -1767,6 +1767,20 @@ delete worktrees[target.key]
 else
 worktrees[target.key]=scope
 }
+if(update.clearAllMcp){for(const [key,value] of Object.entries(worktrees)){if(!value.mcp)
+continue
+const rest={...value}
+delete rest.mcp
+if(isEmptyScope(rest))
+delete worktrees[key]
+else
+worktrees[key]=rest
+}}
+let globalScope=target.kind==="global"?scope:current.global
+if(update.clearAllMcp&&globalScope.mcp){const rest={...globalScope}
+delete rest.mcp
+globalScope=rest
+}
 const skippedSkillConfirmations=new Set(update.user?.skippedSkillConfirmations?parseSkillConfirmations(update.user.skippedSkillConfirmations):current.user.skippedSkillConfirmations)
 const skillConfirmation=update.user?.skillConfirmation
 if(update.user?.clearSkillConfirmations)
@@ -1865,7 +1879,7 @@ favoriteSkills.sort()
 }
 const onboardingCompleted=typeof update.user?.onboardingCompleted==="boolean"?update.user.onboardingCompleted:current.user.onboardingCompleted
 const toolbarPins=update.user?.toolbarPin?changeToolbarPins(current.user.toolbarPins,update.user.toolbarPin):current.user.toolbarPins
-return{global:target.kind==="global"?scope:current.global,worktrees,user:{...skippedSkillConfirmations.size>0&&{skippedSkillConfirmations:[...skippedSkillConfirmations].sort()
+return{global:globalScope,worktrees,user:{...skippedSkillConfirmations.size>0&&{skippedSkillConfirmations:[...skippedSkillConfirmations].sort()
 },...typeof onboardingCompleted==="boolean"&&{onboardingCompleted},...toolbarPins?.length&&{toolbarPins},...(update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion)&&{lastMcpDeckVersion:update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion
 },...(update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion)&&{previousMcpDeckVersion:update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion
 },...Object.keys(parsedLayoutPresets).length>0&&{layoutPresets:parsedLayoutPresets},...Object.keys(parsedMcpPresets).length>0&&{mcpPresets:parsedMcpPresets},...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles:parseWorkspaceProfiles(workspaceProfiles)
@@ -2941,22 +2955,36 @@ return _$createComponent(SelectionMenu,{get api(){return props.api
 }
 
 
-
-
-
-
-function openMcpPresets(api,controller,preferences){const target=controller.target()
-const dialogs=createDialogStack(api,preferences.lspIconStyle,()=>{const current=controller.target()
-return current.key===target.key&&current.scope===target.scope
-},preferences.cornerFont)
-function notify(message){api.ui.toast({variant:"success",title:"MCP presets",message,duration:3000
-})
+function McpPresetActionsMenu(props){return _$createComponent(SelectionMenu,{get api(){return props.api
+},get title(){return props.name
+},options:[{title:"Preview & apply",value:"apply",description:"review server changes before applying",icon:"info"
+},{title:"Update from current",value:"update",description:"replace the saved states",icon:"save"
+},{title:"Rename",value:"rename",description:"change the preset name",icon:"edit"
+},{title:"Delete",value:"delete",description:"remove this preset",icon:"delete"
+}],onSelect:(option)=>{switch(option.value){case "apply":{props.onApply()
+break
 }
-function prompt(value="",renameFrom){dialogs.prompt({title:renameFrom?"Rename MCP preset":"Save MCP preset",description:()=>(()=>{var _el$=_$createElement("text")
+case "update":{props.onUpdate()
+break
+}
+case "rename":{props.onRename()
+break
+}
+default:{props.onDelete()
+}}}})
+}
+
+
+
+
+
+function promptMcpPreset(input){const{api,controller,preferences,dialogs,notify,renameFrom,value=""
+}=input
+dialogs.prompt({title:renameFrom?"Rename MCP preset":"Save MCP preset",description:()=>(()=>{var _el$=_$createElement("text")
 _$insertNode(_el$,_$createTextNode(`Save the current enabled and disabled servers.`))
 _$effect((_$p)=>_$setProp(_el$,"fg",api.theme.current.textMuted,_$p))
 return _el$
-})(),placeholder:"Preset name",value,onConfirm(input){const name=renameFrom?preferences.renameMcpPreset(renameFrom,input):preferences.saveMcpPreset(input,controller.capturePreset())
+})(),placeholder:"Preset name",value,onConfirm(content){const name=renameFrom?preferences.renameMcpPreset(renameFrom,content):preferences.saveMcpPreset(content,controller.capturePreset())
 if(renameFrom)
 controller.renameSelectedPreset(renameFrom)
 notify(renameFrom?`Renamed to ${name}`:`Saved ${name}`)
@@ -2965,37 +2993,50 @@ if(renameFrom)
 dialogs.back()
 }})
 }
-function actions(name){dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:name,options:[{title:"Preview & apply",value:"apply",description:"review server changes before applying",icon:"info"
-},{title:"Update from current",value:"update",description:"replace the saved states",icon:"save"
-},{title:"Rename",value:"rename",description:"change the preset name",icon:"edit"
-},{title:"Delete",value:"delete",description:"remove this preset",icon:"delete"
-}],onSelect:(option)=>{if(option.value==="apply"){dialogs.open(()=>_$createComponent(McpPresetPreview,{api,controller,preferences,name
-}),"large")
-return
+
+function PresetConfirmMenu(props){return _$createComponent(SelectionMenu,{get api(){return props.api
+},get title(){return props.title
+},get description(){return props.description
+},get options(){return [{title:"Cancel",value:"cancel",description:"Go back without changes",icon:"close"
+},{title:props.confirmLabel,value:"confirm",description:props.confirmDescription,icon:props.confirmIcon
+}]
+},onSelect:(choice)=>choice.value==="confirm"?props.onConfirm():props.onCancel()
+})
 }
-if(option.value==="update"){try{const states=controller.capturePreset()
+function openMcpPresets(api,controller,preferences){const target=controller.target()
+const dialogs=createDialogStack(api,preferences.lspIconStyle,()=>{const current=controller.target()
+return current.key===target.key&&current.scope===target.scope
+},preferences.cornerFont)
+function notify(message){api.ui.toast({variant:"success",title:"MCP presets",message,duration:3000
+})
+}
+function prompt(value="",renameFrom){promptMcpPreset({api,controller,preferences,dialogs,notify,value,renameFrom
+})
+}
+function confirmUpdate(name){dialogs.open(()=>_$createComponent(PresetConfirmMenu,{api,title:`Update ${name}?`,description:"Save the current connection states into this shared preset. Connections will not change.",confirmLabel:"Update preset",confirmDescription:"Replace the saved states with current states",confirmIcon:"save",onCancel:()=>dialogs.back(),onConfirm:()=>{try{const states=controller.capturePreset()
 if(!preferences.updateMcpPreset(name,states))
 throw new Error("MCP preset no longer exists")
 controller.updateSelectedPreset(name)
 notify(`Updated ${name}`)
-dialogs.back()
 } catch(error){api.ui.toast({variant:"error",title:"MCP presets",message:error instanceof Error?error.message:"Could not update the preset",duration:4000
 })
+}
 dialogs.back()
-}
-return
-}
-if(option.value==="rename")
-return prompt(name,name)
-if(!preferences.deleteMcpPreset(name)){api.ui.toast({variant:"warning",title:"MCP presets",message:"MCP preset no longer exists",duration:4000
-})
-dialogs.back()
-return
-}
-controller.clearSelectedPreset(name)
-notify(`Deleted ${name}`)
 dialogs.back()
 }}))
+}
+function confirmDelete(name){dialogs.open(()=>_$createComponent(PresetConfirmMenu,{api,title:`Delete ${name}?`,description:"Delete this shared preset? This cannot be undone. Current connections will not change.",confirmLabel:"Delete preset",confirmDescription:"Remove this preset permanently",confirmIcon:"delete",onCancel:()=>dialogs.back(),onConfirm:()=>{if(preferences.deleteMcpPreset(name)){controller.clearSelectedPreset(name)
+notify(`Deleted ${name}`)
+} else{api.ui.toast({variant:"warning",title:"MCP presets",message:"MCP preset no longer exists",duration:4000
+})
+}
+dialogs.back()
+dialogs.back()
+}}))
+}
+function actions(name){dialogs.open(()=>_$createComponent(McpPresetActionsMenu,{api,name,onApply:()=>dialogs.open(()=>_$createComponent(McpPresetPreview,{api,controller,preferences,name
+}),"large"),onUpdate:()=>confirmUpdate(name),onRename:()=>prompt(name,name),onDelete:()=>confirmDelete(name)
+}))
 }
 dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"MCP presets",get options(){return [{title:"Save current",value:"save",description:"Create a preset from the current server states",icon:"save"
 },...Object.entries(preferences.mcpPresets()).map(([name,states])=>({title:name,value:`preset:${name}`,icon:"presets",description:`${Object.values(states).filter((state) => state === "enabled").length}/${Object.keys(states).length} enabled`
@@ -3151,8 +3192,8 @@ case "presets":{dialogs.close()
 openMcpPresets(api,mcp,preferences)
 break
 }
-case "scope":{dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"Preferences scope",get options(){return [{title:"Global",value:"global",description:"All folders"
-},...preferences.canUseWorktreeScope()?[{title:"This folder",value:"worktree",description:"This folder only"
+case "scope":{dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"Preferences scope",get options(){return [{title:`${preferences.preferenceScope() === "global" ? "\u2713" : " "} Global`,value:"global",description:"All folders"
+},...preferences.canUseWorktreeScope()?[{title:`${preferences.preferenceScope() === "worktree" ? "\u2713" : " "} This folder`,value:"worktree",description:preferences.preferenceScopeLabel()
 }]:[]]
 },onSelect:(option)=>{preferences.setPreferenceScope(option.value==="worktree"?"worktree":"global")
 dialogs.back()

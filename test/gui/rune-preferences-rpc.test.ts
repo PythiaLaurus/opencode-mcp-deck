@@ -121,6 +121,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect((await call('setItemLimit', { ...scoped, value: 7 })).selectedItemLimit).toBe(7)
     expect((await call('setItemLimit', { ...scoped, value: 0 })).selectedItemLimit).toBe(0)
     expect((await call('state', { scopeKey: 'global', preferenceScope: 'global' })).selectedItemLimit).toBe(0)
+    expect((await call('state', scoped)).folderOverrides).toEqual({ persistMcp: true, itemLimit: true })
 
     const enabled = await call('setDesiredMcpState', {
       ...scoped,
@@ -138,6 +139,28 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     expect(both.desiredMcpStates).toEqual({ alpha: 'enabled', beta: 'disabled' })
     expect((await call('clearMcpStates', scoped)).desiredMcpStates).toEqual({})
+    await call('setDesiredMcpState', {
+      ...scoped,
+      scope: '/synthetic/workspace',
+      server: 'alpha',
+      state: 'enabled',
+    })
+    await call('setDesiredMcpState', {
+      scopeKey: 'global',
+      preferenceScope: 'global',
+      scope: 'global',
+      server: 'beta',
+      state: 'disabled',
+    })
+    expect(
+      (await call('clearMcpStates', { scopeKey: '/synthetic/workspace', preferenceScope: 'global' })).desiredMcpStates,
+    ).toEqual({})
+    const clearedDocument = JSON.parse(
+      await readFile(join(stateHome, 'opencode', 'opencode-mcp-deck', 'preferences.json'), 'utf8'),
+    ) as { global?: { mcp?: Record<string, string> }; worktrees?: Record<string, { mcp?: Record<string, string> }> }
+
+    expect(clearedDocument.global?.mcp).toBeUndefined()
+    expect(clearedDocument.worktrees?.['/synthetic/workspace']?.mcp).toBeUndefined()
 
     const saved = await call('savePreset', {
       ...scoped,

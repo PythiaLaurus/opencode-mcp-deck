@@ -85,7 +85,7 @@ test('Skill group manager shows the full workspace list and keeps absent assignm
     expect(frame).toContain('Skill groups')
     expect(frame).toContain('review')
     expect(frame).toContain('search')
-    expect(frame).toContain('not in workspace')
+    expect(frame).toContain('not in this folder')
     expect(frame).toContain('Research')
     model.commands.get('opencode-mcp-deck.selection-menu.select')?.()
     expect(model.replaced()).toBe(1)

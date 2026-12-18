@@ -34,8 +34,11 @@ function iconAction(view, ui, props) {
 }
 
 function bookmarkAction(view, ui, props) {
-  const { key, name, favorite, disabled, onPress } = props
+  const { key, name, favorite, disabled, loading, onPress } = props
   const label = `${favorite ? 'Unbookmark' : 'Bookmark'} ${name}`
+
+  if (loading)
+    return ui.box({ key, w: 24, h: 24, center: true, shrink: false }, [ui.loader({ key: 'loader', size: 12, label })])
 
   return ui.button({
     key,

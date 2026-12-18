@@ -1,5 +1,31 @@
 const BUCKET_RANK = { Favorites: 0, Ungrouped: 2 }
 
+const STATUS_LABELS = {
+  connected: 'Connected',
+  disabled: 'Disabled',
+  failed: 'Failed',
+  needs_auth: 'Needs authentication',
+  needs_client_registration: 'Needs setup',
+  pending: 'Pending',
+}
+
+const STATUS_HINTS = {
+  connected: 'This MCP server is connected.',
+  disabled: 'This MCP server is turned off.',
+  failed: 'The last connection attempt failed. Check the server configuration and retry.',
+  needs_auth: 'Authenticate this MCP server in OpenCode before connecting.',
+  needs_client_registration: 'Finish OAuth setup for this MCP server before connecting.',
+  pending: 'A connection change is in progress.',
+}
+
+function mcpStatusLabel(status) {
+  return STATUS_LABELS[status] ?? (status || 'Unknown')
+}
+
+function mcpStatusHint(status) {
+  return STATUS_HINTS[status] ?? ''
+}
+
 function statusOf(item) {
   return typeof item?.status === 'string' ? item.status : item?.status?.status
 }
@@ -178,6 +204,8 @@ module.exports = {
   mcpGroupToggleAction,
   mcpPresetPreview,
   mcpRestoreAction,
+  mcpStatusHint,
+  mcpStatusLabel,
   mcpToggleAction,
   normalizeMcpItems,
 }

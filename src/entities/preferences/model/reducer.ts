@@ -99,6 +99,28 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     else worktrees[target.key] = scope
   }
 
+  if (update.clearAllMcp) {
+    for (const [key, value] of Object.entries(worktrees)) {
+      if (!value.mcp) continue
+
+      const rest = { ...value }
+
+      delete rest.mcp
+
+      if (isEmptyScope(rest)) delete worktrees[key]
+      else worktrees[key] = rest
+    }
+  }
+
+  let globalScope = target.kind === 'global' ? scope : current.global
+
+  if (update.clearAllMcp && globalScope.mcp) {
+    const rest = { ...globalScope }
+
+    delete rest.mcp
+    globalScope = rest
+  }
+
   const skippedSkillConfirmations = new Set(
     update.user?.skippedSkillConfirmations
       ? parseSkillConfirmations(update.user.skippedSkillConfirmations)
@@ -278,7 +300,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     : current.user.toolbarPins
 
   return {
-    global: target.kind === 'global' ? scope : current.global,
+    global: globalScope,
     worktrees,
     user: {
       ...(skippedSkillConfirmations.size > 0 && {

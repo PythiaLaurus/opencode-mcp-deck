@@ -28,8 +28,9 @@ function createRuntime(ctx) {
   const presetFilterEditor = ctx.CreateEditor('')
   const warningsShown = new Set()
   let loadGeneration = 0
+  let prefsGeneration = 0
   let bulkGeneration = 0
-  let lastSession
+  let scopeFolderKey = ''
   let initialized = false
 
   const state = {
@@ -44,6 +45,7 @@ function createRuntime(ctx) {
       error: '',
       loadedKey: '',
       pending: new Set(),
+      favoritePending: new Set(),
       actionErrors: {},
       mutating: 0,
       bulk: undefined,
@@ -53,6 +55,7 @@ function createRuntime(ctx) {
     settings: {
       busy: false,
       status: '',
+      statusError: false,
     },
     dialog: {
       info: { name: '', status: '', error: '' },
@@ -65,7 +68,11 @@ function createRuntime(ctx) {
     `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${Theme.IsDark() ? 1 : 0}`
 
   function sameTarget(target) {
-    return Boolean(target) && targetKey(state.target) === targetKey(target)
+    return targetKey(state.target) === targetKey(target)
+  }
+
+  function hasFolderTarget(target = state.target) {
+    return Boolean(target?.directory && target.scopeKey && target.scopeKey !== 'global')
   }
 
   function contextFor(target = state.target) {
@@ -79,25 +86,15 @@ function createRuntime(ctx) {
   function resolveTarget() {
     let session = Sessions.Routed()
 
-    if (session) {
-      lastSession = { id: session.id, serverId: session.serverId, directory: session.directory }
-    } else {
+    if (!session) {
       const active = Tabs.List().find((tab) => tab.active && tab.kind === 'session' && tab.sessionId)
 
-      if (active) {
+      if (active)
         session = Sessions.Get(active.sessionId, active.server) ?? {
           id: active.sessionId,
           serverId: active.server,
           directory: active.directory,
         }
-        lastSession = { id: session.id, serverId: session.serverId, directory: session.directory }
-      } else if (lastSession) {
-        const open = Sessions.Open().find(
-          (item) => item.id === lastSession.id && item.serverId === lastSession.serverId,
-        )
-
-        if (open) session = open
-      }
     }
 
     if (!session) return
@@ -116,6 +113,29 @@ function createRuntime(ctx) {
       scopeKey,
       isLocal,
     }
+  }
+
+  function folderPath() {
+    return state.target?.directory ?? ''
+  }
+
+  function folderName() {
+    const path = folderPath()
+    let end = path.length
+
+    while (end > 0 && (path[end - 1] === '/' || path[end - 1] === '\\')) end--
+
+    let begin = end
+
+    while (begin > 0 && path[begin - 1] !== '/' && path[begin - 1] !== '\\') begin--
+
+    return path.slice(begin, end) || path
+  }
+
+  function scopeLabel(scope = state.preferenceScope) {
+    if (scope === 'worktree' && hasFolderTarget()) return `This folder — ${folderName() || 'current folder'}`
+
+    return 'All folders'
   }
 
   function showWarnings(warnings) {
@@ -138,15 +158,18 @@ function createRuntime(ctx) {
 
     state.settings.busy = true
     state.settings.status = ''
+    state.settings.statusError = false
     notify()
     try {
       const result = await task()
+      const message = typeof successMessage === 'function' ? successMessage(result) : successMessage
 
-      if (result !== false && successMessage) state.settings.status = successMessage
+      if (result !== false && message) state.settings.status = message
 
       return result !== false
     } catch (error) {
       state.settings.status = error instanceof Error ? error.message : 'Settings could not be saved. Try again.'
+      state.settings.statusError = true
 
       return false
     } finally {
@@ -243,6 +266,7 @@ function createRuntime(ctx) {
   async function loadAll(target) {
     const generation = ++loadGeneration
 
+    prefsGeneration++
     state.prefsLoading = true
     state.prefsError = ''
     state.mcp.loading = Boolean(target)
@@ -299,7 +323,7 @@ function createRuntime(ctx) {
 
   async function reloadPreferences() {
     const target = state.target
-    const generation = loadGeneration
+    const generation = ++prefsGeneration
 
     state.prefsLoading = true
     state.prefsError = ''
@@ -307,14 +331,14 @@ function createRuntime(ctx) {
     try {
       const prefs = await preferencesCall(Server, target, 'state', contextFor(target))
 
-      if (generation !== loadGeneration || !sameTarget(target)) return
+      if (generation !== prefsGeneration || !sameTarget(target)) return
 
       state.prefs = prefs
       showWarnings(prefs.warnings)
     } catch (error) {
-      if (generation === loadGeneration && sameTarget(target)) state.prefsError = errorMessage(error)
+      if (generation === prefsGeneration && sameTarget(target)) state.prefsError = errorMessage(error)
     } finally {
-      if (generation === loadGeneration && sameTarget(target)) {
+      if (generation === prefsGeneration && sameTarget(target)) {
         state.prefsLoading = false
         notify()
       }
@@ -329,21 +353,26 @@ function createRuntime(ctx) {
 
     state.target = next
 
-    if (!next || (state.preferenceScope === 'worktree' && (!next.scopeKey || next.scopeKey === 'global')))
+    if (state.preferenceScope === 'worktree' && (!hasFolderTarget(next) || next.scopeKey !== scopeFolderKey)) {
       state.preferenceScope = 'global'
+      scopeFolderKey = ''
+    }
 
     if (changedTarget) {
+      prefsGeneration++
       state.mcp.items = []
       state.mcp.loadedKey = ''
       state.mcp.error = ''
       state.mcp.loading = Boolean(next)
       state.mcp.pending = new Set()
+      state.mcp.favoritePending = new Set()
       state.mcp.actionErrors = {}
       state.mcp.mutating = 0
       state.mcp.bulk = undefined
       state.mcp.retry = []
       state.panel.showAllKey = undefined
       state.settings.status = ''
+      state.settings.statusError = false
       filterEditor.SetText('')
       bulkGeneration++
 
@@ -361,6 +390,10 @@ function createRuntime(ctx) {
   async function toggleFavorite(name) {
     const target = state.target
 
+    if (!target || state.mcp.favoritePending.has(name)) return
+
+    state.mcp.favoritePending = new Set([...state.mcp.favoritePending, name])
+    notify()
     try {
       const prefs = await preferencesCall(Server, target, 'toggleFavorite', { ...contextFor(target), server: name })
 
@@ -368,9 +401,16 @@ function createRuntime(ctx) {
 
       state.prefs = prefs
       showWarnings(prefs.warnings)
-      notify()
     } catch (error) {
       Toast.Show({ title: 'MCP Deck', description: errorMessage(error), variant: 'error' })
+    } finally {
+      if (state.mcp.favoritePending.has(name)) {
+        const next = new Set(state.mcp.favoritePending)
+
+        next.delete(name)
+        state.mcp.favoritePending = next
+        notify()
+      }
     }
   }
 
@@ -577,6 +617,9 @@ function createRuntime(ctx) {
 
     if (dialog.mode !== 'preview') return { dialog, blocked: '', preview: undefined }
 
+    if (!state.target || !hasFolderTarget(state.target))
+      return { dialog, blocked: 'Open a session to apply a preset.', preview: undefined }
+
     if (dialog.targetKey !== targetKey(state.target))
       return { dialog, blocked: 'Session or server changed; reopen the preview.', preview: undefined }
 
@@ -635,6 +678,13 @@ function createRuntime(ctx) {
       dialog.busy = false
       Dialog.Close()
       notify()
+      Toast.Show({
+        title: `Applied ${dialog.name}`,
+        description: state.prefs?.persistMcp
+          ? `Connections updated. Remembered for this folder: ${folderName() || folderPath()}.`
+          : 'Connections updated. Nothing was remembered.',
+        variant: 'success',
+      })
     } catch (error) {
       dialog.busy = false
       dialog.error = error instanceof Error ? error.message : 'Could not apply this preset.'
@@ -649,59 +699,88 @@ function createRuntime(ctx) {
   }
 
   function setPreferenceScope(value) {
-    state.preferenceScope = value === 'worktree' && state.prefs?.canUseWorktreeScope ? 'worktree' : 'global'
+    const next = value === 'worktree' && hasFolderTarget() ? 'worktree' : 'global'
+
+    if (state.preferenceScope === next) return
+
+    state.preferenceScope = next
+    scopeFolderKey = next === 'worktree' ? (state.target?.scopeKey ?? '') : ''
+    state.settings.status = ''
+    state.settings.statusError = false
     notify()
     task.spawn(() => reloadPreferences())
   }
 
   async function setPersistMcp(value) {
+    const target = state.target
+    const scope = state.preferenceScope
+    const name = scopeLabel(scope)
+
     await settingsAction(async () => {
-      const target = state.target
       const prefs = await preferencesCall(Server, target, 'setPersistMcp', { ...contextFor(target), value })
 
       if (sameTarget(target)) state.prefs = prefs
 
-      if (sameTarget(target) && prefs.persistMcp) await loadMcpOnly(target, true)
-    })
+      if (target && sameTarget(target) && prefs.persistMcp) await loadMcpOnly(target, true)
+    }, `Remember MCP states saved for ${name}.`)
   }
 
   async function promptItemLimit() {
+    const target = state.target
+    const scope = state.preferenceScope
+    const name = scopeLabel(scope)
+
     await settingsAction(async () => {
-      const scope = state.preferenceScope
-      const target = state.target
-      const value = await Dialog.PromptAsync({
-        title: 'MCP item limit',
-        initial: String(state.prefs?.selectedItemLimit ?? 0),
-        confirmLabel: 'Save',
-      })
+      let initial = String(state.prefs?.selectedItemLimit ?? 0)
+      let error = ''
 
-      if (value === null || value === undefined) return false
+      for (;;) {
+        const value = await Dialog.PromptAsync({
+          title: 'MCP item limit',
+          body: error || `Applies to ${name}. Enter 0 to show all servers.`,
+          initial,
+          confirmLabel: 'Save',
+        })
 
-      if (!/^\d+$/.test(value.trim())) throw new Error('Enter a non-negative whole number (0 for All).')
+        if (value === null || value === undefined) return false
 
-      const limit = Number(value)
+        const trimmed = value.trim()
 
-      if (!Number.isSafeInteger(limit) || limit > 100_000)
-        throw new Error('Enter a non-negative whole number (0 for All).')
+        if (!/^\d+$/.test(trimmed)) {
+          error = 'Enter a non-negative whole number (0 for All).'
+          initial = value
+          continue
+        }
 
-      if (!sameTarget(target) || state.preferenceScope !== scope)
-        throw new Error('Session or preference changed. Try again.')
+        const limit = Number(trimmed)
 
-      const prefs = await preferencesCall(Server, target, 'setItemLimit', { ...contextFor(target), value: limit })
+        if (!Number.isSafeInteger(limit) || limit > 100_000) {
+          error = 'Enter a whole number from 0 to 100000 (0 for All).'
+          initial = value
+          continue
+        }
 
-      if (sameTarget(target)) state.prefs = prefs
+        if (!sameTarget(target) || state.preferenceScope !== scope)
+          throw new Error('Session or preference changed. Try again.')
 
-      return true
-    }, 'Item limit saved.')
+        const prefs = await preferencesCall(Server, target, 'setItemLimit', { ...contextFor(target), value: limit })
+
+        if (sameTarget(target)) state.prefs = prefs
+
+        return true
+      }
+    }, `MCP item limit saved for ${name}.`)
   }
 
   async function clearMcpStates() {
+    const target = state.target
+    const scope = state.preferenceScope
+    const name = scopeLabel(scope)
+
     await settingsAction(async () => {
-      const scope = state.preferenceScope
-      const target = state.target
       const confirmed = await Dialog.ConfirmAsync({
         title: 'Clear remembered MCP states?',
-        body: `This clears remembered choices for ${scope === 'worktree' ? 'this folder' : 'all folders'}. Current connections will not change.`,
+        body: `This clears remembered choices for ${name}. Current connections will not change.`,
         confirmLabel: 'Clear',
         destructive: true,
       })
@@ -716,13 +795,13 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Remembered states cleared.')
+    }, `Remembered states cleared for ${name}.`)
   }
 
   async function savePresetFromCurrent() {
     await settingsAction(async () => {
       if (!state.target || !state.mcp.loadedKey || state.mcp.loading || state.mcp.error || state.mcp.mutating > 0)
-        throw new Error('MCP states are not ready. Refresh and try again.')
+        throw new Error('Open a session and wait for MCP states to finish loading, then try again.')
 
       const target = state.target
       const items = state.mcp.items
@@ -739,22 +818,69 @@ function createRuntime(ctx) {
       presetNameEditor.SetText('')
 
       return true
-    }, 'MCP preset saved.')
+    }, 'MCP preset saved for all folders.')
   }
 
   async function renamePreset(current) {
+    const target = state.target
+    const before = state.prefs?.mcpPresets?.[current]
+
+    if (!before) {
+      state.settings.status = 'MCP preset no longer exists.'
+      state.settings.statusError = true
+      notify()
+
+      return
+    }
+
     await settingsAction(async () => {
-      if (!state.prefs?.mcpPresets?.[current]) throw new Error('MCP preset no longer exists.')
+      const original = state.prefs?.mcpPresets?.[current]
 
-      const target = state.target
-      const before = state.prefs.mcpPresets[current]
-      const next = await Dialog.PromptAsync({
-        title: 'Rename MCP preset',
-        initial: current,
-        confirmLabel: 'Rename',
-      })
+      if (!original) throw new Error('MCP preset no longer exists.')
 
-      if (next === null || next === undefined || next === current || !next.trim()) return false
+      let initial = current
+      let error = ''
+      let next = ''
+
+      for (;;) {
+        const value = await Dialog.PromptAsync({
+          title: 'Rename MCP preset',
+          body: error || 'Presets are shared across all folders.',
+          initial,
+          confirmLabel: 'Rename',
+        })
+
+        if (value === null || value === undefined) return false
+
+        const trimmed = value.trim()
+
+        if (!trimmed) {
+          error = 'Enter a preset name.'
+          initial = value
+          continue
+        }
+
+        if (trimmed.length > 64) {
+          error = 'Preset names can contain at most 64 characters.'
+          initial = value
+          continue
+        }
+
+        if (trimmed === current) return false
+
+        const duplicate = Object.keys(state.prefs?.mcpPresets ?? {}).some(
+          (name) => name !== current && name.toLocaleLowerCase() === trimmed.toLocaleLowerCase(),
+        )
+
+        if (duplicate) {
+          error = 'A preset with this name already exists.'
+          initial = value
+          continue
+        }
+
+        next = trimmed
+        break
+      }
 
       if (
         !sameTarget(target) ||
@@ -772,7 +898,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset renamed.')
+    }, 'Preset renamed for all folders.')
   }
 
   async function updatePreset(name) {
@@ -780,14 +906,14 @@ function createRuntime(ctx) {
       if (!state.prefs?.mcpPresets?.[name]) throw new Error('MCP preset no longer exists.')
 
       if (!state.target || !state.mcp.loadedKey || state.mcp.loading || state.mcp.error || state.mcp.mutating > 0)
-        throw new Error('MCP states changed. Refresh and review again.')
+        throw new Error('Open a session and wait for MCP states to finish loading, then try again.')
 
       const target = state.target
       const before = state.prefs.mcpPresets[name]
       const states = captureMcpPreset(state.mcp.items)
       const confirmed = await Dialog.ConfirmAsync({
         title: `Update preset ${name}?`,
-        body: 'Save the current connection states into this preset. Connections will not change.',
+        body: 'Save the current connection states into this shared preset. Connections will not change.',
         confirmLabel: 'Update preset',
       })
 
@@ -816,7 +942,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset updated.')
+    }, 'Preset updated for all folders.')
   }
 
   async function deletePreset(name) {
@@ -826,7 +952,7 @@ function createRuntime(ctx) {
       const target = state.target
       const confirmed = await Dialog.ConfirmAsync({
         title: `Delete preset ${name}?`,
-        body: 'This cannot be undone. Current connections will not change.',
+        body: 'This deletes the shared preset and cannot be undone. Current connections will not change.',
         confirmLabel: 'Delete preset',
         destructive: true,
       })
@@ -841,7 +967,7 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'Preset deleted.')
+    }, 'Preset deleted for all folders.')
   }
 
   async function setGroup(server, value) {
@@ -849,6 +975,7 @@ function createRuntime(ctx) {
 
     if (group.length > 64) {
       state.settings.status = 'Group names can contain at most 64 characters.'
+      state.settings.statusError = true
       notify()
 
       return false
@@ -856,9 +983,6 @@ function createRuntime(ctx) {
 
     return settingsAction(async () => {
       const target = state.target
-
-      if (!target) throw new Error('Open a session to manage MCP servers.')
-
       const prefs = await preferencesCall(Server, target, 'setGroup', {
         ...contextFor(target),
         server,
@@ -868,43 +992,56 @@ function createRuntime(ctx) {
       if (sameTarget(target)) state.prefs = prefs
 
       return true
-    }, 'MCP group saved.')
+    }, 'Group assignment saved for all folders.')
   }
 
   async function promptNewGroup(server) {
     if (state.settings.busy) return false
 
+    const target = state.target
+
     return settingsAction(async () => {
-      const target = state.target
+      let initial = ''
+      let error = ''
 
-      if (!target) throw new Error('Open a session to manage MCP servers.')
+      for (;;) {
+        const raw = await Dialog.PromptAsync({
+          title: `New group for ${server}`,
+          body: error || 'Group names are shared across all folders. Up to 64 characters.',
+          initial,
+          placeholder: 'Group name',
+          confirmLabel: 'Save',
+        })
 
-      const raw = await Dialog.PromptAsync({
-        title: `New group for ${server}`,
-        placeholder: 'Group name',
-        confirmLabel: 'Save',
-      })
+        if (raw === null || raw === undefined) return false
 
-      if (raw === null || raw === undefined) return false
+        const group = raw.trim()
 
-      const group = raw.trim()
+        if (!group) {
+          error = 'Enter a group name.'
+          initial = raw
+          continue
+        }
 
-      if (!group) throw new Error('Enter a group name.')
+        if (group.length > 64) {
+          error = 'Group names can contain at most 64 characters.'
+          initial = raw
+          continue
+        }
 
-      if (group.length > 64) throw new Error('Group names can contain at most 64 characters.')
+        if (!sameTarget(target)) throw new Error('Session or server changed. Try again.')
 
-      if (!sameTarget(target)) throw new Error('Session or server changed. Try again.')
+        const prefs = await preferencesCall(Server, target, 'setGroup', {
+          ...contextFor(target),
+          server,
+          group,
+        })
 
-      const prefs = await preferencesCall(Server, target, 'setGroup', {
-        ...contextFor(target),
-        server,
-        group,
-      })
+        if (sameTarget(target)) state.prefs = prefs
 
-      if (sameTarget(target)) state.prefs = prefs
-
-      return true
-    }, 'MCP group saved.')
+        return true
+      }
+    }, 'Group assignment saved for all folders.')
   }
 
   async function selectGroup(server, value) {
@@ -978,6 +1115,9 @@ function createRuntime(ctx) {
       presetFilter: presetFilterEditor,
     },
     version,
+    folderPath,
+    folderName,
+    scopeLabel,
     start,
     syncTarget,
     refreshAll,

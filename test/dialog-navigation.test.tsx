@@ -335,6 +335,62 @@ test('MCP rename cancellation returns through actions to the preset list', async
   }
 })
 
+test('MCP preset update and delete actions require confirmation', async () => {
+  const h = await harness()
+  const cleared: string[] = []
+  const controller = {
+    target: () => ({ key: 'repo' }),
+    capturePreset: () => ({ wiki: 'enabled' }),
+    updateSelectedPreset: () => {},
+    clearSelectedPreset: (name: string) => cleared.push(name),
+  } as unknown as McpController
+
+  try {
+    h.preferences.saveMcpPreset('Work', { wiki: 'disabled' })
+    openMcpPresets(h.api, controller, h.preferences)
+    await h.flush()
+    h.mockInput.pressArrow('down')
+    h.mockInput.pressEnter()
+    await h.flush()
+    expect(h.captureCharFrame()).toContain('Update from current')
+    h.mockInput.pressArrow('down')
+    h.mockInput.pressEnter()
+    await h.flush()
+    expect(h.captureCharFrame()).toContain('Update Work?')
+    expect(h.captureCharFrame()).toContain('Save the current connection states')
+    h.mockInput.pressEnter()
+    await h.flush()
+    expect(h.captureCharFrame()).toContain('Update from current')
+    expect(h.preferences.mcpPresets().Work).toEqual({ wiki: 'disabled' })
+
+    h.mockInput.pressArrow('down')
+    await h.flush()
+    h.mockInput.pressArrow('down')
+    await h.flush()
+    h.mockInput.pressEnter()
+    await h.flush()
+    expect(h.captureCharFrame()).toContain('Delete Work?')
+    expect(h.captureCharFrame()).toContain('Delete this shared preset?')
+    h.mockInput.pressEnter()
+    await h.flush()
+    expect(h.captureCharFrame()).toContain('Update from current')
+    expect(h.preferences.mcpPresets().Work).toEqual({ wiki: 'disabled' })
+
+    h.mockInput.pressEnter()
+    await h.flush()
+    expect(h.captureCharFrame()).toContain('Delete Work?')
+    h.mockInput.pressArrow('down')
+    await h.flush()
+    h.mockInput.pressEnter()
+    await h.flush()
+    expect(h.captureCharFrame()).toContain('Save current')
+    expect(h.preferences.mcpPresets()).toEqual({})
+    expect(cleared).toEqual(['Work'])
+  } finally {
+    h.renderer.destroy()
+  }
+})
+
 test('layout presets are previewed without mutation and only applied after confirmation', async () => {
   const h = await harness()
 

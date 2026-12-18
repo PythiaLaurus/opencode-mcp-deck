@@ -25,7 +25,7 @@ import {
 import"./chunk-c1kw6ktv.js";
 import"./chunk-w5w1xqzf.js";
 import"./chunk-0qtshs3p.js";
-import"./chunk-st6zm97q.js";
+import"./chunk-9yzq2xbn.js";
 import"./chunk-69y7155g.js";
 import {
   toolbarPinKey,
@@ -41,7 +41,7 @@ import"./chunk-qmntexwm.js";
 import"./chunk-4j3yh7h0.js";
 
 // src/code-mode.tsx
-import { createComponent as _$createComponent53 } from "@opentui/solid";
+import { createComponent as _$createComponent55 } from "@opentui/solid";
 import { Show as Show32, onCleanup as onCleanup19, untrack as untrack11 } from "solid-js";
 
 // src/app/native/code-mode-runs.ts
@@ -1447,17 +1447,137 @@ import { mergeProps as _$mergeProps4 } from "@opentui/solid";
 import { setProp as _$setProp19 } from "@opentui/solid";
 import { createElement as _$createElement22 } from "@opentui/solid";
 import { memo as _$memo17 } from "@opentui/solid";
-import { createComponent as _$createComponent27 } from "@opentui/solid";
+import { createComponent as _$createComponent29 } from "@opentui/solid";
 import { Show as Show14, createMemo as createMemo8, createSignal as createSignal11 } from "solid-js";
 // src/features/sidebar-settings/ui/mcp-presets-dialog.tsx
+import { createComponent as _$createComponent10 } from "@opentui/solid";
+import { SelectionMenu as SelectionMenu4, createDialogStack } from "./tui.js";
+
+// src/features/sidebar-settings/ui/mcp-preset-actions-menu.tsx
 import { createComponent as _$createComponent8 } from "@opentui/solid";
+import { SelectionMenu as SelectionMenu2 } from "./tui.js";
+function McpPresetActionsMenu(props) {
+  return _$createComponent8(SelectionMenu2, {
+    get api() {
+      return props.api;
+    },
+    get title() {
+      return props.name;
+    },
+    options: [{
+      title: "Preview & apply",
+      value: "apply",
+      description: "review server changes before applying",
+      icon: "info"
+    }, {
+      title: "Update from current",
+      value: "update",
+      description: "replace the saved states",
+      icon: "save"
+    }, {
+      title: "Rename",
+      value: "rename",
+      description: "change the preset name",
+      icon: "edit"
+    }, {
+      title: "Delete",
+      value: "delete",
+      description: "remove this preset",
+      icon: "delete"
+    }],
+    onSelect: (option) => {
+      switch (option.value) {
+        case "apply": {
+          props.onApply();
+          break;
+        }
+        case "update": {
+          props.onUpdate();
+          break;
+        }
+        case "rename": {
+          props.onRename();
+          break;
+        }
+        default: {
+          props.onDelete();
+        }
+      }
+    }
+  });
+}
+
+// src/features/sidebar-settings/ui/mcp-preset-prompt.tsx
 import { setProp as _$setProp7 } from "@opentui/solid";
 import { effect as _$effect7 } from "@opentui/solid";
 import { createTextNode as _$createTextNode5 } from "@opentui/solid";
 import { insertNode as _$insertNode5 } from "@opentui/solid";
 import { createElement as _$createElement7 } from "@opentui/solid";
-import { SelectionMenu as SelectionMenu2, createDialogStack } from "./tui.js";
-import { SelectionMenu as SelectionMenu3, SelectionMenu as SelectionMenu4 } from "./tui.js";
+function promptMcpPreset(input) {
+  const {
+    api,
+    controller,
+    preferences,
+    dialogs,
+    notify,
+    renameFrom,
+    value = ""
+  } = input;
+  dialogs.prompt({
+    title: renameFrom ? "Rename MCP preset" : "Save MCP preset",
+    description: () => (() => {
+      var _el$ = _$createElement7("text");
+      _$insertNode5(_el$, _$createTextNode5(`Save the current enabled and disabled servers.`));
+      _$effect7((_$p) => _$setProp7(_el$, "fg", api.theme.current.textMuted, _$p));
+      return _el$;
+    })(),
+    placeholder: "Preset name",
+    value,
+    onConfirm(content) {
+      const name = renameFrom ? preferences.renameMcpPreset(renameFrom, content) : preferences.saveMcpPreset(content, controller.capturePreset());
+      if (renameFrom)
+        controller.renameSelectedPreset(renameFrom);
+      notify(renameFrom ? `Renamed to ${name}` : `Saved ${name}`);
+      dialogs.back();
+      if (renameFrom)
+        dialogs.back();
+    }
+  });
+}
+
+// src/features/sidebar-settings/ui/preset-confirm-menu.tsx
+import { createComponent as _$createComponent9 } from "@opentui/solid";
+import { SelectionMenu as SelectionMenu3 } from "./tui.js";
+function PresetConfirmMenu(props) {
+  return _$createComponent9(SelectionMenu3, {
+    get api() {
+      return props.api;
+    },
+    get title() {
+      return props.title;
+    },
+    get description() {
+      return props.description;
+    },
+    get options() {
+      return [{
+        title: "Cancel",
+        value: "cancel",
+        description: "Go back without changes",
+        icon: "close"
+      }, {
+        title: props.confirmLabel,
+        value: "confirm",
+        description: props.confirmDescription,
+        icon: props.confirmIcon
+      }];
+    },
+    onSelect: (choice) => choice.value === "confirm" ? props.onConfirm() : props.onCancel()
+  });
+}
+
+// src/features/sidebar-settings/ui/mcp-presets-dialog.tsx
+import { SelectionMenu as SelectionMenu5, SelectionMenu as SelectionMenu6 } from "./tui.js";
 function openMcpPresets(api, controller, preferences) {
   const target = controller.target();
   const dialogs = createDialogStack(api, preferences.lspIconStyle, () => {
@@ -1473,100 +1593,87 @@ function openMcpPresets(api, controller, preferences) {
     });
   }
   function prompt(value = "", renameFrom) {
-    dialogs.prompt({
-      title: renameFrom ? "Rename MCP preset" : "Save MCP preset",
-      description: () => (() => {
-        var _el$ = _$createElement7("text");
-        _$insertNode5(_el$, _$createTextNode5(`Save the current enabled and disabled servers.`));
-        _$effect7((_$p) => _$setProp7(_el$, "fg", api.theme.current.textMuted, _$p));
-        return _el$;
-      })(),
-      placeholder: "Preset name",
+    promptMcpPreset({
+      api,
+      controller,
+      preferences,
+      dialogs,
+      notify,
       value,
-      onConfirm(input) {
-        const name = renameFrom ? preferences.renameMcpPreset(renameFrom, input) : preferences.saveMcpPreset(input, controller.capturePreset());
-        if (renameFrom)
-          controller.renameSelectedPreset(renameFrom);
-        notify(renameFrom ? `Renamed to ${name}` : `Saved ${name}`);
-        dialogs.back();
-        if (renameFrom)
-          dialogs.back();
-      }
+      renameFrom
     });
   }
-  function actions(name) {
-    dialogs.open(() => _$createComponent8(SelectionMenu2, {
+  function confirmUpdate(name) {
+    dialogs.open(() => _$createComponent10(PresetConfirmMenu, {
       api,
-      title: name,
-      options: [{
-        title: "Preview & apply",
-        value: "apply",
-        description: "review server changes before applying",
-        icon: "info"
-      }, {
-        title: "Update from current",
-        value: "update",
-        description: "replace the saved states",
-        icon: "save"
-      }, {
-        title: "Rename",
-        value: "rename",
-        description: "change the preset name",
-        icon: "edit"
-      }, {
-        title: "Delete",
-        value: "delete",
-        description: "remove this preset",
-        icon: "delete"
-      }],
-      onSelect: (option) => {
-        if (option.value === "apply") {
-          dialogs.open(() => _$createComponent8(McpPresetPreview, {
-            api,
-            controller,
-            preferences,
-            name
-          }), "large");
-          return;
+      title: `Update ${name}?`,
+      description: "Save the current connection states into this shared preset. Connections will not change.",
+      confirmLabel: "Update preset",
+      confirmDescription: "Replace the saved states with current states",
+      confirmIcon: "save",
+      onCancel: () => dialogs.back(),
+      onConfirm: () => {
+        try {
+          const states = controller.capturePreset();
+          if (!preferences.updateMcpPreset(name, states))
+            throw new Error("MCP preset no longer exists");
+          controller.updateSelectedPreset(name);
+          notify(`Updated ${name}`);
+        } catch (error) {
+          api.ui.toast({
+            variant: "error",
+            title: "MCP presets",
+            message: error instanceof Error ? error.message : "Could not update the preset",
+            duration: 4000
+          });
         }
-        if (option.value === "update") {
-          try {
-            const states = controller.capturePreset();
-            if (!preferences.updateMcpPreset(name, states))
-              throw new Error("MCP preset no longer exists");
-            controller.updateSelectedPreset(name);
-            notify(`Updated ${name}`);
-            dialogs.back();
-          } catch (error) {
-            api.ui.toast({
-              variant: "error",
-              title: "MCP presets",
-              message: error instanceof Error ? error.message : "Could not update the preset",
-              duration: 4000
-            });
-            dialogs.back();
-          }
-          return;
-        }
-        if (option.value === "rename")
-          return prompt(name, name);
-        if (!preferences.deleteMcpPreset(name)) {
+        dialogs.back();
+        dialogs.back();
+      }
+    }));
+  }
+  function confirmDelete(name) {
+    dialogs.open(() => _$createComponent10(PresetConfirmMenu, {
+      api,
+      title: `Delete ${name}?`,
+      description: "Delete this shared preset? This cannot be undone. Current connections will not change.",
+      confirmLabel: "Delete preset",
+      confirmDescription: "Remove this preset permanently",
+      confirmIcon: "delete",
+      onCancel: () => dialogs.back(),
+      onConfirm: () => {
+        if (preferences.deleteMcpPreset(name)) {
+          controller.clearSelectedPreset(name);
+          notify(`Deleted ${name}`);
+        } else {
           api.ui.toast({
             variant: "warning",
             title: "MCP presets",
             message: "MCP preset no longer exists",
             duration: 4000
           });
-          dialogs.back();
-          return;
         }
-        controller.clearSelectedPreset(name);
-        notify(`Deleted ${name}`);
+        dialogs.back();
         dialogs.back();
       }
     }));
   }
-  dialogs.open(() => _$createComponent8(SelectionMenu2, {
+  function actions(name) {
+    dialogs.open(() => _$createComponent10(McpPresetActionsMenu, {
+      api,
+      name,
+      onApply: () => dialogs.open(() => _$createComponent10(McpPresetPreview, {
+        api,
+        controller,
+        preferences,
+        name
+      }), "large"),
+      onUpdate: () => confirmUpdate(name),
+      onRename: () => prompt(name, name),
+      onDelete: () => confirmDelete(name)
+    }));
+  }
+  dialogs.open(() => _$createComponent10(SelectionMenu4, {
     api,
     title: "MCP presets",
     get options() {
@@ -1587,7 +1694,7 @@ function openMcpPresets(api, controller, preferences) {
 }
 // src/features/sidebar-settings/ui/settings-dialog.tsx
 import { insert as _$insert7 } from "@opentui/solid";
-import { createComponent as _$createComponent9 } from "@opentui/solid";
+import { createComponent as _$createComponent11 } from "@opentui/solid";
 import { createElement as _$createElement8 } from "@opentui/solid";
 import { Suspense, lazy } from "solid-js";
 import { createDialogStack as createDialogStack2 } from "./tui.js";
@@ -1606,7 +1713,7 @@ import { createElement as _$createElement10 } from "@opentui/solid";
 import { createEffect as createEffect2, onCleanup as onCleanup6 } from "solid-js";
 import { currentPermissionMode } from "./tui.js";
 // src/features/sidebar-settings/ui/settings-footer-button.tsx
-import { createComponent as _$createComponent10 } from "@opentui/solid";
+import { createComponent as _$createComponent12 } from "@opentui/solid";
 import { memo as _$memo6 } from "@opentui/solid";
 import { createSignal as createSignal7 } from "solid-js";
 import { IconControl, useIcons as useIcons5 } from "./tui.js";
@@ -1618,8 +1725,8 @@ import {
 } from "./tui.js";
 
 // src/features/sidebar-settings/ui/mcp-only-settings.tsx
-import { createComponent as _$createComponent11 } from "@opentui/solid";
-import { SelectionMenu as SelectionMenu5, createDialogStack as createDialogStack3 } from "./tui.js";
+import { createComponent as _$createComponent13 } from "@opentui/solid";
+import { SelectionMenu as SelectionMenu7, createDialogStack as createDialogStack3 } from "./tui.js";
 // src/pages/session-sidebar/ui/mcp-section.tsx
 import { useIcons as useIcons11 } from "./tui.js";
 
@@ -1674,10 +1781,10 @@ function matchingMcpPreset(items, presets) {
   });
 }
 // src/entities/mcp/ui/mcp-error-dialog.tsx
-import { createComponent as _$createComponent12 } from "@opentui/solid";
-import { SelectionMenu as SelectionMenu6 } from "./tui.js";
+import { createComponent as _$createComponent14 } from "@opentui/solid";
+import { SelectionMenu as SelectionMenu8 } from "./tui.js";
 function McpErrorDialog(props) {
-  return _$createComponent12(SelectionMenu6, {
+  return _$createComponent14(SelectionMenu8, {
     get api() {
       return props.api;
     },
@@ -1766,7 +1873,7 @@ import { effect as _$effect8 } from "@opentui/solid";
 import { insert as _$insert8 } from "@opentui/solid";
 import { setProp as _$setProp8 } from "@opentui/solid";
 import { createElement as _$createElement11 } from "@opentui/solid";
-import { createComponent as _$createComponent13 } from "@opentui/solid";
+import { createComponent as _$createComponent15 } from "@opentui/solid";
 import { memo as _$memo7 } from "@opentui/solid";
 import { SelectionBox as SelectionBox3 } from "./tui.js";
 function CodeModeAction(props) {
@@ -1776,7 +1883,7 @@ function CodeModeAction(props) {
     disabled: () => props.disabled === true,
     activate: props.activate
   });
-  return _$createComponent13(SelectionBox3, {
+  return _$createComponent15(SelectionBox3, {
     get id() {
       return props.id;
     },
@@ -1825,7 +1932,7 @@ function CodeModeAction(props) {
 import { mergeProps as _$mergeProps2 } from "@opentui/solid";
 import { memo as _$memo9 } from "@opentui/solid";
 import { insert as _$insert9 } from "@opentui/solid";
-import { createComponent as _$createComponent16 } from "@opentui/solid";
+import { createComponent as _$createComponent18 } from "@opentui/solid";
 import { effect as _$effect10 } from "@opentui/solid";
 import { createTextNode as _$createTextNode7 } from "@opentui/solid";
 import { insertNode as _$insertNode7 } from "@opentui/solid";
@@ -1839,7 +1946,7 @@ import { effect as _$effect9 } from "@opentui/solid";
 import { createTextNode as _$createTextNode6 } from "@opentui/solid";
 import { insertNode as _$insertNode6 } from "@opentui/solid";
 import { createElement as _$createElement12 } from "@opentui/solid";
-import { createComponent as _$createComponent14 } from "@opentui/solid";
+import { createComponent as _$createComponent16 } from "@opentui/solid";
 import { Show as Show7, useContext as useContext2 } from "solid-js";
 
 // src/pages/session-sidebar/ui/code-mode-run-view.tsx
@@ -1849,7 +1956,7 @@ var CodeModeRunView = createContext2();
 // src/pages/session-sidebar/ui/code-mode-run.tsx
 function CodeModeRun(props) {
   const Render = useContext2(CodeModeRunView);
-  return _$createComponent14(Show7, {
+  return _$createComponent16(Show7, {
     when: Render,
     get fallback() {
       return (() => {
@@ -1861,13 +1968,13 @@ function CodeModeRun(props) {
     },
     children: (View) => {
       const Content = View();
-      return _$createComponent14(Content, props);
+      return _$createComponent16(Content, props);
     }
   });
 }
 
 // src/pages/session-sidebar/ui/section-tab.tsx
-import { createComponent as _$createComponent15 } from "@opentui/solid";
+import { createComponent as _$createComponent17 } from "@opentui/solid";
 import { memo as _$memo8 } from "@opentui/solid";
 import { Tab as Tab2 } from "./tui.js";
 function SectionTab(props) {
@@ -1878,7 +1985,7 @@ function SectionTab(props) {
     activate: props.onActivate
   });
   const focused = () => item.focused();
-  return _$createComponent15(Tab2, {
+  return _$createComponent17(Tab2, {
     get api() {
       return props.api;
     },
@@ -1939,7 +2046,7 @@ function CodeModeActivity(props) {
   return (() => {
     var _el$ = _$createElement13("box");
     _$setProp10(_el$, "gap", 1);
-    _$insert9(_el$, _$createComponent16(Show8, {
+    _$insert9(_el$, _$createComponent18(Show8, {
       get when() {
         return model?.supported;
       },
@@ -1952,7 +2059,7 @@ function CodeModeActivity(props) {
         })();
       },
       get children() {
-        return [_$createComponent16(Show8, {
+        return [_$createComponent18(Show8, {
           get when() {
             return !model.current();
           },
@@ -1966,9 +2073,9 @@ function CodeModeActivity(props) {
           var _el$4 = _$createElement13("box");
           _$setProp10(_el$4, "flexDirection", "row");
           _$setProp10(_el$4, "gap", 1);
-          _$insert9(_el$4, _$createComponent16(For4, {
+          _$insert9(_el$4, _$createComponent18(For4, {
             each: ["active", "recent"],
-            children: (value, index) => _$createComponent16(SectionTab, {
+            children: (value, index) => _$createComponent18(SectionTab, {
               get api() {
                 return props.api;
               },
@@ -1990,7 +2097,7 @@ function CodeModeActivity(props) {
             })
           }));
           return _el$4;
-        })(), _$createComponent16(Show8, {
+        })(), _$createComponent18(Show8, {
           get when() {
             return model.error();
           },
@@ -2000,7 +2107,7 @@ function CodeModeActivity(props) {
             _$effect10((_$p) => _$setProp10(_el$5, "fg", props.api.theme.current.error, _$p));
             return _el$5;
           }
-        }), _$createComponent16(For4, {
+        }), _$createComponent18(For4, {
           get each() {
             return (model.showAll() ? rows() : rows().slice(0, 5)).map((run) => run.id);
           },
@@ -2012,18 +2119,18 @@ function CodeModeActivity(props) {
               return _el$9;
             })();
           },
-          children: (id, index) => _$createComponent16(CodeModeRun, _$mergeProps2(props, {
+          children: (id, index) => _$createComponent18(CodeModeRun, _$mergeProps2(props, {
             id,
             get position() {
               return position(1 + index());
             }
           }))
-        }), _$createComponent16(Show8, {
+        }), _$createComponent18(Show8, {
           get when() {
             return rows().length > 5;
           },
           get children() {
-            return _$createComponent16(CodeModeAction, _$mergeProps2(props, {
+            return _$createComponent18(CodeModeAction, _$mergeProps2(props, {
               id: "mcpDeck.execute.more",
               get position() {
                 return position(rows().length + 2);
@@ -2036,7 +2143,7 @@ function CodeModeActivity(props) {
               }
             }));
           }
-        }), _$createComponent16(CodeModeAction, _$mergeProps2(props, {
+        }), _$createComponent18(CodeModeAction, _$mergeProps2(props, {
           id: "mcpDeck.execute.refresh",
           get position() {
             return position(rows().length + 3);
@@ -2062,7 +2169,7 @@ function CodeModeActivity(props) {
 
 // src/pages/session-sidebar/ui/mcp-section-content.tsx
 import { insert as _$insert17 } from "@opentui/solid";
-import { createComponent as _$createComponent26 } from "@opentui/solid";
+import { createComponent as _$createComponent28 } from "@opentui/solid";
 import { effect as _$effect18 } from "@opentui/solid";
 import { createTextNode as _$createTextNode10 } from "@opentui/solid";
 import { insertNode as _$insertNode11 } from "@opentui/solid";
@@ -2074,7 +2181,7 @@ import { For as For5, Show as Show13 } from "solid-js";
 // src/pages/session-sidebar/ui/mcp-bulk-controls.tsx
 import { effect as _$effect12 } from "@opentui/solid";
 import { insert as _$insert11 } from "@opentui/solid";
-import { createComponent as _$createComponent18 } from "@opentui/solid";
+import { createComponent as _$createComponent20 } from "@opentui/solid";
 import { memo as _$memo10 } from "@opentui/solid";
 import { setProp as _$setProp12 } from "@opentui/solid";
 import { createElement as _$createElement15 } from "@opentui/solid";
@@ -2082,7 +2189,7 @@ import { Show as Show9 } from "solid-js";
 import { useIcons as useIcons6 } from "./tui.js";
 
 // src/pages/session-sidebar/ui/mcp-bulk-action.tsx
-import { createComponent as _$createComponent17 } from "@opentui/solid";
+import { createComponent as _$createComponent19 } from "@opentui/solid";
 import { effect as _$effect11 } from "@opentui/solid";
 import { insert as _$insert10 } from "@opentui/solid";
 import { setProp as _$setProp11 } from "@opentui/solid";
@@ -2095,7 +2202,7 @@ function McpBulkAction(props) {
     disabled: () => props.disabled,
     activate: props.onActivate
   });
-  return _$createComponent17(SelectionBox4, {
+  return _$createComponent19(SelectionBox4, {
     ref: (node) => item.ref(node),
     get id() {
       return props.id;
@@ -2134,7 +2241,7 @@ function McpBulkControls(props) {
     var _el$ = _$createElement15("box");
     _$setProp12(_el$, "flexDirection", "row");
     _$setProp12(_el$, "gap", 1);
-    _$insert11(_el$, _$createComponent18(McpBulkAction, {
+    _$insert11(_el$, _$createComponent20(McpBulkAction, {
       get api() {
         return props.api;
       },
@@ -2157,7 +2264,7 @@ function McpBulkControls(props) {
       },
       onActivate: () => void props.controller.connectAll(model.target())
     }), null);
-    _$insert11(_el$, _$createComponent18(McpBulkAction, {
+    _$insert11(_el$, _$createComponent20(McpBulkAction, {
       get api() {
         return props.api;
       },
@@ -2182,12 +2289,12 @@ function McpBulkControls(props) {
     }), null);
     _$effect12((_$p) => _$setProp12(_el$, "paddingBottom", model.bulk().status === "error" ? 1 : 0, _$p));
     return _el$;
-  })(), _$createComponent18(Show9, {
+  })(), _$createComponent20(Show9, {
     get when() {
       return model.bulk().status === "error";
     },
     get children() {
-      return _$createComponent18(McpBulkAction, {
+      return _$createComponent20(McpBulkAction, {
         get api() {
           return props.api;
         },
@@ -2213,7 +2320,7 @@ function McpBulkControls(props) {
 }
 
 // src/pages/session-sidebar/ui/mcp-group-header.tsx
-import { createComponent as _$createComponent19 } from "@opentui/solid";
+import { createComponent as _$createComponent21 } from "@opentui/solid";
 import { effect as _$effect13 } from "@opentui/solid";
 import { createTextNode as _$createTextNode8 } from "@opentui/solid";
 import { insertNode as _$insertNode8 } from "@opentui/solid";
@@ -2249,7 +2356,7 @@ function McpGroupHeader(props) {
     disabled: () => props.disabled,
     activate: props.onToggle
   });
-  return _$createComponent19(SelectionBox5, {
+  return _$createComponent21(SelectionBox5, {
     ref: (node) => item.ref(node),
     get id() {
       return id();
@@ -2308,11 +2415,11 @@ import { insert as _$insert15 } from "@opentui/solid";
 import { setProp as _$setProp16 } from "@opentui/solid";
 import { createElement as _$createElement19 } from "@opentui/solid";
 import { memo as _$memo14 } from "@opentui/solid";
-import { createComponent as _$createComponent24 } from "@opentui/solid";
+import { createComponent as _$createComponent26 } from "@opentui/solid";
 import { IconControl as IconControl2, ListRow, useDialogs as useDialogs4, useIcons as useIcons9 } from "./tui.js";
 
 // src/pages/session-sidebar/ui/mcp-routing-control.tsx
-import { createComponent as _$createComponent20 } from "@opentui/solid";
+import { createComponent as _$createComponent22 } from "@opentui/solid";
 import { mergeProps as _$mergeProps3 } from "@opentui/solid";
 import { memo as _$memo11 } from "@opentui/solid";
 import { Show as Show10 } from "solid-js";
@@ -2321,17 +2428,17 @@ function McpRoutingControl(props) {
   const model = useCodeModeTui();
   const dialogs = useDialogs3(props.api);
   const state = () => model?.routing(props.server);
-  return _$createComponent20(Show10, {
+  return _$createComponent22(Show10, {
     get when() {
       return model?.supported;
     },
     get children() {
-      return _$createComponent20(CodeModeAction, _$mergeProps3(props, {
+      return _$createComponent22(CodeModeAction, _$mergeProps3(props, {
         width: 11,
         get label() {
           return _$memo11(() => state()?.mode === "code")() ? "Code Mode" : state()?.mode === "direct" ? "Direct" : "Mode ?";
         },
-        activate: () => dialogs.open(() => _$createComponent20(CodeModeRoutingDialog, {
+        activate: () => dialogs.open(() => _$createComponent22(CodeModeRoutingDialog, {
           get api() {
             return props.api;
           },
@@ -2353,7 +2460,7 @@ import { insertNode as _$insertNode9 } from "@opentui/solid";
 import { insert as _$insert13 } from "@opentui/solid";
 import { setProp as _$setProp14 } from "@opentui/solid";
 import { createElement as _$createElement17 } from "@opentui/solid";
-import { createComponent as _$createComponent21 } from "@opentui/solid";
+import { createComponent as _$createComponent23 } from "@opentui/solid";
 import { Show as Show11 } from "solid-js";
 import { SelectionBox as SelectionBox6, useIcons as useIcons8 } from "./tui.js";
 function RequestErrorRow(props) {
@@ -2364,11 +2471,11 @@ function RequestErrorRow(props) {
     disabled: () => !props.state.error?.retryable || props.state.status === "loading" || props.state.status === "refreshing",
     activate: props.onRetry
   });
-  return _$createComponent21(Show11, {
+  return _$createComponent23(Show11, {
     get when() {
       return props.state.error;
     },
-    children: (error) => _$createComponent21(SelectionBox6, {
+    children: (error) => _$createComponent23(SelectionBox6, {
       ref: (node) => item.ref(node),
       get id() {
         return props.id;
@@ -2400,7 +2507,7 @@ function RequestErrorRow(props) {
           _$insert13(_el$, () => error().message, null);
           _$effect14((_$p) => _$setProp14(_el$, "fg", item.focused() ? item.foregroundColor() : props.api.theme.current.error, _$p));
           return _el$;
-        })(), _$createComponent21(Show11, {
+        })(), _$createComponent23(Show11, {
           get when() {
             return error().retryable;
           },
@@ -2422,8 +2529,8 @@ function SectionRequestBody(props) {
   const pending = () => props.state.status === "loading";
   return (() => {
     var _el$5 = _$createElement17("box");
-    _$insert13(_el$5, _$createComponent21(RequestErrorRow, props), null);
-    _$insert13(_el$5, _$createComponent21(Show11, {
+    _$insert13(_el$5, _$createComponent23(RequestErrorRow, props), null);
+    _$insert13(_el$5, _$createComponent23(Show11, {
       get when() {
         return _$memo12(() => !!pending())() && !props.hasItems;
       },
@@ -2436,7 +2543,7 @@ function SectionRequestBody(props) {
         return _el$6;
       }
     }), null);
-    _$insert13(_el$5, _$createComponent21(Show11, {
+    _$insert13(_el$5, _$createComponent23(Show11, {
       get when() {
         return props.hasItems;
       },
@@ -2444,7 +2551,7 @@ function SectionRequestBody(props) {
         return props.children;
       }
     }), null);
-    _$insert13(_el$5, _$createComponent21(Show11, {
+    _$insert13(_el$5, _$createComponent23(Show11, {
       get when() {
         return _$memo12(() => !!((props.state.status === "ready" || props.state.status === "refreshing") && !props.hasItems))() && !props.state.error;
       },
@@ -2462,7 +2569,7 @@ function SectionRequestBody(props) {
 }
 
 // src/pages/session-sidebar/ui/sidebar-bookmark.tsx
-import { createComponent as _$createComponent22 } from "@opentui/solid";
+import { createComponent as _$createComponent24 } from "@opentui/solid";
 import { memo as _$memo13 } from "@opentui/solid";
 import { createSignal as createSignal9 } from "solid-js";
 import { BookmarkControl } from "./tui.js";
@@ -2501,7 +2608,7 @@ function createSidebarBookmark(input) {
       row.onMouseOut();
       setRowHovered(false);
     },
-    render: () => _$createComponent22(BookmarkControl, {
+    render: () => _$createComponent24(BookmarkControl, {
       ref: (node) => control.ref(node),
       id,
       get bookmarked() {
@@ -2528,7 +2635,7 @@ function createSidebarBookmark(input) {
 }
 
 // src/pages/session-sidebar/ui/sidebar-row-list.tsx
-import { createComponent as _$createComponent23 } from "@opentui/solid";
+import { createComponent as _$createComponent25 } from "@opentui/solid";
 import { setProp as _$setProp15 } from "@opentui/solid";
 import { effect as _$effect15 } from "@opentui/solid";
 import { insert as _$insert14 } from "@opentui/solid";
@@ -2542,7 +2649,7 @@ function useSidebarList() {
   return value;
 }
 function SidebarRowList(props) {
-  return _$createComponent23(Context.Provider, {
+  return _$createComponent25(Context.Provider, {
     get value() {
       return {
         api: props.api,
@@ -2601,7 +2708,7 @@ function McpRow(props) {
     activate: () => {
       if (!props.item.error)
         return;
-      dialogs.open(() => _$createComponent24(McpErrorDialog, {
+      dialogs.open(() => _$createComponent26(McpErrorDialog, {
         api,
         get name() {
           return props.item.name;
@@ -2616,7 +2723,7 @@ function McpRow(props) {
     }
   }, () => theme().error, "control");
   const nestedBackground = (background) => background === "transparent" ? row.backgroundColor() : background;
-  return _$createComponent24(ListRow, {
+  return _$createComponent26(ListRow, {
     ref: (node) => row.ref(node),
     get id() {
       return id();
@@ -2666,7 +2773,7 @@ function McpRow(props) {
         _$setProp16(_el$2, "flexDirection", "row");
         _$setProp16(_el$2, "flexShrink", 0);
         _$setProp16(_el$2, "gap", 1);
-        _$insert15(_el$2, _$createComponent24(McpRoutingControl, {
+        _$insert15(_el$2, _$createComponent26(McpRoutingControl, {
           api,
           interaction,
           get id() {
@@ -2686,7 +2793,7 @@ function McpRow(props) {
         _$setProp16(_el$3, "flexShrink", 0);
         _$insert15(_el$3, (() => {
           var _c$ = _$memo14(() => !!props.item.error);
-          return () => _c$() ? _$createComponent24(IconControl2, {
+          return () => _c$() ? _$createComponent26(IconControl2, {
             ref: (node) => info.ref(node),
             get id() {
               return `${id()}.info`;
@@ -2716,7 +2823,7 @@ function McpRow(props) {
       })();
     },
     get details() {
-      return _$createComponent24(RequestErrorRow, {
+      return _$createComponent26(RequestErrorRow, {
         api,
         interaction,
         get id() {
@@ -2741,7 +2848,7 @@ function McpRow(props) {
 }
 
 // src/pages/session-sidebar/ui/section-filter.tsx
-import { createComponent as _$createComponent25 } from "@opentui/solid";
+import { createComponent as _$createComponent27 } from "@opentui/solid";
 import { use as _$use2 } from "@opentui/solid";
 import { effect as _$effect17 } from "@opentui/solid";
 import { insert as _$insert16 } from "@opentui/solid";
@@ -2785,7 +2892,7 @@ function SectionFilter(props) {
       input?.blur();
   }
   onCleanup7(() => unregisterInput?.());
-  return _$createComponent25(SelectionBox7, {
+  return _$createComponent27(SelectionBox7, {
     ref: (node) => item.ref(node),
     get id() {
       return props.id;
@@ -2853,7 +2960,7 @@ function SectionFilter(props) {
           h: undefined
         });
         return _el$2;
-      })(), _$createComponent25(Show12, {
+      })(), _$createComponent27(Show12, {
         get when() {
           return props.query;
         },
@@ -2873,7 +2980,7 @@ function SectionFilter(props) {
 // src/pages/session-sidebar/ui/mcp-section-content.tsx
 function McpSectionContent(props) {
   const model = props.model;
-  return _$createComponent26(SectionRequestBody, {
+  return _$createComponent28(SectionRequestBody, {
     get api() {
       return props.api;
     },
@@ -2899,7 +3006,7 @@ function McpSectionContent(props) {
     onRetry: () => void props.controller.retry(model.target()),
     get children() {
       var _el$ = _$createElement21("box");
-      _$insert17(_el$, _$createComponent26(Show13, {
+      _$insert17(_el$, _$createComponent28(Show13, {
         get when() {
           return !model.canChange("connect") || !model.canChange("disconnect");
         },
@@ -2911,7 +3018,7 @@ function McpSectionContent(props) {
           return _el$2;
         }
       }), null);
-      _$insert17(_el$, _$createComponent26(McpBulkControls, {
+      _$insert17(_el$, _$createComponent28(McpBulkControls, {
         get api() {
           return props.api;
         },
@@ -2926,7 +3033,7 @@ function McpSectionContent(props) {
         },
         model
       }), null);
-      _$insert17(_el$, _$createComponent26(SectionFilter, {
+      _$insert17(_el$, _$createComponent28(SectionFilter, {
         get api() {
           return props.api;
         },
@@ -2949,7 +3056,7 @@ function McpSectionContent(props) {
           return props.onQuery;
         }
       }), null);
-      _$insert17(_el$, _$createComponent26(Show13, {
+      _$insert17(_el$, _$createComponent28(Show13, {
         get when() {
           return model.filtered().length > 0;
         },
@@ -2962,7 +3069,7 @@ function McpSectionContent(props) {
           })();
         },
         get children() {
-          return [_$createComponent26(SidebarRowList, {
+          return [_$createComponent28(SidebarRowList, {
             get api() {
               return props.api;
             },
@@ -2976,16 +3083,16 @@ function McpSectionContent(props) {
               return props.preferences.rowDensity?.() ?? "compact";
             },
             get children() {
-              return _$createComponent26(For5, {
+              return _$createComponent28(For5, {
                 get each() {
                   return model.visibility.visible();
                 },
-                children: (item, index) => [_$createComponent26(Show13, {
+                children: (item, index) => [_$createComponent28(Show13, {
                   get when() {
                     return _$memo16(() => !!model.grouped())() && (index() === 0 || model.visibility.visible()[index() - 1]?.bucket !== item.bucket);
                   },
                   get children() {
-                    return _$createComponent26(McpGroupHeader, {
+                    return _$createComponent28(McpGroupHeader, {
                       get api() {
                         return props.api;
                       },
@@ -3017,7 +3124,7 @@ function McpSectionContent(props) {
                       onToggle: () => void props.controller.toggleGroup(item.bucket, model.groupNames(item.bucket), model.target())
                     });
                   }
-                }), _$createComponent26(McpRow, {
+                }), _$createComponent28(McpRow, {
                   item,
                   get position() {
                     return {
@@ -3047,7 +3154,7 @@ function McpSectionContent(props) {
                 })]
               });
             }
-          }), _$createComponent26(ListVisibilityControl, {
+          }), _$createComponent28(ListVisibilityControl, {
             get api() {
               return props.api;
             },
@@ -3080,7 +3187,7 @@ function McpSection(props) {
   const model = createMcpSectionModel(props, query);
   const navigationSection = () => props.navigationSection ?? 6;
   const summary = createMemo8(() => `${model.active()}/${model.list().length}${model.errors() ? ` \xB7 ${model.errors()} ${icons.icon("error")}` : ""}`);
-  return _$createComponent27(SectionWithHeaderAction, {
+  return _$createComponent29(SectionWithHeaderAction, {
     get api() {
       return props.api;
     },
@@ -3107,7 +3214,7 @@ function McpSection(props) {
     },
     onToggle: () => props.preferences.toggleSectionExpanded("mcp"),
     get children() {
-      return [_$createComponent27(McpSectionContent, {
+      return [_$createComponent29(McpSectionContent, {
         get api() {
           return props.api;
         },
@@ -3128,14 +3235,14 @@ function McpSection(props) {
         },
         onQuery: setQuery,
         model
-      }), _$createComponent27(Show14, {
+      }), _$createComponent29(Show14, {
         get when() {
           return _$memo17(() => !!(codeMode && props.preferences.sections().code_mode))() && props.preferences.codeModePlacement() === "mcp";
         },
         get children() {
           var _el$ = _$createElement22("box");
           _$setProp19(_el$, "marginTop", 1);
-          _$insert18(_el$, _$createComponent27(CodeModeAction, _$mergeProps4(props, {
+          _$insert18(_el$, _$createComponent29(CodeModeAction, _$mergeProps4(props, {
             id: "mcpDeck.code-mode.inline",
             get position() {
               return {
@@ -3149,12 +3256,12 @@ function McpSection(props) {
             },
             activate: () => props.preferences.toggleSectionExpanded("code_mode")
           })), null);
-          _$insert18(_el$, _$createComponent27(Show14, {
+          _$insert18(_el$, _$createComponent29(Show14, {
             get when() {
               return props.preferences.expanded().code_mode;
             },
             get children() {
-              return _$createComponent27(CodeModeActivity, _$mergeProps4(props, {
+              return _$createComponent29(CodeModeActivity, _$mergeProps4(props, {
                 get navigationSection() {
                   return navigationSection();
                 },
@@ -3171,7 +3278,7 @@ function McpSection(props) {
   });
 }
 // src/pages/session-sidebar/ui/quick-actions-section.tsx
-import { createComponent as _$createComponent31 } from "@opentui/solid";
+import { createComponent as _$createComponent33 } from "@opentui/solid";
 import { setProp as _$setProp21 } from "@opentui/solid";
 import { effect as _$effect20 } from "@opentui/solid";
 import { createTextNode as _$createTextNode11 } from "@opentui/solid";
@@ -3186,13 +3293,13 @@ import { effect as _$effect19 } from "@opentui/solid";
 import { insert as _$insert19 } from "@opentui/solid";
 import { setProp as _$setProp20 } from "@opentui/solid";
 import { createElement as _$createElement23 } from "@opentui/solid";
-import { createComponent as _$createComponent30 } from "@opentui/solid";
+import { createComponent as _$createComponent32 } from "@opentui/solid";
 import { memo as _$memo18 } from "@opentui/solid";
 import { Show as Show15, createMemo as createMemo9, createSignal as createSignal12 } from "solid-js";
 import { ListRow as ListRow2, useIcons as useIcons13 } from "./tui.js";
 
 // src/pages/session-sidebar/model/toolbar-context.tsx
-import { createComponent as _$createComponent28 } from "@opentui/solid";
+import { createComponent as _$createComponent30 } from "@opentui/solid";
 import { createContext as createContext4, useContext as useContext4 } from "solid-js";
 var ToolbarContext = createContext4();
 var useToolbar = () => useContext4(ToolbarContext);
@@ -3217,7 +3324,7 @@ function ToolbarProvider(props) {
       });
     }
   };
-  return _$createComponent28(ToolbarContext.Provider, {
+  return _$createComponent30(ToolbarContext.Provider, {
     value,
     get children() {
       return props.children;
@@ -3226,7 +3333,7 @@ function ToolbarProvider(props) {
 }
 
 // src/pages/session-sidebar/ui/sidebar-pin-control.tsx
-import { createComponent as _$createComponent29 } from "@opentui/solid";
+import { createComponent as _$createComponent31 } from "@opentui/solid";
 import { IconControl as IconControl3, terminalIcon, useIcons as useIcons12 } from "./tui.js";
 function SidebarPinControl(props) {
   const toolbar = useToolbar();
@@ -3243,7 +3350,7 @@ function SidebarPinControl(props) {
     }),
     activate: () => toolbar?.configure(props.pin)
   }, () => toolbar?.pinned(props.pin) ? api.theme.current.accent : api.theme.current.textMuted, "control");
-  return _$createComponent29(IconControl3, {
+  return _$createComponent31(IconControl3, {
     get id() {
       return `${props.id}.pin`;
     },
@@ -3324,7 +3431,7 @@ function QuickActionRow(props) {
     disabled: () => props.favoriteDisabled,
     onToggle: props.onToggleFavorite
   });
-  return _$createComponent30(ListRow2, {
+  return _$createComponent32(ListRow2, {
     ref: (node) => row.ref(node),
     get id() {
       return id();
@@ -3371,7 +3478,7 @@ function QuickActionRow(props) {
       })();
     },
     get metadata() {
-      return _$createComponent30(Show15, {
+      return _$createComponent32(Show15, {
         get when() {
           return visibleShortcut();
         },
@@ -3386,10 +3493,10 @@ function QuickActionRow(props) {
       });
     },
     get trailing() {
-      return _$createComponent30(Show15, {
+      return _$createComponent32(Show15, {
         when: toolbar,
         get children() {
-          return _$createComponent30(SidebarPinControl, {
+          return _$createComponent32(SidebarPinControl, {
             get id() {
               return id();
             },
@@ -3408,7 +3515,7 @@ function QuickActionRow(props) {
       });
     },
     get details() {
-      return _$createComponent30(Show15, {
+      return _$createComponent32(Show15, {
         get when() {
           return props.disabled;
         },
@@ -3444,7 +3551,7 @@ function QuickActionsSection(props) {
     resetKey: () => currentLocation(props.api).key
   });
   const navigationSection = () => props.navigationSection ?? 4;
-  return _$createComponent31(Section, {
+  return _$createComponent33(Section, {
     get api() {
       return props.api;
     },
@@ -3465,7 +3572,7 @@ function QuickActionsSection(props) {
     },
     onToggle: () => props.preferences.toggleSectionExpanded("quick_actions"),
     get children() {
-      return [_$createComponent31(SidebarRowList, {
+      return [_$createComponent33(SidebarRowList, {
         get api() {
           return props.api;
         },
@@ -3476,7 +3583,7 @@ function QuickActionsSection(props) {
           return props.preferences.rowDensity?.() ?? "compact";
         },
         get children() {
-          return [_$createComponent31(Show16, {
+          return [_$createComponent33(Show16, {
             get when() {
               return actions().length === 0;
             },
@@ -3486,11 +3593,11 @@ function QuickActionsSection(props) {
               _$effect20((_$p) => _$setProp21(_el$, "fg", props.api.theme.current.textMuted, _$p));
               return _el$;
             }
-          }), _$createComponent31(For6, {
+          }), _$createComponent33(For6, {
             get each() {
               return visibility.visible().map((action) => action.command);
             },
-            children: (id, index) => _$createComponent31(QuickActionRow, {
+            children: (id, index) => _$createComponent33(QuickActionRow, {
               get onNewSession() {
                 return props.onNewSession;
               },
@@ -3520,7 +3627,7 @@ function QuickActionsSection(props) {
             })
           })];
         }
-      }), _$createComponent31(ListVisibilityControl, {
+      }), _$createComponent33(ListVisibilityControl, {
         get api() {
           return props.api;
         },
@@ -3567,7 +3674,7 @@ function SectionBoundary(props) {
 // src/pages/session-sidebar/ui/sidebar-bindings.tsx
 import { effect as _$effect21 } from "@opentui/solid";
 import { insert as _$insert21 } from "@opentui/solid";
-import { createComponent as _$createComponent32 } from "@opentui/solid";
+import { createComponent as _$createComponent34 } from "@opentui/solid";
 import { setProp as _$setProp22 } from "@opentui/solid";
 import { createElement as _$createElement26 } from "@opentui/solid";
 import { Show as Show17, Suspense as Suspense2, createEffect as createEffect3, onCleanup as onCleanup8, untrack as untrack5 } from "solid-js";
@@ -3575,7 +3682,7 @@ import { Show as Show17, Suspense as Suspense2, createEffect as createEffect3, o
 import { mergeProps as _$mergeProps8 } from "@opentui/solid";
 import { effect as _$effect37 } from "@opentui/solid";
 import { insert as _$insert37 } from "@opentui/solid";
-import { createComponent as _$createComponent50 } from "@opentui/solid";
+import { createComponent as _$createComponent52 } from "@opentui/solid";
 import { setProp as _$setProp38 } from "@opentui/solid";
 import { use as _$use4 } from "@opentui/solid";
 import { createElement as _$createElement42 } from "@opentui/solid";
@@ -3584,9 +3691,9 @@ import { supportsSidebarSection as supportsSidebarSection2 } from "./tui.js";
 
 // src/pages/session-sidebar/ui/code-mode-section.tsx
 import { mergeProps as _$mergeProps6 } from "@opentui/solid";
-import { createComponent as _$createComponent33 } from "@opentui/solid";
+import { createComponent as _$createComponent35 } from "@opentui/solid";
 function CodeModeSection(props) {
-  return _$createComponent33(Section, _$mergeProps6(props, {
+  return _$createComponent35(Section, _$mergeProps6(props, {
     sectionId: "mcpDeck.code-mode",
     section: "code_mode",
     title: "Code Mode",
@@ -3596,7 +3703,7 @@ function CodeModeSection(props) {
     },
     onToggle: () => props.preferences.toggleSectionExpanded("code_mode"),
     get children() {
-      return _$createComponent33(CodeModeActivity, props);
+      return _$createComponent35(CodeModeActivity, props);
     }
   }));
 }
@@ -3608,9 +3715,9 @@ import { memo as _$memo26 } from "@opentui/solid";
 import { insert as _$insert26 } from "@opentui/solid";
 import { setProp as _$setProp27 } from "@opentui/solid";
 import { createElement as _$createElement31 } from "@opentui/solid";
-import { createComponent as _$createComponent39 } from "@opentui/solid";
+import { createComponent as _$createComponent41 } from "@opentui/solid";
 import { For as For7, Show as Show20, createMemo as createMemo12, createSignal as createSignal15 } from "solid-js";
-import { SelectionMenu as SelectionMenu7, createDialogStack as createDialogStack5, useIcons as useIcons19 } from "./tui.js";
+import { SelectionMenu as SelectionMenu9, createDialogStack as createDialogStack5, useIcons as useIcons19 } from "./tui.js";
 
 // src/pages/session-sidebar/model/toolbar-layout.ts
 function toolbarLayout(keys, width, mode, widths) {
@@ -3680,17 +3787,17 @@ function buildSkillGroupedView(items, favorites, groups, recent) {
   });
 }
 // src/entities/skill/model/activation.tsx
-import { createComponent as _$createComponent37 } from "@opentui/solid";
+import { createComponent as _$createComponent39 } from "@opentui/solid";
 import { memo as _$memo24 } from "@opentui/solid";
 
 // src/entities/skill/ui/skill-dialog.tsx
-import { createComponent as _$createComponent36 } from "@opentui/solid";
+import { createComponent as _$createComponent38 } from "@opentui/solid";
 import { memo as _$memo23 } from "@opentui/solid";
 import { onCleanup as onCleanup9 } from "solid-js";
 import { DialogSurface as DialogSurface2, useDialogState, useDialogs as useDialogs5 } from "./tui.js";
 
 // src/entities/skill/ui/skill-confirmation.tsx
-import { createComponent as _$createComponent34 } from "@opentui/solid";
+import { createComponent as _$createComponent36 } from "@opentui/solid";
 import { effect as _$effect22 } from "@opentui/solid";
 import { memo as _$memo20 } from "@opentui/solid";
 import { createTextNode as _$createTextNode12 } from "@opentui/solid";
@@ -3723,7 +3830,7 @@ function SkillConfirmation(props) {
     _$insert22(_el$8, () => icons.key("space"), _el$0);
     _$setProp23(_el$1, "flexDirection", "row");
     _$setProp23(_el$1, "justifyContent", "flex-end");
-    _$insert22(_el$1, _$createComponent34(SelectionBox8, {
+    _$insert22(_el$1, _$createComponent36(SelectionBox8, {
       paddingLeft: 1,
       paddingRight: 1,
       get backgroundColor() {
@@ -3743,7 +3850,7 @@ function SkillConfirmation(props) {
         return _el$10;
       }
     }), null);
-    _$insert22(_el$1, _$createComponent34(SelectionBox8, {
+    _$insert22(_el$1, _$createComponent36(SelectionBox8, {
       paddingLeft: 1,
       paddingRight: 1,
       get backgroundColor() {
@@ -3853,7 +3960,7 @@ function SkillDetails(props) {
 
 // src/entities/skill/ui/skill-dialog-header.tsx
 import { effect as _$effect24 } from "@opentui/solid";
-import { createComponent as _$createComponent35 } from "@opentui/solid";
+import { createComponent as _$createComponent37 } from "@opentui/solid";
 import { memo as _$memo22 } from "@opentui/solid";
 import { createTextNode as _$createTextNode14 } from "@opentui/solid";
 import { insertNode as _$insertNode15 } from "@opentui/solid";
@@ -3883,12 +3990,12 @@ function SkillDialogHeader(props) {
     _$setProp25(_el$4, "flexDirection", "row");
     _$setProp25(_el$4, "gap", 1);
     _$setProp25(_el$4, "alignItems", "center");
-    _$insert24(_el$4, _$createComponent35(Show18, {
+    _$insert24(_el$4, _$createComponent37(Show18, {
       get when() {
         return props.onConfigure;
       },
       get children() {
-        return _$createComponent35(IconControl4, {
+        return _$createComponent37(IconControl4, {
           get icon() {
             return terminalIcon2("pin", icons.style());
           },
@@ -3903,7 +4010,7 @@ function SkillDialogHeader(props) {
         });
       }
     }), _el$5);
-    _$insert24(_el$4, _$createComponent35(BookmarkControl2, {
+    _$insert24(_el$4, _$createComponent37(BookmarkControl2, {
       get bookmarked() {
         return props.favorite;
       },
@@ -4026,12 +4133,12 @@ function SkillDialog(props) {
     }]
   });
   onCleanup9(unregister);
-  return _$createComponent36(DialogSurface2, {
+  return _$createComponent38(DialogSurface2, {
     get api() {
       return props.api;
     },
     get children() {
-      return [_$createComponent36(SkillDialogHeader, {
+      return [_$createComponent38(SkillDialogHeader, {
         get api() {
           return props.api;
         },
@@ -4055,7 +4162,7 @@ function SkillDialog(props) {
           return props.onConfigure ? () => props.onConfigure?.(dialogs) : undefined;
         },
         onCancel: cancel
-      }), _$createComponent36(SkillDetails, {
+      }), _$createComponent38(SkillDetails, {
         get api() {
           return props.api;
         },
@@ -4063,7 +4170,7 @@ function SkillDialog(props) {
           return props.skill;
         },
         ref: (node) => body = node
-      }), _$createComponent36(SkillConfirmation, {
+      }), _$createComponent38(SkillConfirmation, {
         get api() {
           return props.api;
         },
@@ -4160,7 +4267,7 @@ function activateSkill(input) {
     insert();
     return;
   }
-  input.dialogs.open(() => _$createComponent37(SkillDialog, {
+  input.dialogs.open(() => _$createComponent39(SkillDialog, {
     get api() {
       return input.api;
     },
@@ -4283,7 +4390,7 @@ import { effect as _$effect25 } from "@opentui/solid";
 import { insert as _$insert25 } from "@opentui/solid";
 import { setProp as _$setProp26 } from "@opentui/solid";
 import { createElement as _$createElement30 } from "@opentui/solid";
-import { createComponent as _$createComponent38 } from "@opentui/solid";
+import { createComponent as _$createComponent40 } from "@opentui/solid";
 import { memo as _$memo25 } from "@opentui/solid";
 import { Show as Show19, createEffect as createEffect5, createSignal as createSignal14, onCleanup as onCleanup11 } from "solid-js";
 import { IconControl as IconControl5, SelectionBox as SelectionBox9, terminalIcon as terminalIcon3, useIcons as useIcons18 } from "./tui.js";
@@ -4303,12 +4410,12 @@ function ToolbarButton(props) {
   const content = () => [props.icons.map((icon) => terminalIcon3(icon, icons.style())).join(" "), props.text].filter(Boolean).join(" ");
   createEffect5(() => props.onDetails(props.id, item.focused() || hovered()));
   onCleanup11(() => props.onDetails(props.id, false));
-  return _$createComponent38(Show19, {
+  return _$createComponent40(Show19, {
     get when() {
       return _$memo25(() => !!(props.width === 3 && props.icons.length === 1))() && !props.text;
     },
     get fallback() {
-      return _$createComponent38(SelectionBox9, {
+      return _$createComponent40(SelectionBox9, {
         get id() {
           return props.id;
         },
@@ -4355,7 +4462,7 @@ function ToolbarButton(props) {
       });
     },
     get children() {
-      return _$createComponent38(IconControl5, {
+      return _$createComponent40(IconControl5, {
         get id() {
           return props.id;
         },
@@ -4410,7 +4517,7 @@ function SidebarToolbar(props) {
   function showMore() {
     const route = JSON.stringify(props.api.route.current);
     const dialogs = createDialogStack5(props.api, icons.style, () => route === JSON.stringify(props.api.route.current), icons.multilineCorners);
-    dialogs.open(() => _$createComponent39(SelectionMenu7, {
+    dialogs.open(() => _$createComponent41(SelectionMenu9, {
       get api() {
         return props.api;
       },
@@ -4436,7 +4543,7 @@ function SidebarToolbar(props) {
       }
     }));
   }
-  return _$createComponent39(Show20, {
+  return _$createComponent41(Show20, {
     get when() {
       return keys().length > 0;
     },
@@ -4447,7 +4554,7 @@ function SidebarToolbar(props) {
       _$setProp27(_el$, "onSizeChange", function() {
         setWidth(this.width);
       });
-      _$insert26(_el$, _$createComponent39(For7, {
+      _$insert26(_el$, _$createComponent41(For7, {
         get each() {
           return rows();
         },
@@ -4455,11 +4562,11 @@ function SidebarToolbar(props) {
           var _el$2 = _$createElement31("box");
           _$setProp27(_el$2, "flexDirection", "row");
           _$setProp27(_el$2, "gap", 1);
-          _$insert26(_el$2, _$createComponent39(For7, {
+          _$insert26(_el$2, _$createComponent41(For7, {
             get each() {
               return layout().rows[row];
             },
-            children: (key, column) => _$createComponent39(ToolbarButton, _$mergeProps7(props, {
+            children: (key, column) => _$createComponent41(ToolbarButton, _$mergeProps7(props, {
               id: `opencode-mcp-deck.toolbar.${key}`,
               row,
               get column() {
@@ -4487,7 +4594,7 @@ function SidebarToolbar(props) {
           return _el$2;
         })()
       }), null);
-      _$insert26(_el$, _$createComponent39(Show20, {
+      _$insert26(_el$, _$createComponent41(Show20, {
         get when() {
           return details();
         },
@@ -4524,7 +4631,7 @@ import { createTextNode as _$createTextNode15 } from "@opentui/solid";
 import { insertNode as _$insertNode16 } from "@opentui/solid";
 import { insert as _$insert28 } from "@opentui/solid";
 import { memo as _$memo28 } from "@opentui/solid";
-import { createComponent as _$createComponent41 } from "@opentui/solid";
+import { createComponent as _$createComponent43 } from "@opentui/solid";
 import { createElement as _$createElement33 } from "@opentui/solid";
 import { For as For8, Show as Show22, createSignal as createSignal16 } from "solid-js";
 import { useDialogs as useDialogs6 } from "./tui.js";
@@ -4581,7 +4688,7 @@ import { effect as _$effect27 } from "@opentui/solid";
 import { insert as _$insert27 } from "@opentui/solid";
 import { setProp as _$setProp28 } from "@opentui/solid";
 import { createElement as _$createElement32 } from "@opentui/solid";
-import { createComponent as _$createComponent40 } from "@opentui/solid";
+import { createComponent as _$createComponent42 } from "@opentui/solid";
 import { memo as _$memo27 } from "@opentui/solid";
 import { Show as Show21 } from "solid-js";
 import { ListRow as ListRow3, useIcons as useIcons20 } from "./tui.js";
@@ -4612,7 +4719,7 @@ function SkillRow(props) {
     disabled: () => props.favoriteDisabled,
     onToggle: props.onToggleFavorite
   });
-  return _$createComponent40(ListRow3, {
+  return _$createComponent42(ListRow3, {
     ref: (node) => row.ref(node),
     get id() {
       return id();
@@ -4653,10 +4760,10 @@ function SkillRow(props) {
       })();
     },
     get trailing() {
-      return _$createComponent40(Show21, {
+      return _$createComponent42(Show21, {
         when: toolbar,
         get children() {
-          return _$createComponent40(SidebarPinControl, {
+          return _$createComponent42(SidebarPinControl, {
             get id() {
               return id();
             },
@@ -4700,7 +4807,7 @@ function SkillsSection(props) {
       }, navigation) : undefined
     });
   }
-  return _$createComponent41(Section, {
+  return _$createComponent43(Section, {
     get api() {
       return props.api;
     },
@@ -4721,7 +4828,7 @@ function SkillsSection(props) {
     },
     onToggle: () => props.preferences.toggleSectionExpanded("skills"),
     get children() {
-      return _$createComponent41(SectionRequestBody, {
+      return _$createComponent43(SectionRequestBody, {
         get api() {
           return props.api;
         },
@@ -4747,7 +4854,7 @@ function SkillsSection(props) {
         onRetry: () => void props.controller.retry(model.target()),
         get children() {
           var _el$ = _$createElement33("box");
-          _$insert28(_el$, _$createComponent41(SectionFilter, {
+          _$insert28(_el$, _$createComponent43(SectionFilter, {
             get api() {
               return props.api;
             },
@@ -4768,7 +4875,7 @@ function SkillsSection(props) {
             placeholder: "Filter skills...",
             onInput: setQuery
           }), null);
-          _$insert28(_el$, _$createComponent41(Show22, {
+          _$insert28(_el$, _$createComponent43(Show22, {
             get when() {
               return model.filtered().length > 0;
             },
@@ -4781,7 +4888,7 @@ function SkillsSection(props) {
               })();
             },
             get children() {
-              return [_$createComponent41(SidebarRowList, {
+              return [_$createComponent43(SidebarRowList, {
                 get api() {
                   return props.api;
                 },
@@ -4795,11 +4902,11 @@ function SkillsSection(props) {
                   return props.preferences.rowDensity?.() ?? "compact";
                 },
                 get children() {
-                  return _$createComponent41(For8, {
+                  return _$createComponent43(For8, {
                     get each() {
                       return model.visibility.visible();
                     },
-                    children: (item, index) => [_$createComponent41(Show22, {
+                    children: (item, index) => [_$createComponent43(Show22, {
                       get when() {
                         return _$memo28(() => !!model.grouped())() && (index() === 0 || model.visibility.visible()[index() - 1]?.bucket !== item.bucket);
                       },
@@ -4820,7 +4927,7 @@ function SkillsSection(props) {
                         });
                         return _el$4;
                       }
-                    }), _$createComponent41(SkillRow, {
+                    }), _$createComponent43(SkillRow, {
                       item,
                       get position() {
                         return {
@@ -4846,7 +4953,7 @@ function SkillsSection(props) {
                     })]
                   });
                 }
-              }), _$createComponent41(ListVisibilityControl, {
+              }), _$createComponent43(ListVisibilityControl, {
                 get api() {
                   return props.api;
                 },
@@ -4881,7 +4988,7 @@ import { insertNode as _$insertNode19 } from "@opentui/solid";
 import { insert as _$insert31 } from "@opentui/solid";
 import { setProp as _$setProp32 } from "@opentui/solid";
 import { createElement as _$createElement36 } from "@opentui/solid";
-import { createComponent as _$createComponent44 } from "@opentui/solid";
+import { createComponent as _$createComponent46 } from "@opentui/solid";
 import { For as For10, Show as Show25 } from "solid-js";
 import { useIcons as useIcons22 } from "./tui.js";
 
@@ -5015,7 +5122,7 @@ import { effect as _$effect30 } from "@opentui/solid";
 import { insertNode as _$insertNode18 } from "@opentui/solid";
 import { insert as _$insert30 } from "@opentui/solid";
 import { createElement as _$createElement35 } from "@opentui/solid";
-import { createComponent as _$createComponent43 } from "@opentui/solid";
+import { createComponent as _$createComponent45 } from "@opentui/solid";
 import { For as For9, Show as Show24 } from "solid-js";
 
 // src/pages/session-sidebar/ui/subagent-row.tsx
@@ -5026,7 +5133,7 @@ import { effect as _$effect29 } from "@opentui/solid";
 import { insert as _$insert29 } from "@opentui/solid";
 import { setProp as _$setProp30 } from "@opentui/solid";
 import { createElement as _$createElement34 } from "@opentui/solid";
-import { createComponent as _$createComponent42 } from "@opentui/solid";
+import { createComponent as _$createComponent44 } from "@opentui/solid";
 import { Show as Show23 } from "solid-js";
 import { ListRow as ListRow4, useIcons as useIcons21 } from "./tui.js";
 function SubagentRow(props) {
@@ -5047,7 +5154,7 @@ function SubagentRow(props) {
     activate: props.onOpen
   });
   const leadingColor = () => row.focused() ? row.foregroundColor() : failed() ? theme().error : retrying() || props.item.unavailable ? theme().warning : idle() ? theme().textMuted : theme().primary;
-  return _$createComponent42(ListRow4, {
+  return _$createComponent44(ListRow4, {
     ref: (node) => row.ref(node),
     get id() {
       return id();
@@ -5096,7 +5203,7 @@ function SubagentRow(props) {
       })();
     },
     get details() {
-      return [_$createComponent42(Show23, {
+      return [_$createComponent44(Show23, {
         get when() {
           return props.item.run?.errorMessage;
         },
@@ -5109,7 +5216,7 @@ function SubagentRow(props) {
           _$effect29((_$p) => _$setProp30(_el$4, "fg", row.focused() ? row.foregroundColor() : failed() ? theme().error : theme().textMuted, _$p));
           return _el$4;
         }
-      }), _$createComponent42(Show23, {
+      }), _$createComponent44(Show23, {
         get when() {
           return props.item.unavailable;
         },
@@ -5119,7 +5226,7 @@ function SubagentRow(props) {
           _$effect29((_$p) => _$setProp30(_el$6, "fg", theme().warning, _$p));
           return _el$6;
         }
-      }), _$createComponent42(Show23, {
+      }), _$createComponent44(Show23, {
         get when() {
           return _$memo29(() => props.item.status.type === "retry")() ? props.item.status : undefined;
         },
@@ -5135,7 +5242,7 @@ function SubagentRow(props) {
           _$effect29((_$p) => _$setProp30(_el$9, "fg", row.focused() ? row.foregroundColor() : theme().warning, _$p));
           return _el$9;
         })()
-      }), _$createComponent42(Show23, {
+      }), _$createComponent44(Show23, {
         get when() {
           return _$memo29(() => !!idle())() && !props.item.run?.errorMessage;
         },
@@ -5152,7 +5259,7 @@ function SubagentRow(props) {
 
 // src/pages/session-sidebar/ui/subagent-list.tsx
 function SubagentList(props) {
-  return _$createComponent43(SidebarRowList, {
+  return _$createComponent45(SidebarRowList, {
     get api() {
       return props.api;
     },
@@ -5163,7 +5270,7 @@ function SubagentList(props) {
       return props.density;
     },
     get children() {
-      return _$createComponent43(For9, {
+      return _$createComponent45(For9, {
         get each() {
           return props.ids;
         },
@@ -5173,7 +5280,7 @@ function SubagentList(props) {
           const startsGroup = () => index() === 0 || props.visible[index() - 1]?.group !== item().group;
           return (() => {
             var _el$ = _$createElement35("box");
-            _$insert30(_el$, _$createComponent43(Show24, {
+            _$insert30(_el$, _$createComponent45(Show24, {
               get when() {
                 return startsGroup();
               },
@@ -5185,7 +5292,7 @@ function SubagentList(props) {
                 return _el$2;
               }
             }), null);
-            _$insert30(_el$, _$createComponent43(SubagentRow, {
+            _$insert30(_el$, _$createComponent45(SubagentRow, {
               get item() {
                 return item();
               },
@@ -5215,7 +5322,7 @@ function SubagentSection(props) {
   const icons = useIcons22();
   const model = createSubagentSectionModel(props);
   const navigationSection = () => props.navigationSection ?? 2;
-  return _$createComponent44(Section, {
+  return _$createComponent46(Section, {
     get api() {
       return props.api;
     },
@@ -5236,11 +5343,11 @@ function SubagentSection(props) {
     },
     onToggle: () => props.preferences.toggleSectionExpanded("subagents"),
     get children() {
-      return [_$createComponent44(Show25, {
+      return [_$createComponent46(Show25, {
         get when() {
           return model.parentID();
         },
-        children: (id) => _$createComponent44(McpBulkAction, {
+        children: (id) => _$createComponent46(McpBulkAction, {
           get api() {
             return props.api;
           },
@@ -5261,7 +5368,7 @@ function SubagentSection(props) {
           disabled: false,
           onActivate: () => props.controller.open(id())
         })
-      }), _$createComponent44(SectionRequestBody, {
+      }), _$createComponent46(SectionRequestBody, {
         get api() {
           return props.api;
         },
@@ -5289,7 +5396,7 @@ function SubagentSection(props) {
           var _el$ = _$createElement36("box"), _el$2 = _$createElement36("box");
           _$insertNode19(_el$, _el$2);
           _$setProp32(_el$, "gap", 1);
-          _$insert31(_el$, _$createComponent44(SectionFilter, {
+          _$insert31(_el$, _$createComponent46(SectionFilter, {
             get api() {
               return props.api;
             },
@@ -5314,11 +5421,11 @@ function SubagentSection(props) {
           }), _el$2);
           _$setProp32(_el$2, "flexDirection", "row");
           _$setProp32(_el$2, "flexWrap", "wrap");
-          _$insert31(_el$2, _$createComponent44(For10, {
+          _$insert31(_el$2, _$createComponent46(For10, {
             get each() {
               return model.tabs();
             },
-            children: (value, index) => _$createComponent44(SectionTab, {
+            children: (value, index) => _$createComponent46(SectionTab, {
               get api() {
                 return props.api;
               },
@@ -5348,7 +5455,7 @@ function SubagentSection(props) {
               onActivate: () => model.setMode(value)
             })
           }));
-          _$insert31(_el$, _$createComponent44(Show25, {
+          _$insert31(_el$, _$createComponent46(Show25, {
             get when() {
               return model.filtered().length === 0;
             },
@@ -5359,7 +5466,7 @@ function SubagentSection(props) {
               return _el$3;
             }
           }), null);
-          _$insert31(_el$, _$createComponent44(SubagentList, {
+          _$insert31(_el$, _$createComponent46(SubagentList, {
             get api() {
               return props.api;
             },
@@ -5386,7 +5493,7 @@ function SubagentSection(props) {
               return props.preferences.rowDensity?.() ?? "compact";
             }
           }), null);
-          _$insert31(_el$, _$createComponent44(ListVisibilityControl, {
+          _$insert31(_el$, _$createComponent46(ListVisibilityControl, {
             get api() {
               return props.api;
             },
@@ -5418,7 +5525,7 @@ import { insertNode as _$insertNode23 } from "@opentui/solid";
 import { insert as _$insert36 } from "@opentui/solid";
 import { setProp as _$setProp37 } from "@opentui/solid";
 import { createElement as _$createElement41 } from "@opentui/solid";
-import { createComponent as _$createComponent49 } from "@opentui/solid";
+import { createComponent as _$createComponent51 } from "@opentui/solid";
 import { memo as _$memo34 } from "@opentui/solid";
 import { Show as Show30, createEffect as createEffect9, createMemo as createMemo15, createSignal as createSignal23, onCleanup as onCleanup15, untrack as untrack9 } from "solid-js";
 
@@ -5458,7 +5565,7 @@ import { useIcons as useIcons25 } from "./tui.js";
 
 // src/pages/session-sidebar/ui/native-todo-notice.tsx
 import { effect as _$effect32 } from "@opentui/solid";
-import { createComponent as _$createComponent45 } from "@opentui/solid";
+import { createComponent as _$createComponent47 } from "@opentui/solid";
 import { memo as _$memo31 } from "@opentui/solid";
 import { createTextNode as _$createTextNode18 } from "@opentui/solid";
 import { insertNode as _$insertNode20 } from "@opentui/solid";
@@ -5490,12 +5597,12 @@ function NativeTodoNotice(props) {
     _$setProp33(_el$2, "wrapMode", "word");
     _$insert32(_el$2, () => icons.icon("info"), _el$3);
     _$insert32(_el$2, message, null);
-    _$insert32(_el$, _$createComponent45(Show26, {
+    _$insert32(_el$, _$createComponent47(Show26, {
       get when() {
         return _$memo31(() => !!props.setup)() && (failed() || disabled() && !state()?.enableUnavailable);
       },
       get children() {
-        return _$createComponent45(SectionTab, {
+        return _$createComponent47(SectionTab, {
           get api() {
             return props.api;
           },
@@ -5531,13 +5638,13 @@ import { memo as _$memo33 } from "@opentui/solid";
 import { effect as _$effect34 } from "@opentui/solid";
 import { insertNode as _$insertNode22 } from "@opentui/solid";
 import { insert as _$insert34 } from "@opentui/solid";
-import { createComponent as _$createComponent47 } from "@opentui/solid";
+import { createComponent as _$createComponent49 } from "@opentui/solid";
 import { setProp as _$setProp35 } from "@opentui/solid";
 import { createElement as _$createElement39 } from "@opentui/solid";
 import { For as For11, Show as Show28 } from "solid-js";
 
 // src/pages/session-sidebar/ui/todo-row.tsx
-import { createComponent as _$createComponent46 } from "@opentui/solid";
+import { createComponent as _$createComponent48 } from "@opentui/solid";
 import { effect as _$effect33 } from "@opentui/solid";
 import { createTextNode as _$createTextNode19 } from "@opentui/solid";
 import { insertNode as _$insertNode21 } from "@opentui/solid";
@@ -5585,7 +5692,7 @@ function TodoRow(props) {
     _$setProp34(_el$3, "flexGrow", 1);
     _$setProp34(_el$3, "wrapMode", "word");
     _$insert33(_el$3, () => props.item.content);
-    _$insert33(_el$, _$createComponent46(Show27, {
+    _$insert33(_el$, _$createComponent48(Show27, {
       get when() {
         return props.item.priority === "high" || props.item.priority === "medium" || props.item.priority === "low";
       },
@@ -5625,9 +5732,9 @@ function TodoContents(props) {
     _$setProp35(_el$, "gap", 1);
     _$setProp35(_el$2, "flexDirection", "row");
     _$setProp35(_el$2, "flexWrap", "wrap");
-    _$insert34(_el$2, _$createComponent47(For11, {
+    _$insert34(_el$2, _$createComponent49(For11, {
       each: ["all", "active", "finished"],
-      children: (value, index) => _$createComponent47(SectionTab, {
+      children: (value, index) => _$createComponent49(SectionTab, {
         get api() {
           return props.api;
         },
@@ -5654,12 +5761,12 @@ function TodoContents(props) {
         onActivate: () => props.setMode(value)
       })
     }));
-    _$insert34(_el$, _$createComponent47(Show28, {
+    _$insert34(_el$, _$createComponent49(Show28, {
       get when() {
         return props.view.rows.length > 0;
       },
       get fallback() {
-        return _$createComponent47(EmptyTodo, {
+        return _$createComponent49(EmptyTodo, {
           get api() {
             return props.api;
           },
@@ -5669,7 +5776,7 @@ function TodoContents(props) {
         });
       },
       get children() {
-        return _$createComponent47(SidebarRowList, {
+        return _$createComponent49(SidebarRowList, {
           get api() {
             return props.api;
           },
@@ -5680,7 +5787,7 @@ function TodoContents(props) {
             return props.density;
           },
           get children() {
-            return _$createComponent47(For11, {
+            return _$createComponent49(For11, {
               get each() {
                 return props.visibility.visible();
               },
@@ -5688,7 +5795,7 @@ function TodoContents(props) {
                 const startsGroup = () => index() === 0 || props.visibility.visible()[index() - 1].group !== row.group;
                 return (() => {
                   var _el$3 = _$createElement39("box");
-                  _$insert34(_el$3, _$createComponent47(Show28, {
+                  _$insert34(_el$3, _$createComponent49(Show28, {
                     get when() {
                       return startsGroup();
                     },
@@ -5700,7 +5807,7 @@ function TodoContents(props) {
                       return _el$4;
                     }
                   }), null);
-                  _$insert34(_el$3, _$createComponent47(TodoRow, {
+                  _$insert34(_el$3, _$createComponent49(TodoRow, {
                     get item() {
                       return row.item;
                     }
@@ -5714,7 +5821,7 @@ function TodoContents(props) {
         });
       }
     }), null);
-    _$insert34(_el$, _$createComponent47(ListVisibilityControl, {
+    _$insert34(_el$, _$createComponent49(ListVisibilityControl, {
       get api() {
         return props.api;
       },
@@ -5748,18 +5855,18 @@ function EmptyTodo(props) {
 import { effect as _$effect35 } from "@opentui/solid";
 import { setProp as _$setProp36 } from "@opentui/solid";
 import { insert as _$insert35 } from "@opentui/solid";
-import { createComponent as _$createComponent48 } from "@opentui/solid";
+import { createComponent as _$createComponent50 } from "@opentui/solid";
 import { createElement as _$createElement40 } from "@opentui/solid";
 import { Show as Show29 } from "solid-js";
 function TodoGuidanceControl(props) {
   const state = () => props.controller.guidance(props.sessionID);
-  return _$createComponent48(Show29, {
+  return _$createComponent50(Show29, {
     get when() {
       return state().available;
     },
     get children() {
       var _el$ = _$createElement40("box");
-      _$insert35(_el$, _$createComponent48(SectionTab, {
+      _$insert35(_el$, _$createComponent50(SectionTab, {
         get api() {
           return props.api;
         },
@@ -5785,7 +5892,7 @@ function TodoGuidanceControl(props) {
         },
         onActivate: () => void props.controller.setGuidance(props.sessionID, !state().enabled)
       }), null);
-      _$insert35(_el$, _$createComponent48(Show29, {
+      _$insert35(_el$, _$createComponent50(Show29, {
         get when() {
           return state().error;
         },
@@ -5835,7 +5942,7 @@ function TodoSection(props) {
     untrack9(() => void setup()?.refresh(sessionID).catch(() => {}));
   });
   const navigationSection = () => props.navigationSection ?? 1;
-  return _$createComponent49(Section, {
+  return _$createComponent51(Section, {
     get api() {
       return props.api;
     },
@@ -5867,7 +5974,7 @@ function TodoSection(props) {
     },
     onToggle: () => props.preferences.toggleSectionExpanded("todo"),
     get children() {
-      return _$createComponent49(Show30, {
+      return _$createComponent51(Show30, {
         get when() {
           return unavailable();
         },
@@ -5875,12 +5982,12 @@ function TodoSection(props) {
           return (() => {
             var _el$ = _$createElement41("box");
             _$setProp37(_el$, "gap", 1);
-            _$insert36(_el$, _$createComponent49(Show30, {
+            _$insert36(_el$, _$createComponent51(Show30, {
               get when() {
                 return native();
               },
               get children() {
-                return _$createComponent49(NativeTodoNotice, {
+                return _$createComponent51(NativeTodoNotice, {
                   get api() {
                     return props.api;
                   },
@@ -5899,12 +6006,12 @@ function TodoSection(props) {
                 });
               }
             }), null);
-            _$insert36(_el$, _$createComponent49(Show30, {
+            _$insert36(_el$, _$createComponent51(Show30, {
               get when() {
                 return managed()?.guidance(props.sessionID).available;
               },
               get children() {
-                return _$createComponent49(TodoGuidanceControl, {
+                return _$createComponent51(TodoGuidanceControl, {
                   get api() {
                     return props.api;
                   },
@@ -5923,12 +6030,12 @@ function TodoSection(props) {
                 });
               }
             }), null);
-            _$insert36(_el$, _$createComponent49(Show30, {
+            _$insert36(_el$, _$createComponent51(Show30, {
               get when() {
                 return managed()?.missing(props.sessionID);
               },
               get fallback() {
-                return _$createComponent49(SectionRequestBody, {
+                return _$createComponent51(SectionRequestBody, {
                   get api() {
                     return props.api;
                   },
@@ -5953,7 +6060,7 @@ function TodoSection(props) {
                   loading: "Loading tasks\u2026",
                   onRetry: () => void props.controller.retry(props.sessionID).catch(() => {}),
                   get children() {
-                    return _$createComponent49(TodoContents, {
+                    return _$createComponent51(TodoContents, {
                       get api() {
                         return props.api;
                       },
@@ -6015,7 +6122,7 @@ function SidebarContent(props) {
   const sections = props.preferences.sections;
   const visibleSections = createMemo16(() => props.preferences.sectionOrder().filter((section) => sections()[section] && supportsSidebarSection2(props.api, section) && (section !== "code_mode" || props.preferences.codeModePlacement() === "section")));
   onCleanup16(() => props.interaction.setContentRoot(undefined));
-  return _$createComponent50(ToolbarProvider, {
+  return _$createComponent52(ToolbarProvider, {
     get api() {
       return props.api;
     },
@@ -6038,12 +6145,12 @@ function SidebarContent(props) {
         event.stopPropagation();
         props.interaction.leave();
       });
-      _$insert37(_el$, _$createComponent50(SidebarToolbar, props), null);
-      _$insert37(_el$, _$createComponent50(For12, {
+      _$insert37(_el$, _$createComponent52(SidebarToolbar, props), null);
+      _$insert37(_el$, _$createComponent52(For12, {
         get each() {
           return visibleSections();
         },
-        children: (section, index) => _$createComponent50(SectionBoundary, {
+        children: (section, index) => _$createComponent52(SectionBoundary, {
           get api() {
             return props.api;
           },
@@ -6051,17 +6158,17 @@ function SidebarContent(props) {
             return index() < visibleSections().length - 1;
           },
           get children() {
-            return _$createComponent50(Switch, {
+            return _$createComponent52(Switch, {
               get children() {
-                return [_$createComponent50(Match, {
+                return [_$createComponent52(Match, {
                   when: section === "limits",
                   get children() {
                     return props.limitsSection(index() + 1);
                   }
-                }), _$createComponent50(Match, {
+                }), _$createComponent52(Match, {
                   when: section === "todo",
                   get children() {
-                    return _$createComponent50(TodoSection, _$mergeProps8(props, {
+                    return _$createComponent52(TodoSection, _$mergeProps8(props, {
                       get navigationSection() {
                         return index() + 1;
                       },
@@ -6070,10 +6177,10 @@ function SidebarContent(props) {
                       }
                     }));
                   }
-                }), _$createComponent50(Match, {
+                }), _$createComponent52(Match, {
                   when: section === "subagents",
                   get children() {
-                    return _$createComponent50(SubagentSection, _$mergeProps8(props, {
+                    return _$createComponent52(SubagentSection, _$mergeProps8(props, {
                       get navigationSection() {
                         return index() + 1;
                       },
@@ -6082,10 +6189,10 @@ function SidebarContent(props) {
                       }
                     }));
                   }
-                }), _$createComponent50(Match, {
+                }), _$createComponent52(Match, {
                   when: section === "skills",
                   get children() {
-                    return _$createComponent50(SkillsSection, _$mergeProps8(props, {
+                    return _$createComponent52(SkillsSection, _$mergeProps8(props, {
                       get navigationSection() {
                         return index() + 1;
                       },
@@ -6094,28 +6201,28 @@ function SidebarContent(props) {
                       }
                     }));
                   }
-                }), _$createComponent50(Match, {
+                }), _$createComponent52(Match, {
                   when: section === "quick_actions",
                   get children() {
-                    return _$createComponent50(QuickActionsSection, _$mergeProps8(props, {
+                    return _$createComponent52(QuickActionsSection, _$mergeProps8(props, {
                       get navigationSection() {
                         return index() + 1;
                       }
                     }));
                   }
-                }), _$createComponent50(Match, {
+                }), _$createComponent52(Match, {
                   when: section === "lsp",
                   get children() {
-                    return _$createComponent50(LspSection, _$mergeProps8(props, {
+                    return _$createComponent52(LspSection, _$mergeProps8(props, {
                       get navigationSection() {
                         return index() + 1;
                       }
                     }));
                   }
-                }), _$createComponent50(Match, {
+                }), _$createComponent52(Match, {
                   when: section === "mcp",
                   get children() {
-                    return _$createComponent50(McpSection, _$mergeProps8(props, {
+                    return _$createComponent52(McpSection, _$mergeProps8(props, {
                       get navigationSection() {
                         return index() + 1;
                       },
@@ -6124,10 +6231,10 @@ function SidebarContent(props) {
                       }
                     }));
                   }
-                }), _$createComponent50(Match, {
+                }), _$createComponent52(Match, {
                   when: section === "code_mode",
                   get children() {
-                    return _$createComponent50(CodeModeSection, _$mergeProps8(props, {
+                    return _$createComponent52(CodeModeSection, _$mergeProps8(props, {
                       get navigationSection() {
                         return index() + 1;
                       }
@@ -6157,7 +6264,7 @@ import { createElement as _$createElement43 } from "@opentui/solid";
 import { createEffect as createEffect10, createMemo as createMemo17, onCleanup as onCleanup17, untrack as untrack10 } from "solid-js";
 // src/pages/session-sidebar/ui/sidebar-title.tsx
 import { memo as _$memo35 } from "@opentui/solid";
-import { createComponent as _$createComponent51 } from "@opentui/solid";
+import { createComponent as _$createComponent53 } from "@opentui/solid";
 import { effect as _$effect38 } from "@opentui/solid";
 import { insertNode as _$insertNode24 } from "@opentui/solid";
 import { insert as _$insert38 } from "@opentui/solid";
@@ -6174,7 +6281,7 @@ import { setProp as _$setProp40 } from "@opentui/solid";
 import { createElement as _$createElement45 } from "@opentui/solid";
 import { memo as _$memo36 } from "@opentui/solid";
 import { mergeProps as _$mergeProps9 } from "@opentui/solid";
-import { createComponent as _$createComponent52 } from "@opentui/solid";
+import { createComponent as _$createComponent54 } from "@opentui/solid";
 import { createMemo as createMemo19 } from "solid-js";
 import { useDialogs as useDialogs7, useIcons as useIcons27 } from "./tui.js";
 function CodeModeRunContent(props) {
@@ -6189,7 +6296,7 @@ function CodeModeRunContent(props) {
   };
   function open() {
     const saved = run();
-    dialogs.open(() => _$createComponent52(ExecuteDetails, {
+    dialogs.open(() => _$createComponent54(ExecuteDetails, {
       get api() {
         return props.api;
       },
@@ -6199,12 +6306,12 @@ function CodeModeRunContent(props) {
       }
     }), "large");
   }
-  return _$createComponent52(CodeModeAction, _$mergeProps9(props, {
+  return _$createComponent54(CodeModeAction, _$mergeProps9(props, {
     get id() {
       return `mcpDeck.execute.${props.id}`;
     },
     activate: open,
-    render: (foreground, focused) => [_$createComponent52(ExecuteReferences, {
+    render: (foreground, focused) => [_$createComponent54(ExecuteReferences, {
       get api() {
         return props.api;
       },
@@ -6247,10 +6354,10 @@ function CodeModeRunContent(props) {
 }
 // src/code-mode.tsx
 function CodeModeActivity2(props) {
-  return _$createComponent53(CodeModeRunView.Provider, {
+  return _$createComponent55(CodeModeRunView.Provider, {
     value: CodeModeRunContent,
     get children() {
-      return _$createComponent53(CodeModeActivity, props);
+      return _$createComponent55(CodeModeActivity, props);
     }
   });
 }
@@ -6307,25 +6414,25 @@ function CodeModeSession(props) {
     for (const cleanup of cleanups)
       cleanup();
   });
-  return _$createComponent53(TuiCodeModeContext.Provider, {
+  return _$createComponent55(TuiCodeModeContext.Provider, {
     value: model,
     get children() {
-      return _$createComponent53(CodeModeRunView.Provider, {
+      return _$createComponent55(CodeModeRunView.Provider, {
         value: CodeModeRunContent,
         get children() {
-          return _$createComponent53(SidebarContent, props);
+          return _$createComponent55(SidebarContent, props);
         }
       });
     }
   });
 }
 function CodeModeSidebar(props) {
-  return _$createComponent53(Show32, {
+  return _$createComponent55(Show32, {
     keyed: true,
     get when() {
       return sessionKey(props.hostContext?.client ?? props.api, props.sessionID, props.api.state.path.directory);
     },
-    children: (_key) => _$createComponent53(CodeModeSession, props)
+    children: (_key) => _$createComponent55(CodeModeSession, props)
   });
 }
 export {

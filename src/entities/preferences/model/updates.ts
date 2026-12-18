@@ -55,6 +55,7 @@ export type PreferencesUpdate = {
     states?: Record<string, DesiredMcpState>
   }
   clearMcp?: boolean
+  clearAllMcp?: boolean
 }
 
 export type PreferencesStore = {

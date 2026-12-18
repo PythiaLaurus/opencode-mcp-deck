@@ -58,9 +58,19 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
                   api={api}
                   title="Preferences scope"
                   options={[
-                    { title: 'Global', value: 'global', description: 'All folders' },
+                    {
+                      title: `${preferences.preferenceScope() === 'global' ? '✓' : ' '} Global`,
+                      value: 'global',
+                      description: 'All folders',
+                    },
                     ...(preferences.canUseWorktreeScope()
-                      ? [{ title: 'This folder', value: 'worktree', description: 'This folder only' }]
+                      ? [
+                          {
+                            title: `${preferences.preferenceScope() === 'worktree' ? '✓' : ' '} This folder`,
+                            value: 'worktree',
+                            description: preferences.preferenceScopeLabel(),
+                          },
+                        ]
                       : []),
                   ]}
                   onSelect={(option) => {

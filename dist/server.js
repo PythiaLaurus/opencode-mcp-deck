@@ -484,6 +484,20 @@ delete worktrees[target.key]
 else
 worktrees[target.key]=scope
 }
+if(update.clearAllMcp){for(const [key,value] of Object.entries(worktrees)){if(!value.mcp)
+continue
+const rest={...value}
+delete rest.mcp
+if(isEmptyScope(rest))
+delete worktrees[key]
+else
+worktrees[key]=rest
+}}
+let globalScope=target.kind==="global"?scope:current.global
+if(update.clearAllMcp&&globalScope.mcp){const rest={...globalScope}
+delete rest.mcp
+globalScope=rest
+}
 const skippedSkillConfirmations=new Set(update.user?.skippedSkillConfirmations?parseSkillConfirmations(update.user.skippedSkillConfirmations):current.user.skippedSkillConfirmations)
 const skillConfirmation=update.user?.skillConfirmation
 if(update.user?.clearSkillConfirmations)
@@ -582,7 +596,7 @@ favoriteSkills.sort()
 }
 const onboardingCompleted=typeof update.user?.onboardingCompleted==="boolean"?update.user.onboardingCompleted:current.user.onboardingCompleted
 const toolbarPins=update.user?.toolbarPin?changeToolbarPins(current.user.toolbarPins,update.user.toolbarPin):current.user.toolbarPins
-return{global:target.kind==="global"?scope:current.global,worktrees,user:{...skippedSkillConfirmations.size>0&&{skippedSkillConfirmations:[...skippedSkillConfirmations].sort()
+return{global:globalScope,worktrees,user:{...skippedSkillConfirmations.size>0&&{skippedSkillConfirmations:[...skippedSkillConfirmations].sort()
 },...typeof onboardingCompleted==="boolean"&&{onboardingCompleted},...toolbarPins?.length&&{toolbarPins},...(update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion)&&{lastMcpDeckVersion:update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion
 },...(update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion)&&{previousMcpDeckVersion:update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion
 },...Object.keys(parsedLayoutPresets).length>0&&{layoutPresets:parsedLayoutPresets},...Object.keys(parsedMcpPresets).length>0&&{mcpPresets:parsedMcpPresets},...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles:parseWorkspaceProfiles(workspaceProfiles)
@@ -844,11 +858,13 @@ const document=await store.load()
 return{store,document,defaults,warnings,scopeKey,activeTarget,preferenceScope,mcpPresets:{...defaults.mcpPresets,...document.user.mcpPresets},mcpServerGroups:{...defaults.mcpServerGroups,...document.user.mcpServerGroups}}}
 function serializeState(host,state){const builtIns=builtInPreferences(pluginConfig(host.options))
 const global=scopedValues(state.document.global)
-const worktree=state.scopeKey?scopedValues(state.document.worktrees[state.scopeKey]):undefined
+const worktreeDocument=state.scopeKey?state.document.worktrees[state.scopeKey]:undefined
+const worktree=scopedValues(worktreeDocument)
 const active=resolvePreferences({builtIns,pluginOptions:state.defaults,global,worktree
 })
 const selected=state.preferenceScope==="worktree"?active:resolvePreferences({builtIns,pluginOptions:state.defaults,global})
-return JSON.stringify({scopeKey:state.scopeKey??"global",preferenceScope:state.preferenceScope,canUseWorktreeScope:Boolean(state.scopeKey),favoriteMcpServers:state.document.user.favoriteMcpServers??[],mcpServerGroups:state.mcpServerGroups,mcpPresets:state.mcpPresets,persistMcp:active.behavior.persistMcp,selectedPersistMcp:selected.behavior.persistMcp,itemLimit:active.behavior.sectionItemLimits.mcp??0,selectedItemLimit:selected.behavior.sectionItemLimits.mcp??0,desiredMcpStates:active.desiredMcpStates,warnings:state.warnings
+return JSON.stringify({scopeKey:state.scopeKey??"global",preferenceScope:state.preferenceScope,canUseWorktreeScope:Boolean(state.scopeKey),favoriteMcpServers:state.document.user.favoriteMcpServers??[],mcpServerGroups:state.mcpServerGroups,mcpPresets:state.mcpPresets,persistMcp:active.behavior.persistMcp,selectedPersistMcp:selected.behavior.persistMcp,itemLimit:active.behavior.sectionItemLimits.mcp??0,selectedItemLimit:selected.behavior.sectionItemLimits.mcp??0,folderOverrides:{persistMcp:worktreeDocument?.behavior?.persistMcp!==undefined,itemLimit:worktreeDocument?.behavior?.sectionItemLimits?.mcp!==undefined
+},desiredMcpStates:active.desiredMcpStates,warnings:state.warnings
 })
 }
 async function snapshot(host,input){return serializeState(host,await readState(host,input))
@@ -922,8 +938,7 @@ return apply(host,input,(state)=>{if(!state.mcpPresets[name])
 throw new Error("MCP preset no longer exists")
 return{user:{mcpPreset:{operation:"delete",name}}}})
 }
-async function clearMcpStatesRequest(host,input){return apply(host,input,(state)=>({target:selectedTarget(state.preferenceScope,state.activeTarget),clearMcp:true
-}))
+async function clearMcpStatesRequest(host,input){return apply(host,input,(state)=>({target:selectedTarget(state.preferenceScope,state.activeTarget),clearMcp:true,...state.preferenceScope==="global"&&{clearAllMcp:true}}))
 }
 async function setDesiredMcpStateRequest(host,input){const scope=requireText(input.scope,"Preference scope")
 const server=requireText(input.server,"MCP server")

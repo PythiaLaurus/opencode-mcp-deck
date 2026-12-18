@@ -1,4 +1,10 @@
-const { matchingMcpPreset, mcpGroupStatus, mcpGroupToggleAction, mcpToggleAction } = require('./mcp-logic')
+const {
+  matchingMcpPreset,
+  mcpGroupStatus,
+  mcpGroupToggleAction,
+  mcpStatusLabel,
+  mcpToggleAction,
+} = require('./mcp-logic')
 const { bookmarkAction, iconAction, pendingSwitch } = require('./ui-helpers')
 
 function renderRow(view, ui, runtime, item) {
@@ -9,6 +15,10 @@ function renderRow(view, ui, runtime, item) {
   const switchDisabled = !runtime.canWrite() || !action || at.mcp.mutating > 0 || pending
   const favorites = at.prefs?.favoriteMcpServers ?? []
   const favorite = favorites.includes(item.name)
+  const favoritePending = at.mcp.favoritePending?.has(item.name) ?? false
+  const exceptional = !['connected', 'disabled'].includes(item.status)
+  const showInfo = Boolean(error) || exceptional
+  const statusText = exceptional ? mcpStatusLabel(item.status) : ''
 
   return ui.row({ key: item.name, hoverGroup: true, gap: 4, align: 'start', py: 3 }, [
     ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
@@ -16,21 +26,28 @@ function renderRow(view, ui, runtime, item) {
         key: 'favorite',
         name: item.name,
         favorite,
-        disabled: !at.prefs || at.prefsLoading,
+        loading: favoritePending,
+        disabled: !at.prefs || at.prefsLoading || favoritePending,
         onPress: () => void runtime.toggleFavorite(item.name),
       }),
     ]),
     ui.row({ key: 'line', grow: 1, shrink: true, minW: 0, gap: 8, align: 'center', justify: 'between' }, [
-      ui.col({ key: 'copy', grow: 1, shrink: true, minW: 0 }, [
+      ui.col({ key: 'copy', gap: 1, grow: 1, shrink: true, minW: 0 }, [
         ui.text(item.name, { size: 12, color: 'text-base' }),
         item.title && item.title !== item.name ? ui.text(item.title, { size: 11, color: 'text-muted' }) : null,
+        statusText
+          ? ui.text(statusText, {
+              size: 11,
+              color: item.status === 'pending' ? 'text-weak' : 'status-danger-strong',
+            })
+          : null,
       ]),
-      ui.box({ key: 'info-slot', w: 24, shrink: false, opacity: error ? 1 : 0 }, [
+      ui.box({ key: 'info-slot', w: 24, shrink: false, opacity: showInfo ? 1 : 0 }, [
         iconAction(view, ui, {
           key: 'info',
           icon: 'info',
           label: `Information about ${item.name}`,
-          disabled: !error,
+          disabled: !showInfo,
           onPress: () => runtime.openInfo({ ...item, error }),
         }),
       ]),
@@ -57,16 +74,13 @@ function renderGroup(view, ui, runtime, group, buckets) {
 
   return ui.col({ key: group, gap: 4 }, [
     ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
-      ui.button({
-        key: 'toggle',
-        shrink: true,
+      ui.text(`${group} ${full.length}`, {
+        key: 'title',
+        size: 12,
+        weight: 'semibold',
+        color: 'text-strong',
+        grow: 1,
         minW: 0,
-        size: 'small',
-        variant: 'ghost',
-        text: `${group} ${full.length}`,
-        label: `Toggle ${group} MCP group`,
-        disabled,
-        onPress: view.Handler(() => void runtime.toggleGroup(group, full)),
       }),
       pendingSwitch(view, ui, {
         key: 'switch',
@@ -114,6 +128,7 @@ function renderBody(view, ui, runtime) {
   const at = runtime.state
   const mcp = at.mcp
   const panel = runtime.panelView()
+  const hasFilter = runtime.editors.filter.Text().trim().length > 0
 
   return ui.col({ key: 'body', gap: 12, w: 'full' }, [
     runtime.canWrite()
@@ -145,7 +160,12 @@ function renderBody(view, ui, runtime) {
         )
       : null,
     panel.buckets.length === 0
-      ? ui.col({ key: 'empty', py: 8 }, [ui.text('No matching MCP servers.', { color: 'text-weak', size: 12 })])
+      ? ui.col({ key: 'empty', py: 8 }, [
+          ui.text(hasFilter ? 'No matching MCP servers.' : 'No MCP servers configured.', {
+            color: 'text-weak',
+            size: 12,
+          }),
+        ])
       : ui.col(
           { key: 'groups', gap: 12 },
           panel.buckets.map((group) => renderGroup(view, ui, runtime, group.name, group)),
@@ -194,7 +214,7 @@ function renderPanel(view, runtime, ui) {
             key: 'refresh',
             icon: 'refresh',
             label: 'Refresh MCP',
-            disabled: mcp.loading,
+            loading: mcp.loading,
             onPress: () => void runtime.refreshAll(),
           }),
           iconAction(view, ui, {

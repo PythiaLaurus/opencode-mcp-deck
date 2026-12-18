@@ -94,7 +94,8 @@ async function readState(host: Context, input: PreferenceInput) {
 function serializeState(host: Context, state: PreferenceState) {
   const builtIns = builtInPreferences(pluginConfig(host.options))
   const global = scopedValues(state.document.global)
-  const worktree = state.scopeKey ? scopedValues(state.document.worktrees[state.scopeKey]) : undefined
+  const worktreeDocument = state.scopeKey ? state.document.worktrees[state.scopeKey] : undefined
+  const worktree = scopedValues(worktreeDocument)
   const active = resolvePreferences({
     builtIns,
     pluginOptions: state.defaults,
@@ -117,6 +118,10 @@ function serializeState(host: Context, state: PreferenceState) {
     selectedPersistMcp: selected.behavior.persistMcp,
     itemLimit: active.behavior.sectionItemLimits.mcp ?? 0,
     selectedItemLimit: selected.behavior.sectionItemLimits.mcp ?? 0,
+    folderOverrides: {
+      persistMcp: worktreeDocument?.behavior?.persistMcp !== undefined,
+      itemLimit: worktreeDocument?.behavior?.sectionItemLimits?.mcp !== undefined,
+    },
     desiredMcpStates: active.desiredMcpStates,
     warnings: state.warnings,
   })
@@ -264,6 +269,7 @@ async function clearMcpStatesRequest(host: Context, input: PreferenceInput) {
   return apply(host, input, (state) => ({
     target: selectedTarget(state.preferenceScope, state.activeTarget),
     clearMcp: true,
+    ...(state.preferenceScope === 'global' && { clearAllMcp: true }),
   }))
 }
 

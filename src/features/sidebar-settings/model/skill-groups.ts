@@ -25,7 +25,7 @@ export function createSkillGroupsModel(skills: SkillController, preferences: Pre
       .map((location) => ({
         title: live.get(location)?.name ?? location.split('/').at(-2) ?? location,
         value: location,
-        description: [assigned[location] ?? 'Ungrouped', !live.has(location) && 'not in workspace', location]
+        description: [assigned[location] ?? 'Ungrouped', !live.has(location) && 'not in this folder', location]
           .filter(Boolean)
           .join(' · '),
       }))

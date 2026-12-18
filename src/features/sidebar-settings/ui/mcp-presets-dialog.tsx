@@ -1,6 +1,9 @@
 import { SelectionMenu, createDialogStack } from '../../../shared/ui'
 
+import { McpPresetActionsMenu } from './mcp-preset-actions-menu'
 import { McpPresetPreview } from './mcp-preset-preview'
+import { promptMcpPreset } from './mcp-preset-prompt'
+import { PresetConfirmMenu } from './preset-confirm-menu'
 
 import type { McpController } from '../../../entities/mcp'
 import type { PreferencesController } from '../../../entities/preferences'
@@ -24,92 +27,87 @@ export function openMcpPresets(api: TuiPluginApi, controller: McpController, pre
   }
 
   function prompt(value = '', renameFrom?: string) {
-    dialogs.prompt({
-      title: renameFrom ? 'Rename MCP preset' : 'Save MCP preset',
-      description: () => <text fg={api.theme.current.textMuted}>Save the current enabled and disabled servers.</text>,
-      placeholder: 'Preset name',
-      value,
-      onConfirm(input) {
-        const name = renameFrom
-          ? preferences.renameMcpPreset(renameFrom, input)
-          : preferences.saveMcpPreset(input, controller.capturePreset())
-
-        if (renameFrom) controller.renameSelectedPreset(renameFrom)
-
-        notify(renameFrom ? `Renamed to ${name}` : `Saved ${name}`)
-        dialogs.back()
-
-        if (renameFrom) dialogs.back()
-      },
-    })
+    promptMcpPreset({ api, controller, preferences, dialogs, notify, value, renameFrom })
   }
 
-  function actions(name: string) {
+  function confirmUpdate(name: string) {
     dialogs.open(() => (
-      <SelectionMenu
+      <PresetConfirmMenu
         api={api}
-        title={name}
-        options={[
-          {
-            title: 'Preview & apply',
-            value: 'apply',
-            description: 'review server changes before applying',
-            icon: 'info',
-          },
-          { title: 'Update from current', value: 'update', description: 'replace the saved states', icon: 'save' },
-          { title: 'Rename', value: 'rename', description: 'change the preset name', icon: 'edit' },
-          { title: 'Delete', value: 'delete', description: 'remove this preset', icon: 'delete' },
-        ]}
-        onSelect={(option) => {
-          if (option.value === 'apply') {
-            dialogs.open(
-              () => <McpPresetPreview api={api} controller={controller} preferences={preferences} name={name} />,
-              'large',
-            )
+        title={`Update ${name}?`}
+        description="Save the current connection states into this shared preset. Connections will not change."
+        confirmLabel="Update preset"
+        confirmDescription="Replace the saved states with current states"
+        confirmIcon="save"
+        onCancel={() => dialogs.back()}
+        onConfirm={() => {
+          try {
+            const states = controller.capturePreset()
 
-            return
+            if (!preferences.updateMcpPreset(name, states)) throw new Error('MCP preset no longer exists')
+
+            controller.updateSelectedPreset(name)
+            notify(`Updated ${name}`)
+          } catch (error) {
+            api.ui.toast({
+              variant: 'error',
+              title: 'MCP presets',
+              message: error instanceof Error ? error.message : 'Could not update the preset',
+              duration: 4000,
+            })
           }
 
-          if (option.value === 'update') {
-            try {
-              const states = controller.capturePreset()
+          dialogs.back()
+          dialogs.back()
+        }}
+      />
+    ))
+  }
 
-              if (!preferences.updateMcpPreset(name, states)) throw new Error('MCP preset no longer exists')
-
-              controller.updateSelectedPreset(name)
-              notify(`Updated ${name}`)
-              dialogs.back()
-            } catch (error) {
-              api.ui.toast({
-                variant: 'error',
-                title: 'MCP presets',
-                message: error instanceof Error ? error.message : 'Could not update the preset',
-                duration: 4000,
-              })
-              dialogs.back()
-            }
-
-            return
-          }
-
-          if (option.value === 'rename') return prompt(name, name)
-
-          if (!preferences.deleteMcpPreset(name)) {
+  function confirmDelete(name: string) {
+    dialogs.open(() => (
+      <PresetConfirmMenu
+        api={api}
+        title={`Delete ${name}?`}
+        description="Delete this shared preset? This cannot be undone. Current connections will not change."
+        confirmLabel="Delete preset"
+        confirmDescription="Remove this preset permanently"
+        confirmIcon="delete"
+        onCancel={() => dialogs.back()}
+        onConfirm={() => {
+          if (preferences.deleteMcpPreset(name)) {
+            controller.clearSelectedPreset(name)
+            notify(`Deleted ${name}`)
+          } else {
             api.ui.toast({
               variant: 'warning',
               title: 'MCP presets',
               message: 'MCP preset no longer exists',
               duration: 4000,
             })
-            dialogs.back()
-
-            return
           }
 
-          controller.clearSelectedPreset(name)
-          notify(`Deleted ${name}`)
+          dialogs.back()
           dialogs.back()
         }}
+      />
+    ))
+  }
+
+  function actions(name: string) {
+    dialogs.open(() => (
+      <McpPresetActionsMenu
+        api={api}
+        name={name}
+        onApply={() =>
+          dialogs.open(
+            () => <McpPresetPreview api={api} controller={controller} preferences={preferences} name={name} />,
+            'large',
+          )
+        }
+        onUpdate={() => confirmUpdate(name)}
+        onRename={() => prompt(name, name)}
+        onDelete={() => confirmDelete(name)}
       />
     ))
   }

@@ -1,11 +1,4 @@
-const statusLabels = {
-  connected: 'Connected',
-  disabled: 'Disabled',
-  failed: 'Failed',
-  needs_auth: 'Needs authentication',
-  needs_client_registration: 'Needs setup',
-  pending: 'Pending',
-}
+const { mcpStatusHint, mcpStatusLabel } = require('./mcp-logic')
 
 const changeLabels = {
   connect: 'Connect',
@@ -13,10 +6,6 @@ const changeLabels = {
   missing: 'Not on server',
   unavailable: 'Unsupported',
   unchanged: 'Unchanged',
-}
-
-function statusLabel(status) {
-  return statusLabels[status] ?? (status || 'Unknown')
 }
 
 function previewGroup(change) {
@@ -91,7 +80,7 @@ function renderInfoDialog(view, runtime, ui) {
       ui.dialogHeader({
         key: 'header',
         title: `MCP · ${info.name}`,
-        description: `Status: ${statusLabel(info.status)}`,
+        description: `Status: ${mcpStatusLabel(info.status)}`,
       }),
       ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
         ui.col({ key: 'body', maxH: 380, scrollY: true, w: 'full' }, [
@@ -106,11 +95,12 @@ function renderInfoDialog(view, runtime, ui) {
               radius: 8,
             },
             [
-              ui.text(info.error || 'No error details were provided.', {
+              ui.text(info.error || mcpStatusHint(info.status) || 'No additional details were provided.', {
                 size: 12,
                 color: info.error ? 'text-base' : 'text-weak',
                 mono: Boolean(info.error),
                 selectable: Boolean(info.error),
+                wrap: true,
               }),
             ],
           ),
@@ -129,7 +119,8 @@ function renderInfoDialog(view, runtime, ui) {
 }
 
 function renderPresetMenu(view, runtime, ui) {
-  const query = runtime.editors.presetFilter.Text().toLocaleLowerCase()
+  const rawQuery = runtime.editors.presetFilter.Text()
+  const query = rawQuery.toLocaleLowerCase()
   const names = Object.keys(runtime.state.prefs?.mcpPresets ?? {})
     .sort((a, b) => a.localeCompare(b))
     .filter((name) => name.toLocaleLowerCase().includes(query))
@@ -138,7 +129,7 @@ function renderPresetMenu(view, runtime, ui) {
     ui.dialogHeader({
       key: 'header',
       title: 'MCP presets',
-      description: 'Choose a saved preset to preview.',
+      description: 'Shared across all folders. Choose a saved preset to preview.',
     }),
     ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
       ui.field({
@@ -182,7 +173,12 @@ function renderPresetMenu(view, runtime, ui) {
                   borderWidth: 1,
                   radius: 8,
                 },
-                [ui.text('No saved presets yet.', { size: 12, color: 'text-weak' })],
+                [
+                  ui.text(rawQuery.trim() ? 'No presets match this filter.' : 'No saved presets yet.', {
+                    size: 12,
+                    color: 'text-weak',
+                  }),
+                ],
               ),
             ],
       ),
@@ -198,12 +194,22 @@ function renderPresetMenu(view, runtime, ui) {
   ])
 }
 
+function previewNoticeText(persistent, folder) {
+  if (!persistent) return 'Changes apply now. Turn on Remember MCP states in Settings to save them for later.'
+
+  return folder
+    ? `Applied states will be remembered for this folder: ${folder}`
+    : 'Applied states will be remembered for later.'
+}
+
 function renderPresetPreview(view, runtime, ui) {
   const info = runtime.presetDialogState()
   const dialog = info.dialog
   const persistent = Boolean(runtime.state.prefs?.persistMcp)
   const blocked = info.blocked || dialog.error
   const preview = info.preview
+  const folder = runtime.folderPath?.() || runtime.state.target?.directory || ''
+  const noticeText = previewNoticeText(persistent, folder)
 
   return ui.col({ key: 'preview', gap: 0, w: 'full', minH: 0, shrink: true }, [
     ui.dialogHeader({
@@ -216,7 +222,7 @@ function renderPresetPreview(view, runtime, ui) {
         ui,
         'notice',
         persistent ? 'Connection states will be remembered' : 'Connection states will not be saved',
-        persistent ? 'Applied states will be remembered for later.' : 'Changes apply now, but are not saved for later.',
+        noticeText,
       ),
       blocked ? noticeBox(ui, 'blocked', 'Cannot apply yet', blocked, { error: true }) : null,
       ui.col(

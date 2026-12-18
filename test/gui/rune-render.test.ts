@@ -91,6 +91,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     selectedPersistMcp: true,
     itemLimit: 2,
     selectedItemLimit: 2,
+    folderOverrides: { persistMcp: false, itemLimit: false },
     desiredMcpStates: {},
     warnings: [],
   }
@@ -117,13 +118,14 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
         error: '',
         loadedKey: 'loaded',
         pending: new Set<string>(),
+        favoritePending: new Set<string>(),
         actionErrors: {},
         mutating: 0,
         bulk: undefined,
         retry: [],
       },
       panel: { showAllKey: undefined },
-      settings: { busy: false, status: '' },
+      settings: { busy: false, status: '', statusError: false },
       dialog: {
         info: { name: 'beta', status: 'disabled', error: 'transport failed' },
         preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: 'target' },
@@ -135,6 +137,10 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       presetFilter: { Text: () => '', Version: () => 0 },
     },
     version: () => 'v1',
+    folderPath: () => runtime.state.target?.directory ?? '',
+    folderName: () => runtime.state.target?.directory.split('/').findLast(Boolean) ?? '',
+    scopeLabel: (scope: string = runtime.state.preferenceScope) =>
+      scope === 'worktree' && runtime.state.target ? `This folder — ${runtime.folderName()}` : 'All folders',
     canWrite: () => true,
     panelView: () => ({
       showKey: 'show',
@@ -205,6 +211,28 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(find(betaRow!, (node) => node.type === 'iconButton' && node.props.key === 'info')?.props.disabled).toBe(false)
   expect(find(alphaRow!, (node) => node.type === 'iconButton' && node.props.key === 'info')?.props.disabled).toBe(true)
   expect(find(alphaRow!, (node) => node.props.key === 'switch')?.children[0].type).toBe('switch')
+  expect(find(tree, (node) => node.type === 'button' && node.props.key === 'toggle')).toBeUndefined()
+
+  const statusRuntime = baseRuntime()
+  const basePanel = statusRuntime.panelView()
+
+  statusRuntime.panelView = () => ({
+    ...basePanel,
+    buckets: basePanel.buckets.map((bucket) => ({
+      ...bucket,
+      allItems: bucket.allItems.map((item: { name: string; status: string }) =>
+        item.name === 'gamma' ? { ...item, status: 'needs_auth' } : item,
+      ),
+      visibleItems: bucket.visibleItems.map((item: { name: string; status: string }) =>
+        item.name === 'gamma' ? { ...item, status: 'needs_auth' } : item,
+      ),
+    })),
+  })
+  const statusTree = renderPanel(view, statusRuntime, ui)
+  const statusRow = find(statusTree, (node) => node.type === 'row' && node.props.key === 'gamma')!
+
+  expect(find(statusRow, (node) => node.type === 'text' && node.props.content === 'Needs authentication')).toBeDefined()
+  expect(find(statusRow, (node) => node.type === 'iconButton' && node.props.key === 'info')?.props.disabled).toBe(false)
 
   idle.state.mcp.pending.add('beta')
   const pendingTree = renderPanel(view, idle, ui)
@@ -257,13 +285,61 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(groupSelects.map((select) => select.props.key)).toEqual(['group-alpha', 'group-beta', 'group-gamma'])
   expect(find(page, (node) => node.type === 'select' && node.props.key === 'group-alpha')?.props.value).toBe('Core')
 
-  const actions = renderSettingsActions(view, runtime, ui)
-  const scope = find(actions, (node) => node.type === 'select')
+  const scopeCard = find(page, (node) => node.props.key === 'scope-card')
+
+  expect(scopeCard).toBeDefined()
+  expect(find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Settings scope')).toBeDefined()
+  expect(
+    find(scopeCard!, (node) => node.type === 'text' && String(node.props.content).includes('Changes save immediately')),
+  ).toBeDefined()
+  expect(
+    find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
+  ).toBeDefined()
+
+  const scope = find(scopeCard!, (node) => node.type === 'select')
+  const rendered = JSON.stringify(page)
 
   expect(scope?.props.value).toBe('global')
-  expect(scope?.props.label).toBe('Preferences scope')
-  expect(scope?.props.options).toContainEqual({ value: 'worktree', label: 'This folder' })
+  expect(scope?.props.label).toBe('Settings scope')
+  expect(scope?.props.options).toContainEqual({ value: 'global', label: 'All folders' })
+  expect(scope?.props.options).toContainEqual({ value: 'worktree', label: 'This folder — work' })
+  expect(rendered).toContain('Shared across all folders. Choose a group for each MCP server.')
+  expect(rendered).toContain('Shared across all folders. Applying a preset changes connections in the current session.')
+  expect(rendered).toContain('Saved immediately for All folders.')
+
+  const actions = renderSettingsActions(view, runtime, ui)
+
+  expect(find(actions, (node) => node.type === 'select')).toBeUndefined()
   expect(find(actions, (node) => node.type === 'iconButton')?.props.label).toBe('Reload preferences')
+
+  const home = baseRuntime()
+
+  home.state.target = undefined
+  home.state.prefs = { ...runtime.state.prefs, canUseWorktreeScope: false }
+  const homePage = renderSettingsPage(view, home, ui)
+  const homeScopeCard = find(homePage, (node) => node.props.key === 'scope-card')
+
+  expect(find(homeScopeCard!, (node) => node.type === 'select')).toBeUndefined()
+  expect(find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === 'All folders')).toBeDefined()
+  expect(
+    find(
+      homeScopeCard!,
+      (node) =>
+        node.type === 'text' && node.props.content === 'Open a folder or session to configure settings for one folder.',
+    ),
+  ).toBeDefined()
+
+  const folderRuntime = baseRuntime()
+
+  folderRuntime.state.preferenceScope = 'worktree'
+  folderRuntime.state.prefs = {
+    ...runtime.state.prefs,
+    folderOverrides: { persistMcp: true, itemLimit: false },
+  }
+  const folderPage = renderSettingsPage(view, folderRuntime, ui)
+
+  expect(JSON.stringify(folderPage)).toContain('Uses the All folders value.')
+  expect(JSON.stringify(folderPage)).toContain('Overrides All folders.')
 
   runtime.state.prefsError = 'Malformed preferences JSON'
   const error = renderSettingsPage(view, runtime, ui)
@@ -313,6 +389,14 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
   expect(find(preview, (node) => node.type === 'text' && node.props.content === 'Skipped')).toBeDefined()
   expect(find(preview, (node) => node.type === 'col' && node.props.key === 'notice')).toBeDefined()
   expect(find(preview, (node) => node.props.key === 'content')?.props.px).toBe(16)
+  expect(
+    find(
+      preview,
+      (node) =>
+        node.type === 'text' &&
+        node.props.content === 'Applied states will be remembered for this folder: /synthetic/work',
+    ),
+  ).toBeDefined()
   expect(JSON.stringify(preview)).not.toContain('this scope')
   expect(JSON.stringify(preview)).not.toContain('worktree')
 
@@ -322,4 +406,24 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
   expect(find(blocked, (node) => node.type === 'button' && node.props.key === 'apply')?.props.disabled).toBe(true)
   expect(find(blocked, (node) => node.props.key === 'blocked')?.type).toBe('col')
   expect(find(blocked, (node) => node.type === 'text' && node.props.content === 'stale preview')).toBeDefined()
+
+  const filteredRuntime = baseRuntime()
+
+  filteredRuntime.editors.presetFilter = { Text: () => 'nomatch', Version: () => 0 }
+  const filteredMenu = renderPresetDialog(view, filteredRuntime, ui)
+
+  expect(
+    find(filteredMenu, (node) => node.type === 'text' && node.props.content === 'No presets match this filter.'),
+  ).toBeDefined()
+
+  const hinted = baseRuntime()
+
+  hinted.state.dialog.info = { name: 'beta', status: 'needs_auth', error: '' }
+  expect(
+    find(
+      renderInfoDialog(view, hinted, ui),
+      (node) =>
+        node.type === 'text' && node.props.content === 'Authenticate this MCP server in OpenCode before connecting.',
+    ),
+  ).toBeDefined()
 })

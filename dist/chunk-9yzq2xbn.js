@@ -24,7 +24,7 @@ function createSkillGroupsModel(skills, preferences) {
     }).map((location) => ({
       title: live.get(location)?.name ?? location.split("/").at(-2) ?? location,
       value: location,
-      description: [assigned[location] ?? "Ungrouped", !live.has(location) && "not in workspace", location].filter(Boolean).join(" \xB7 ")
+      description: [assigned[location] ?? "Ungrouped", !live.has(location) && "not in this folder", location].filter(Boolean).join(" \xB7 ")
     }));
     const state = skills.state(target());
     if (state.error)
