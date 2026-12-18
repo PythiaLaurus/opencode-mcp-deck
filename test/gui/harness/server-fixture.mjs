@@ -1,7 +1,7 @@
 import { Model, Plugin, Provider } from '@opencode/plugin'
 
 export default Plugin.define({
-  id: 'navigator-desktop-fixture',
+  id: 'mcp-deck-desktop-fixture',
   async setup(host) {
     // Desktop's managed service does not promise to inherit arbitrary renderer env.
     // The same explicit plugin option configures both fixture entries.

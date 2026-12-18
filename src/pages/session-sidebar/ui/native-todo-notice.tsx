@@ -43,7 +43,7 @@ export function NativeTodoNotice(props: {
         <SectionTab
           api={props.api}
           interaction={props.interaction}
-          id="opencode-navigator.todo.setup"
+          id="opencode-mcp-deck.todo.setup"
           position={{ section: props.navigationSection, row: 2, column: 0 }}
           label={failed() ? 'Retry Todo configuration' : 'Enable Todo…'}
           selected={false}

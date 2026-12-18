@@ -4,8 +4,8 @@ const text = { type: 'string', minLength: 1, maxLength: 1_000_000 } as const
 
 export type ProjectProfilePreview = { token: string; after: string; file: string }
 
-export const NavigatorProfilesRpc = {
-  id: 'opencode-navigator.profiles',
+export const McpDeckProfilesRpc = {
+  id: 'opencode-mcp-deck.profiles',
   methods: {
     defaults: {
       input: { type: 'object', properties: { sessionID: text }, additionalProperties: false },
@@ -39,8 +39,8 @@ export const NavigatorProfilesRpc = {
 } as const satisfies Rpc.PortableDefinition
 
 // The MCP-only client needs read-only configured defaults, not profile writes.
-export const NavigatorDefaultsRpc = {
-  id: NavigatorProfilesRpc.id,
-  methods: { defaults: NavigatorProfilesRpc.methods.defaults },
+export const McpDeckDefaultsRpc = {
+  id: McpDeckProfilesRpc.id,
+  methods: { defaults: McpDeckProfilesRpc.methods.defaults },
   events: {},
 } as const satisfies Rpc.PortableDefinition

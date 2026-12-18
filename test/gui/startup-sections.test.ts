@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createRoot, createSignal } from 'solid-js'
 
-import { createSidebarStartup } from '../../src/pages/navigator/model'
+import { createSidebarStartup } from '../../src/pages/mcp-deck/model'
 import { SIDEBAR_SECTIONS } from '../../src/shared/config'
 
 import type { SidebarSection } from '../../src/shared/config'

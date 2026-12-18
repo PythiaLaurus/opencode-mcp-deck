@@ -168,7 +168,7 @@ export function McpSettings(props: {
           </SettingsSection>
           <SettingsSection title="About">
             <SettingsRow
-              title={`MCP Deck ${__NAVIGATOR_VERSION__}`}
+              title={`MCP Deck ${__MCP_DECK_VERSION__}`}
               description="MCP-only fork; installed revision is pinned."
             />
           </SettingsSection>

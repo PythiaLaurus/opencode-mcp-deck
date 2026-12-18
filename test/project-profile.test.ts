@@ -18,9 +18,9 @@ const input = serializePortableSettings(
 )
 
 test('project profiles save portable layout and MCP presets without exporting private preferences', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-project-profile-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-project-profile-'))
   const configDirectory = join(directory, '.opencode')
-  const file = join(configDirectory, 'navigator.json')
+  const file = join(configDirectory, 'mcp-deck.json')
 
   try {
     await mkdir(configDirectory)
@@ -97,9 +97,9 @@ test('project profiles save portable layout and MCP presets without exporting pr
 })
 
 test('project profile preview rejects stale targets, concurrent edits, path-like server names, and symlinks', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-project-stale-'))
-  const other = await mkdtemp(join(tmpdir(), 'navigator-other-project-'))
-  const file = join(directory, '.opencode', 'navigator.json')
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-project-stale-'))
+  const other = await mkdtemp(join(tmpdir(), 'mcp-deck-other-project-'))
+  const file = join(directory, '.opencode', 'mcp-deck.json')
 
   try {
     const preview = await previewProjectProfile(directory, 'Focus', input)
@@ -135,7 +135,7 @@ test('project profile preview rejects stale targets, concurrent edits, path-like
 })
 
 test('published profile command previews before writing and requires explicit --apply', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-profile-cli-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-profile-cli-'))
   const command = join(import.meta.dir, '..', 'scripts', 'save-project-profile.mjs')
 
   async function run(flags: string[]) {
@@ -155,7 +155,7 @@ test('published profile command previews before writing and requires explicit --
     expect(preview.code).toBe(0)
     expect(preview.output).toContain('Preview only')
     await Promise.resolve(
-      expect(readFile(join(directory, '.opencode', 'navigator.json'), 'utf8')).rejects.toMatchObject({
+      expect(readFile(join(directory, '.opencode', 'mcp-deck.json'), 'utf8')).rejects.toMatchObject({
         code: 'ENOENT',
       }),
     )
@@ -163,7 +163,33 @@ test('published profile command previews before writing and requires explicit --
 
     expect(applied.code).toBe(0)
     expect(applied.output).toContain('Saved.')
-    expect(await readFile(join(directory, '.opencode', 'navigator.json'), 'utf8')).toContain('workspaceProfiles')
+    expect(await readFile(join(directory, '.opencode', 'mcp-deck.json'), 'utf8')).toContain('workspaceProfiles')
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('migrates the legacy .opencode/navigator.json project configuration before preview', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-project-migration-'))
+  const legacy = join(directory, '.opencode', 'navigator.json')
+  const canonical = join(directory, '.opencode', 'mcp-deck.json')
+
+  try {
+    await mkdir(join(directory, '.opencode'))
+    await writeFile(
+      legacy,
+      JSON.stringify({
+        behavior: { rowDensity: 'comfortable' },
+        layoutPresets: { Existing: { sections: { lsp: false } } },
+      }),
+    )
+    const preview = await previewProjectProfile(directory, 'Review', input)
+
+    await Promise.resolve(expect(readFile(legacy, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' }))
+    expect(await readFile(canonical, 'utf8')).toContain('Existing')
+    expect(preview.before).toContain('comfortable')
+    await saveProjectProfile(preview, directory)
+    expect(parseConfiguredDefaults(JSON.parse(await readFile(canonical, 'utf8'))).layoutPresets?.Review).toBeDefined()
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

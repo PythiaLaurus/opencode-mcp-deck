@@ -43,7 +43,7 @@ export function CodeModeActivity(props: {
               <SectionTab
                 api={props.api}
                 interaction={props.interaction}
-                id={`navigator.code-mode.${value}`}
+                id={`mcpDeck.code-mode.${value}`}
                 position={position(0, index())}
                 label={value === 'active' ? 'Active' : 'Recent'}
                 count={value === 'active' ? model.active().length : model.recent().length}
@@ -65,7 +65,7 @@ export function CodeModeActivity(props: {
         <Show when={rows().length > 5}>
           <CodeModeAction
             {...props}
-            id="navigator.execute.more"
+            id="mcpDeck.execute.more"
             position={position(rows().length + 2)}
             label={model.showAll() ? 'Show less' : `Show ${rows().length - 5} more…`}
             activate={model.toggleAll}
@@ -73,7 +73,7 @@ export function CodeModeActivity(props: {
         </Show>
         <CodeModeAction
           {...props}
-          id="navigator.execute.refresh"
+          id="mcpDeck.execute.refresh"
           position={position(rows().length + 3)}
           label={model.busy() ? 'Refreshing…' : 'Refresh activity'}
           disabled={model.busy()}

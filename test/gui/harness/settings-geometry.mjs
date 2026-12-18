@@ -181,7 +181,7 @@ export async function verifySectionDrag(page) {
 
 export async function verifyDisclosure(panel) {
   const toggle = panel.getByRole('button', { name: /^Limits(?:\s|$)/u }).first()
-  const icon = toggle.locator('[data-navigator-disclosure]')
+  const icon = toggle.locator('[data-mcp-deck-disclosure]')
   const before = await icon.boundingBox()
   const title = await toggle.locator('span').nth(1).boundingBox()
   const expanded = await toggle.getAttribute('aria-expanded')

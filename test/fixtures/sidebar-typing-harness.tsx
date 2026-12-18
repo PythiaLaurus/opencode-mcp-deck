@@ -96,7 +96,7 @@ export async function sidebarTypingHarness(mode: 'legacy-state' | 'native-reacha
   }
   const setup = await testRender(() => <Harness />, { width: 80, height: 28 })
   const row = () =>
-    setup.renderer.root.findDescendantById('opencode-navigator.quick-action.session.rename') as BoxRenderable
+    setup.renderer.root.findDescendantById('opencode-mcp-deck.quick-action.session.rename') as BoxRenderable
   const frames: { node: BoxRenderable; text: string; background: string }[] = []
 
   await setup.flush()

@@ -50,7 +50,7 @@ function memoryStore(): PreferencesStore {
 }
 
 test('persists scoped limits before hydration and restores inherited defaults', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-limits-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-limits-'))
   const api = { ui: { toast: () => {} } } as unknown as TuiPluginApi
   const defaults = pluginConfig({ section_item_limits: { todo: 2 } })
 
@@ -85,7 +85,7 @@ test('persists scoped limits before hydration and restores inherited defaults', 
 })
 
 test('row density updates immediately with scoped inheritance and reset', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-density-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-density-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
   const defaults = pluginConfig(undefined)
 
@@ -117,7 +117,7 @@ test('row density updates immediately with scoped inheritance and reset', async 
 })
 
 test('Limits refresh minutes persist per scope, inherit portable defaults, and reject sub-minute settings', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-refresh-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-refresh-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
   const defaults = pluginConfig({ limits_refresh_minutes: 15 })
 
@@ -151,7 +151,7 @@ test('Limits refresh minutes persist per scope, inherit portable defaults, and r
 })
 
 test('exports and imports portable settings only after a validated preview', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-portable-controller-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-portable-controller-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
 
   try {
@@ -164,17 +164,17 @@ test('exports and imports portable settings only after a validated preview', asy
     controller.toggleSelectedSection('todo')
     const exported = JSON.parse(controller.exportPortableSettings())
 
-    expect(exported.format).toBe('opencode-navigator/settings')
+    expect(exported.format).toBe('opencode-mcp-deck/settings')
     expect(exported.layout.sections.todo).toBe(false)
     expect(JSON.stringify(exported)).not.toContain('/repo')
     expect(
       controller.previewPortableSettings(
-        JSON.stringify({ format: 'opencode-navigator/settings', version: 1, layout: {} }),
+        JSON.stringify({ format: 'opencode-mcp-deck/settings', version: 1, layout: {} }),
       ).layoutChanged,
     ).toBe(true)
     const preview = controller.previewPortableSettings(
       JSON.stringify({
-        format: 'opencode-navigator/settings',
+        format: 'opencode-mcp-deck/settings',
         version: 1,
         layout: { sections: { todo: true }, expanded: { mcp: true } },
         mcp: { wiki: 'disabled' },
@@ -191,7 +191,7 @@ test('exports and imports portable settings only after a validated preview', asy
     expect(controller.selectedExpanded().mcp).toBe(true)
     expect(controller.desiredMcpState('/repo', 'wiki')).toBe('disabled')
     const stale = controller.previewPortableSettings(
-      JSON.stringify({ format: 'opencode-navigator/settings', version: 1, mcp: { wiki: 'enabled' } }),
+      JSON.stringify({ format: 'opencode-mcp-deck/settings', version: 1, mcp: { wiki: 'enabled' } }),
     )
 
     await store.update({ target: { kind: 'worktree', key: '/repo' }, mcp: { name: 'context7', state: 'enabled' } })
@@ -204,7 +204,7 @@ test('exports and imports portable settings only after a validated preview', asy
 })
 
 test('quick action settings persist per scope with leaf-wise inheritance and reset', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-actions-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-actions-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
 
   try {
@@ -235,7 +235,7 @@ test('quick action settings persist per scope with leaf-wise inheritance and res
 })
 
 test('Quick Action favorites are user-wide and independent of scoped order', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-action-favorites-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-action-favorites-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
 
   try {
@@ -259,7 +259,7 @@ test('Quick Action favorites are user-wide and independent of scoped order', asy
 })
 
 test('persists section visibility and skipped skill confirmations', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const values = new Map<string, unknown>()
   const api = {
     kv: {
@@ -365,7 +365,7 @@ test('visibility toggles preserve the effective section order in global and work
 })
 
 test('manual reload reads other sessions settings and clears temporary layout overrides without losing local writes', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-manual-reload-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-manual-reload-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
 
   try {
@@ -410,7 +410,7 @@ test('manual reload reads other sessions settings and clears temporary layout ov
 })
 
 test('a failed manual reload retains the current MCP Deck settings', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-manual-reload-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-manual-reload-'))
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
 
   try {
@@ -419,7 +419,7 @@ test('a failed manual reload retains the current MCP Deck settings', async () =>
     await controller.load()
     controller.setSkillGroup('/skills/review/SKILL.md', 'Docs')
     await controller.flush()
-    await writeFile(join(directory, 'opencode-pretty-sidebar', 'preferences.json'), '{ invalid json')
+    await writeFile(join(directory, 'opencode-mcp-deck', 'preferences.json'), '{ invalid json')
     await Promise.resolve(expect(controller.reloadFromFile()).rejects.toThrow('Malformed preferences JSON'))
     expect(controller.skillGroups()).toEqual({ '/skills/review/SKILL.md': 'Docs' })
   } finally {
@@ -428,7 +428,7 @@ test('a failed manual reload retains the current MCP Deck settings', async () =>
 })
 
 test('merges interactions made before storage hydration with saved preferences', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   let isReady = false
   const values = new Map<string, unknown>()
   const api = {
@@ -484,7 +484,7 @@ test('merges interactions made before storage hydration with saved preferences',
 })
 
 test('saves a default layout before storage hydration', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   let isReady = false
   const api = {
     kv: {
@@ -526,7 +526,7 @@ test('saves a default layout before storage hydration', async () => {
 })
 
 test('preserves resets made before storage hydration', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   let isReady = false
   const api = {
     kv: {
@@ -569,7 +569,7 @@ test('preserves resets made before storage hydration', async () => {
 })
 
 test('persists behavior settings and restores configured defaults', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const api = {
     kv: { ready: true, get: () => {}, set: () => {} },
     keymap: {
@@ -630,7 +630,7 @@ test('persists behavior settings and restores configured defaults', async () => 
 })
 
 test('resolves worktree overrides, section order, and scoped resets', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const api = {
     keymap: { parseKeySequence: (value: string) => [value] },
     ui: { toast: () => {} },
@@ -683,7 +683,7 @@ test('resolves worktree overrides, section order, and scoped resets', async () =
 })
 
 test('saves the active worktree session layout when global scope is selected', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const api = { ui: { toast: () => {} } } as unknown as TuiPluginApi
   const defaults = pluginDefaults({
     todo: true,
@@ -755,7 +755,7 @@ test('keeps an explicit worktree visibility override over Global', async () => {
 })
 
 test('creates, applies, updates, renames, deletes, and persists layout presets', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const api = { ui: { toast: () => {} } } as unknown as TuiPluginApi
   const defaults = pluginDefaults({
     todo: true,
@@ -809,7 +809,7 @@ test('creates, applies, updates, renames, deletes, and persists layout presets',
 })
 
 test('manages user-wide MCP presets and favorite skills', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const api = { ui: { toast: () => {} } } as unknown as TuiPluginApi
   const defaults = pluginDefaults({
     todo: true,
@@ -905,7 +905,7 @@ test('defers favorite toggles and MCP preset editing until hydration', async () 
 })
 
 test('reconciles conflicting MCP preset saves from independent controllers', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const toasts: string[] = []
   const api = {
     ui: { toast: (toast: { message: string }) => toasts.push(toast.message) },
@@ -974,7 +974,7 @@ test('opens the setup wizard only once after preference hydration', async () => 
 })
 
 test('persists onboarding completion across controller restarts without changing KV', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-preferences-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preferences-'))
   const values = new Map<string, unknown>()
   let opened = 0
   const api = {

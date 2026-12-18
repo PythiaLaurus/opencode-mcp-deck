@@ -48,7 +48,7 @@ export function createOpenCodeV2TodoSetup(
     mode: 'global',
     commands: [
       {
-        id: 'opencode-navigator.todo.enable',
+        id: 'opencode-mcp-deck.todo.enable',
         title: 'Enable native Todo',
         group: 'MCP Deck',
         palette: true,

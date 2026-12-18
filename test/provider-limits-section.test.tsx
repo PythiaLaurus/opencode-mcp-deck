@@ -462,8 +462,8 @@ test.each([
   try {
     await h.link()
     await h.click('Banked Resets')
-    const first = h.renderer.root.findDescendantById('opencode-navigator.reset-credit.first')!
-    const second = h.renderer.root.findDescendantById('opencode-navigator.reset-credit.second')!
+    const first = h.renderer.root.findDescendantById('opencode-mcp-deck.reset-credit.first')!
+    const second = h.renderer.root.findDescendantById('opencode-mcp-deck.reset-credit.second')!
     const frame = h.captureCharFrame()
 
     expect(second.screenY).toBeGreaterThanOrEqual(first.screenY + first.height)
@@ -520,7 +520,7 @@ test('reset cards scroll by keyboard inside a narrow short terminal and restore 
     h.mockInput.pressArrow('down')
     await h.flush()
     expect(h.captureCharFrame()).toContain('Reset second')
-    const card = h.renderer.root.findDescendantById('opencode-navigator.reset-credit.second')!
+    const card = h.renderer.root.findDescendantById('opencode-mcp-deck.reset-credit.second')!
 
     expect(card.screenX).toBeGreaterThanOrEqual(0)
     expect(card.screenX + card.width).toBeLessThanOrEqual(50)
@@ -588,7 +588,7 @@ test('foreign integration/provider bursts preserve Limits scales, credits, row i
     await Bun.sleep(30)
     await h.flush()
     const frame = h.captureCharFrame()
-    const credits = h.renderer.root.findDescendantById('opencode-navigator.limits.credits')!
+    const credits = h.renderer.root.findDescendantById('opencode-mcp-deck.limits.credits')!
 
     expect(frame).toContain('Banked Resets')
     expect(frame).toContain('0%')
@@ -600,7 +600,7 @@ test('foreign integration/provider bursts preserve Limits scales, credits, row i
       await Bun.sleep(10)
       await h.flush()
       expect(h.captureCharFrame()).toBe(frame)
-      expect(h.renderer.root.findDescendantById('opencode-navigator.limits.credits')?.num).toBe(credits.num)
+      expect(h.renderer.root.findDescendantById('opencode-mcp-deck.limits.credits')?.num).toBe(credits.num)
     }
     expect(h.reads()).toBe(1)
     expect(metadataReads).toBe(1)
@@ -725,7 +725,7 @@ test('Limits keyboard opens credit review, Escape restores its selection, and on
 
   try {
     await h.link()
-    h.interaction.select('opencode-navigator.limits.credits')
+    h.interaction.select('opencode-mcp-deck.limits.credits')
     h.interaction.activate()
     await h.flush()
     h.mockInput.pressEnter()
@@ -835,7 +835,7 @@ test('Limits keeps unsupported providers calm and shows stale read failures with
     await h.flush()
     expect(h.captureCharFrame()).toContain('Stale · refresh failed')
     expect(h.captureCharFrame()).toContain('0%')
-    expect(h.interaction.available().some((item) => item.id === 'opencode-navigator.limits.refresh')).toBe(true)
+    expect(h.interaction.available().some((item) => item.id === 'opencode-mcp-deck.limits.refresh')).toBe(true)
   } finally {
     h.destroy()
   }
@@ -913,7 +913,7 @@ test('compact Limits puts actions in the header and keeps remaining value, scale
     expect(color(remaining + 4, lines[remaining + 4].indexOf('Reset')).equals(RGBA.fromHex('#ffffff'))).toBe(true)
     expect(h.captureCharFrame()).not.toContain('Unlink Codex')
     expect(h.captureCharFrame()).toContain('OpenAI · Updated ')
-    const refresh = h.renderer.root.findDescendantById('opencode-navigator.limits.refresh') as BoxRenderable
+    const refresh = h.renderer.root.findDescendantById('opencode-mcp-deck.limits.refresh') as BoxRenderable
 
     expect(refresh.width).toBe(3)
     expect(refresh.screenY).toBe(header)
@@ -935,7 +935,7 @@ test.each(['nerd', 'text'] as const)(
 
     try {
       await h.link()
-      const id = 'opencode-navigator.limits.reset.window-one'
+      const id = 'opencode-mcp-deck.limits.reset.window-one'
       const row = h.renderer.root.findDescendantById(id) as BoxRenderable
       const reads = h.reads()
 
@@ -973,7 +973,7 @@ test('model and variant controls open native pickers on mouse release and keyboa
   const mouse = await harness({ variant: 'high' })
 
   try {
-    const control = mouse.renderer.root.findDescendantById('opencode-navigator.limits.model') as BoxRenderable
+    const control = mouse.renderer.root.findDescendantById('opencode-mcp-deck.limits.model') as BoxRenderable
 
     await mouse.mockMouse.pressDown(control.screenX + 1, control.screenY)
     expect(mouse.api.ui.dialog.open).toBe(false)
@@ -987,11 +987,11 @@ test('model and variant controls open native pickers on mouse release and keyboa
   const keyboard = await harness({ variant: 'high' })
 
   try {
-    keyboard.interaction.focus(undefined, 'opencode-navigator.limits.model')
+    keyboard.interaction.focus(undefined, 'opencode-mcp-deck.limits.model')
     await keyboard.flush()
     expect(keyboard.interaction.ownsFocus()).toBe(true)
     keyboard.mockInput.pressArrow('right')
-    expect(keyboard.interaction.selectedId()).toBe('opencode-navigator.limits.variant')
+    expect(keyboard.interaction.selectedId()).toBe('opencode-mcp-deck.limits.variant')
     keyboard.mockInput.pressEnter()
     await keyboard.flush()
     expect(keyboard.captureCharFrame()).toContain('Native variant picker')
@@ -1007,7 +1007,7 @@ test('Banked Resets remains clickable with narrow header layout and disappears w
     await h.link()
     expect(h.captureCharFrame()).toContain('Banked Resets')
     expect(h.captureCharFrame()).toContain('high')
-    const credits = h.renderer.root.findDescendantById('opencode-navigator.limits.credits') as BoxRenderable
+    const credits = h.renderer.root.findDescendantById('opencode-mcp-deck.limits.credits') as BoxRenderable
 
     await h.mockMouse.pressDown(credits.screenX + 1, credits.screenY)
     expect(h.api.ui.dialog.open).toBe(false)

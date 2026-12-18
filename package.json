@@ -44,9 +44,7 @@
   ],
   "bin": {
     "opencode-mcp-deck-font": "scripts/install-font.mjs",
-    "opencode-mcp-deck-profile": "scripts/save-project-profile.mjs",
-    "opencode-navigator-font": "scripts/install-font.mjs",
-    "opencode-navigator-profile": "scripts/save-project-profile.mjs"
+    "opencode-mcp-deck-profile": "scripts/save-project-profile.mjs"
   },
   "exports": {
     "./gui-experimental": "./dist/gui-experimental.cjs",

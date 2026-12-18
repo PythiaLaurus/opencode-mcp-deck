@@ -52,7 +52,7 @@ const ACTIONS = [
     label: 'Update MCP Deck',
     icon: 'update',
     group: 'updates',
-    command: `${PLUGIN_ID}.update-navigator`,
+    command: `${PLUGIN_ID}.update-mcpDeck`,
     section: undefined,
   },
 ] as const

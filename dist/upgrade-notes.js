@@ -1,7 +1,7 @@
 import {readBundledChangelog2
-} from "./chunk-sm9ej5ac.js"
+} from "./chunk-8eq7vfrm.js"
 import {changesSince2
-} from "./chunk-4rh7rb74.js";
+} from "./chunk-wpc8b9nw.js";
 import {createElement as _$createElement} from "@opentui/solid"
 import {createComponent as _$createComponent} from "@opentui/solid"
 import {onCleanup,onMount} from "solid-js"

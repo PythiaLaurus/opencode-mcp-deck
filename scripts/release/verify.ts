@@ -74,7 +74,7 @@ assertProvenance(
   JSON.parse(Buffer.from(provenance.bundle.dsseEnvelope.payload, 'base64').toString()) as ProvenanceStatement,
   { version, sha, run: run.id, sha512, repository },
 )
-const directory = mkdtempSync(join(tmpdir(), 'navigator-registry-verification-'))
+const directory = mkdtempSync(join(tmpdir(), 'mcp-deck-registry-verification-'))
 
 try {
   execFileSync(

@@ -69,7 +69,7 @@ const ICONS = {
   selectionLeft: ['\u{E0B6}', ' '],
   selectionRight: ['\u{E0B4}', ' '],
   // Inverse corner masks: paint the outside in the backdrop color over a solid selection.
-  // Requires OpenCode Navigator Corners 1.001; see the installation guide.
+  // Requires OpenCode MCP Deck Corners 1.001; see the installation guide.
   selectionTopLeft: ['\u{10F004}', ' '],
   selectionTopRight: ['\u{10F005}', ' '],
   selectionBottomLeft: ['\u{10F006}', ' '],

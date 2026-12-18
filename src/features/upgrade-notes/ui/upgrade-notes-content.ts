@@ -1,2 +1,2 @@
-export { changesSince, readBundledChangelog } from '../../../entities/navigator-release'
+export { changesSince, readBundledChangelog } from '../../../entities/mcp-deck-release'
 export { UpgradeNotesDialog } from './upgrade-notes-dialog'

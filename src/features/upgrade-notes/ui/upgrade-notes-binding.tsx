@@ -16,7 +16,7 @@ export function UpgradeNotesBinding(props: {
   let disposed = false
 
   async function load() {
-    const previous = await props.preferences.claimNavigatorUpgrade(props.version)
+    const previous = await props.preferences.claimMcpDeckUpgrade(props.version)
 
     if (!previous || disposed) return
 

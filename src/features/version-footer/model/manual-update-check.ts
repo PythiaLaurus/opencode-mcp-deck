@@ -11,7 +11,7 @@ export function createManualUpdateCheck(
 
   async function read() {
     try {
-      return (await status.refreshNavigator?.()) ?? 'unavailable'
+      return (await status.refreshMcpDeck?.()) ?? 'unavailable'
     } catch {
       return 'unavailable' as const
     }
@@ -39,7 +39,7 @@ export function createManualUpdateCheck(
           variant: result === 'unavailable' ? 'warning' : 'info',
           title: 'MCP Deck update',
           message: {
-            update: `MCP Deck ${status.navigatorUpdate()} is available. Use u in MCP Deck shortcuts to update.`,
+            update: `MCP Deck ${status.mcpDeckUpdate()} is available. Use u in MCP Deck shortcuts to update.`,
             current: 'MCP Deck is up to date.',
             unavailable: 'Could not check MCP Deck updates. Try again.',
           }[result],

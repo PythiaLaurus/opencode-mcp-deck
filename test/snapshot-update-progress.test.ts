@@ -4,9 +4,9 @@ import { runSnapshotUpdate } from '../src/app/snapshot-update-process'
 
 test('snapshot update reports only its bounded stage protocol while the child is running', async () => {
   const stages: string[] = []
-  const script = String.raw`process.stdout.write('unrelated output\nnavigator-update-progress:{"phase":"pre');
-    setTimeout(() => { process.stdout.write('paring"}\nnavigator-update-progress:{"phase":"unsupported"}\n');
-      setTimeout(() => { process.stdout.write('navigator-update-progress:{"phase":"downloading"}\n');
+  const script = String.raw`process.stdout.write('unrelated output\nmcp-deck-update-progress:{"phase":"pre');
+    setTimeout(() => { process.stdout.write('paring"}\nmcp-deck-update-progress:{"phase":"unsupported"}\n');
+      setTimeout(() => { process.stdout.write('mcp-deck-update-progress:{"phase":"downloading"}\n');
         setTimeout(() => process.exit(0), 30);
       }, 30);
     }, 30);`

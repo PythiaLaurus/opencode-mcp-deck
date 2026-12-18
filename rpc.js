@@ -1,1 +1,1 @@
-export { NavigatorTodoRpc } from './dist/rpc.js'
+export { McpDeckTodoRpc } from './dist/rpc.js'

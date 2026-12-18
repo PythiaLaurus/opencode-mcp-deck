@@ -1,6 +1,6 @@
 export { GuiMcpPresetMenu } from './ui/gui/mcp-preset-menu'
 export { GuiMcpPresetPreview } from './ui/gui/mcp-preset-preview'
-export { GuiNavigatorSettings } from './ui/gui/settings-page'
+export { GuiMcpDeckSettings } from './ui/gui/settings-page'
 export type { GuiSettingsServices } from './ui/gui/settings-contract'
 export type { GuiAboutServices } from './ui/gui/about-contract'
 export { GuiOnboardingDialog } from './ui/gui/onboarding-dialog'

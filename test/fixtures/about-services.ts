@@ -2,15 +2,15 @@ import { createSignal } from 'solid-js'
 
 import metadata from '../../package.json'
 import { hostVersion } from '../../scripts/host-versions.mjs'
-import { registerNavigatorAboutServices } from '../../src/features/sidebar-settings'
+import { registerMcpDeckAboutServices } from '../../src/features/sidebar-settings'
 
-import type { NavigatorUpdateCheck } from '../../src/entities/navigator-release'
-import type { NavigatorAboutServices } from '../../src/features/sidebar-settings'
+import type { McpDeckUpdateCheck } from '../../src/entities/mcp-deck-release'
+import type { McpDeckAboutServices } from '../../src/features/sidebar-settings'
 import type { DialogNavigation } from '../../src/shared/ui'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function aboutServicesFixture(api: TuiPluginApi, update: (dialogs: DialogNavigation) => void = () => {}) {
-  const [state, setState] = createSignal<NavigatorUpdateCheck>({ status: 'idle' })
+  const [state, setState] = createSignal<McpDeckUpdateCheck>({ status: 'idle' })
   let reads = 0
   let checks = 0
   let failure = false
@@ -18,8 +18,8 @@ export function aboutServicesFixture(api: TuiPluginApi, update: (dialogs: Dialog
     { version: metadata.version, changes: ['Synthetic visible change'] },
     { version: '0.0.1', changes: [] },
   ]
-  const service: NavigatorAboutServices = {
-    navigatorVersion: metadata.version,
+  const service: McpDeckAboutServices = {
+    mcpDeckVersion: metadata.version,
     openCodeVersion: hostVersion('v2'),
     checkState: state,
     checking: () => state().status === 'checking',
@@ -37,7 +37,7 @@ export function aboutServicesFixture(api: TuiPluginApi, update: (dialogs: Dialog
       return entries
     },
   }
-  const dispose = registerNavigatorAboutServices(api, service)
+  const dispose = registerMcpDeckAboutServices(api, service)
 
   return {
     dispose,

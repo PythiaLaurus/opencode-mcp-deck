@@ -1,7 +1,7 @@
 import { Command, MenuItem, Panel, SettingsPage } from '@opencode/plugin/gui'
 import { createComponent } from 'solid-js'
 
-import { McpPanel } from '../../pages/navigator/gui'
+import { McpPanel } from '../../pages/mcp-deck/gui'
 
 import { createGuiMcpDialogs } from './mcp-dialogs'
 import { createMcpGuiRegistry } from './mcp-registry'
@@ -14,7 +14,7 @@ export const setup: Plugin.Setup = (context) => {
   const preferences = createGuiPreferences(context)
   const registry = createMcpGuiRegistry(context, preferences)
   const dialogs = createGuiMcpDialogs(context, registry.active, preferences)
-  const panelKey = `${context.id}:navigator`
+  const panelKey = `${context.id}:mcpDeck`
   const settingsID = `${context.id}.settings`
   const settings = () => context.layout.settings(settingsID)
 
@@ -49,12 +49,11 @@ export const setup: Plugin.Setup = (context) => {
     })
 
   context.add(Panel, {
-    id: 'navigator',
+    id: 'mcpDeck',
     region: 'side',
     width: 340,
     mobile: { title: 'MCP Deck', order: 50, kind: 'drawer', icon: 'mcp' },
-    list: (input) =>
-      input.open.includes('navigator') ? [{ id: 'navigator', title: 'MCP Deck', closable: 'hover' }] : [],
+    list: (input) => (input.open.includes('mcpDeck') ? [{ id: 'mcpDeck', title: 'MCP Deck', closable: 'hover' }] : []),
     render: () =>
       createComponent(McpPanel, {
         ui: context.ui,
@@ -83,7 +82,7 @@ export const setup: Plugin.Setup = (context) => {
     id: 'version',
     title: 'MCP Deck version',
     run: () => {
-      context.toast.show({ title: `MCP Deck ${__NAVIGATOR_VERSION__}`, variant: 'default' })
+      context.toast.show({ title: `MCP Deck ${__MCP_DECK_VERSION__}`, variant: 'default' })
     },
   })
 }

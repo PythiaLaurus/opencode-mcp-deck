@@ -1,12 +1,13 @@
 import {
   type DesiredMcpStates,
+  LEGACY_PORTABLE_SETTINGS_FORMATS,
   SIDEBAR_SECTIONS,
   type SectionLayoutDefault,
   type SidebarSection,
   parseSectionOrder,
 } from '../../../shared/config'
 
-export const PORTABLE_SETTINGS_FORMAT = 'opencode-navigator/settings'
+export const PORTABLE_SETTINGS_FORMAT = 'opencode-mcp-deck/settings'
 
 export type PortableSettings = {
   format: typeof PORTABLE_SETTINGS_FORMAT
@@ -106,7 +107,11 @@ export function parsePortableSettings(source: string) {
   }
   const input = object(value, 'Settings JSON')
 
-  if (input.format !== PORTABLE_SETTINGS_FORMAT) throw new Error(`Expected format ${PORTABLE_SETTINGS_FORMAT}`)
+  if (
+    input.format !== PORTABLE_SETTINGS_FORMAT &&
+    !LEGACY_PORTABLE_SETTINGS_FORMATS.includes(input.format as (typeof LEGACY_PORTABLE_SETTINGS_FORMATS)[number])
+  )
+    throw new Error(`Expected format ${PORTABLE_SETTINGS_FORMAT}`)
 
   if (input.version !== 1) throw new Error(`Unsupported settings version ${String(input.version)}`)
 

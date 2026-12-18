@@ -1,8 +1,8 @@
 import { For, createSignal, untrack } from 'solid-js'
 
 import { GuiSearchResultRow } from '../../../src/features/search-everything/ui/gui/result-row'
-import { NavigatorGuiContext } from '../../../src/pages/navigator/ui/gui/context'
-import { GuiMcpGroup } from '../../../src/pages/navigator/ui/gui/mcp-group'
+import { McpDeckGuiContext } from '../../../src/pages/mcp-deck/ui/gui/context'
+import { GuiMcpGroup } from '../../../src/pages/mcp-deck/ui/gui/mcp-group'
 
 export function McpFixture(props) {
   const [items, setItems] = createSignal([
@@ -93,7 +93,7 @@ export function McpFixture(props) {
   }
 
   return (
-    <NavigatorGuiContext.Provider value={services}>
+    <McpDeckGuiContext.Provider value={services}>
       <div data-synthetic-mcp-layout style={{ width: '360px', 'max-width': '100%' }}>
         <Switch label="Show one synthetic server" checked={visibleOnly()} onChange={setVisibleOnly} />
         <GuiMcpGroup group="Synthetic" />
@@ -128,6 +128,6 @@ export function McpFixture(props) {
       <ol aria-label="Synthetic MCP calls" style={{ height: '64px', 'overflow-y': 'auto' }}>
         <For each={calls()}>{(call) => <li>{call}</li>}</For>
       </ol>
-    </NavigatorGuiContext.Provider>
+    </McpDeckGuiContext.Provider>
   )
 }

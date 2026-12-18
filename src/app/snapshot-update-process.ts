@@ -1,6 +1,6 @@
-import type { UpdateProgress } from '../entities/navigator-release/model'
+import type { UpdateProgress } from '../entities/mcp-deck-release/model'
 
-const prefix = 'navigator-update-progress:'
+const prefix = 'mcp-deck-update-progress:'
 
 function reportLine(line: string, report: (value: UpdateProgress) => void) {
   if (!line.startsWith(prefix) || line.length > 1024) return

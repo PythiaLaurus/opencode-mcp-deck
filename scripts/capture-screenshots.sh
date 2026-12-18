@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-image="opencode-navigator-screenshots:local"
+image="opencode-mcp-deck-screenshots:local"
 mode="${1:-generate}"
 scenes=(hero todo-active todo-finished subagents-all subagents-errors sidebar-skills sidebar-actions-lsp sidebar-mcp search-skills search-subagents search-mcp search-actions settings-sections settings-scope settings-presets settings-behavior settings-defaults quick-actions-settings layout-preset-menu layout-preset-preview mcp-presets mcp-preset-actions mcp-preset-preview skill-confirmation keyboard-help setup-tour setup-sections text-fallback settings-trusted-skills settings-control-hover settings-mcp-groups mcp-error settings-portability settings-import-preview no-corner-layout-preview no-corner-mcp-preview no-corner-import-preview settings-skill-groups limits-ready limits-credits limits-confirmation limits-count-only limits-unavailable limits-text no-corner-limits-credits limits-link settings-limits-refresh sidebar-shortcuts sidebar-shortcuts-text sidebar-shortcuts-narrow no-corner-sidebar-shortcuts todo-native toolbar-off toolbar-on toolbar-manager toolbar-pin toolbar-picker toolbar-overflow toolbar-wrap toolbar-text toolbar-narrow no-corner-toolbar-picker host-usage-budgets host-usage-go host-usage-auth host-usage-failure)
 

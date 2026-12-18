@@ -103,7 +103,7 @@ const theme = {
 }
 
 test('the packaged plugin mounts through the OpenCode 2.x contract', async () => {
-  const stateDirectory = await mkdtemp(join(tmpdir(), 'navigator-v2-plugin-'))
+  const stateDirectory = await mkdtemp(join(tmpdir(), 'mcp-deck-v2-plugin-'))
   const previousStateHome = process.env.XDG_STATE_HOME
 
   process.env.XDG_STATE_HOME = stateDirectory
@@ -160,7 +160,7 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
         },
         rpc: () => ({
           list: async () => {
-            throw { type: 'rpc.unavailable', message: 'RPC is unavailable: opencode-navigator.todo' }
+            throw { type: 'rpc.unavailable', message: 'RPC is unavailable: opencode-mcp-deck.todo' }
           },
           events: { on: () => () => {} },
         }),
@@ -282,7 +282,7 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     await bootstrap.renderOnce()
     const cleanup = await plugin.setup(context)
 
-    expect(plugin.id).toBe('opencode-navigator')
+    expect(plugin.id).toBe('opencode-mcp-deck')
     expect(typeof plugin.tui).toBe('function')
     expect(typeof cleanup).toBe('function')
 

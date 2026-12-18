@@ -16,7 +16,7 @@ import { createPreferencesStore } from '../src/preferences-store'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 test('Settings can reload another OpenCode session’s saved preferences by mouse or keyboard', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-reload-ui-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-reload-ui-'))
   const commands = new Map<string, () => void>()
   let reloaded!: () => void
   let notified = new Promise<void>((resolve) => {
@@ -77,7 +77,7 @@ test('Settings can reload another OpenCode session’s saved preferences by mous
       })
       writer.toggleFavoriteSkill({ location: '/skills/search/SKILL.md' })
       await writer.flush()
-      commands.get('opencode-navigator.settings.select')?.()
+      commands.get('opencode-mcp-deck.settings.select')?.()
       await notified
       expect(reader.favoriteSkills()).toEqual(new Set(['/skills/review/SKILL.md', '/skills/search/SKILL.md']))
     } finally {

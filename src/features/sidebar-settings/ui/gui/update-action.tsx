@@ -1,6 +1,6 @@
 import { Show } from 'solid-js'
 
-import { navigatorUpdateAction, updateProgressView } from '../../../../entities/navigator-release/model'
+import { mcpDeckUpdateAction, updateProgressView } from '../../../../entities/mcp-deck-release/model'
 import { GuiProgress } from '../../../../shared/ui/gui'
 
 import type { GuiAboutServices } from './about-contract'
@@ -10,7 +10,7 @@ export function GuiUpdateAction(props: { ui: Ui; about: GuiAboutServices }) {
   const Button = props.ui.Button
   const Icon = props.ui.Icon
   const action = () =>
-    navigatorUpdateAction({
+    mcpDeckUpdateAction({
       checking: props.about.checking?.() ?? (props.about.busy() && !props.about.progress?.()),
       busy: props.about.busy(),
       available: props.about.available(),
@@ -22,7 +22,7 @@ export function GuiUpdateAction(props: { ui: Ui; about: GuiAboutServices }) {
 
   return (
     <div
-      data-navigator-update-control
+      data-mcp-deck-update-control
       style={{ 'min-width': '0', 'max-width': '100%', 'inline-size': '14rem', display: 'grid' }}
     >
       <Show

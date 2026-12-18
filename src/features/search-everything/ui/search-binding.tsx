@@ -1,6 +1,6 @@
 import { createEffect, onCleanup } from 'solid-js'
 
-import { LEGACY_PLUGIN_ID, SEARCH_COMMAND } from '../../../shared/config'
+import { SEARCH_COMMAND } from '../../../shared/config'
 import { searchContext } from '../model/search'
 
 import { type SearchServices, openSearchEverything } from './search-everything-dialog'
@@ -45,12 +45,6 @@ export function SearchBinding(props: SearchServices & { interaction: SearchInter
           }, 50)
 
           timers.add(timer)
-        },
-      },
-      {
-        name: `${LEGACY_PLUGIN_ID}.search`,
-        run() {
-          props.api.keymap.dispatchCommand(SEARCH_COMMAND)
         },
       },
     ],

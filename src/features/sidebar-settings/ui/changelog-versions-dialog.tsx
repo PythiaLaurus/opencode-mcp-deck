@@ -12,11 +12,11 @@ import {
 
 import { ChangelogVersionDialog } from './changelog-version-dialog'
 
-import type { ChangelogEntry } from '../../../entities/navigator-release'
-import type { NavigatorAboutServices } from '../model/about-services'
+import type { ChangelogEntry } from '../../../entities/mcp-deck-release'
+import type { McpDeckAboutServices } from '../model/about-services'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
-export function ChangelogVersionsDialog(props: { api: TuiPluginApi; service: NavigatorAboutServices }) {
+export function ChangelogVersionsDialog(props: { api: TuiPluginApi; service: McpDeckAboutServices }) {
   const dialogs = useDialogs(props.api)
   const [entries, setEntries] = useDialogState<ChangelogEntry[] | undefined>('releases', undefined)
   const [error, setError] = useDialogState('read-error', '')
@@ -26,8 +26,7 @@ export function ChangelogVersionsDialog(props: { api: TuiPluginApi; service: Nav
     try {
       const result = await props.service.changelog()
 
-      if (!disposed)
-        setEntries(result.filter((entry) => !isNewerVersion(entry.version, props.service.navigatorVersion)))
+      if (!disposed) setEntries(result.filter((entry) => !isNewerVersion(entry.version, props.service.mcpDeckVersion)))
     } catch {
       if (!disposed) setError('Could not read the bundled changelog. Retry to read it again.')
     }
@@ -43,12 +42,12 @@ export function ChangelogVersionsDialog(props: { api: TuiPluginApi; service: Nav
     mode: 'modal',
     commands: [
       {
-        name: 'opencode-navigator.changelog.retry',
+        name: 'opencode-mcp-deck.changelog.retry',
         enabled: () => Boolean(error()) && !entries(),
         run: () => void load(),
       },
     ],
-    bindings: [{ key: 'return', cmd: 'opencode-navigator.changelog.retry' }],
+    bindings: [{ key: 'return', cmd: 'opencode-mcp-deck.changelog.retry' }],
   })
 
   onCleanup(unregister)
@@ -65,7 +64,7 @@ export function ChangelogVersionsDialog(props: { api: TuiPluginApi; service: Nav
           <Show when={error()}>
             <DialogAction
               api={props.api}
-              id="opencode-navigator.changelog.retry"
+              id="opencode-mcp-deck.changelog.retry"
               label="Retry"
               icon="retry"
               selected

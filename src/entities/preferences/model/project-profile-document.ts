@@ -1,8 +1,12 @@
+import { LEGACY_VERSION_FIELDS } from '../../../shared/config'
+
 import { parseConfiguredDefaults } from './configured-defaults'
 import { parsePortableSettings } from './portable-settings'
 import { parseSectionLayout } from './schema'
 
 const PRIVATE_KEYS = new Set([
+  LEGACY_VERSION_FIELDS.last,
+  LEGACY_VERSION_FIELDS.previous,
   'favoriteSkills',
   'favoriteMcpServers',
   'favoriteQuickActions',
@@ -13,8 +17,8 @@ const PRIVATE_KEYS = new Set([
   'onboardingCompleted',
   'codexAccountBindings',
   'pendingResetAttempt',
-  'lastNavigatorVersion',
-  'previousNavigatorVersion',
+  'lastMcpDeckVersion',
+  'previousMcpDeckVersion',
   'worktrees',
   'user',
 ])

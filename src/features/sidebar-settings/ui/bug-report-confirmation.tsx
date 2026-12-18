@@ -30,7 +30,7 @@ function BugReportReview(props: { api: TuiPluginApi; draft: BugReportDraft; conf
   const dimensions = useTerminalDimensions()
   const [selected, setSelected] = useDialogState('confirm-report', 0)
   let body: ScrollBoxRenderable | undefined
-  const prefix = 'opencode-navigator.bug-report.confirm'
+  const prefix = 'opencode-mcp-deck.bug-report.confirm'
   const unregister = props.api.keymap.registerLayer({
     mode: 'modal',
     priority: 1200,

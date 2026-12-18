@@ -15,22 +15,22 @@ export MESA_SHADER_CACHE_DISABLE=true
 export XDG_RUNTIME_DIR=/tmp/runtime-harness
 
 if [[ "${SCREENSHOT_NO_CORNER_FONT:-false}" == "true" ]]; then
-  rm -f /usr/local/share/fonts/OpenCodeNavigatorCorners.ttf
+  rm -f /usr/local/share/fonts/OpenCodeMCPDeckCorners.ttf
   rm -rf /var/cache/fontconfig/* "$XDG_CACHE_HOME/fontconfig"
   fc-cache -r >/tmp/font-cache.log
-  if [[ -n "$(fc-list ':family=OpenCode Navigator Corners')" ]]; then
-    printf 'Navigator corner font is still available.\n' >&2
+  if [[ -n "$(fc-list ':family=OpenCode MCP Deck Corners')" ]]; then
+    printf 'McpDeck corner font is still available.\n' >&2
     exit 1
   fi
 fi
 
 mkdir -p "$XDG_RUNTIME_DIR" /out
 chmod 0700 "$XDG_RUNTIME_DIR"
-rm -f /tmp/navigator-fixture.ready
+rm -f /tmp/mcp-deck-fixture.ready
 node /harness/setup.mjs
 (
   cd /workspace/atlas-console
-  opencode import /tmp/navigator-session.json >/tmp/import.log 2>&1
+  opencode import /tmp/mcp-deck-session.json >/tmp/import.log 2>&1
 )
 
 Xvfb "$DISPLAY" -screen 0 1600x1000x24 -dpi 96 -nolisten tcp -noreset +extension GLX +render >/tmp/xvfb.log 2>&1 &
@@ -65,7 +65,7 @@ picom --backend xrender --no-vsync --no-fading-openclose >/tmp/picom.log 2>&1 &
 ghostty --config-default-files=false --config-file=/harness/ghostty.conf -e /harness/run-opencode.sh >/tmp/ghostty.log 2>&1 &
 ghostty_pid=$!
 
-window_id=$(timeout 30s xdotool search --sync --onlyvisible --limit 1 --class org.opencode.navigator.screenshot)
+window_id=$(timeout 30s xdotool search --sync --onlyvisible --limit 1 --class org.opencode.mcpDeck.screenshot)
 capture_width=1440
 capture_height=900
 if [[ "$scene" == "sidebar-shortcuts-narrow" ]]; then capture_width=480; fi
@@ -73,10 +73,10 @@ if [[ "$scene" == "toolbar-narrow" ]]; then capture_width=760; fi
 if [[ "$scene" == "setup-short" ]]; then capture_width=900; capture_height=400; fi
 xdotool windowsize "$window_id" "$capture_width" "$capture_height"
 xdotool windowmove "$window_id" 0 0
-if ! timeout 80s bash -c 'until [[ -e /tmp/navigator-fixture.ready ]]; do if [[ -e /tmp/navigator-fixture.error ]]; then cat /tmp/navigator-fixture.error >&2; exit 1; fi; sleep 0.05; done'; then
+if ! timeout 80s bash -c 'until [[ -e /tmp/mcp-deck-fixture.ready ]]; do if [[ -e /tmp/mcp-deck-fixture.error ]]; then cat /tmp/mcp-deck-fixture.error >&2; exit 1; fi; sleep 0.05; done'; then
   import -display "$DISPLAY" -window root -crop 1440x900+0+0 /tmp/timeout.png
   convert /tmp/timeout.png +repage -alpha off -strip PNG24:/out/"$scene-timeout.png"
-  printf 'Timed out waiting for the Navigator fixture plugin.\n' >&2
+  printf 'Timed out waiting for the McpDeck fixture plugin.\n' >&2
   exit 124
 fi
 sleep 1
@@ -95,7 +95,7 @@ case "$scene" in
   hero | todo-active | todo-finished | subagents-all | subagents-errors | sidebar-skills | sidebar-actions-lsp | sidebar-mcp | search-skills | search-subagents | search-mcp | search-actions | settings-sections | settings-scope | settings-presets | settings-behavior | settings-defaults | settings-portability | settings-trusted-skills | settings-skill-groups | settings-mcp-groups | settings-limits-refresh | settings-control-hover | quick-actions-settings | layout-preset-menu | layout-preset-preview | mcp-presets | mcp-preset-actions | mcp-preset-preview | mcp-error | skill-confirmation | keyboard-help | text-fallback) ;;
   settings-import-preview)
     sleep 1
-    xdotool type --clearmodifiers --delay 5 '{"format":"opencode-navigator/settings","version":1,"layout":{"sections":{"todo":false,"skills":true},"expanded":{"mcp":true},"order":["mcp","todo","future"]},"mcp":{"docs":"disabled","metrics":"enabled"},"futureCategory":true}'
+    xdotool type --clearmodifiers --delay 5 '{"format":"opencode-mcp-deck/settings","version":1,"layout":{"sections":{"todo":false,"skills":true},"expanded":{"mcp":true},"order":["mcp","todo","future"]},"mcp":{"docs":"disabled","metrics":"enabled"},"futureCategory":true}'
     xdotool key Return
     sleep 1
     ;;

@@ -6,13 +6,13 @@ import { mcpInteractions } from './mcp.mjs'
 export async function presentationInteractions(page, command) {
   await command('Synthetic quota scales')
   const quotas = page.getByRole('dialog').last()
-  const states = await quotas.locator('[data-navigator-quota-window]').evaluateAll((nodes) =>
+  const states = await quotas.locator('[data-mcp-deck-quota-window]').evaluateAll((nodes) =>
     nodes.map((node) => {
       const meters = [...node.querySelectorAll('[role="meter"]')]
-      const labels = [...node.querySelectorAll('[data-navigator-quota-label]')]
+      const labels = [...node.querySelectorAll('[data-mcp-deck-quota-label]')]
       const quotaBox = meters[0].getBoundingClientRect()
       const timeBox = meters[1].getBoundingClientRect()
-      const scales = node.querySelector('[data-navigator-quota-scales]')
+      const scales = node.querySelector('[data-mcp-deck-quota-scales]')
 
       return {
         pace: node.dataset.pace,
@@ -52,7 +52,7 @@ export async function presentationInteractions(page, command) {
   )
     throw new Error(`Incorrect quota/time scales: ${JSON.stringify(states)}`)
 
-  const reset = quotas.locator('[data-navigator-quota-window]').first().getByRole('button')
+  const reset = quotas.locator('[data-mcp-deck-quota-window]').first().getByRole('button')
 
   await reset.getByText(/Reset in/u).waitFor()
   await reset.click()
@@ -60,7 +60,7 @@ export async function presentationInteractions(page, command) {
 
   if (
     (await quotas
-      .locator('[data-navigator-quota-window]')
+      .locator('[data-mcp-deck-quota-window]')
       .first()
       .getByText(/Reset in/u)
       .count()) !== 0
@@ -77,9 +77,9 @@ export async function presentationInteractions(page, command) {
   console.log('Two quota/period scales, blue period fill and four pace colors passed.')
   await command('Synthetic Todo states')
   const tasks = page.getByRole('dialog').last()
-  const rows = await tasks.locator('[data-navigator-todo-row]').evaluateAll((nodes) =>
+  const rows = await tasks.locator('[data-todo-server-row]').evaluateAll((nodes) =>
     nodes.map((node) => {
-      const text = node.querySelector('[data-navigator-todo-text]')
+      const text = node.querySelector('[data-todo-server-text]')
       const style = getComputedStyle(text)
 
       return {
@@ -105,7 +105,7 @@ export async function presentationInteractions(page, command) {
   await tasks.getByRole('button', { name: 'Close', exact: true }).last().click()
   await command('Synthetic update stages')
   const updates = page.getByRole('dialog').last()
-  const slot = updates.locator('[data-navigator-update-control]')
+  const slot = updates.locator('[data-mcp-deck-update-control]')
 
   await slot.getByRole('button', { name: 'Check for updates', exact: true }).click()
   await slot.getByRole('button', { name: 'Update MCP Deck…', exact: true }).click()

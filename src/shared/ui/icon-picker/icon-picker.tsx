@@ -66,7 +66,7 @@ export function IconPicker(props: IconPickerProps) {
   function select(id = active()) {
     if (items().includes(id)) props.onSelect(id)
   }
-  const prefix = 'opencode-navigator.icon-picker'
+  const prefix = 'opencode-mcp-deck.icon-picker'
   const unregister = props.api.keymap.registerLayer({
     mode: 'modal',
     priority: 1000,
@@ -87,7 +87,7 @@ export function IconPicker(props: IconPickerProps) {
   const theme = () => props.api.theme.current
 
   return (
-    <DialogSurface api={props.api} id="opencode-navigator.icon-picker">
+    <DialogSurface api={props.api} id="opencode-mcp-deck.icon-picker">
       <DialogHeader api={props.api} title="Choose an icon" onBack={dialogs.back} />
       <IconPickerSearch api={props.api} query={query()} onInput={setQuery} />
       <SelectionBox paddingLeft={1} paddingRight={1} backgroundColor={theme().backgroundElement}>

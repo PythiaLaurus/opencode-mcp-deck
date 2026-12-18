@@ -7,17 +7,17 @@ import { pathToFileURL } from 'node:url'
 
 const root = process.cwd()
 const original = { ...process.env }
-const majors = original.NAVIGATOR_TYPING_MAJOR ? [Number(original.NAVIGATOR_TYPING_MAJOR)] : [1, 2]
+const majors = original.MCP_DECK_TYPING_MAJOR ? [Number(original.MCP_DECK_TYPING_MAJOR)] : [1, 2]
 
 for (const major of majors) {
-  const temporary = await mkdtemp(join(tmpdir(), `navigator-typing-${major}-`))
+  const temporary = await mkdtemp(join(tmpdir(), `mcp-deck-typing-${major}-`))
 
   for (const name of [
     'home',
     'cache',
     'config/opencode',
     'data',
-    'state/opencode/opencode-pretty-sidebar',
+    'state/opencode/opencode-mcp-deck',
     'workspace',
     'plugin',
   ])
@@ -39,10 +39,10 @@ for (const major of majors) {
     OPENCODE_DISABLE_TERMINAL_TITLE: 'true',
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
-    NAVIGATOR_TYPING_ENTRY: pathToFileURL(join(root, 'dist/tui.js')).href,
-    NAVIGATOR_TYPING_REPORT: join(temporary, 'frames.json'),
-    NAVIGATOR_TYPING_TRANSCRIPT: join(temporary, 'pty.log'),
-    NAVIGATOR_TYPING_WORKSPACE: join(temporary, 'workspace'),
+    MCP_DECK_TYPING_ENTRY: pathToFileURL(join(root, 'dist/tui.js')).href,
+    MCP_DECK_TYPING_REPORT: join(temporary, 'frames.json'),
+    MCP_DECK_TYPING_TRANSCRIPT: join(temporary, 'pty.log'),
+    MCP_DECK_TYPING_WORKSPACE: join(temporary, 'workspace'),
   }
 
   for (const key of [
@@ -58,8 +58,8 @@ for (const major of majors) {
 
   if (!binary) throw new Error('Both isolated smoke binaries must be selected explicitly')
 
-  env.NAVIGATOR_TYPING_BIN = resolve(binary)
-  env.NAVIGATOR_TYPING_MAJOR = String(major)
+  env.MCP_DECK_TYPING_BIN = resolve(binary)
+  env.MCP_DECK_TYPING_MAJOR = String(major)
   env.PATH = `${dirname(resolve(binary))}:${original.PATH}`
   const sections = {
     limits: false,
@@ -72,7 +72,7 @@ for (const major of majors) {
   }
 
   await writeFile(
-    join(temporary, 'state/opencode/opencode-pretty-sidebar/preferences.json'),
+    join(temporary, 'state/opencode/opencode-mcp-deck/preferences.json'),
     JSON.stringify({
       version: 1,
       global: { layout: { sections, expanded: sections } },
@@ -84,7 +84,7 @@ for (const major of majors) {
 
   await writeFile(
     join(temporary, 'plugin/package.json'),
-    JSON.stringify({ name: 'navigator-typing-fixture', type: 'module', exports: { './tui': './tui.mjs' } }),
+    JSON.stringify({ name: 'mcp-deck-typing-fixture', type: 'module', exports: { './tui': './tui.mjs' } }),
   )
   await writeFile(join(temporary, 'plugin/tui.mjs'), `export { default } from ${JSON.stringify(fixture)}\n`)
 
@@ -115,11 +115,11 @@ for (const major of majors) {
 
     try {
       const result = await client.session.create({
-        directory: env.NAVIGATOR_TYPING_WORKSPACE,
+        directory: env.MCP_DECK_TYPING_WORKSPACE,
         title: 'Synthetic typing probe',
       })
 
-      env.NAVIGATOR_TYPING_SESSION = result.data.id
+      env.MCP_DECK_TYPING_SESSION = result.data.id
     } finally {
       server.close()
     }
@@ -136,7 +136,7 @@ for (const major of majors) {
         '--standalone',
         'session.create',
         '--data',
-        JSON.stringify({ title: 'Synthetic typing probe', location: { directory: env.NAVIGATOR_TYPING_WORKSPACE } }),
+        JSON.stringify({ title: 'Synthetic typing probe', location: { directory: env.MCP_DECK_TYPING_WORKSPACE } }),
       ],
       { env, encoding: 'utf8' },
     )
@@ -145,7 +145,7 @@ for (const major of majors) {
 
     const session = JSON.parse(result.stdout)
 
-    env.NAVIGATOR_TYPING_SESSION = session.id ?? session.data?.id
+    env.MCP_DECK_TYPING_SESSION = session.id ?? session.data?.id
   }
 
   const result = spawnSync(
@@ -155,12 +155,12 @@ for (const major of majors) {
       '-c',
       String.raw`
     log_user 0
-    log_file -a -noappend $env(NAVIGATOR_TYPING_TRANSCRIPT)
+    log_file -a -noappend $env(MCP_DECK_TYPING_TRANSCRIPT)
     set timeout 30
     set stty_init "rows 40 columns 120"
     set extra {}
-    if {$env(NAVIGATOR_TYPING_MAJOR) == 2} { lappend extra --standalone }
-    spawn -noecho $env(NAVIGATOR_TYPING_BIN) $env(NAVIGATOR_TYPING_WORKSPACE) {*}$extra --session $env(NAVIGATOR_TYPING_SESSION)
+    if {$env(MCP_DECK_TYPING_MAJOR) == 2} { lappend extra --standalone }
+    spawn -noecho $env(MCP_DECK_TYPING_BIN) $env(MCP_DECK_TYPING_WORKSPACE) {*}$extra --session $env(MCP_DECK_TYPING_SESSION)
     after 200
     set esc [format %c 27]
     set bell [format %c 7]
@@ -207,7 +207,7 @@ for (const major of majors) {
 
   if (result.status !== 0) throw new Error(`Host ${major}: ${result.stderr}; artifacts ${temporary}`)
 
-  const report = JSON.parse(await readFile(env.NAVIGATOR_TYPING_REPORT, 'utf8'))
+  const report = JSON.parse(await readFile(env.MCP_DECK_TYPING_REPORT, 'utf8'))
 
   console.log(
     JSON.stringify({

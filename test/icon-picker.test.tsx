@@ -113,7 +113,7 @@ test('icon picker remains inside a short narrow terminal and responds to a light
       h.renderer.resize(width, height)
       setBackground('#eeeeee')
       await h.flush()
-      const surface = h.renderer.root.findDescendantById('opencode-navigator.icon-picker') as BoxRenderable
+      const surface = h.renderer.root.findDescendantById('opencode-mcp-deck.icon-picker') as BoxRenderable
 
       expect(surface.screenX + surface.width).toBeLessThanOrEqual(width)
       expect(surface.screenY + surface.height).toBeLessThanOrEqual(height)

@@ -74,7 +74,7 @@ test('MCP Deck Settings registers Ctrl+, and opens from its command', async () =
     await setup.flush()
     const binding = layer.bindings?.[0]
 
-    expect(binding).toEqual({ key: { name: ',', ctrl: true }, cmd: 'opencode-navigator.settings' })
+    expect(binding).toEqual({ key: { name: ',', ctrl: true }, cmd: 'opencode-mcp-deck.settings' })
 
     if (!binding) throw new Error('Settings binding was not registered')
 
@@ -374,9 +374,9 @@ test('MCP group headings toggle the full bucket by mouse and keyboard despite fi
     setAllConnected(false)
     setShowFailure(true)
     await setup.flush()
-    interaction.focus(null, 'opencode-navigator.mcp.context7.retry')
+    interaction.focus(null, 'opencode-mcp-deck.mcp.context7.retry')
     setup.mockInput.pressArrow('down')
-    expect(interaction.selectedId()).toBe('opencode-navigator.mcp.group.Docs')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.mcp.group.Docs')
     setShowFailure(false)
     setLimit(2)
     await setup.flush()
@@ -390,7 +390,7 @@ test('MCP group headings toggle the full bucket by mouse and keyboard despite fi
     lines = setup.captureCharFrame().split('\n')
     expect(lines.some((line) => line.includes('Docs (2)'))).toBe(true)
     expect(setup.captureCharFrame()).not.toContain('context7')
-    interaction.focus(null, 'opencode-navigator.mcp.group.Docs')
+    interaction.focus(null, 'opencode-mcp-deck.mcp.group.Docs')
     setup.mockInput.pressEnter()
     expect(calls).toEqual([
       { group: 'Docs', names: ['alpha', 'beta'] },
@@ -398,9 +398,9 @@ test('MCP group headings toggle the full bucket by mouse and keyboard despite fi
       { group: 'Ungrouped', names: ['other'] },
       { group: 'Docs', names: ['alpha', 'beta'] },
     ])
-    interaction.focus(null, 'opencode-navigator.mcp.alpha.favorite')
+    interaction.focus(null, 'opencode-mcp-deck.mcp.alpha.favorite')
     await setup.flush()
-    expect(interaction.selectedId()).toBe('opencode-navigator.mcp.alpha.favorite')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.mcp.alpha.favorite')
     expect(interaction.ownsFocus()).toBe(true)
     const alphaLine = setup
       .captureCharFrame()
@@ -417,13 +417,13 @@ test('MCP group headings toggle the full bucket by mouse and keyboard despite fi
           position: typeof item.position === 'function' ? item.position() : item.position,
         })),
     ).toEqual([
-      { id: 'opencode-navigator.mcp.alpha.favorite', position: { section: 6, row: 10, column: 0 } },
-      { id: 'opencode-navigator.mcp.alpha', position: { section: 6, row: 10, column: 1 } },
+      { id: 'opencode-mcp-deck.mcp.alpha.favorite', position: { section: 6, row: 10, column: 0 } },
+      { id: 'opencode-mcp-deck.mcp.alpha', position: { section: 6, row: 10, column: 1 } },
     ])
     interaction.moveHorizontal(1)
-    expect(interaction.selectedId()).toBe('opencode-navigator.mcp.alpha')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.mcp.alpha')
     interaction.moveHorizontal(-1)
-    expect(interaction.selectedId()).toBe('opencode-navigator.mcp.alpha.favorite')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.mcp.alpha.favorite')
     setup.mockInput.pressEnter()
     expect(favoriteToggles).toEqual(['alpha'])
   } finally {
@@ -647,7 +647,7 @@ test('MCP truncates long preset names and keeps expanded controls on one line', 
       expect(collapsed[0]).toContain('A very')
       expect(collapsed[0]).not.toContain('servers')
       expect(collapsed[0]).toMatch(/…|\.\.\./)
-      const action = setup.renderer.root.findDescendantById('opencode-navigator.mcp.presets') as BoxRenderable
+      const action = setup.renderer.root.findDescendantById('opencode-mcp-deck.mcp.presets') as BoxRenderable
 
       await setup.mockMouse.moveTo(action.screenX + 1, action.screenY)
       await setup.flush()
@@ -755,7 +755,7 @@ test('sidebar settings uses a three-cell control aligned to the title edge', asy
 
   try {
     await setup.flush()
-    const control = setup.renderer.root.findDescendantById('opencode-navigator.settings') as BoxRenderable
+    const control = setup.renderer.root.findDescendantById('opencode-mcp-deck.settings') as BoxRenderable
 
     expect(control.width).toBe(3)
     expect(control.screenX + control.width).toBe(24)
@@ -824,7 +824,7 @@ test('session title and creation date hide independently without removing Settin
     setDateVisible(false)
     await view.flush()
     expect(view.captureCharFrame()).not.toContain('Created')
-    expect(view.renderer.root.findDescendantById('opencode-navigator.settings')).toBeDefined()
+    expect(view.renderer.root.findDescendantById('opencode-mcp-deck.settings')).toBeDefined()
     setTitleVisible(true)
     await view.flush()
     expect(view.captureCharFrame()).toContain('Session name')

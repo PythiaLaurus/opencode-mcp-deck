@@ -1,8 +1,8 @@
-import { type NavigatorTodoItem, type NavigatorTodoState, normalizeTodoState } from './navigator-state'
+import { type McpDeckTodoItem, type McpDeckTodoState, normalizeTodoState } from './todo-state'
 
 type Storage = {
   get: (key: string) => Promise<unknown>
-  set: (key: string, value: NavigatorTodoState) => Promise<void>
+  set: (key: string, value: McpDeckTodoState) => Promise<void>
 }
 
 function key(sessionID: string) {
@@ -11,7 +11,7 @@ function key(sessionID: string) {
 
 export function createManagedTodos(
   storage: Storage,
-  onChange: (sessionID: string, state: NavigatorTodoState) => Promise<void>,
+  onChange: (sessionID: string, state: McpDeckTodoState) => Promise<void>,
 ) {
   const pending = new Map<string, Promise<unknown>>()
 
@@ -19,7 +19,7 @@ export function createManagedTodos(
     return normalizeTodoState(await storage.get(key(sessionID)))
   }
 
-  function change(sessionID: string, apply: (state: NavigatorTodoState) => NavigatorTodoState) {
+  function change(sessionID: string, apply: (state: McpDeckTodoState) => McpDeckTodoState) {
     const request = (pending.get(sessionID) ?? Promise.resolve())
       .catch(() => {})
       .then(async () => {
@@ -43,7 +43,7 @@ export function createManagedTodos(
 
   return {
     list,
-    replace(sessionID: string, todos: NavigatorTodoItem[]) {
+    replace(sessionID: string, todos: McpDeckTodoItem[]) {
       return change(sessionID, (current) => ({ ...current, todos: normalizeTodoState({ todos }).todos }))
     },
     guidance(sessionID: string, enabled: boolean) {

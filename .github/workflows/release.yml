@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: navigator-release
+  group: mcp-deck-release
   cancel-in-progress: false
 
 jobs:

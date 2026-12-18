@@ -17,10 +17,10 @@ export function KeyboardHelpDialog(props: KeyboardHelpProps) {
   const unregister = props.api.keymap.registerLayer({
     mode: 'modal',
     commands: keys.map((_key, index) => ({
-      name: `opencode-navigator.keyboard-help.scroll.${index}`,
+      name: `opencode-mcp-deck.keyboard-help.scroll.${index}`,
       run: () => body?.scrollBy([-1, 1, -8, 8][index]),
     })),
-    bindings: keys.map((key, index) => ({ key, cmd: `opencode-navigator.keyboard-help.scroll.${index}` })),
+    bindings: keys.map((key, index) => ({ key, cmd: `opencode-mcp-deck.keyboard-help.scroll.${index}` })),
   })
 
   onCleanup(unregister)
@@ -45,7 +45,7 @@ export function KeyboardHelpDialog(props: KeyboardHelpProps) {
         {icons.icon('help')} MCP Deck keyboard help
       </text>
       <scrollbox
-        id="opencode-navigator.keyboard-help.body"
+        id="opencode-mcp-deck.keyboard-help.body"
         ref={(node) => {
           body = node
         }}

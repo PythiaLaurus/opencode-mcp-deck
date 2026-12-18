@@ -794,20 +794,20 @@ export function createPreferencesModel(
       await mcpPresetReconciliation
     },
     reloadFromFile,
-    async claimNavigatorUpgrade(version: string) {
+    async claimMcpDeckUpgrade(version: string) {
       await load()
-      const previous = document.user.lastNavigatorVersion
+      const previous = document.user.lastMcpDeckVersion
 
       if (previous === version) return
 
-      update({ user: { lastNavigatorVersion: version, ...(previous && { previousNavigatorVersion: previous }) } })
+      update({ user: { lastMcpDeckVersion: version, ...(previous && { previousMcpDeckVersion: previous }) } })
       await store.flush()
 
       return previous
     },
-    async rememberNavigatorVersionBeforeUpdate(version: string) {
+    async rememberMcpDeckVersionBeforeUpdate(version: string) {
       await load()
-      update({ user: { previousNavigatorVersion: version } })
+      update({ user: { previousMcpDeckVersion: version } })
       await store.flush()
     },
     toggleSection(name: SidebarSection) {

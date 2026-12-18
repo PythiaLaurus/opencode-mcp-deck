@@ -25,7 +25,7 @@ proc wait_native_todo_frame {label} {
       eof { puts stderr "Host exited while waiting for Todo setup"; exit 1 }
     }
     log_file
-    set frame [exec bun $env(NAVIGATOR_SMOKE_FRAME_SCRIPT) $env(OPENCODE_V2_SMOKE_TRANSCRIPT)]
+    set frame [exec bun $env(MCP_DECK_SMOKE_FRAME_SCRIPT) $env(OPENCODE_V2_SMOKE_TRANSCRIPT)]
     log_file -a $env(OPENCODE_V2_SMOKE_TRANSCRIPT)
     if {[string first $label $frame] >= 0} { return }
   }

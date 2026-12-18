@@ -29,7 +29,7 @@ export function ExecutePayload(props: {
 
   return (
     <scrollbox
-      id="navigator.execute.payload"
+      id="mcpDeck.execute.payload"
       ref={(node) => {
         body = node
         scroll.ref(node)

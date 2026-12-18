@@ -11,10 +11,10 @@ export async function verifyCodeMode(page, command) {
   await command('Synthetic Code Mode')
   const dialog = page.getByRole('dialog').last()
 
-  await dialog.locator('[data-navigator-execute-run="synthetic-message:running"]').getByRole('button').waitFor()
+  await dialog.locator('[data-mcp-deck-execute-run="synthetic-message:running"]').getByRole('button').waitFor()
   await dialog.getByRole('button', { name: /^Recent/u }).click()
   await verifyCodeModeGeometry(dialog)
-  const completed = dialog.locator('[data-navigator-execute-run="synthetic-message:completed"]').getByRole('button')
+  const completed = dialog.locator('[data-mcp-deck-execute-run="synthetic-message:completed"]').getByRole('button')
 
   await expect(completed).toContainText('context7')
   await expect(completed).toContainText('query-docs')
@@ -51,7 +51,7 @@ export async function verifyCodeMode(page, command) {
   await expect(details).toContainText('not exposed by this host')
   await captureGui(details, '34-desktop-code-mode-payloads')
   await details.getByRole('button', { name: 'Close', exact: true }).last().click()
-  await dialog.locator('[data-navigator-execute-run="synthetic-message:failed"]').getByRole('button').click()
+  await dialog.locator('[data-mcp-deck-execute-run="synthetic-message:failed"]').getByRole('button').click()
   await page.getByRole('dialog').last().getByRole('button', { name: 'Error', exact: true }).click()
   await expect(page.getByRole('dialog').last()).toContainText('Synthetic execute failure')
   await page.getByRole('dialog').last().getByRole('button', { name: 'Close', exact: true }).last().click()

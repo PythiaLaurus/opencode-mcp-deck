@@ -1,7 +1,7 @@
 import { Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js'
 
 import {
-  type NavigatorTodoController,
+  type McpDeckTodoController,
   type TodoController,
   type TodoViewMode,
   buildTodoView,
@@ -24,7 +24,7 @@ import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 export function TodoSection(props: {
   api: TuiPluginApi
   interaction?: SidebarInteraction
-  controller: TodoController | NavigatorTodoController
+  controller: TodoController | McpDeckTodoController
   preferences: PreferencesController
   sessionID: string
   navigationSection?: number
@@ -32,7 +32,7 @@ export function TodoSection(props: {
   const list = createMemo(() => props.controller.list(props.sessionID))
   const icons = useIcons()
   const unavailable = () => hostCapabilityUnavailable(props.api, 'todo')
-  const managed = (): NavigatorTodoController | undefined =>
+  const managed = (): McpDeckTodoController | undefined =>
     'guidance' in props.controller ? props.controller : undefined
   const native = () => 'source' in props.controller && props.controller.source === 'native'
   const setup = () => ('setup' in props.controller ? props.controller.setup : undefined)

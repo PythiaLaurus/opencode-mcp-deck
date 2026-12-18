@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { sectionIcons } from '../../src/pages/navigator/ui/gui/section-icons'
+import { sectionIcons } from '../../src/pages/mcp-deck/ui/gui/section-icons'
 import { SIDEBAR_SECTIONS } from '../../src/shared/config'
 
 test('every sidebar section has a distinct native icon independent of disclosure', () => {

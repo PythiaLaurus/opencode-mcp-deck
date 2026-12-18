@@ -120,7 +120,7 @@ test('GUI setup contributes a host-owned version command without a TUI API', asy
   let menu: (() => { title: string; menu: string; opened: boolean; run(): void } | undefined) | undefined
 
   definition().value.setup({
-    id: 'synthetic.navigator',
+    id: 'synthetic.mcpDeck',
     signal: new AbortController().signal,
     main: () => ({ flush: async () => {}, load: async () => '{}' }),
     sessions: { current: () => session.current },
@@ -155,7 +155,7 @@ test('GUI setup contributes a host-owned version command without a TUI API', asy
   })
   expect(commands.map((command) => command.id)).toEqual(['open', 'settings', 'version'])
   await Promise.resolve(commands.find((command) => command.id === 'settings')!.run())
-  expect(settings).toEqual(['synthetic.navigator.settings'])
+  expect(settings).toEqual(['synthetic.mcpDeck.settings'])
   expect(toasts).toEqual([])
   await Promise.resolve(commands.find((command) => command.id === 'version')!.run())
   expect(toasts).toEqual([{ title: `MCP Deck ${metadata.version}`, variant: 'default' }])
@@ -167,7 +167,7 @@ test('GUI setup contributes a host-owned version command without a TUI API', asy
   expect(item.menu).toBe('session.panel')
   expect(item.opened).toBe(false)
   item.run()
-  expect(opens).toEqual([['synthetic.navigator:navigator', session.current]])
+  expect(opens).toEqual([['synthetic.mcpDeck:mcpDeck', session.current]])
   panelState = 'side'
   expect(menu!()!.opened).toBe(true)
 })
@@ -176,7 +176,7 @@ test('GUI main starts only when called by its real host', () => {
   const logs: string[] = []
 
   definition(true).value.main({
-    id: 'synthetic.navigator',
+    id: 'synthetic.mcpDeck',
     provide: () => {},
     onCleanup: () => {},
     log: {

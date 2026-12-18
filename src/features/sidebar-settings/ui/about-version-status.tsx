@@ -1,12 +1,12 @@
 import { TextAttributes } from '@opentui/core'
 import { Show } from 'solid-js'
 
-import { getNavigatorAboutServices } from '../model/about-services'
+import { getMcpDeckAboutServices } from '../model/about-services'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function AboutVersionStatus(props: { api: TuiPluginApi }) {
-  const service = () => getNavigatorAboutServices(props.api)
+  const service = () => getMcpDeckAboutServices(props.api)
   const status = () => {
     const state = service()?.checkState()
 
@@ -38,7 +38,7 @@ export function AboutVersionStatus(props: { api: TuiPluginApi }) {
   return (
     <box width="100%" minWidth={0} gap={0}>
       <text height={1} truncate wrapMode="none" attributes={TextAttributes.BOLD} fg={props.api.theme.current.text}>
-        MCP Deck {service()?.navigatorVersion ?? 'version unavailable'}
+        MCP Deck {service()?.mcpDeckVersion ?? 'version unavailable'}
       </text>
       <text height={1} truncate wrapMode="none" fg={props.api.theme.current.textMuted}>
         OpenCode {service()?.openCodeVersion ?? props.api.app?.version ?? 'version unavailable'}
@@ -53,7 +53,7 @@ export function AboutVersionStatus(props: { api: TuiPluginApi }) {
             : props.api.theme.current.textMuted
         }
       >
-        {service()?.installation?.navigatorError() ||
+        {service()?.installation?.mcpDeckError() ||
           (service()?.updating() ? 'Keep OpenCode open while MCP Deck updates.' : status())}
       </text>
       <text height={1} truncate wrapMode="none" fg={props.api.theme.current.textMuted}>

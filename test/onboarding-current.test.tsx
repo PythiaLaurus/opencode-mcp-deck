@@ -37,22 +37,22 @@ test('short-terminal wizard keeps heading and navigation visible while slide con
     openFirstRunWizard(h.api, h.preferences)
     await h.wait('MCP Deck setup')
     await h.wait('Next')
-    const body = h.renderer.root.findDescendantById('opencode-navigator.wizard.body') as ScrollBoxRenderable
+    const body = h.renderer.root.findDescendantById('opencode-mcp-deck.wizard.body') as ScrollBoxRenderable
 
     expect(body.scrollHeight).toBeGreaterThan(body.height)
-    h.api.keymap.dispatchCommand('opencode-navigator.wizard.body.down')
+    h.api.keymap.dispatchCommand('opencode-mcp-deck.wizard.body.down')
     await h.flush()
     expect(body.scrollTop).toBeGreaterThan(0)
     expect(h.captureCharFrame()).toContain('Step 1/7')
     expect(h.captureCharFrame()).toContain('Next')
-    for (let index = 0; index < 6; index++) h.api.keymap.dispatchCommand('opencode-navigator.wizard.select')
+    for (let index = 0; index < 6; index++) h.api.keymap.dispatchCommand('opencode-mcp-deck.wizard.select')
     await h.wait('Choose your sidebar sections')
-    const choices = h.renderer.root.findDescendantById('opencode-navigator.wizard.body') as ScrollBoxRenderable
+    const choices = h.renderer.root.findDescendantById('opencode-mcp-deck.wizard.body') as ScrollBoxRenderable
 
     expect(h.captureCharFrame()).toContain('Step 7/7')
     expect(h.captureCharFrame()).toContain('Finish')
     expect(choices.scrollHeight).toBeGreaterThan(choices.height)
-    for (let index = 0; index < 6; index++) h.api.keymap.dispatchCommand('opencode-navigator.wizard.next')
+    for (let index = 0; index < 6; index++) h.api.keymap.dispatchCommand('opencode-mcp-deck.wizard.next')
     await h.flush()
     expect(choices.scrollTop).toBeGreaterThan(0)
     expect(h.captureCharFrame()).toContain('MCP')
@@ -74,8 +74,8 @@ test('an already-open wizard recomputes viewport bounds when the host terminal s
     await h.wait('Next')
     h.renderer.resize(76, 18)
     await h.flush()
-    const next = h.renderer.root.findDescendantById('opencode-navigator.wizard.next') as BoxRenderable
-    const header = h.renderer.root.findDescendantById('opencode-navigator.wizard.header') as BoxRenderable
+    const next = h.renderer.root.findDescendantById('opencode-mcp-deck.wizard.next') as BoxRenderable
+    const header = h.renderer.root.findDescendantById('opencode-mcp-deck.wizard.header') as BoxRenderable
 
     expect(header.screenY).toBeGreaterThanOrEqual(0)
     expect(next.screenY + next.height).toBeLessThanOrEqual(18)
@@ -83,17 +83,17 @@ test('an already-open wizard recomputes viewport bounds when the host terminal s
       for (const width of [48, 76]) {
         h.renderer.resize(width, 18)
         await h.flush()
-        const button = h.renderer.root.findDescendantById('opencode-navigator.wizard.next') as BoxRenderable
+        const button = h.renderer.root.findDescendantById('opencode-mcp-deck.wizard.next') as BoxRenderable
 
         expect(header.screenY).toBeGreaterThanOrEqual(0)
         expect(button.screenY + button.height).toBeLessThanOrEqual(18)
         expect(button.screenX + button.width).toBeLessThanOrEqual(width)
       }
-      h.api.keymap.dispatchCommand('opencode-navigator.wizard.select')
+      h.api.keymap.dispatchCommand('opencode-mcp-deck.wizard.select')
       await h.flush()
     }
     await h.wait('Finish')
-    const finish = h.renderer.root.findDescendantById('opencode-navigator.wizard.finish') as BoxRenderable
+    const finish = h.renderer.root.findDescendantById('opencode-mcp-deck.wizard.finish') as BoxRenderable
 
     expect(finish.screenY + finish.height).toBeLessThanOrEqual(18)
     expect(h.captureCharFrame()).toContain('Step 7/7')

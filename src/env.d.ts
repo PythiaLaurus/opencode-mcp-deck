@@ -1,2 +1,2 @@
-declare const __NAVIGATOR_VERSION__: string
-declare const __NAVIGATOR_CHANGELOG__: string
+declare const __MCP_DECK_VERSION__: string
+declare const __MCP_DECK_CHANGELOG__: string

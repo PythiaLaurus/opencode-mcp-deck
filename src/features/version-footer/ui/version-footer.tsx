@@ -1,6 +1,6 @@
 import { VersionSummary } from './version-summary'
 
-import type { UpdateProgress } from '../../../entities/navigator-release/model'
+import type { UpdateProgress } from '../../../entities/mcp-deck-release/model'
 import type { VersionStatus } from '../model/version-status'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
@@ -16,11 +16,11 @@ function footerPath(api: TuiPluginApi, sessionID: string) {
 export function VersionFooter(props: {
   api: TuiPluginApi
   sessionID: string
-  navigatorVersion: string
+  mcpDeckVersion: string
   status: VersionStatus
   onOpenCodeUpdate: (target: string) => void
-  onNavigatorUpdate: (target: string) => void
-  navigatorProgress?: UpdateProgress
+  onMcpDeckUpdate: (target: string) => void
+  mcpDeckProgress?: UpdateProgress
   openCodeProgress?: UpdateProgress
 }) {
   const theme = () => props.api.theme.current
@@ -31,11 +31,11 @@ export function VersionFooter(props: {
       <text fg={theme().text}>{path()}</text>
       <VersionSummary
         api={props.api}
-        navigatorVersion={props.navigatorVersion}
+        mcpDeckVersion={props.mcpDeckVersion}
         status={props.status}
         onOpenCodeUpdate={props.onOpenCodeUpdate}
-        onNavigatorUpdate={props.onNavigatorUpdate}
-        navigatorProgress={props.navigatorProgress}
+        onMcpDeckUpdate={props.onMcpDeckUpdate}
+        mcpDeckProgress={props.mcpDeckProgress}
         openCodeProgress={props.openCodeProgress}
       />
     </box>

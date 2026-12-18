@@ -24,14 +24,14 @@ import { PLUGIN_ID, pluginConfig } from '../shared/config'
 import { supportsPermissionMode } from '../shared/lib/host-capabilities'
 import { IconProvider } from '../shared/ui'
 
-import { loadConfiguredDefaults } from './configured-defaults'
+import { loadConfiguredDefaults, readProjectSettings } from './configured-defaults'
 import { LimitsPersistence } from './limits-persistence'
-import { bindNavigatorAbout } from './navigator-about'
+import { bindMcpDeckAbout } from './mcp-deck-about'
 import { createNativeTodoController, createOpenCodeV2Api, createOpenCodeV2Sources } from './opencode-v2'
 
 import type * as CodeModeModule from '../code-mode'
+import type * as McpDeckUpdates from '../mcp-deck-updates'
 import type * as NativeTodoSetupModule from '../native-todo-setup'
-import type * as NavigatorUpdates from '../navigator-updates'
 import type { ProviderLimitsSection as LimitsComponent } from '../pages/session-sidebar'
 import type { createProviderQuotaIntegration as CreateQuotaIntegration } from './provider-quota'
 import type { TuiPlugin, TuiPluginMeta, TuiPluginModule } from '@opencode-ai/plugin/tui'
@@ -67,13 +67,13 @@ export {
 export { FOCUS_COMMAND } from '../shared/config'
 export { lspIcon } from '../shared/ui'
 
-function loadNavigatorUpdates(): Promise<typeof NavigatorUpdates> {
-  const path = import.meta.url.includes('/dist/tui.js') ? './navigator-updates.js' : '../navigator-updates'
+function loadMcpDeckUpdates(): Promise<typeof McpDeckUpdates> {
+  const path = import.meta.url.includes('/dist/tui.js') ? './mcp-deck-updates.js' : '../mcp-deck-updates'
 
   return import(path)
 }
 
-async function setupNavigator(
+async function setupMcpDeck(
   api: Parameters<TuiPlugin>[0],
   options: Parameters<TuiPlugin>[1],
   readProject?: () => Promise<string | undefined>,
@@ -109,7 +109,7 @@ async function setupNavigator(
     accountSource,
     selectModel,
     modelSelection,
-  } = limitsModule.createProviderQuotaIntegration(api, preferences, __NAVIGATOR_VERSION__, hostContext)
+  } = limitsModule.createProviderQuotaIntegration(api, preferences, __MCP_DECK_VERSION__, hostContext)
   const mcp = createMcpController(
     api,
     preferences.persistMcp,
@@ -167,7 +167,7 @@ async function setupNavigator(
             />
             <FirstRunWizardPersistence api={api} preferences={preferences} />
             <StartupSessionBinding api={api} controller={startup} />
-            <UpgradeNotesBinding api={api} preferences={preferences} version={__NAVIGATOR_VERSION__} />
+            <UpgradeNotesBinding api={api} preferences={preferences} version={__MCP_DECK_VERSION__} />
             <McpPersistence api={api} controller={mcp} />
           </IconProvider>
         )
@@ -223,27 +223,31 @@ async function setupNavigator(
 }
 
 export const setupOpenCodeV1: TuiPlugin = async (api, options, meta: TuiPluginMeta) => {
-  const { preferences } = await setupNavigator(api, options, async () => {
-    if (!api.client?.file?.read || !api.state.path.worktree) return
+  const { preferences } = await setupMcpDeck(api, options, () => {
+    const directory = api.state.path.worktree
 
-    const result = await api.client.file.read({ directory: api.state.path.worktree, path: '.opencode/navigator.json' })
+    if (!api.client?.file?.read || !directory) return Promise.resolve(undefined)
 
-    if (result.error) {
-      if (result.response.status === 404) return
+    return readProjectSettings(directory, async (path) => {
+      const result = await api.client.file.read({ directory, path })
 
-      throw result.error
-    }
+      if (result.error) {
+        if (result.response.status === 404) return
 
-    return result.data?.type === 'text' ? result.data.content : undefined
+        throw result.error
+      }
+
+      return result.data?.type === 'text' ? result.data.content : undefined
+    })
   })
-  const updateServices = await loadNavigatorUpdates()
+  const updateServices = await loadMcpDeckUpdates()
   const { createVersionStatus, createVersionUpdateActions, createOpenCodeV1VersionUpdater } = updateServices
-  const versionStatus = createVersionStatus(api, __NAVIGATOR_VERSION__)
+  const versionStatus = createVersionStatus(api, __MCP_DECK_VERSION__)
   const versionUpdates = createVersionUpdateActions(api, versionStatus, createOpenCodeV1VersionUpdater(api, meta), () =>
-    preferences.rememberNavigatorVersionBeforeUpdate(__NAVIGATOR_VERSION__),
+    preferences.rememberMcpDeckVersionBeforeUpdate(__MCP_DECK_VERSION__),
   )
 
-  bindNavigatorAbout(api, versionStatus, versionUpdates, updateServices)
+  bindMcpDeckAbout(api, versionStatus, versionUpdates, updateServices)
 
   api.slots.register({
     // OpenCode 1.x uses the lowest order as the single-winner footer.
@@ -255,11 +259,11 @@ export const setupOpenCodeV1: TuiPlugin = async (api, options, meta: TuiPluginMe
             <VersionFooter
               api={api}
               sessionID={props.session_id}
-              navigatorVersion={__NAVIGATOR_VERSION__}
+              mcpDeckVersion={__MCP_DECK_VERSION__}
               status={versionStatus}
               onOpenCodeUpdate={versionUpdates.openCode}
-              onNavigatorUpdate={versionUpdates.navigator}
-              navigatorProgress={versionUpdates.navigatorProgress()}
+              onMcpDeckUpdate={versionUpdates.mcpDeck}
+              mcpDeckProgress={versionUpdates.mcpDeckProgress()}
               openCodeProgress={versionUpdates.openCodeProgress()}
             />
           </IconProvider>
@@ -272,30 +276,29 @@ export const setupOpenCodeV1: TuiPlugin = async (api, options, meta: TuiPluginMe
 export const setupOpenCodeV2: OpenCodeV2Plugin.Definition['setup'] = async (context) => {
   const adapter = createOpenCodeV2Api(context)
   const todo = createNativeTodoController(context, adapter.api)
-  const { mcp, skills, preferences } = await setupNavigator(
+  const { mcp, skills, preferences } = await setupMcpDeck(
     adapter.api,
     context.options as never,
-    async () => {
-      if (!context.client.file?.read) return
+    () =>
+      readProjectSettings(context.location?.directory, async (path) => {
+        if (!context.client.file?.read) return
 
-      return new TextDecoder().decode(
-        await context.client.file.read({ location: context.location, path: '.opencode/navigator.json' }),
-      )
-    },
+        return new TextDecoder().decode(await context.client.file.read({ location: context.location, path }))
+      }),
     todo,
     context,
   )
-  const updateServices = await loadNavigatorUpdates()
+  const updateServices = await loadMcpDeckUpdates()
   const { createVersionStatus, createVersionUpdateActions, createOpenCodeV2VersionUpdater } = updateServices
-  const versionStatus = createVersionStatus(adapter.api, __NAVIGATOR_VERSION__)
+  const versionStatus = createVersionStatus(adapter.api, __MCP_DECK_VERSION__)
   const versionUpdates = createVersionUpdateActions(
     adapter.api,
     versionStatus,
     createOpenCodeV2VersionUpdater(context),
-    () => preferences.rememberNavigatorVersionBeforeUpdate(__NAVIGATOR_VERSION__),
+    () => preferences.rememberMcpDeckVersionBeforeUpdate(__MCP_DECK_VERSION__),
   )
 
-  bindNavigatorAbout(adapter.api, versionStatus, versionUpdates, updateServices)
+  bindMcpDeckAbout(adapter.api, versionStatus, versionUpdates, updateServices)
   const disposeFooter = context.ui.slot({
     append: 'sidebar.footer',
     render: () => (
@@ -303,11 +306,11 @@ export const setupOpenCodeV2: OpenCodeV2Plugin.Definition['setup'] = async (cont
         <box flexDirection="row" justifyContent="space-between">
           <VersionSummary
             api={adapter.api}
-            navigatorVersion={__NAVIGATOR_VERSION__}
+            mcpDeckVersion={__MCP_DECK_VERSION__}
             status={versionStatus}
             onOpenCodeUpdate={versionUpdates.openCode}
-            onNavigatorUpdate={versionUpdates.navigator}
-            navigatorProgress={versionUpdates.navigatorProgress()}
+            onMcpDeckUpdate={versionUpdates.mcpDeck}
+            mcpDeckProgress={versionUpdates.mcpDeckProgress()}
             openCodeProgress={versionUpdates.openCodeProgress()}
           />
           <SettingsFooterButton api={adapter.api} preferences={preferences} mcp={mcp} skills={skills} />

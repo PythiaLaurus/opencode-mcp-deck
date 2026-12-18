@@ -6,7 +6,7 @@ const textStyle = ['text-fallback', 'limits-text', 'sidebar-shortcuts-text', 'to
 const stateRoot = process.env.XDG_STATE_HOME
 const workspace = '/workspace/atlas-console'
 const sessionID = 'ses_01J00000000000000000000000'
-const preferenceDirectory = `${stateRoot}/opencode/opencode-pretty-sidebar`
+const preferenceDirectory = `${stateRoot}/opencode/opencode-mcp-deck`
 const allSections = {
   limits: scene.startsWith('limits-') || scene.startsWith('toolbar-hint'),
   todo: true,
@@ -165,10 +165,10 @@ const config = {
 const session = {
   info: {
     id: sessionID,
-    slug: 'navigator-product-tour',
+    slug: 'mcp-deck-product-tour',
     projectID: 'fixture-project',
     directory: workspace,
-    title: 'Navigator product tour',
+    title: 'McpDeck product tour',
     version: '1.18.30',
     time: { created: 1_893_455_100_000, updated: 1_893_456_000_000 },
   },
@@ -186,5 +186,5 @@ await Promise.all([
 await Promise.all([
   writeFile(`${preferenceDirectory}/preferences.json`, `${JSON.stringify(preferences, null, 2)}\n`),
   writeFile(process.env.OPENCODE_TUI_CONFIG, `${JSON.stringify(config, null, 2)}\n`),
-  writeFile('/tmp/navigator-session.json', `${JSON.stringify(session, null, 2)}\n`),
+  writeFile('/tmp/mcp-deck-session.json', `${JSON.stringify(session, null, 2)}\n`),
 ])

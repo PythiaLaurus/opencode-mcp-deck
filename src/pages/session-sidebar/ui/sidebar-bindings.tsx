@@ -1,7 +1,7 @@
 import { Show, Suspense, createEffect, onCleanup, untrack } from 'solid-js'
 
 import { SidebarShortcutHint, createSidebarShortcutMode } from '../../../features/sidebar-shortcuts'
-import { FOCUS_COMMAND, LEGACY_PLUGIN_ID, PLUGIN_ID } from '../../../shared/config'
+import { FOCUS_COMMAND } from '../../../shared/config'
 
 import type { PreferencesController } from '../../../entities/preferences'
 import type { SidebarInteraction } from '../model/sidebar-interaction'
@@ -40,16 +40,8 @@ export function SidebarFocusBinding(props: {
   preferences: PreferencesController
   interaction: SidebarInteraction
 }) {
-  const commands = props.interaction.baseCommands()
   const unregisterCommands = props.api.keymap.registerLayer({
-    commands: [
-      ...commands,
-      ...commands.map(({ name, run, enabled }) => ({
-        name: name.replace(PLUGIN_ID, () => LEGACY_PLUGIN_ID),
-        run,
-        enabled,
-      })),
-    ],
+    commands: props.interaction.baseCommands(),
   })
 
   onCleanup(unregisterCommands)

@@ -6,11 +6,11 @@ import { isNewerVersion } from '../shared/lib/version'
 import type { OpenCodeClient } from '@opencode/client'
 import type { ParseError } from 'jsonc-parser'
 
-export function exactNavigatorPin(target: string) {
+export function exactMcpDeckPin(target: string) {
   return /^opencode-mcp-deck@(\d+\.\d+\.\d+)$/.exec(target)?.[1]
 }
 
-export async function latestNavigator(signal: AbortSignal) {
+export async function latestMcpDeck(signal: AbortSignal) {
   const response = await fetch('https://registry.npmjs.org/opencode-mcp-deck/latest', { signal, cache: 'no-store' })
 
   if (!response.ok) throw new Error(`MCP Deck registry check failed (${response.status})`)
@@ -24,7 +24,7 @@ export async function latestNavigator(signal: AbortSignal) {
 }
 
 export function pluginPinEdit(text: string, target: string, version: string) {
-  const old = exactNavigatorPin(target)
+  const old = exactMcpDeckPin(target)
 
   if (!old || !isNewerVersion(version, old)) throw new Error('Invalid pinned MCP Deck update target')
 

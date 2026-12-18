@@ -37,7 +37,7 @@ try {
   // 2.3 starts plugins asynchronously. Retrying an explicitly unavailable,
   // read-only capability in the same server proves activation, not just boot.
   for (;;) {
-    const { response, value } = await request(url, '/api/rpc/opencode-navigator.quotas/capabilities', { input: {} })
+    const { response, value } = await request(url, '/api/rpc/opencode-mcp-deck.quotas/capabilities', { input: {} })
 
     if (response.ok) {
       assert.ok(Array.isArray(value.output), 'The provider quota server did not initialize independently of Todo')
@@ -52,7 +52,7 @@ try {
   const id = session.value.data?.id ?? session.value.id
 
   assert.ok(session.response.ok && id, JSON.stringify(session.value))
-  const todo = await request(url, '/api/rpc/opencode-navigator.todo/list', { input: { sessionID: id } })
+  const todo = await request(url, '/api/rpc/opencode-mcp-deck.todo/list', { input: { sessionID: id } })
 
   assert.ok(todo.response.ok && Array.isArray(todo.value.output?.todos), JSON.stringify(todo.value))
   assert.equal(todo.value.output.guidance, false)

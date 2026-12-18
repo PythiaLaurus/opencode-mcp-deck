@@ -133,7 +133,7 @@ test('missing, skipped, failed, cancelled, pending or foreign checks cannot auth
 })
 
 const target = {
-  repository: 'synthetic/navigator',
+  repository: 'synthetic/mcpDeck',
   base: 'base',
   head: 'head',
   branch: 'automation/screenshots',
@@ -161,7 +161,7 @@ test('screenshot merge rejects foreign authors/repos and changed source/head ide
       pull.user.type = 'User'
     },
     (pull: ScreenshotPull) => {
-      pull.head.repo.full_name = 'foreign/navigator'
+      pull.head.repo.full_name = 'foreign/mcpDeck'
     },
     (pull: ScreenshotPull) => {
       pull.head.sha = 'new-head'
@@ -219,7 +219,7 @@ test('registry provenance binds the package digest to the tag, commit and origin
     sha: 'source-sha',
     sha512: 'digest',
     run: 123,
-    repository: 'synthetic/navigator',
+    repository: 'synthetic/mcpDeck',
   }
   const statement = {
     subject: [{ name: 'pkg:npm/opencode-mcp-deck@1.2.3', digest: { sha512: 'digest' } }],
@@ -228,13 +228,13 @@ test('registry provenance binds the package digest to the tag, commit and origin
         externalParameters: {
           workflow: {
             ref: 'refs/tags/v1.2.3',
-            repository: 'https://github.com/synthetic/navigator',
+            repository: 'https://github.com/synthetic/mcpDeck',
             path: '.github/workflows/publish.yml',
           },
         },
         resolvedDependencies: [{ digest: { gitCommit: 'source-sha' } }],
       },
-      runDetails: { metadata: { invocationId: 'https://github.com/synthetic/navigator/actions/runs/123/attempts/1' } },
+      runDetails: { metadata: { invocationId: 'https://github.com/synthetic/mcpDeck/actions/runs/123/attempts/1' } },
     },
   }
 
@@ -244,7 +244,7 @@ test('registry provenance binds the package digest to the tag, commit and origin
     { sha512: 'other' },
     { run: 456 },
     { version: '1.2.4' },
-    { repository: 'other/navigator' },
+    { repository: 'other/mcpDeck' },
   ]) {
     expect(() => assertProvenance(statement, { ...expected, ...changed })).toThrow()
   }

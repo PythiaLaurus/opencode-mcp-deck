@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { previewProjectProfile, saveProjectProfile } from '../../../entities/preferences/server'
-import { NavigatorProfilesRpc } from '../rpc'
+import { McpDeckProfilesRpc } from '../rpc'
 
 import { configuredDefaultsRequest } from './configured-defaults'
 
@@ -27,7 +27,7 @@ export async function setupProjectProfileServer(host: Context) {
       throw new Error('Project profile session location changed. Reopen the preview.')
   }
 
-  const rpc = await host.rpc.register(NavigatorProfilesRpc, {
+  const rpc = await host.rpc.register(McpDeckProfilesRpc, {
     defaults: (input, context) => configuredDefaultsRequest(host, input as { sessionID?: string }, context.signal),
     preview: async (input, context) => {
       const value = input as { sessionID: string; name: string; source: string; replace?: boolean }
@@ -42,7 +42,7 @@ export async function setupProjectProfileServer(host: Context) {
 
       if (previews.size > 20) previews.delete(previews.keys().next().value!)
 
-      return { token, after: preview.after, file: '.opencode/navigator.json' }
+      return { token, after: preview.after, file: '.opencode/mcp-deck.json' }
     },
     save: async (input, context) => {
       const value = input as { sessionID: string; token: string }
@@ -56,7 +56,7 @@ export async function setupProjectProfileServer(host: Context) {
       await saveProjectProfile(preview.value, host.location.directory)
       context.signal.throwIfAborted()
 
-      return { file: '.opencode/navigator.json' }
+      return { file: '.opencode/mcp-deck.json' }
     },
   })
 

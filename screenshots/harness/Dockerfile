@@ -60,10 +60,10 @@ RUN curl -fsSLo /tmp/JetBrainsMono.tar.xz "https://github.com/ryanoasis/nerd-fon
       --wildcards 'JetBrainsMonoNerdFontMono-*.ttf' \
     && rm /tmp/JetBrainsMono.tar.xz
 
-COPY assets/OpenCodeNavigatorCorners.ttf /usr/local/share/fonts/OpenCodeNavigatorCorners.ttf
+COPY assets/OpenCodeMCPDeckCorners.ttf /usr/local/share/fonts/OpenCodeMCPDeckCorners.ttf
 RUN fc-cache -f \
     && fc-match 'JetBrainsMono Nerd Font Mono' \
-    && fc-match 'OpenCode Navigator Corners'
+    && fc-match 'OpenCode MCP Deck Corners'
 
 WORKDIR /workspace
 COPY package.json bun.lock ./

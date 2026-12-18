@@ -9,8 +9,8 @@ export function TodoSetupReadNotice(props: { api: TuiPluginApi; message: string;
   const unregister = props.api.keymap.registerLayer({
     mode: 'modal',
     priority: 1100,
-    commands: [{ name: 'opencode-navigator.todo.setup.retry', run: props.refresh }],
-    bindings: [{ key: 'return', cmd: 'opencode-navigator.todo.setup.retry' }],
+    commands: [{ name: 'opencode-mcp-deck.todo.setup.retry', run: props.refresh }],
+    bindings: [{ key: 'return', cmd: 'opencode-mcp-deck.todo.setup.retry' }],
   })
 
   onCleanup(unregister)
@@ -23,7 +23,7 @@ export function TodoSetupReadNotice(props: { api: TuiPluginApi; message: string;
       </text>
       <DialogAction
         api={props.api}
-        id="opencode-navigator.todo.setup.retry"
+        id="opencode-mcp-deck.todo.setup.retry"
         label="Refresh configuration"
         icon="retry"
         selected

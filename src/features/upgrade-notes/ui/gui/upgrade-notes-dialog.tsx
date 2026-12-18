@@ -1,6 +1,6 @@
 import { For } from 'solid-js'
 
-import type { ChangelogEntry } from '../../../../entities/navigator-release/model'
+import type { ChangelogEntry } from '../../../../entities/mcp-deck-release/model'
 import type { Ui } from '@opencode/plugin/gui'
 
 export function GuiUpgradeNotesDialog(props: {

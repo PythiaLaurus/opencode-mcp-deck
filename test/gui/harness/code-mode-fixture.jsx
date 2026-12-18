@@ -3,8 +3,8 @@ import { createSignal, onCleanup, untrack } from 'solid-js'
 import { nativeExecuteRuns } from '../../../src/app/native/code-mode-runs'
 import { GuiExecuteDetails, GuiRoutingDialog } from '../../../src/features/code-mode/gui'
 import { createCodeModeController } from '../../../src/features/code-mode/model'
-import { GuiCodeModeActivity } from '../../../src/pages/navigator/ui/gui/code-mode-activity'
-import { NavigatorGuiContext } from '../../../src/pages/navigator/ui/gui/context'
+import { GuiCodeModeActivity } from '../../../src/pages/mcp-deck/ui/gui/code-mode-activity'
+import { McpDeckGuiContext } from '../../../src/pages/mcp-deck/ui/gui/context'
 
 const noop = () => {
   /*
@@ -130,7 +130,7 @@ export function CodeModeFixture(props) {
     ))
 
   return (
-    <NavigatorGuiContext.Provider value={services}>
+    <McpDeckGuiContext.Provider value={services}>
       <div data-synthetic-code-mode-layout style={{ width: '420px', 'max-width': '100%' }}>
         <GuiCodeModeActivity />
       </div>
@@ -138,6 +138,6 @@ export function CodeModeFixture(props) {
       <p role="status">
         Saved routing changes: {writes()} · {model.routing('synthetic-code-mode').mode} · Connection stays disabled
       </p>
-    </NavigatorGuiContext.Provider>
+    </McpDeckGuiContext.Provider>
   )
 }

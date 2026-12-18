@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { todoPresentation } from '../../src/pages/navigator/ui/gui/todo-presentation'
+import { todoPresentation } from '../../src/pages/mcp-deck/ui/gui/todo-presentation'
 
 test('completed and cancelled Todo content follows native muted strikethrough semantics', () => {
   for (const status of ['completed', 'cancelled'] as const) {

@@ -8,7 +8,7 @@ function host() {
   let state: object | undefined
   let opened = ''
   const context = {
-    id: 'synthetic.navigator',
+    id: 'synthetic.mcpDeck',
     storage: {
       memory(key: string, options: { initial: object }) {
         opened = key
@@ -31,7 +31,7 @@ test('numeric section geometry survives a plugin reload in host window memory wi
   layout.rects[0].width = 99
   const reloaded = createGuiSectionLayouts(fixture.context)
 
-  expect(fixture.key()).toBe('synthetic.navigator.startup-layout-v1')
+  expect(fixture.key()).toBe('synthetic.mcpDeck.startup-layout-v1')
   expect(reloaded.read('server-a:session:todo')?.rects[0].width).toBe(32)
   expect(reloaded.read('server-b:session:todo')).toBeUndefined()
 })

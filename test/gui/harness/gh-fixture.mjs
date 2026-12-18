@@ -11,6 +11,6 @@ else if (args.includes('--body-file')) {
 
   for await (const chunk of process.stdin) body += chunk.toString()
 
-  appendFileSync('/tmp/navigator-synthetic-gh.jsonl', `${JSON.stringify({ args, body })}\n`)
+  appendFileSync('/tmp/mcp-deck-synthetic-gh.jsonl', `${JSON.stringify({ args, body })}\n`)
   process.stdout.write('https://github.com/PythiaLaurus/opencode-mcp-deck/issues/123\n')
 } else process.exitCode = 1

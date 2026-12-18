@@ -1,11 +1,11 @@
 import {SIDEBAR_SECTIONS,SECTION_DEFINITIONS,PLUGIN_ID,DEFAULT_SEARCH_KEY
-} from "./chunk-g1wvkbk3.js"
+} from "./chunk-2m4sr9ab.js"
 import {FirstRunWizard2,openToolbarManager2
 } from "./chunk-m8nnk44g.js"
-import {navigatorUpdateAction
-} from "./chunk-xajtp065.js"
+import {mcpDeckUpdateAction
+} from "./chunk-2gbbys88.js"
 import {isNewerVersion
-} from "./chunk-4rh7rb74.js"
+} from "./chunk-wpc8b9nw.js"
 import"./chunk-qmntexwm.js";
 import {use as _$use5} from "@opentui/solid"
 import {createComponent as _$createComponent11} from "@opentui/solid"
@@ -125,7 +125,7 @@ function BugReportConfirmation(props){return _$createComponent(GuardedConfirmati
 function BugReportReview(props){const dimensions=useTerminalDimensions()
 const [selected,setSelected]=useDialogState("confirm-report",0)
 let body
-const prefix="opencode-navigator.bug-report.confirm"
+const prefix="opencode-mcp-deck.bug-report.confirm"
 const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1200,commands:[{name:`${prefix}.switch`,run:()=>setSelected((value)=>1-value)
 },{name:`${prefix}.activate`,run:()=>selected()?props.confirm():props.cancel()
 },{name:`${prefix}.up`,run:()=>body?.scrollBy(-1)
@@ -181,7 +181,7 @@ return _el$7
 }})
 }
 import {createEffect,onCleanup as onCleanup2} from "solid-js"
-function registerBugReportNavigation(input){const prefix="opencode-navigator.bug-report"
+function registerBugReportNavigation(input){const prefix="opencode-mcp-deck.bug-report"
 createEffect(()=>{const actionsFocused=input.active()>=2
 const unregister=input.api.keymap.registerLayer({mode:"modal",priority:1100,commands:[{name:`${prefix}.next`,run:()=>input.focus((input.active() + 1)%6)},{name:`${prefix}.previous`,run:()=>input.focus((input.active() + 5)%6)},{name:`${prefix}.send`,run:input.send},{name:`${prefix}.title-next`,run:()=>input.focus(1)},{name:`${prefix}.activate`,enabled:()=>input.active()>=2,run:()=>input.activate(input.active()-2)
 },{name:`${prefix}.up`,enabled:()=>input.active()>=2,run:()=>input.focus(input.active()===2?5:input.active()-1)
@@ -296,7 +296,7 @@ _$insertNode2(_el$,_el$4)
 _$insertNode2(_el$2,_$createTextNode2(`Issue title`))
 var _ref$=props.titleRef
 typeof _ref$==="function"?_$use2(_ref$,_el$4):props.titleRef=_el$4
-_$setProp2(_el$4,"id","opencode-navigator.bug-report.title")
+_$setProp2(_el$4,"id","opencode-mcp-deck.bug-report.title")
 _$setProp2(_el$4,"placeholder","Describe the problem briefly")
 _$setProp2(_el$4,"on:focused",()=>props.focus(0))
 _$setProp2(_el$4,"onInput",(title)=>props.change({title
@@ -322,7 +322,7 @@ _$insertNode2(_el$6,_$createTextNode2(`Description, reproduction, and expected b
 _$use2((node)=>{body=node
 untrack(()=>props.bodyRef(node))
 },_el$8)
-_$setProp2(_el$8,"id","opencode-navigator.bug-report.body")
+_$setProp2(_el$8,"id","opencode-mcp-deck.bug-report.body")
 _$setProp2(_el$8,"initialValue",initialBody)
 _$setProp2(_el$8,"wrapMode","word")
 _$setProp2(_el$8,"on:focused",()=>props.focus(1))
@@ -371,10 +371,10 @@ return _el$
 })(),(()=>{var _el$2=_$createElement3("box")
 var _ref$=model.actionsRef
 typeof _ref$==="function"?_$use3(_ref$,_el$2):model.actionsRef=_el$2
-_$setProp3(_el$2,"id","opencode-navigator.bug-report.actions")
+_$setProp3(_el$2,"id","opencode-mcp-deck.bug-report.actions")
 _$setProp3(_el$2,"focusable",true)
 _$insert2(_el$2,_$createComponent3(For,{each:[0,1,2,3],children:(index)=>_$createComponent3(DialogAction2,{get api(){return props.api
-},id:`opencode-navigator.bug-report.action.${index}`,get label(){return model.options()[index].label
+},id:`opencode-mcp-deck.bug-report.action.${index}`,get label(){return model.options()[index].label
 },get icon(){return model.options()[index].icon
 },get disabled(){return model.options()[index].disabled
 },get selected(){return model.selected(index)
@@ -385,7 +385,7 @@ return _el$2
 })()]
 }})
 }
-import {getNavigatorAboutServices as getNavigatorAboutServices3} from "./tui.js"
+import {getMcpDeckAboutServices as getMcpDeckAboutServices3} from "./tui.js"
 import {createSignal as createSignal2} from "solid-js"
 function initialBugReport(environment){return{title:"",body:`## What happened
 
@@ -394,7 +394,7 @@ function initialBugReport(environment){return{title:"",body:`## What happened
 ## Expected behavior
 
 ## Environment
-- MCP Deck: ${environment.navigatorVersion}
+- MCP Deck: ${environment.mcpDeckVersion}
 - OpenCode: ${environment.openCodeVersion}
 - Platform: ${environment.platform}
 - Runtime: ${environment.runtime}
@@ -474,10 +474,10 @@ function createBugReportController(environment,transport=createGitHubBugReportTr
 }
 import {createMemo as createMemo2} from "solid-js"
 import {supportsSidebarSection} from "./tui.js"
-import {getNavigatorAboutServices} from "./tui.js"
-function aboutSettingsOptions(api,icons){const service=getNavigatorAboutServices(api)
+import {getMcpDeckAboutServices} from "./tui.js"
+function aboutSettingsOptions(api,icons){const service=getMcpDeckAboutServices(api)
 const state=service?.checkState()
-const action=navigatorUpdateAction({checking:service?.checking()??false,busy:!service||service.updating(),available:state?.status==="available",latest:state?.latest,restart:service?.installed?.(),progress:service?.installation?.navigatorProgress()
+const action=mcpDeckUpdateAction({checking:service?.checking()??false,busy:!service||service.updating(),available:state?.status==="available",latest:state?.latest,restart:service?.installed?.(),progress:service?.installation?.mcpDeckProgress()
 })
 const icon=action.kind==="update"?"update":"retry"
 return [{title:`${icons.icon(icon)} ${action.label}`,value:"about:check",description:action.detail,disabled:action.kind==="waiting"||action.kind==="restart"
@@ -605,8 +605,8 @@ const dimensions=useTerminalDimensions3()
 const scroll=useDialogScroll()
 let body
 const keys=["up","down","pageup","pagedown"]
-const unregister=props.api.keymap.registerLayer({mode:"modal",commands:keys.map((_key,index)=>({name:`opencode-navigator.changelog.scroll.${index}`,run:()=>body?.scrollBy([-1,1,-8,8][index])
-})),bindings:keys.map((key,index)=>({key,cmd:`opencode-navigator.changelog.scroll.${index}`
+const unregister=props.api.keymap.registerLayer({mode:"modal",commands:keys.map((_key,index)=>({name:`opencode-mcp-deck.changelog.scroll.${index}`,run:()=>body?.scrollBy([-1,1,-8,8][index])
+})),bindings:keys.map((key,index)=>({key,cmd:`opencode-mcp-deck.changelog.scroll.${index}`
 }))
 })
 onCleanup4(unregister)
@@ -623,7 +623,7 @@ _$insertNode3(_el$3,_el$4)
 _$use4((node)=>{body=node
 scroll.ref(node)
 },_el$3)
-_$setProp4(_el$3,"id","opencode-navigator.changelog.body")
+_$setProp4(_el$3,"id","opencode-mcp-deck.changelog.body")
 _$setProp4(_el$3,"scrollX",false)
 _$setProp4(_el$4,"gap",1)
 _$setProp4(_el$4,"paddingRight",1)
@@ -663,7 +663,7 @@ let disposed=false
 const load=async ()=>{setError("")
 try{const result=await props.service.changelog()
 if(!disposed)
-setEntries(result.filter((entry)=>!isNewerVersion(entry.version,props.service.navigatorVersion)))
+setEntries(result.filter((entry)=>!isNewerVersion(entry.version,props.service.mcpDeckVersion)))
 } catch{if(!disposed)
 setError("Could not read the bundled changelog. Retry to read it again.")
 }}
@@ -672,8 +672,8 @@ load()
 })
 onCleanup5(()=>{disposed=true
 })
-const unregister=props.api.keymap.registerLayer({mode:"modal",commands:[{name:"opencode-navigator.changelog.retry",enabled:()=>Boolean(error())&&!entries(),run:()=>void load()
-}],bindings:[{key:"return",cmd:"opencode-navigator.changelog.retry"
+const unregister=props.api.keymap.registerLayer({mode:"modal",commands:[{name:"opencode-mcp-deck.changelog.retry",enabled:()=>Boolean(error())&&!entries(),run:()=>void load()
+}],bindings:[{key:"return",cmd:"opencode-mcp-deck.changelog.retry"
 }]
 })
 onCleanup5(unregister)
@@ -688,7 +688,7 @@ _$effect5((_$p)=>_$setProp5(_el$,"fg",props.api.theme.current.textMuted,_$p))
 return _el$
 })(),_$createComponent5(Show2,{get when(){return error()
 },get children(){return _$createComponent5(DialogAction3,{get api(){return props.api
-},id:"opencode-navigator.changelog.retry",label:"Retry",icon:"retry",selected:true,onSelect:()=>{},onActivate:()=>void load()
+},id:"opencode-mcp-deck.changelog.retry",label:"Retry",icon:"retry",selected:true,onSelect:()=>{},onActivate:()=>void load()
 })
 }})]
 }})
@@ -714,8 +714,8 @@ dialogs.open(()=>_$createComponent5(ChangelogVersionDialog,{get api(){return pro
 }})
 })
 }
-import {getNavigatorAboutServices as getNavigatorAboutServices2} from "./tui.js"
-function selectAboutAction(api,dialogs,value,openBugReport){const service=getNavigatorAboutServices2(api)
+import {getMcpDeckAboutServices as getMcpDeckAboutServices2} from "./tui.js"
+function selectAboutAction(api,dialogs,value,openBugReport){const service=getMcpDeckAboutServices2(api)
 if(!service)
 return
 switch(value){case "about:check":{if(!service.checking()&&!service.updating()&&!service.installed?.()){if(service.checkState().status==="available")
@@ -1018,10 +1018,10 @@ actions.prompt()
 }))
 }
 const selection=createSettingsSelection({api:props.api,preferences:props.preferences,mcp:props.mcp,skills:props.skills,dialogs,options,active,setActive,openPreset:(name)=>runPresetAction("open",name),promptPreset:()=>runPresetAction("prompt"),openBugReport(){let controller=report()
-if(!controller){const service=getNavigatorAboutServices3(props.api)
+if(!controller){const service=getMcpDeckAboutServices3(props.api)
 if(!service)
 return
-controller=createBugReportController({navigatorVersion:service.navigatorVersion,openCodeVersion:service.openCodeVersion,platform:process.platform,runtime:`Bun ${Bun.version}`
+controller=createBugReportController({mcpDeckVersion:service.mcpDeckVersion,openCodeVersion:service.openCodeVersion,platform:process.platform,runtime:`Bun ${Bun.version}`
 },service.bugReportTransport,props.api.lifecycle.signal)
 setReport(controller)
 }
@@ -1047,8 +1047,8 @@ import {setProp as _$setProp8} from "@opentui/solid"
 import {createElement as _$createElement8} from "@opentui/solid"
 import {TextAttributes} from "@opentui/core"
 import {Show as Show3} from "solid-js"
-import {getNavigatorAboutServices as getNavigatorAboutServices4} from "./tui.js"
-function AboutVersionStatus(props){const service=()=>getNavigatorAboutServices4(props.api)
+import {getMcpDeckAboutServices as getMcpDeckAboutServices4} from "./tui.js"
+function AboutVersionStatus(props){const service=()=>getMcpDeckAboutServices4(props.api)
 const status=()=>{const state=service()?.checkState()
 if(!state)
 return "Version information is loading\u2026"
@@ -1074,7 +1074,7 @@ _$insertNode7(_el$2,_el$3)
 _$setProp8(_el$2,"height",1)
 _$setProp8(_el$2,"truncate",true)
 _$setProp8(_el$2,"wrapMode","none")
-_$insert5(_el$2,()=>service()?.navigatorVersion??"version unavailable",null)
+_$insert5(_el$2,()=>service()?.mcpDeckVersion??"version unavailable",null)
 _$insertNode7(_el$4,_el$5)
 _$setProp8(_el$4,"height",1)
 _$setProp8(_el$4,"truncate",true)
@@ -1083,7 +1083,7 @@ _$insert5(_el$4,()=>service()?.openCodeVersion??props.api.app?.version??"version
 _$setProp8(_el$6,"height",1)
 _$setProp8(_el$6,"truncate",true)
 _$setProp8(_el$6,"wrapMode","none")
-_$insert5(_el$6,()=>service()?.installation?.navigatorError()||(service()?.updating()?"Keep OpenCode open while MCP Deck updates.":status()))
+_$insert5(_el$6,()=>service()?.installation?.mcpDeckError()||(service()?.updating()?"Keep OpenCode open while MCP Deck updates.":status()))
 _$setProp8(_el$7,"height",1)
 _$setProp8(_el$7,"truncate",true)
 _$setProp8(_el$7,"wrapMode","none")

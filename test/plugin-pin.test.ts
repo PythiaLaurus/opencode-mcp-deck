@@ -31,7 +31,7 @@ test('advancing an exact pin changes only its JSONC string, preserving comments,
 })
 
 test('a TUI pin update preserves its cli.json symlink and never rewrites unrelated settings', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'navigator-cli-pin-'))
+  const root = await mkdtemp(join(tmpdir(), 'mcp-deck-cli-pin-'))
 
   directories.push(root)
   const file = join(root, 'actual.jsonc')
@@ -46,7 +46,7 @@ test('a TUI pin update preserves its cli.json symlink and never rewrites unrelat
 })
 
 test('a stale CLI target leaves the file and its scope unchanged', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'navigator-cli-stale-'))
+  const root = await mkdtemp(join(tmpdir(), 'mcp-deck-cli-stale-'))
 
   directories.push(root)
   const file = join(root, 'cli.json')

@@ -19,7 +19,7 @@ export function createGuiBugReport(context: Context) {
       onCleanup(() => abort.abort())
       const model = createBugReportModel(
         {
-          navigatorVersion: __NAVIGATOR_VERSION__,
+          mcpDeckVersion: __MCP_DECK_VERSION__,
           openCodeVersion: context.app.version,
           platform: context.app.platform,
           runtime: 'OpenCode Desktop GUI',

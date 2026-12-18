@@ -12,7 +12,7 @@ async function verifyMcpGeometry(dialog) {
     await fixture.evaluate((node, value) => {
       node.style.width = `${value}px`
     }, width)
-    const row = dialog.locator('[data-navigator-mcp-row]').filter({ hasText: 'synthetic-connected' })
+    const row = dialog.locator('[data-mcp-deck-mcp-row]').filter({ hasText: 'synthetic-connected' })
 
     await row.hover()
     const bounds = await row.boundingBox()
@@ -28,7 +28,7 @@ async function verifyMcpGeometry(dialog) {
 
     if (Math.abs(bookmark.y - bounds.y) > 8) throw new Error('Multiline MCP bookmark is not top-aligned')
 
-    const heading = dialog.locator('[data-navigator-mcp-group]')
+    const heading = dialog.locator('[data-mcp-deck-mcp-group]')
     const groupBounds = await heading.boundingBox()
     const groupSwitch = await heading.locator('[data-slot="switch-control"]').boundingBox()
 
@@ -61,9 +61,9 @@ export async function mcpInteractions(page, command) {
   await information.click()
   await dialog.getByRole('status').filter({ hasText: 'Synthetic connection failure' }).waitFor()
   await clickNativeSwitch(dialog, 'Show one synthetic server')
-  const slot = dialog.locator('[data-navigator-mcp-group] [data-navigator-switch-slot]')
+  const slot = dialog.locator('[data-mcp-deck-mcp-group] [data-mcp-deck-switch-slot]')
   const before = await slot.boundingBox()
-  const row = dialog.locator('[data-navigator-mcp-row]').filter({ hasText: 'synthetic-connected' })
+  const row = dialog.locator('[data-mcp-deck-mcp-row]').filter({ hasText: 'synthetic-connected' })
   const rowBefore = await row.boundingBox()
 
   await clickNativeSwitch(dialog, 'Synthetic MCP group')
@@ -126,7 +126,7 @@ export async function mcpInteractions(page, command) {
   await page.keyboard.press('Space')
   await dialog.getByRole('button', { name: /Unbookmark synthetic-failed/u }).waitFor()
   const search = dialog.getByRole('list', { name: 'Synthetic MCP search', exact: true })
-  const searchSlot = search.locator('[data-navigator-switch-slot]')
+  const searchSlot = search.locator('[data-mcp-deck-switch-slot]')
   const searchBefore = await searchSlot.boundingBox()
 
   await clickNativeSwitch(search, 'synthetic-search')

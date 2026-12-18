@@ -1,4 +1,4 @@
 export { createManagedTodos } from './model/managed-todos'
-export { NavigatorTodoRpc } from './model/navigator-rpc'
-export { todoGuidance, type NavigatorTodoItem, type NavigatorTodoState } from './model/navigator-state'
+export { McpDeckTodoRpc } from './model/todo-rpc'
+export { todoGuidance, type McpDeckTodoItem, type McpDeckTodoState } from './model/todo-state'
 export { LegacyTodoArchiveRpc, readLegacyTodoArchive } from './model/legacy-todo-archive'

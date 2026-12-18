@@ -1,4 +1,4 @@
-import type { ChangelogEntry, UpdateProgress } from '../../../../entities/navigator-release/model'
+import type { ChangelogEntry, UpdateProgress } from '../../../../entities/mcp-deck-release/model'
 
 export type GuiAboutServices = {
   version: string

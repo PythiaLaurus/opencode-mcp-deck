@@ -4,12 +4,12 @@ async function controls(row) {
   return {
     row: await row.boundingBox(),
     routing: await row.getByRole('button', { name: /Routing mode for/u }).boundingBox(),
-    info: await row.locator('[data-navigator-mcp-info-slot]').evaluate((node) => {
+    info: await row.locator('[data-mcp-deck-mcp-info-slot]').evaluate((node) => {
       const { x, y, width, height } = node.getBoundingClientRect()
 
       return { x, y, width, height }
     }),
-    connection: await row.locator('[data-navigator-switch-slot]').boundingBox(),
+    connection: await row.locator('[data-mcp-deck-switch-slot]').boundingBox(),
   }
 }
 
@@ -22,8 +22,8 @@ function stable(before, after) {
 
 export async function verifyMcpActionColumns(dialog) {
   const fixture = dialog.locator('[data-synthetic-mcp-layout]')
-  const healthy = fixture.locator('[data-navigator-mcp-row]').filter({ hasText: 'synthetic-connected' })
-  const failed = fixture.locator('[data-navigator-mcp-row]').filter({ hasText: 'synthetic-failed' })
+  const healthy = fixture.locator('[data-mcp-deck-mcp-row]').filter({ hasText: 'synthetic-connected' })
+  const failed = fixture.locator('[data-mcp-deck-mcp-row]').filter({ hasText: 'synthetic-failed' })
 
   for (const width of [280, 420]) {
     await fixture.evaluate((node, value) => {

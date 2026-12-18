@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
+import { migrateProjectSettingsFile, projectSettingsPath } from './config-file-migration'
 import { buildProjectProfile } from './project-profile-document'
-
-const FILENAME = join('.opencode', 'navigator.json')
 
 async function readProject(file: string): Promise<string | undefined> {
   const info = await lstat(file).catch((error: NodeJS.ErrnoException) => {
@@ -26,7 +25,9 @@ async function readProject(file: string): Promise<string | undefined> {
 
 export async function previewProjectProfile(root: string, nameInput: string, source: string, replace = false) {
   const directory = await realpath(resolve(root))
-  const file = join(directory, FILENAME)
+
+  await migrateProjectSettingsFile(directory)
+  const file = projectSettingsPath(directory)
   const before = await readProject(file)
 
   return { ...buildProjectProfile(nameInput, source, before, replace), root: directory, file }

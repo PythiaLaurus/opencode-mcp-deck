@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createRoot, createSignal } from 'solid-js'
 
-import { createCatalogViews } from '../../src/pages/navigator/model'
+import { createCatalogViews } from '../../src/pages/mcp-deck/model'
 
 test('catalog views retain full group buckets while filters/limits affect only presentation', () => {
   const root = createRoot((dispose) => {

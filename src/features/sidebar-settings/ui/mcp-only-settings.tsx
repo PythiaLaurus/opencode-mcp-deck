@@ -32,7 +32,7 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
           { title: 'Reload preferences', value: 'reload', description: 'Read saved changes from other clients' },
           { title: 'Clear remembered MCP states', value: 'clear', description: 'Current connections stay unchanged' },
           {
-            title: `MCP Deck ${__NAVIGATOR_VERSION__}`,
+            title: `MCP Deck ${__MCP_DECK_VERSION__}`,
             value: 'version',
             description: 'MCP-only fork; revision pinned',
           },

@@ -29,7 +29,7 @@ test('GUI startup claims once after hydration/session arrival and never shows up
     const preferences = {
       ready,
       claimFirstRun: async () => true,
-      claimNavigatorUpgrade: async (version: string) => {
+      claimMcpDeckUpgrade: async (version: string) => {
         claims.push(version)
       },
     } as unknown as PreferencesController
@@ -81,7 +81,7 @@ test('GUI startup selects only upgrade notes and skips empty technical versions 
       const preferences = {
         ready: () => true,
         claimFirstRun: async () => false,
-        claimNavigatorUpgrade: async () => '1.0.0',
+        claimMcpDeckUpgrade: async () => '1.0.0',
       } as unknown as PreferencesController
 
       registerGuiStartup(

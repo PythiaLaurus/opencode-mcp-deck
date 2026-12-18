@@ -44,7 +44,7 @@ export async function extraSettingsInteractions(page) {
   await page.getByRole('button', { name: 'Reload preferences', exact: true }).click()
   await page.getByText('Private preferences reloaded.', { exact: true }).waitFor()
   const saved = JSON.parse(
-    await readFile('/tmp/navigator-desktop-fixture/state/opencode/opencode-pretty-sidebar/preferences.json', 'utf8'),
+    await readFile('/tmp/mcp-deck-desktop-fixture/state/opencode/opencode-mcp-deck/preferences.json', 'utf8'),
   )
 
   if (saved.user.mcpServerGroups?.['synthetic-absent'] !== 'Synthetic MCP Updated')

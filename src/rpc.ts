@@ -1,2 +1,2 @@
-export { NavigatorTodoRpc } from './entities/todo/server'
-export { NavigatorQuotaRpc } from './entities/provider-limit/server'
+export { McpDeckTodoRpc } from './entities/todo/server'
+export { McpDeckQuotaRpc } from './entities/provider-limit/server'

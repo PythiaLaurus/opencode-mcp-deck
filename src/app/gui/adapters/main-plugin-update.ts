@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
 import { isNewerVersion } from '../../../shared/lib/version'
-import { advanceServerPin, exactNavigatorPin, latestNavigator } from '../../plugin-pin'
+import { advanceServerPin, exactMcpDeckPin, latestMcpDeck } from '../../plugin-pin'
 
-import type { UpdateProgress } from '../../../entities/navigator-release/model'
+import type { UpdateProgress } from '../../../entities/mcp-deck-release/model'
 import type { PluginInfo } from '@opencode/client'
 import type { MainContext } from '@opencode/plugin/gui/main'
 
@@ -25,7 +25,7 @@ function sourceIdentity(item: PluginInfo | undefined) {
   )
 }
 
-export function createMainPluginUpdate(context: MainContext, changed: () => void = () => {}, latest = latestNavigator) {
+export function createMainPluginUpdate(context: MainContext, changed: () => void = () => {}, latest = latestMcpDeck) {
   let prepared:
     | {
         token: string
@@ -70,7 +70,7 @@ export function createMainPluginUpdate(context: MainContext, changed: () => void
       if (context.client !== client || sourceIdentity(current) !== sourceIdentity(item))
         throw new Error('MCP Deck installation changed during the check. Check again.')
 
-      const pinned = exactNavigatorPin(target)
+      const pinned = exactMcpDeckPin(target)
       const version = pinned ? await latest(signal) : undefined
 
       signal.throwIfAborted()

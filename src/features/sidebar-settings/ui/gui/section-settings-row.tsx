@@ -25,7 +25,7 @@ export function GuiSectionSettingsRow(props: GuiSettingsServices & { section: Si
           {label()}
         </span>
       }
-      id={`navigator-section-${props.section}`}
+      id={`mcp-deck-section-${props.section}`}
       description={
         props.section === 'lsp'
           ? 'LSP is not exposed by this Desktop API. Its saved layout is retained for supported TUI hosts.'
@@ -59,7 +59,7 @@ export function GuiSectionSettingsRow(props: GuiSettingsServices & { section: Si
           <div style={{ display: 'flex', gap: '8px', 'align-items': 'center', 'min-width': '0' }}>
             <TextInput
               label={`${label()} item limit (0 for all)`}
-              class="navigator-settings-number"
+              class="mcp-deck-settings-number"
               value={limit()}
               onInput={setLimit}
               invalid={!valid()}

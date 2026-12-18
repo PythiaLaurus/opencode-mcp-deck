@@ -2,7 +2,7 @@ import type { Plugin } from 'vite'
 
 export function guiBuildBoundary(): Plugin {
   return {
-    name: 'navigator-gui-boundary',
+    name: 'mcp-deck-gui-boundary',
     enforce: 'pre',
     resolveId(source) {
       if (/^(?:@opentui\/|bun(?::|$)|bun-ffi-structs(?:\/|$)|web-tree-sitter(?:\/|$))/u.test(source))

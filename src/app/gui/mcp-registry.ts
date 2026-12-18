@@ -1,7 +1,7 @@
 import { createEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js'
 
 import { createMcpModel } from '../../entities/mcp/model'
-import { createMcpView } from '../../pages/navigator/model'
+import { createMcpView } from '../../pages/mcp-deck/model'
 
 import { createGuiCatalogSources } from './adapters/catalog-sources'
 import { guiPreferenceScope } from './adapters/preference-scope'

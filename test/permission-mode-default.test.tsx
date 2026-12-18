@@ -14,7 +14,7 @@ import { setHostCapabilities, supportsPermissionMode } from '../src/shared/lib/h
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 test('OpenCode 1.x remembers host permission-mode changes globally and restores them on the next launch', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-permission-default-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-permission-default-'))
   let auto = true
   let dispatched = 0
   const listeners = new Set<() => void>()
@@ -92,7 +92,7 @@ test('OpenCode 2.x keeps permission defaults in host settings, not the 1.x permi
 })
 
 test('Skill groups survive unrelated preferences written by another instance in any worktree', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-user-groups-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-user-groups-'))
 
   try {
     const first = createPreferencesStore(directory)

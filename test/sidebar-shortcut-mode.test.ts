@@ -91,15 +91,14 @@ test('only the configured binding enters mode while palette and legacy toggles s
     harness.controller.bind('ctrl+shift+b')
     const binding = harness.layers.find((layer) => layer.bindings?.[0]?.key === 'ctrl+shift+b')?.bindings?.[0]
 
-    expect(binding?.cmd).not.toBe('opencode-navigator.toggle')
-    void harness.command('opencode-navigator.toggle').run?.({} as never)
-    void harness.command('opencode-pretty-sidebar.toggle').run?.({} as never)
-    expect(harness.dispatched).toEqual(['session.sidebar.toggle', 'session.sidebar.toggle'])
+    expect(binding?.cmd).not.toBe('opencode-mcp-deck.toggle')
+    void harness.command('opencode-mcp-deck.toggle').run?.({} as never)
+    expect(harness.dispatched).toEqual(['session.sidebar.toggle'])
     expect(harness.controller.active()).toBe(false)
 
     harness.press('ctrl+shift+b')
     expect(harness.controller.active()).toBe(true)
-    expect(harness.modes).toEqual(['base', 'opencode-navigator.sidebar-shortcuts'])
+    expect(harness.modes).toEqual(['base', 'opencode-mcp-deck.sidebar-shortcuts'])
     expect(harness.controller.actions.map(({ key }) => key)).toEqual(['h', 't', 'a', 's', 'q', 'l', 'm', 'c', 'u'])
     expect(harness.toasts).toHaveLength(0)
   } finally {
@@ -111,14 +110,14 @@ test('shortcut actions dispatch existing commands and exit mode', () => {
   const harness = setup()
   const expected = {
     h: 'session.sidebar.toggle',
-    t: 'opencode-navigator.focus.todo',
-    a: 'opencode-navigator.focus.subagents',
-    s: 'opencode-navigator.focus.skills',
-    q: 'opencode-navigator.focus.quick_actions',
-    l: 'opencode-navigator.focus.lsp',
-    m: 'opencode-navigator.focus.mcp',
-    c: 'opencode-navigator.check-update',
-    u: 'opencode-navigator.update-navigator',
+    t: 'opencode-mcp-deck.focus.todo',
+    a: 'opencode-mcp-deck.focus.subagents',
+    s: 'opencode-mcp-deck.focus.skills',
+    q: 'opencode-mcp-deck.focus.quick_actions',
+    l: 'opencode-mcp-deck.focus.lsp',
+    m: 'opencode-mcp-deck.focus.mcp',
+    c: 'opencode-mcp-deck.check-update',
+    u: 'opencode-mcp-deck.update-mcpDeck',
   }
 
   try {
@@ -148,9 +147,9 @@ test('Escape cancels, reentry replaces the mode, and inactivity times out', asyn
     harness.press('ctrl+shift+b')
     await Bun.sleep(25)
     harness.press('ctrl+shift+b')
-    expect(harness.modes).toEqual(['base', 'opencode-navigator.sidebar-shortcuts'])
+    expect(harness.modes).toEqual(['base', 'opencode-mcp-deck.sidebar-shortcuts'])
     expect(
-      [...harness.activeLayers].filter((layer) => layer.mode === 'opencode-navigator.sidebar-shortcuts'),
+      [...harness.activeLayers].filter((layer) => layer.mode === 'opencode-mcp-deck.sidebar-shortcuts'),
     ).toHaveLength(1)
     await Bun.sleep(25)
     expect(harness.controller.active()).toBe(true)
@@ -175,7 +174,7 @@ test('shortcut hints and bindings omit unsupported sections without hiding updat
     ])
     expect(harness.layers.at(-1)?.bindings?.some(({ key }) => key === 'l')).toBe(false)
     harness.press('c')
-    expect(harness.dispatched.at(-1)).toBe('opencode-navigator.check-update')
+    expect(harness.dispatched.at(-1)).toBe('opencode-mcp-deck.check-update')
   } finally {
     harness.controller.dispose()
   }

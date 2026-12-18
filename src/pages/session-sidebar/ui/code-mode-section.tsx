@@ -14,7 +14,7 @@ export function CodeModeSection(props: {
   return (
     <Section
       {...props}
-      sectionId="navigator.code-mode"
+      sectionId="mcpDeck.code-mode"
       section="code_mode"
       title="Code Mode"
       summary=""

@@ -1,4 +1,4 @@
-import { NavigatorQuotaRpc, normalizeProviderQuota } from '../../../entities/provider-limit/server'
+import { McpDeckQuotaRpc, normalizeProviderQuota } from '../../../entities/provider-limit/server'
 import { providerQuotaCatalog } from '../model/provider-capabilities'
 
 import { createNativeQuotaService } from './quota-service'
@@ -9,7 +9,7 @@ import type { Context } from '@opencode/plugin/promise/plugin'
 export async function setupProviderQuotaServer(host: Context) {
   const lifecycle = new AbortController()
   const service = createNativeQuotaService(host, lifecycle.signal)
-  const rpc = await host.rpc.register(NavigatorQuotaRpc, {
+  const rpc = await host.rpc.register(McpDeckQuotaRpc, {
     read: async (input, context) => normalizeProviderQuota(await service.read(input as ReadTarget, context.signal)),
     capabilities: async () => {
       const providers = await host.provider.list()

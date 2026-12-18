@@ -5,30 +5,30 @@ import { createManualUpdateCheck } from '../model/manual-update-check'
 
 import { NestedVersionConfirmation } from './nested-version-confirmation'
 
-import type { UpdateProgress } from '../../../entities/navigator-release/model'
+import type { UpdateProgress } from '../../../entities/mcp-deck-release/model'
 import type { DialogNavigation } from '../../../shared/ui'
 import type { VersionStatus, VersionUpdater } from '../model/version-status'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
-type UpdateKind = 'openCode' | 'navigator'
+type UpdateKind = 'openCode' | 'mcpDeck'
 
 export function createVersionUpdateActions(
   api: TuiPluginApi,
   status: VersionStatus,
   updater: VersionUpdater,
-  rememberNavigatorVersion?: () => Promise<void>,
+  rememberMcpDeckVersion?: () => Promise<void>,
 ) {
   const busy = new Set<UpdateKind>()
-  const [navigatorUpdating, setNavigatorUpdating] = createSignal(false)
-  const [navigatorInstalled, setNavigatorInstalled] = createSignal<string>()
-  const [navigatorError, setNavigatorError] = createSignal<string>()
+  const [mcpDeckUpdating, setMcpDeckUpdating] = createSignal(false)
+  const [mcpDeckInstalled, setMcpDeckInstalled] = createSignal<string>()
+  const [mcpDeckError, setMcpDeckError] = createSignal<string>()
   const [progress, setProgress] = createSignal<Partial<Record<UpdateKind, UpdateProgress>>>({})
   const installed: Partial<Record<UpdateKind, string>> = {}
   let disposed = false
   let confirmation = 0
 
   function target(kind: UpdateKind) {
-    return kind === 'openCode' ? status.openCodeUpdate() : status.navigatorUpdate()
+    return kind === 'openCode' ? status.openCodeUpdate() : status.mcpDeckUpdate()
   }
 
   function label(kind: UpdateKind) {
@@ -54,14 +54,14 @@ export function createVersionUpdateActions(
     busy.add(kind)
     setProgress((previous) => ({ ...previous, [kind]: { phase: 'preparing' } }))
 
-    if (kind === 'navigator') {
-      setNavigatorUpdating(true)
-      setNavigatorError(undefined)
+    if (kind === 'mcpDeck') {
+      setMcpDeckUpdating(true)
+      setMcpDeckError(undefined)
     }
 
     api.ui.toast({ variant: 'info', title: `Updating ${label(kind)}`, message: `Installing ${version}...` })
     void (async () => {
-      if (kind === 'navigator') await rememberNavigatorVersion?.()
+      if (kind === 'mcpDeck') await rememberMcpDeckVersion?.()
 
       if (disposed || version !== target(kind)) throw new Error('Update target changed; check again')
 
@@ -75,7 +75,7 @@ export function createVersionUpdateActions(
       .then(() => {
         installed[kind] = version
 
-        if (kind === 'navigator') setNavigatorInstalled(version)
+        if (kind === 'mcpDeck') setMcpDeckInstalled(version)
 
         if (disposed) return
 
@@ -89,7 +89,7 @@ export function createVersionUpdateActions(
       .catch((error) => {
         if (disposed) return
 
-        if (kind === 'navigator') setNavigatorError(error instanceof Error ? error.message : 'Update failed')
+        if (kind === 'mcpDeck') setMcpDeckError(error instanceof Error ? error.message : 'Update failed')
 
         api.ui.toast({
           variant: 'error',
@@ -102,7 +102,7 @@ export function createVersionUpdateActions(
         busy.delete(kind)
         setProgress((previous) => ({ ...previous, [kind]: undefined }))
 
-        if (kind === 'navigator') setNavigatorUpdating(false)
+        if (kind === 'mcpDeck') setMcpDeckUpdating(false)
       })
   }
 
@@ -173,8 +173,8 @@ export function createVersionUpdateActions(
   const manual = createManualUpdateCheck(
     api,
     status,
-    () => !disposed && !busy.has('navigator'),
-    () => open('navigator'),
+    () => !disposed && !busy.has('mcpDeck'),
+    () => open('mcpDeck'),
   )
 
   const unregister = api.keymap.registerLayer({
@@ -184,7 +184,7 @@ export function createVersionUpdateActions(
         title: 'Check MCP Deck updates',
         category: 'MCP Deck',
         namespace: 'palette',
-        enabled: () => !manual.checking() && !busy.has('navigator'),
+        enabled: () => !manual.checking() && !busy.has('mcpDeck'),
         run: () => void manual.run(),
       },
       {
@@ -196,11 +196,11 @@ export function createVersionUpdateActions(
         run: () => open('openCode'),
       },
       {
-        name: `${PLUGIN_ID}.update-navigator`,
+        name: `${PLUGIN_ID}.update-mcpDeck`,
         title: 'Update MCP Deck',
         category: 'MCP Deck',
         namespace: 'palette',
-        enabled: () => !manual.checking() && !busy.has('navigator'),
+        enabled: () => !manual.checking() && !busy.has('mcpDeck'),
         run: () => void manual.run(true),
       },
     ],
@@ -213,11 +213,11 @@ export function createVersionUpdateActions(
 
   return {
     openCode: (version: string) => open('openCode', version),
-    navigator: (version: string, navigation?: DialogNavigation) => open('navigator', version, navigation),
-    navigatorUpdating,
-    navigatorInstalled,
-    navigatorError,
-    navigatorProgress: () => progress().navigator,
+    mcpDeck: (version: string, navigation?: DialogNavigation) => open('mcpDeck', version, navigation),
+    mcpDeckUpdating,
+    mcpDeckInstalled,
+    mcpDeckError,
+    mcpDeckProgress: () => progress().mcpDeck,
     openCodeProgress: () => progress().openCode,
   }
 }

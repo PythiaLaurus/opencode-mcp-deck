@@ -2,14 +2,14 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { PLUGIN_ID } from '../shared/config'
+import { LEGACY_SNAPSHOT_DIRECTORIES, PLUGIN_ID } from '../shared/config'
 import { isSameMajorVersion } from '../shared/lib/version'
 
 import { advanceCliPin } from './cli-pin'
-import { advanceServerPin, exactNavigatorPin } from './plugin-pin'
+import { advanceServerPin, exactMcpDeckPin } from './plugin-pin'
 import { runSnapshotUpdate } from './snapshot-update-process'
 
-import type { UpdateProgress } from '../entities/navigator-release/model'
+import type { UpdateProgress } from '../entities/mcp-deck-release/model'
 import type { VersionUpdater } from '../features/version-footer'
 import type { TuiPluginApi, TuiPluginMeta } from '@opencode-ai/plugin/tui'
 import type { Plugin } from '@opencode/plugin/tui'
@@ -47,7 +47,7 @@ const readConfig: ReadConfig = async (path) => {
 function pinnedUpdate(wrapper: string, target: string, execute: Run, progress?: (value: UpdateProgress) => void) {
   if (
     basename(wrapper) !== 'tui.js' ||
-    !['opencode-navigator', 'opencode-mcp-deck'].includes(basename(dirname(wrapper)))
+    ![PLUGIN_ID, ...LEGACY_SNAPSHOT_DIRECTORIES].includes(basename(dirname(wrapper)))
   )
     throw new Error('Unrecognized local MCP Deck source')
 
@@ -101,7 +101,7 @@ export function createOpenCodeV1VersionUpdater(
 ): VersionUpdater {
   return {
     openCode: (target) => upgradeHost(api.app.version, target, execute),
-    async navigator(target, progress) {
+    async mcpDeck(target, progress) {
       if (meta.source === 'file') {
         const wrapper = meta.spec.startsWith('file://') ? fileURLToPath(meta.spec) : meta.spec
 
@@ -122,13 +122,13 @@ export function createOpenCodeV1VersionUpdater(
 export function createOpenCodeV2VersionUpdater(context: Plugin.Context, execute: Run = run): VersionUpdater {
   return {
     openCode: (target) => upgradeHost(context.app.version, target, execute),
-    async navigator(target, progress) {
+    async mcpDeck(target, progress) {
       progress?.({ phase: 'preparing' })
       const client = context.client
       const location = JSON.stringify(context.location)
       const response = await client.plugin.list(context.location ? { location: context.location } : {})
       const item = response.data.find(
-        (plugin) => plugin.id === 'opencode-navigator.todo-server' || plugin.id === PLUGIN_ID,
+        (plugin) => plugin.id === 'opencode-mcp-deck.todo-server' || plugin.id === PLUGIN_ID,
       )
 
       if (!item) throw new Error('MCP Deck is not in the active plugin list')
@@ -151,15 +151,15 @@ export function createOpenCodeV2VersionUpdater(context: Plugin.Context, execute:
 
       if (item.source.target.startsWith('.')) throw new Error('Unrecognized local MCP Deck source')
 
-      if (exactNavigatorPin(item.source.target)) {
+      if (exactMcpDeckPin(item.source.target)) {
         if (context.client !== client || JSON.stringify(context.location) !== location)
           throw new Error('MCP Deck installation changed; check again')
 
         const loadedPin =
-          typeof __NAVIGATOR_VERSION__ === 'string' ? `opencode-mcp-deck@${__NAVIGATOR_VERSION__}` : item.source.target
+          typeof __MCP_DECK_VERSION__ === 'string' ? `opencode-mcp-deck@${__MCP_DECK_VERSION__}` : item.source.target
 
         if (
-          exactNavigatorPin(loadedPin) !== target &&
+          exactMcpDeckPin(loadedPin) !== target &&
           (await advanceCliPin(
             loadedPin,
             target,
@@ -172,7 +172,7 @@ export function createOpenCodeV2VersionUpdater(context: Plugin.Context, execute:
           return
         }
 
-        if (exactNavigatorPin(item.source.target) !== target)
+        if (exactMcpDeckPin(item.source.target) !== target)
           await advanceServerPin(
             client,
             { location: response.location },

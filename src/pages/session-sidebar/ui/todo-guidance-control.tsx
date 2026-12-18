@@ -4,13 +4,13 @@ import { PLUGIN_ID } from '../../../shared/config'
 
 import { SectionTab } from './section-tab'
 
-import type { NavigatorTodoController } from '../../../entities/todo'
+import type { McpDeckTodoController } from '../../../entities/todo'
 import type { SidebarInteraction } from '../model/sidebar-interaction'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function TodoGuidanceControl(props: {
   api: TuiPluginApi
-  controller: NavigatorTodoController
+  controller: McpDeckTodoController
   sessionID: string
   interaction?: SidebarInteraction
   navigationSection: number

@@ -10,7 +10,7 @@ import { createGitHubBugReportTransport } from '../src/features/sidebar-settings
 import { bugReportTransportFixture } from './fixtures/bug-report-transport'
 
 const environment = {
-  navigatorVersion: metadata.version,
+  mcpDeckVersion: metadata.version,
   openCodeVersion: hostVersion('v2'),
   platform: 'synthetic',
   runtime: 'synthetic',

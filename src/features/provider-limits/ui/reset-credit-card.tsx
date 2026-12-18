@@ -19,7 +19,7 @@ export function ResetCreditCard(props: {
 
   return (
     <box
-      id={`opencode-navigator.reset-credit.${props.credit.id}`}
+      id={`opencode-mcp-deck.reset-credit.${props.credit.id}`}
       width="100%"
       minWidth={0}
       border

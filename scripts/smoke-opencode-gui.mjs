@@ -11,14 +11,14 @@ import { smokeHostVersion } from './host-versions.mjs'
 
 const metadata = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const root = resolvePath(import.meta.dirname, '..')
-const artifacts = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'navigator-gui-smoke-'))
-const endpoint = process.env.NAVIGATOR_HOST_ENDPOINT ?? 'latest'
+const artifacts = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'mcp-deck-gui-smoke-'))
+const endpoint = process.env.MCP_DECK_HOST_ENDPOINT ?? 'latest'
 const desktopVersion = smokeHostVersion('v2', endpoint)
-const driver = process.env.NAVIGATOR_GUI_DRIVER ?? (endpoint === 'minimum' ? 'cdp' : 'accessibility')
+const driver = process.env.MCP_DECK_GUI_DRIVER ?? (endpoint === 'minimum' ? 'cdp' : 'accessibility')
 
 if (!['cdp', 'accessibility'].includes(driver)) throw new Error('Unknown Desktop smoke driver')
 
-const captureDirectory = process.env.NAVIGATOR_GUI_CAPTURE_DIR
+const captureDirectory = process.env.MCP_DECK_GUI_CAPTURE_DIR
 
 if (captureDirectory) {
   if (driver !== 'cdp') throw new Error('Desktop captures require the reviewed CDP fixture')
@@ -28,8 +28,8 @@ if (captureDirectory) {
   await mkdir(captureDirectory, { recursive: true })
 }
 
-const image = `navigator-desktop-smoke:${desktopVersion}-${process.arch}`
-const container = `navigator-gui-smoke-${randomUUID()}`
+const image = `mcp-deck-desktop-smoke:${desktopVersion}-${process.arch}`
+const container = `mcp-deck-gui-smoke-${randomUUID()}`
 
 // Bundle production presentation components into the isolated test plugin,
 // sharing the host runtime exactly as the real GUI entry does.
@@ -112,7 +112,7 @@ try {
             '--mount',
             `type=bind,src=${resolvePath(captureDirectory)},dst=/captures`,
             '-e',
-            'NAVIGATOR_GUI_CAPTURE=1',
+            'MCP_DECK_GUI_CAPTURE=1',
             '-e',
             'GITHUB_ACTIONS=true',
             '-e',
@@ -120,21 +120,21 @@ try {
           ]
         : []),
       '--mount',
-      `type=bind,src=${join(artifacts, pack.filename)},dst=/input/navigator.tgz,readonly`,
+      `type=bind,src=${join(artifacts, pack.filename)},dst=/input/mcpDeck.tgz,readonly`,
       '--mount',
-      `type=bind,src=${fixtureBundle},dst=/opt/navigator-smoke/fixture.cjs,readonly`,
+      `type=bind,src=${fixtureBundle},dst=/opt/mcp-deck-smoke/fixture.cjs,readonly`,
       '-e',
-      `NAVIGATOR_VERSION=${metadata.version}`,
+      `MCP_DECK_VERSION=${metadata.version}`,
       '-e',
-      `NAVIGATOR_GUI_DRIVER=${driver}`,
+      `MCP_DECK_GUI_DRIVER=${driver}`,
       '-e',
-      `NAVIGATOR_GUI_NATIVE_DIALOG_PROBE=${process.env.NAVIGATOR_GUI_NATIVE_DIALOG_PROBE ?? ''}`,
+      `MCP_DECK_GUI_NATIVE_DIALOG_PROBE=${process.env.MCP_DECK_GUI_NATIVE_DIALOG_PROBE ?? ''}`,
       '-e',
-      `NAVIGATOR_GUI_QUOTA_FIXTURE=${process.env.NAVIGATOR_GUI_QUOTA_FIXTURE ?? ''}`,
+      `MCP_DECK_GUI_QUOTA_FIXTURE=${process.env.MCP_DECK_GUI_QUOTA_FIXTURE ?? ''}`,
       '-e',
-      `NAVIGATOR_GUI_MCP_ONLY=${process.env.NAVIGATOR_GUI_MCP_ONLY ?? ''}`,
+      `MCP_DECK_GUI_MCP_ONLY=${process.env.MCP_DECK_GUI_MCP_ONLY ?? ''}`,
       '-e',
-      `NAVIGATOR_GUI_CODE_MODE_ONLY=${process.env.NAVIGATOR_GUI_CODE_MODE_ONLY ?? ''}`,
+      `MCP_DECK_GUI_CODE_MODE_ONLY=${process.env.MCP_DECK_GUI_CODE_MODE_ONLY ?? ''}`,
       image,
     ],
     300_000,

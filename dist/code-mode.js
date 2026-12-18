@@ -6,31 +6,31 @@ import {
   modify,
   applyEdits
 } from "./chunk-v6qckzat.js";
-import"./chunk-fywvtw2r.js";
+import"./chunk-rq4w21ht.js";
 import {
   PLUGIN_ID
-} from "./chunk-g1wvkbk3.js";
+} from "./chunk-2m4sr9ab.js";
 import {
   isAbortError,
   useSidebarItem,
   Section,
   SectionWithHeaderAction
-} from "./chunk-jzyahpbq.js";
+} from "./chunk-8nyz16sp.js";
 import {
   McpPresetPreview
-} from "./chunk-9knhpk79.js";
+} from "./chunk-t046hy23.js";
 import {
   openToolbarPin2
 } from "./chunk-m8nnk44g.js";
 import"./chunk-c1kw6ktv.js";
 import"./chunk-h4cxsvjp.js";
-import"./chunk-dpmdf96w.js";
+import"./chunk-0qtshs3p.js";
 import"./chunk-av4v51q9.js";
 import"./chunk-69y7155g.js";
 import {
   toolbarPinKey,
   toolbarPinIcons
-} from "./chunk-15gn8twx.js";
+} from "./chunk-3rav6xmd.js";
 import {
   configurationFileCapabilities
 } from "./chunk-wpg75aah.js";
@@ -706,8 +706,8 @@ function executeKeymap(api, model, body) {
   ];
   const unregister = api.keymap.registerLayer({
     mode: "modal",
-    commands: keys.map(({ run }, index) => ({ name: `opencode-navigator.execute.${index}`, run })),
-    bindings: keys.map(({ key }, index) => ({ key, cmd: `opencode-navigator.execute.${index}` }))
+    commands: keys.map(({ run }, index) => ({ name: `opencode-mcp-deck.execute.${index}`, run })),
+    bindings: keys.map(({ key }, index) => ({ key, cmd: `opencode-mcp-deck.execute.${index}` }))
   });
   onCleanup2(unregister);
   return { select, view };
@@ -739,7 +739,7 @@ function ExecutePayload(props) {
       scroll.ref(node);
       props.body(node);
     }, _el$);
-    _$setProp2(_el$, "id", "navigator.execute.payload");
+    _$setProp2(_el$, "id", "mcpDeck.execute.payload");
     _$setProp2(_el$, "scrollX", false);
     _$insert2(_el$, _$createComponent2(Show2, {
       get when() {
@@ -1613,8 +1613,8 @@ import { IconControl, useIcons as useIcons5 } from "./tui.js";
 
 // src/features/sidebar-settings/index.ts
 import {
-  registerNavigatorAboutServices,
-  getNavigatorAboutServices
+  registerMcpDeckAboutServices,
+  getMcpDeckAboutServices
 } from "./tui.js";
 
 // src/features/sidebar-settings/ui/mcp-only-settings.tsx
@@ -1975,7 +1975,7 @@ function CodeModeActivity(props) {
               get interaction() {
                 return props.interaction;
               },
-              id: `navigator.code-mode.${value}`,
+              id: `mcpDeck.code-mode.${value}`,
               get position() {
                 return position(0, index());
               },
@@ -2024,7 +2024,7 @@ function CodeModeActivity(props) {
           },
           get children() {
             return _$createComponent16(CodeModeAction, _$mergeProps2(props, {
-              id: "navigator.execute.more",
+              id: "mcpDeck.execute.more",
               get position() {
                 return position(rows().length + 2);
               },
@@ -2037,7 +2037,7 @@ function CodeModeActivity(props) {
             }));
           }
         }), _$createComponent16(CodeModeAction, _$mergeProps2(props, {
-          id: "navigator.execute.refresh",
+          id: "mcpDeck.execute.refresh",
           get position() {
             return position(rows().length + 3);
           },
@@ -3136,7 +3136,7 @@ function McpSection(props) {
           var _el$ = _$createElement22("box");
           _$setProp19(_el$, "marginTop", 1);
           _$insert18(_el$, _$createComponent27(CodeModeAction, _$mergeProps4(props, {
-            id: "navigator.code-mode.inline",
+            id: "mcpDeck.code-mode.inline",
             get position() {
               return {
                 section: navigationSection(),
@@ -3587,7 +3587,7 @@ import { mergeProps as _$mergeProps6 } from "@opentui/solid";
 import { createComponent as _$createComponent33 } from "@opentui/solid";
 function CodeModeSection(props) {
   return _$createComponent33(Section, _$mergeProps6(props, {
-    sectionId: "navigator.code-mode",
+    sectionId: "mcpDeck.code-mode",
     section: "code_mode",
     title: "Code Mode",
     summary: "",
@@ -4442,7 +4442,7 @@ function SidebarToolbar(props) {
     },
     get children() {
       var _el$ = _$createElement31("box");
-      _$setProp27(_el$, "id", "opencode-navigator.toolbar");
+      _$setProp27(_el$, "id", "opencode-mcp-deck.toolbar");
       _$setProp27(_el$, "overflow", "visible");
       _$setProp27(_el$, "onSizeChange", function() {
         setWidth(this.width);
@@ -4460,7 +4460,7 @@ function SidebarToolbar(props) {
               return layout().rows[row];
             },
             children: (key, column) => _$createComponent39(ToolbarButton, _$mergeProps7(props, {
-              id: `opencode-navigator.toolbar.${key}`,
+              id: `opencode-mcp-deck.toolbar.${key}`,
               row,
               get column() {
                 return column();
@@ -5424,7 +5424,7 @@ import { Show as Show30, createEffect as createEffect9, createMemo as createMemo
 
 // src/entities/todo/model/todo-controller.ts
 import { createSignal as createSignal21 } from "solid-js";
-// src/entities/todo/model/navigator-controller.ts
+// src/entities/todo/model/compat-todo-controller.ts
 import { createSignal as createSignal22 } from "solid-js";
 // src/entities/todo/model/view.ts
 function buildTodoView(todos, mode) {
@@ -5502,7 +5502,7 @@ function NativeTodoNotice(props) {
           get interaction() {
             return props.interaction;
           },
-          id: "opencode-navigator.todo.setup",
+          id: "opencode-mcp-deck.todo.setup",
           get position() {
             return {
               section: props.navigationSection,
@@ -6201,7 +6201,7 @@ function CodeModeRunContent(props) {
   }
   return _$createComponent52(CodeModeAction, _$mergeProps9(props, {
     get id() {
-      return `navigator.execute.${props.id}`;
+      return `mcpDeck.execute.${props.id}`;
     },
     activate: open,
     render: (foreground, focused) => [_$createComponent52(ExecuteReferences, {

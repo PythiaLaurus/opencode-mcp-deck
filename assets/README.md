@@ -1,6 +1,6 @@
 # MCP Deck corner font
 
-`OpenCodeNavigatorCorners.ttf` is an original, MIT-licensed fallback font containing
+`OpenCodeMCPDeckCorners.ttf` is an original, MIT-licensed fallback font containing
 rounded corner masks. It supplements the terminal's existing font.
 
 | Code point | Corner |
@@ -31,8 +31,8 @@ Default metrics match IoskeleyMono Nerd Font Propo: 1000 units/em, 600-unit cell
 width, ascender 965, descender -285. To match another terminal font's metrics:
 
 ```sh
-uv run scripts/generate-corner-font.py --reference-font /path/to/terminal-font.ttf --output /tmp/OpenCodeNavigatorCorners.ttf
-bun run font:install --source /tmp/OpenCodeNavigatorCorners.ttf
+uv run scripts/generate-corner-font.py --reference-font /path/to/terminal-font.ttf --output /tmp/OpenCodeMCPDeckCorners.ttf
+bun run font:install --source /tmp/OpenCodeMCPDeckCorners.ttf
 ```
 
 All corner outlines are generated from geometry; no outlines from the reference

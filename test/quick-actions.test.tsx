@@ -233,7 +233,7 @@ test('Quick Actions settings change live visibility and ordering and keep select
 
   try {
     await settings.flush()
-    expect(find(settings.renderer.root, 'opencode-navigator.quick-actions-settings')?.y).toBeLessThan(5)
+    expect(find(settings.renderer.root, 'opencode-mcp-deck.quick-actions-settings')?.y).toBeLessThan(5)
     run('toggle')
     expect(preferences.quickActionVisible('session.rename')).toBe(false)
     run('down')
@@ -288,7 +288,7 @@ test('Quick Actions settings change live visibility and ordering and keep select
     await sidebar.mockMouse.click(lines[row].indexOf('Timeline'), row)
     expect(dispatched).toEqual(['session.timeline'])
     const autoApproveRow = comfortable.findIndex((line) => line.includes('Enable auto-approve permissions'))
-    const permissions = find(sidebar.renderer.root, 'opencode-navigator.quick-action.permission.mode')!
+    const permissions = find(sidebar.renderer.root, 'opencode-mcp-deck.quick-action.permission.mode')!
 
     await sidebar.mockMouse.click(
       comfortable[autoApproveRow].indexOf('Enable auto-approve permissions'),
@@ -298,10 +298,10 @@ test('Quick Actions settings change live visibility and ordering and keep select
     expect(dispatched).toEqual(['session.timeline', 'permission.mode'])
     expect(sidebar.captureCharFrame()).toContain('Disable auto-approve permissions')
     expect(sidebar.captureCharFrame()).not.toContain('Enable auto-approve permissions')
-    expect(find(sidebar.renderer.root, 'opencode-navigator.quick-action.permission.mode')?.num).toBe(permissions.num)
+    expect(find(sidebar.renderer.root, 'opencode-mcp-deck.quick-action.permission.mode')?.num).toBe(permissions.num)
     expect(preferences.recentQuickActions()).toEqual([])
 
-    const rename = find(sidebar.renderer.root, 'opencode-navigator.quick-action.session.rename')!
+    const rename = find(sidebar.renderer.root, 'opencode-mcp-deck.quick-action.session.rename')!
 
     let favoriteFrame = sidebar.captureCharFrame().split('\n')
     const favoriteRow = favoriteFrame.findIndex((line) => line.includes('Rename'))
@@ -314,7 +314,7 @@ test('Quick Actions settings change live visibility and ordering and keep select
     await sidebar.flush()
     favoriteFrame = sidebar.captureCharFrame().split('\n')
     for (const listener of keymapStateListeners) listener()
-    expect(find(sidebar.renderer.root, 'opencode-navigator.quick-action.session.rename')?.num).toBe(rename.num)
+    expect(find(sidebar.renderer.root, 'opencode-mcp-deck.quick-action.session.rename')?.num).toBe(rename.num)
     await sidebar.flush()
     expect(sidebar.captureCharFrame().split('\n')).toEqual(favoriteFrame)
     expect(favoriteFrame[favoriteRow]).toContain('ctrl+r')
@@ -322,7 +322,7 @@ test('Quick Actions settings change live visibility and ordering and keep select
     renameShortcut = 'ctrl+alt+r'
     for (const listener of keymapStateListeners) listener()
     await sidebar.flush()
-    expect(find(sidebar.renderer.root, 'opencode-navigator.quick-action.session.rename')?.num).toBe(rename.num)
+    expect(find(sidebar.renderer.root, 'opencode-mcp-deck.quick-action.session.rename')?.num).toBe(rename.num)
     expect(sidebar.captureCharFrame()).toContain('Unavailable in the current session')
     expect(sidebar.captureCharFrame()).toContain('ctrl+alt+r')
     renameEnabled = true
@@ -340,7 +340,7 @@ test('Quick Actions settings change live visibility and ordering and keep select
     await sidebar.mockMouse.click(favoriteColumn, favoriteRow)
     await sidebar.flush()
     expect(preferences.favoriteQuickActions().has('session.rename')).toBe(true)
-    expect(find(sidebar.renderer.root, 'opencode-navigator.quick-action.session.rename')?.num).toBe(rename.num)
+    expect(find(sidebar.renderer.root, 'opencode-mcp-deck.quick-action.session.rename')?.num).toBe(rename.num)
     expect(dispatched).toEqual(['session.timeline', 'permission.mode'])
     const reordered = sidebar.captureCharFrame()
 

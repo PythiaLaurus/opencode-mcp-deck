@@ -41,7 +41,7 @@ export function createNativeTodoScene(api, scene, services) {
 
       setup.configure(sessionID)
 
-      if (scene === 'native-todo-enable-preview') schedule(() => dispatch('opencode-navigator.selection-menu.select'), 500)
+      if (scene === 'native-todo-enable-preview') schedule(() => dispatch('opencode-mcp-deck.selection-menu.select'), 500)
     },
   }
 }
@@ -55,5 +55,5 @@ export function openWizardScene(scene, dispatch, schedule = setTimeout) {
 
   if (steps === undefined) return
 
-  schedule(() => { for (let index = 0; index < steps; index++) dispatch('opencode-navigator.wizard.select') }, 400)
+  schedule(() => { for (let index = 0; index < steps; index++) dispatch('opencode-mcp-deck.wizard.select') }, 400)
 }

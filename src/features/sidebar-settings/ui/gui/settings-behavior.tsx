@@ -15,7 +15,7 @@ export function GuiSettingsBehavior(props: GuiSettingsServices) {
       <GuiSettingsLimits ui={props.ui} preferences={props.preferences} />
       <Section title="Toolbar">
         <Row
-          id="navigator-overflow"
+          id="mcp-deck-overflow"
           title="Toolbar overflow"
           description="Keep pins on one row with More, or wrap them onto additional rows."
         >

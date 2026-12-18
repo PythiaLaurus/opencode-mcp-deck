@@ -1,4 +1,4 @@
-import navigator, { TodoSection, createDialogStack, createNativeTodoController, getNavigatorAboutServices, registerNavigatorAboutServices, setHostCapabilities } from '/workspace/dist/tui.js'
+import mcpDeck, { TodoSection, createDialogStack, createNativeTodoController, getMcpDeckAboutServices, registerMcpDeckAboutServices, setHostCapabilities } from '/workspace/dist/tui.js'
 import { NativeTodoSetupDialog, createTodoSetupController } from '/workspace/dist/native-todo-setup.js'
 import { ProviderLimitsSection, createOpenCodeUsageAdapter, createProviderLimitsController } from '/workspace/dist/provider-limits.js'
 
@@ -97,11 +97,11 @@ function result(data) {
 function openMcpError(dispatch) {
   if (SCENE !== 'mcp-error') return
 
-  dispatch('opencode-navigator.focus.mcp')
+  dispatch('opencode-mcp-deck.focus.mcp')
   setTimeout(() => {
-    for (let index = 0; index < 3; index++) dispatch('opencode-navigator.navigation.next')
-    dispatch('opencode-navigator.navigation.right')
-    dispatch('opencode-navigator.navigation.activate')
+    for (let index = 0; index < 3; index++) dispatch('opencode-mcp-deck.navigation.next')
+    dispatch('opencode-mcp-deck.navigation.right')
+    dispatch('opencode-mcp-deck.navigation.activate')
   }, 300)
 }
 
@@ -109,22 +109,22 @@ function openSettingsImportPreview(dispatch) {
   if (SCENE !== 'settings-import-preview') return
 
   setTimeout(() => {
-    dispatch('opencode-navigator.settings.next')
-    dispatch('opencode-navigator.settings.next')
-    dispatch('opencode-navigator.settings.select')
+    dispatch('opencode-mcp-deck.settings.next')
+    dispatch('opencode-mcp-deck.settings.next')
+    dispatch('opencode-mcp-deck.settings.select')
   }, 1100)
 }
 
 function focusPortableSettings(dispatch) {
-  if (SCENE === 'settings-portability') setTimeout(() => dispatch('opencode-navigator.settings.next'), 650)
+  if (SCENE === 'settings-portability') setTimeout(() => dispatch('opencode-mcp-deck.settings.next'), 650)
 }
 
 function openLimitsRefreshSettings(dispatch) {
   if (SCENE !== 'settings-limits-refresh') return
 
   setTimeout(() => {
-    for (let index = 0; index < 9; index++) dispatch('opencode-navigator.settings.next')
-    dispatch('opencode-navigator.settings.select')
+    for (let index = 0; index < 9; index++) dispatch('opencode-mcp-deck.settings.next')
+    dispatch('opencode-mcp-deck.settings.select')
   }, 750)
 }
 
@@ -159,33 +159,33 @@ function openSearchScene(api, dispatch, later) {
   if (!['search-skills', 'search-subagents', 'search-mcp', 'search-actions', 'skill-confirmation'].includes(SCENE))
     return
 
-  dispatch('opencode-navigator.search')
+  dispatch('opencode-mcp-deck.search')
   const tab = { 'search-subagents': 1, 'search-mcp': 2, 'search-actions': 3 }[SCENE] ?? 0
 
   if (tab > 0) {
     setTimeout(() => {
-      for (let index = 0; index < tab; index++) dispatch('opencode-navigator.search-dialog.next-tab')
+      for (let index = 0; index < tab; index++) dispatch('opencode-mcp-deck.search-dialog.next-tab')
     }, 300)
   }
 
-  if (SCENE === 'skill-confirmation') later(500, 'opencode-navigator.search-dialog.select')
+  if (SCENE === 'skill-confirmation') later(500, 'opencode-mcp-deck.search-dialog.select')
 
   if (SCENE.startsWith('search-')) setTimeout(() => api.renderer.currentFocusedRenderable?.blur(), 1000)
 }
 
 function openToolbarScene(api, dispatch, later) {
   if (SCENE === 'toolbar-appearance') {
-    dispatch('opencode-navigator.toolbar')
+    dispatch('opencode-mcp-deck.toolbar')
     setTimeout(() => {
-      dispatch('opencode-navigator.selection-menu.next')
-      dispatch('opencode-navigator.selection-menu.next')
-      dispatch('opencode-navigator.selection-menu.select')
+      dispatch('opencode-mcp-deck.selection-menu.next')
+      dispatch('opencode-mcp-deck.selection-menu.next')
+      dispatch('opencode-mcp-deck.selection-menu.select')
     }, 700)
-    later(1200, 'opencode-navigator.selection-menu.select')
+    later(1200, 'opencode-mcp-deck.selection-menu.select')
     setTimeout(() => {
-      dispatch('opencode-navigator.selection-menu.next')
-      dispatch('opencode-navigator.selection-menu.next')
-      dispatch('opencode-navigator.selection-menu.select')
+      dispatch('opencode-mcp-deck.selection-menu.next')
+      dispatch('opencode-mcp-deck.selection-menu.next')
+      dispatch('opencode-mcp-deck.selection-menu.select')
     }, 1700)
   }
 
@@ -193,37 +193,37 @@ function openToolbarScene(api, dispatch, later) {
   if (SCENE === 'toolbar-narrow') dispatch('session.sidebar.toggle')
 
   if (SCENE.startsWith('toolbar-hint')) {
-    dispatch('opencode-navigator.focus')
+    dispatch('opencode-mcp-deck.focus')
     setTimeout(() => {
-      dispatch('opencode-navigator.navigation.next')
-      dispatch('opencode-navigator.navigation.right')
+      dispatch('opencode-mcp-deck.navigation.next')
+      dispatch('opencode-mcp-deck.navigation.right')
     }, 650)
   }
 
   if (['toolbar-manager', 'toolbar-pin', 'toolbar-picker'].includes(SCENE)) {
-    dispatch('opencode-navigator.toolbar')
+    dispatch('opencode-mcp-deck.toolbar')
 
     if (SCENE !== 'toolbar-manager') {
       setTimeout(() => {
-        dispatch('opencode-navigator.selection-menu.next')
-        dispatch('opencode-navigator.selection-menu.next')
-        dispatch('opencode-navigator.selection-menu.select')
+        dispatch('opencode-mcp-deck.selection-menu.next')
+        dispatch('opencode-mcp-deck.selection-menu.next')
+        dispatch('opencode-mcp-deck.selection-menu.select')
       }, 700)
-      later(1200, 'opencode-navigator.selection-menu.select')
+      later(1200, 'opencode-mcp-deck.selection-menu.select')
 
-      if (SCENE === 'toolbar-picker') later(1900, 'opencode-navigator.selection-menu.select')
+      if (SCENE === 'toolbar-picker') later(1900, 'opencode-mcp-deck.selection-menu.select')
     }
   }
 
   if (SCENE === 'toolbar-overflow') {
-    dispatch('opencode-navigator.focus')
+    dispatch('opencode-mcp-deck.focus')
     setTimeout(() => {
-      dispatch('opencode-navigator.navigation.next')
-      const toolbar = api.renderer.root.findDescendantById('opencode-navigator.toolbar')
+      dispatch('opencode-mcp-deck.navigation.next')
+      const toolbar = api.renderer.root.findDescendantById('opencode-mcp-deck.toolbar')
       const columns = Math.max(1, Math.floor(((toolbar?.width ?? 3) + 1) / 4))
 
-      for (let index = 1; index < columns; index++) dispatch('opencode-navigator.navigation.right')
-      dispatch('opencode-navigator.navigation.activate')
+      for (let index = 1; index < columns; index++) dispatch('opencode-mcp-deck.navigation.right')
+      dispatch('opencode-mcp-deck.navigation.activate')
     }, 650)
   }
 }
@@ -241,22 +241,22 @@ function service(target, methods) {
 }
 
 const plugin = {
-  id: 'opencode-navigator-screenshot-fixture',
+  id: 'opencode-mcp-deck-screenshot-fixture',
   async tui(api, options, meta) {
     Date.now = () => FIXTURE_NOW
-    let latestNavigator = '999.0.0'
+    let latestMcpDeck = '999.0.0'
 
     if (isAboutScene(SCENE)) {
       const packaged = await Bun.file('/workspace/package.json').json()
 
-      latestNavigator = SCENE === 'settings-about-update' ? '9.99.0' : packaged.version
+      latestMcpDeck = SCENE === 'settings-about-update' ? '9.99.0' : packaged.version
     }
 
     api.kv.set('dismissed_getting_started', true)
 
     const fixtureSession = (sessionID) => ({
       id: sessionID,
-      title: 'Navigator product tour',
+      title: 'McpDeck product tour',
       directory: DIRECTORY,
       workspaceID: WORKSPACE_ID,
       ...(SCENE.startsWith('limits-') && { model: { providerID: SCENE === 'limits-unavailable' ? 'synthetic-provider' : 'openai', id: 'synthetic-codex', variant: 'high' } }),
@@ -372,7 +372,7 @@ const plugin = {
       writable: true,
       value: (input, init) =>
         String(input) === 'https://registry.npmjs.org/opencode-mcp-deck/latest'
-          ? Promise.resolve(Response.json({ version: latestNavigator }))
+          ? Promise.resolve(Response.json({ version: latestMcpDeck }))
           : originalFetch(input, init),
     })
 
@@ -428,7 +428,7 @@ const plugin = {
     if (SCENE.startsWith('setup-v2-')) setHostCapabilities(fixtureApi, { todo: true, nativeTodo: true, lsp: false, permissionMode: false })
 
     try {
-      await navigator.tui(
+      await mcpDeck.tui(
         fixtureApi,
         options,
         meta,
@@ -436,7 +436,7 @@ const plugin = {
     } finally {
       Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: originalFetch })
     }
-    configureAboutFixture(fixtureApi, SCENE, FIXTURE_NOW, { getNavigatorAboutServices, registerNavigatorAboutServices })
+    configureAboutFixture(fixtureApi, SCENE, FIXTURE_NOW, { getMcpDeckAboutServices, registerMcpDeckAboutServices })
     const commands = createFixtureDispatch(api)
     const fullTree = setInterval(() => renderFullFixtureTree(api.renderer.root), 50)
 
@@ -446,13 +446,13 @@ const plugin = {
       const dispatch = commands.dispatch
       const later = (delay, command) => setTimeout(() => { void dispatch(command) }, delay)
       const openSettings = () => {
-        void dispatch('opencode-navigator.focus')
-        later(150, 'opencode-navigator.navigation.activate')
+        void dispatch('opencode-mcp-deck.focus')
+        later(150, 'opencode-mcp-deck.navigation.activate')
       }
       const openMcpPresets = () => {
-        void dispatch('opencode-navigator.focus.mcp')
-        later(1000, 'opencode-navigator.navigation.right')
-        later(1200, 'opencode-navigator.navigation.activate')
+        void dispatch('opencode-mcp-deck.focus.mcp')
+        later(1000, 'opencode-mcp-deck.navigation.right')
+        later(1200, 'opencode-mcp-deck.navigation.activate')
       }
 
       openToolbarScene(api, dispatch, later)
@@ -462,32 +462,32 @@ const plugin = {
       openWizardScene(SCENE, dispatch)
 
       if (['limits-credits', 'limits-confirmation', 'limits-count-only'].includes(SCENE)) {
-        void dispatch('opencode-navigator.focus.limits')
-        later(300, 'opencode-navigator.navigation.right')
-        later(450, 'opencode-navigator.navigation.activate')
+        void dispatch('opencode-mcp-deck.focus.limits')
+        later(300, 'opencode-mcp-deck.navigation.right')
+        later(450, 'opencode-mcp-deck.navigation.activate')
 
-        if (SCENE === 'limits-confirmation') later(800, 'opencode-navigator.selection-menu.select')
+        if (SCENE === 'limits-confirmation') later(800, 'opencode-mcp-deck.selection-menu.select')
       }
 
       if (SCENE === 'todo-active' || SCENE === 'todo-finished') {
-        void dispatch('opencode-navigator.focus.todo')
+        void dispatch('opencode-mcp-deck.focus.todo')
         setTimeout(() => {
-          void dispatch('opencode-navigator.navigation.next')
-          void dispatch('opencode-navigator.navigation.right')
+          void dispatch('opencode-mcp-deck.navigation.next')
+          void dispatch('opencode-mcp-deck.navigation.right')
 
-          if (SCENE === 'todo-finished') void dispatch('opencode-navigator.navigation.right')
+          if (SCENE === 'todo-finished') void dispatch('opencode-mcp-deck.navigation.right')
 
-          void dispatch('opencode-navigator.navigation.activate')
+          void dispatch('opencode-mcp-deck.navigation.activate')
         }, 200)
       }
 
       if (SCENE === 'subagents-errors') {
-        void dispatch('opencode-navigator.focus.subagents')
+        void dispatch('opencode-mcp-deck.focus.subagents')
         setTimeout(() => {
-          void dispatch('opencode-navigator.navigation.next')
-          void dispatch('opencode-navigator.navigation.next')
-          for (let index = 0; index < 3; index++) void dispatch('opencode-navigator.navigation.right')
-          void dispatch('opencode-navigator.navigation.activate')
+          void dispatch('opencode-mcp-deck.navigation.next')
+          void dispatch('opencode-mcp-deck.navigation.next')
+          for (let index = 0; index < 3; index++) void dispatch('opencode-mcp-deck.navigation.right')
+          void dispatch('opencode-mcp-deck.navigation.activate')
         }, 700)
       }
 
@@ -514,14 +514,14 @@ const plugin = {
 
         if (tab) {
           setTimeout(() => {
-            for (let index = 0; index < tab; index++) void dispatch('opencode-navigator.settings.next-tab')
+            for (let index = 0; index < tab; index++) void dispatch('opencode-mcp-deck.settings.next-tab')
           }, 400)
         }
 
         if (SCENE === 'quick-actions-settings') {
           setTimeout(() => {
-            for (let index = 0; index < 3; index++) void dispatch('opencode-navigator.settings.next')
-            void dispatch('opencode-navigator.settings.quick-actions')
+            for (let index = 0; index < 3; index++) void dispatch('opencode-mcp-deck.settings.next')
+            void dispatch('opencode-mcp-deck.settings.quick-actions')
           }, 400)
         }
 
@@ -529,47 +529,47 @@ const plugin = {
 
         if (SCENE === 'settings-mcp-groups') {
           setTimeout(() => {
-            for (let index = 0; index < 8; index++) void dispatch('opencode-navigator.settings.next')
-            void dispatch('opencode-navigator.settings.groups')
+            for (let index = 0; index < 8; index++) void dispatch('opencode-mcp-deck.settings.next')
+            void dispatch('opencode-mcp-deck.settings.groups')
           }, 400)
-          later(1500, 'opencode-navigator.selection-menu.select')
+          later(1500, 'opencode-mcp-deck.selection-menu.select')
         }
 
         if (SCENE === 'settings-skill-groups') {
           setTimeout(() => {
-            for (let index = 0; index < 5; index++) void dispatch('opencode-navigator.settings.next')
-            void dispatch('opencode-navigator.settings.groups')
+            for (let index = 0; index < 5; index++) void dispatch('opencode-mcp-deck.settings.next')
+            void dispatch('opencode-mcp-deck.settings.groups')
           }, 400)
-          later(1500, 'opencode-navigator.selection-menu.select')
+          later(1500, 'opencode-mcp-deck.selection-menu.select')
         }
 
         if (SCENE === 'settings-trusted-skills') {
           setTimeout(() => {
-            for (let index = 0; index < 6; index++) void dispatch('opencode-navigator.settings.next')
-            void dispatch('opencode-navigator.settings.select')
+            for (let index = 0; index < 6; index++) void dispatch('opencode-mcp-deck.settings.next')
+            void dispatch('opencode-mcp-deck.settings.select')
           }, 650)
         }
 
         if (SCENE === 'layout-preset-menu' || SCENE === 'layout-preset-preview')
-          later(600, 'opencode-navigator.settings.select')
+          later(600, 'opencode-mcp-deck.settings.select')
 
-        if (SCENE === 'layout-preset-preview') later(800, 'opencode-navigator.selection-menu.select')
+        if (SCENE === 'layout-preset-preview') later(800, 'opencode-mcp-deck.selection-menu.select')
       }
 
       if (SCENE === 'mcp-presets' || SCENE === 'mcp-preset-actions' || SCENE === 'mcp-preset-preview') {
         openMcpPresets()
 
         if (SCENE === 'mcp-preset-actions' || SCENE === 'mcp-preset-preview') {
-          later(1600, 'opencode-navigator.selection-menu.next')
-          later(1700, 'opencode-navigator.selection-menu.select')
+          later(1600, 'opencode-mcp-deck.selection-menu.next')
+          later(1700, 'opencode-mcp-deck.selection-menu.select')
         }
 
-        if (SCENE === 'mcp-preset-preview') later(1900, 'opencode-navigator.selection-menu.select')
+        if (SCENE === 'mcp-preset-preview') later(1900, 'opencode-mcp-deck.selection-menu.select')
       }
 
       if (SCENE === 'keyboard-help') {
-        void dispatch('opencode-navigator.focus')
-        later(200, 'opencode-navigator.navigation.help')
+        void dispatch('opencode-mcp-deck.focus')
+        later(200, 'opencode-mcp-deck.navigation.help')
       }
 
       openMcpError(dispatch)
@@ -588,7 +588,7 @@ const plugin = {
         renderFullFixtureTree(api.renderer.root)
 
         if (SCENE === 'setup-short') {
-          for (const id of ['opencode-navigator.wizard.header', 'opencode-navigator.wizard.next']) {
+          for (const id of ['opencode-mcp-deck.wizard.header', 'opencode-mcp-deck.wizard.next']) {
             const control = api.renderer.root.findDescendantById(id)
 
             if (!control || control.screenY < 0 || control.screenY + control.height > api.renderer.height)
@@ -596,13 +596,13 @@ const plugin = {
           }
         }
 
-        if (SCENE.startsWith('sidebar-shortcuts')) await commands.dispatch('opencode-navigator.sidebar-shortcuts.enter')
+        if (SCENE.startsWith('sidebar-shortcuts')) await commands.dispatch('opencode-mcp-deck.sidebar-shortcuts.enter')
 
         if (SCENE === 'toolbar-picker') api.renderer.currentFocusedRenderable?.blur()
 
         api.renderer.requestRender()
-        await Bun.write('/tmp/navigator-fixture.ready', 'ready\n')
-      }).catch((error) => Bun.write('/tmp/navigator-fixture.error', String(error)))
+        await Bun.write('/tmp/mcp-deck-fixture.ready', 'ready\n')
+      }).catch((error) => Bun.write('/tmp/mcp-deck-fixture.error', String(error)))
     }, fixtureReadyDelay())
   },
 }

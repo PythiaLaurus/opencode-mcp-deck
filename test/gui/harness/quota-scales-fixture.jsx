@@ -1,6 +1,6 @@
 import { For } from 'solid-js'
 
-import { GuiQuotaWindow } from '../../../src/pages/navigator/ui/gui/quota-window'
+import { GuiQuotaWindow } from '../../../src/pages/mcp-deck/ui/gui/quota-window'
 
 const now = 1_800_000_000_000
 

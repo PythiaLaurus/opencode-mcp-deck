@@ -67,7 +67,7 @@ export function McpSection(props: {
         <box marginTop={1}>
           <CodeModeAction
             {...props}
-            id="navigator.code-mode.inline"
+            id="mcpDeck.code-mode.inline"
             position={{ section: navigationSection(), row: model.list().length * 3 + 9, column: 0 }}
             label={`${icons.icon(props.preferences.expanded().code_mode ? 'expanded' : 'collapsed')} Code Mode activity`}
             activate={() => props.preferences.toggleSectionExpanded('code_mode')}

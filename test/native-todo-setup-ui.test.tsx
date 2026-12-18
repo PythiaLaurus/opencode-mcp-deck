@@ -95,7 +95,7 @@ test('native Todo enablement works through sidebar and dialog keyboard navigatio
   try {
     await h.wait('Enable Todo')
     h.interaction.focus()
-    h.interaction.select('opencode-navigator.todo.setup')
+    h.interaction.select('opencode-mcp-deck.todo.setup')
     h.mockInput.pressEnter()
     await h.wait('Choose Todo configuration')
     h.mockInput.pressEnter()
@@ -161,7 +161,7 @@ test('native Todo confirmation bounds long server paths and keeps actions visibl
     await h.wait('Enable native Todo')
     h.renderer.resize(48, 18)
     await h.flush()
-    const actions = h.renderer.root.findDescendantById('opencode-navigator.todo.enable.actions') as BoxRenderable
+    const actions = h.renderer.root.findDescendantById('opencode-mcp-deck.todo.enable.actions') as BoxRenderable
 
     expect(actions.screenY + actions.height).toBeLessThanOrEqual(18)
     expect(actions.screenX + actions.width).toBeLessThanOrEqual(48)

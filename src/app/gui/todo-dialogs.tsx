@@ -5,7 +5,7 @@ import { TodoSetupDialog } from '../../features/native-todo-setup/gui'
 
 import { createSelectedSessionAccess } from './adapters/selected-session'
 
-import type { MonitoringRuntime } from '../../pages/navigator/model'
+import type { MonitoringRuntime } from '../../pages/mcp-deck/model'
 import type { Context } from '@opencode/plugin/gui'
 
 export function createTodoDialogs(context: Context, runtime: () => MonitoringRuntime | undefined) {

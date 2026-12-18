@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["fonttools==4.65.0"]
 # ///
-"""Build Navigator corner masks without modifying the main font."""
+"""Build McpDeck corner masks without modifying the main font."""
 
 import argparse
 from io import BytesIO
@@ -71,11 +71,11 @@ def build_font(reference=None):
     builder.setupHorizontalHeader(ascent=ascent, descent=descent, lineGap=0)
     builder.setupNameTable(
         {
-            "familyName": "OpenCode Navigator Corners",
+            "familyName": "OpenCode MCP Deck Corners",
             "styleName": "Regular",
-            "uniqueFontIdentifier": "OpenCodeNavigatorCorners-Regular-1.001",
-            "fullName": "OpenCode Navigator Corners Regular",
-            "psName": "OpenCodeNavigatorCorners-Regular",
+            "uniqueFontIdentifier": "OpenCodeMCPDeckCorners-Regular-1.001",
+            "fullName": "OpenCode MCP Deck Corners Regular",
+            "psName": "OpenCodeMCPDeckCorners-Regular",
             "version": "Version 1.001",
             "copyright": "Copyright (c) 2026 St1ggy",
             "licenseDescription": "MIT License; see the OpenCode MCP Deck LICENSE file.",
@@ -109,7 +109,7 @@ def main():
         type=Path,
         default=Path(__file__).resolve().parents[1]
         / "assets"
-        / "OpenCodeNavigatorCorners.ttf",
+        / "OpenCodeMCPDeckCorners.ttf",
     )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()

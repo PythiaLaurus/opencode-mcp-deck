@@ -85,7 +85,7 @@ const config = defineConfig({
       rules: { 'sonarjs/no-nested-functions': ['error', { threshold: 5 }] },
     },
     {
-      files: ['src/app/opencode-v2/todo-server.ts', 'test/navigator-todo.test.ts'],
+      files: ['src/app/opencode-v2/todo-server.ts', 'test/todo-server.test.ts'],
       // The session-task API's replace method mutates tasks, not a string replacement pattern.
       rules: { 'unicorn-js/no-unsafe-string-replacement': 'off' },
     },

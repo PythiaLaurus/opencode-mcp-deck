@@ -1,7 +1,7 @@
 import { onCleanup } from 'solid-js'
 
 import { GuiProjectProfileDialog } from '../../features/sidebar-settings/gui'
-import { NavigatorProfilesRpc } from '../../features/sidebar-settings/rpc'
+import { McpDeckProfilesRpc } from '../../features/sidebar-settings/rpc'
 
 import { createGuiSettingsAccess } from './adapters/settings-access'
 
@@ -39,7 +39,7 @@ export function createGuiProjectProfileDialog(context: Context, preferences: Pre
 
         const request = access.read(scope!)
         const result = await request.client
-          .rpc(NavigatorProfilesRpc)
+          .rpc(McpDeckProfilesRpc)
           .preview(
             { sessionID: scope!.target.sessionID, name, source, replace },
             { location: request.location, signal },
@@ -55,7 +55,7 @@ export function createGuiProjectProfileDialog(context: Context, preferences: Pre
         const request = access.read(scope!)
 
         await request.client
-          .rpc(NavigatorProfilesRpc)
+          .rpc(McpDeckProfilesRpc)
           .save({ sessionID: scope!.target.sessionID, token: value.token }, { location: request.location, signal })
 
         if (!current() || !request.current())

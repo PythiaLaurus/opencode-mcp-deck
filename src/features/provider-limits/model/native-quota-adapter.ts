@@ -1,5 +1,5 @@
 import { normalizeProviderQuota } from '../../../entities/provider-limit'
-import { NavigatorQuotaRpc } from '../../../entities/provider-limit/server'
+import { McpDeckQuotaRpc } from '../../../entities/provider-limit/server'
 
 import type { ProviderQuotaAdapter, ProviderQuotaSnapshot } from '../../../entities/provider-limit'
 import type { Plugin } from '@opencode/plugin/tui'
@@ -9,7 +9,7 @@ function missing(error: unknown) {
 }
 
 export function createNativeQuotaAdapter(context: Plugin.Context) {
-  const rpc = context.client.rpc(NavigatorQuotaRpc)
+  const rpc = context.client.rpc(McpDeckQuotaRpc)
   const listeners = new Set<(providerID: string, modelID: string) => void>()
   const unsubscribe = rpc.events.on('updated', (event) => {
     const location = context.location ?? context.data.location.default()

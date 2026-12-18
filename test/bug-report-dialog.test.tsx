@@ -21,13 +21,13 @@ test('synthetic public editor changes reach the confirmed Bug report draft', asy
     await h.wait('Report a bug')
     await h.click('Report a bug')
     await h.wait('Issue title')
-    const title = h.renderer.root.findDescendantById('opencode-navigator.bug-report.title') as InputRenderable
-    const body = h.renderer.root.findDescendantById('opencode-navigator.bug-report.body') as TextareaRenderable
+    const title = h.renderer.root.findDescendantById('opencode-mcp-deck.bug-report.title') as InputRenderable
+    const body = h.renderer.root.findDescendantById('opencode-mcp-deck.bug-report.body') as TextareaRenderable
 
     title.value = 'Synthetic report'
     body.setText('Synthetic body')
     await h.flush()
-    h.api.keymap.dispatchCommand('opencode-navigator.bug-report.send')
+    h.api.keymap.dispatchCommand('opencode-mcp-deck.bug-report.send')
     await h.wait('Send Bug report')
     expect(h.captureCharFrame()).toContain('Synthetic report')
     expect(h.captureCharFrame()).toContain('Synthetic body')
@@ -59,17 +59,17 @@ test('editable report preserves multiline text and nested confirmation; only con
     expect(transport.sent).toEqual([])
     h.mockInput.pressTab()
     await h.flush()
-    expect(h.api.renderer.currentFocusedRenderable?.id).toBe('opencode-navigator.bug-report.actions')
+    expect(h.api.renderer.currentFocusedRenderable?.id).toBe('opencode-mcp-deck.bug-report.actions')
     const command = h.api.keymap
       .getCommands({ visibility: 'registered' })
-      .find((item) => item.name === 'opencode-navigator.bug-report.activate')
+      .find((item) => item.name === 'opencode-mcp-deck.bug-report.activate')
 
     expect(command).toBeDefined()
     expect(typeof command?.enabled === 'function' ? command.enabled() : command?.enabled).not.toBe(false)
     expect(
       h.api.keymap
-        .getCommandBindings({ commands: ['opencode-navigator.bug-report.activate'], visibility: 'registered' })
-        .get('opencode-navigator.bug-report.activate'),
+        .getCommandBindings({ commands: ['opencode-mcp-deck.bug-report.activate'], visibility: 'registered' })
+        .get('opencode-mcp-deck.bug-report.activate'),
     ).not.toEqual([])
     h.mockInput.pressEnter()
     await h.wait('Send Bug report')
@@ -89,8 +89,8 @@ test('editable report preserves multiline text and nested confirmation; only con
     await h.click('Open in browser')
     expect(transport.opened).toEqual(['https://github.com/PythiaLaurus/opencode-mcp-deck/issues/123'])
     await h.click('New report')
-    const nextTitle = h.renderer.root.findDescendantById('opencode-navigator.bug-report.title') as InputRenderable
-    const nextBody = h.renderer.root.findDescendantById('opencode-navigator.bug-report.body') as TextareaRenderable
+    const nextTitle = h.renderer.root.findDescendantById('opencode-mcp-deck.bug-report.title') as InputRenderable
+    const nextBody = h.renderer.root.findDescendantById('opencode-mcp-deck.bug-report.body') as TextareaRenderable
 
     expect(nextTitle.value).toBe('')
     expect(nextBody.plainText).not.toContain('First line')
@@ -153,9 +153,9 @@ test('a narrow report keeps its fields and actions visible and recovers from a h
     await h.wait('Report a bug')
     await h.click('Report a bug')
     await h.wait('Issue title')
-    const title = h.renderer.root.findDescendantById('opencode-navigator.bug-report.title') as InputRenderable
-    const body = h.renderer.root.findDescendantById('opencode-navigator.bug-report.body') as TextareaRenderable
-    const actions = h.renderer.root.findDescendantById('opencode-navigator.bug-report.actions') as BoxRenderable
+    const title = h.renderer.root.findDescendantById('opencode-mcp-deck.bug-report.title') as InputRenderable
+    const body = h.renderer.root.findDescendantById('opencode-mcp-deck.bug-report.body') as TextareaRenderable
+    const actions = h.renderer.root.findDescendantById('opencode-mcp-deck.bug-report.actions') as BoxRenderable
 
     expect(body.screenX + body.width).toBeLessThanOrEqual(48)
     expect(actions.screenY + actions.height).toBeLessThanOrEqual(24)

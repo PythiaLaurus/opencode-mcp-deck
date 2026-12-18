@@ -1,6 +1,6 @@
 import { createSignal } from 'solid-js'
 
-import { LEGACY_PLUGIN_ID, PLUGIN_ID, TOGGLE_COMMAND } from '../../../shared/config'
+import { PLUGIN_ID, TOGGLE_COMMAND } from '../../../shared/config'
 
 import { sidebarShortcutActions } from './shortcut-actions'
 
@@ -82,10 +82,6 @@ export function createSidebarShortcutMode(api: TuiPluginApi, options: SidebarSho
         category: 'MCP Deck',
         namespace: 'palette',
         enabled: () => api.route.current.name === 'session' && !api.ui?.dialog?.open,
-        run: () => api.keymap.dispatchCommand('session.sidebar.toggle'),
-      },
-      {
-        name: `${LEGACY_PLUGIN_ID}.toggle`,
         run: () => api.keymap.dispatchCommand('session.sidebar.toggle'),
       },
       {

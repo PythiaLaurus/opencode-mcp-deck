@@ -33,7 +33,7 @@ import { TodoRow } from '../src/pages/session-sidebar/ui/todo-row'
 import type { PreferencesController } from '../src/controllers/preferences'
 import type { SubagentController } from '../src/controllers/subagents'
 import type { TodoController } from '../src/controllers/todo'
-import type { NavigatorTodoController } from '../src/entities/todo'
+import type { McpDeckTodoController } from '../src/entities/todo'
 import type { SubagentViewItem } from '../src/subagent-view'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { JSX } from 'solid-js'
@@ -269,7 +269,7 @@ test('OpenCode 2 Todo keeps its session instructions control visible without tas
     guidance: () => ({ enabled: enabled(), saving: false, available: true }),
     missing: () => false,
     setGuidance: async (_id: string, value: boolean) => setEnabled(value),
-  } as unknown as NavigatorTodoController
+  } as unknown as McpDeckTodoController
   const preferences = {
     expanded: () => ({ ...expandedLayout, todo: true }),
     toggleSectionExpanded() {},
@@ -307,7 +307,7 @@ test('OpenCode 2 Todo explains how to enable its missing server plugin without a
     },
     guidance: () => ({ enabled: false, saving: false, available: false }),
     missing,
-  } as unknown as NavigatorTodoController
+  } as unknown as McpDeckTodoController
   const preferences = {
     expanded: () => ({ ...expandedLayout, todo: true }),
     toggleSectionExpanded() {},
@@ -1331,7 +1331,7 @@ test('Sections edits limits with L and mouse without toggling visibility and res
     expect(setup.captureCharFrame()).toContain('Items: 5')
     run('select')
     expect(preferences.selectedSections().subagents).toBe(false)
-    const scroll = setup.renderer.root.findDescendantById('opencode-navigator.settings.body') as ScrollBoxRenderable
+    const scroll = setup.renderer.root.findDescendantById('opencode-mcp-deck.settings.body') as ScrollBoxRenderable
 
     scroll.scrollTo(100)
     await setup.flush()

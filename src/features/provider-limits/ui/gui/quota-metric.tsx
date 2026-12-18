@@ -1,7 +1,7 @@
 export function GuiQuotaMetric(props: { kind: 'quota' | 'time'; name: string; value: string }) {
   return (
     <div
-      data-navigator-quota-label={props.kind}
+      data-mcp-deck-quota-label={props.kind}
       style={{
         display: 'flex',
         'justify-content': 'space-between',

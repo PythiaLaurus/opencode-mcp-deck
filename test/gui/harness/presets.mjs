@@ -36,7 +36,7 @@ export async function presetInteractions(page) {
   await page.getByRole('button', { name: 'Import settings', exact: true }).click()
   let dialog = page.getByRole('dialog').last()
   const source = JSON.stringify({
-    format: 'opencode-navigator/settings',
+    format: 'opencode-mcp-deck/settings',
     version: 1,
     layout: { sections: { skills: false } },
     unrelated: 'synthetic unsupported field',
@@ -89,7 +89,7 @@ export async function presetInteractions(page) {
   await captureGui(page.getByRole('dialog').last(), '10-desktop-project-profile')
   await page.getByRole('dialog').last().getByRole('button', { name: 'Cancel', exact: true }).click()
 
-  if (await readFile('/synthetic/project/.opencode/navigator.json', 'utf8').catch(() => ''))
+  if (await readFile('/synthetic/project/.opencode/mcp-deck.json', 'utf8').catch(() => ''))
     throw new Error('Cancelled project profile preview wrote a file')
 
   await page.getByRole('button', { name: 'Save project profile…', exact: true }).click()
@@ -103,7 +103,7 @@ export async function presetInteractions(page) {
   await page
     .getByText('Project profile saved; reload preferences, then apply it manually from presets', { exact: true })
     .waitFor()
-  const project = JSON.parse(await readFile('/synthetic/project/.opencode/navigator.json', 'utf8'))
+  const project = JSON.parse(await readFile('/synthetic/project/.opencode/mcp-deck.json', 'utf8'))
 
   if (
     !project.layoutPresets?.['Synthetic project profile'] ||

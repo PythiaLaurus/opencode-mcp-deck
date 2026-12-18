@@ -79,7 +79,7 @@ test('Todo modes activate through real sidebar keyboard navigation', async () =>
 
   try {
     await setup.flush()
-    interaction.focus(null, 'opencode-navigator.todo.filter.active')
+    interaction.focus(null, 'opencode-mcp-deck.todo.filter.active')
     setup.mockInput.pressEnter()
     await setup.flush()
     expect(setup.captureCharFrame()).toContain('No active tasks')
@@ -146,7 +146,7 @@ test('Subagent ticks and active-to-recent moves preserve row identity and keyboa
 
   try {
     await setup.flush()
-    const id = 'opencode-navigator.subagent.child'
+    const id = 'opencode-mcp-deck.subagent.child'
 
     interaction.focus(null, id)
     const node = interaction.available().find((row) => row.id === id)?.renderable
@@ -189,7 +189,7 @@ test('list footer expands with Enter, collapses with mouse, and returns focus wh
     onCleanup(() => interaction.dispose())
     const visibility = createListVisibility({ items, limit: () => 1, resetKey: () => 'test' })
     const heading = useSidebarItem(api, interaction, {
-      id: 'opencode-navigator.section.skills',
+      id: 'opencode-mcp-deck.section.skills',
       position: { section: 1, row: 0, column: 0 },
       activate() {},
     })
@@ -215,22 +215,22 @@ test('list footer expands with Enter, collapses with mouse, and returns focus wh
 
   try {
     await setup.flush()
-    interaction.focus(null, 'opencode-navigator.list.skills')
+    interaction.focus(null, 'opencode-mcp-deck.list.skills')
     setup.mockInput.pressEnter()
     await setup.flush()
     expect(setup.captureCharFrame()).toContain('skill-3')
-    expect(interaction.selectedId()).toBe('opencode-navigator.list.skills')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.list.skills')
     const lines = setup.captureCharFrame().split('\n')
     const line = lines.findIndex((value) => value.includes('Show less'))
 
     await setup.mockMouse.click(lines[line].indexOf('Show less'), line)
     await setup.flush()
     expect(setup.captureCharFrame()).not.toContain('skill-3')
-    expect(interaction.selectedId()).toBe('opencode-navigator.list.skills')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.list.skills')
     setItems([1])
     await setup.flush()
-    expect(interaction.selectedId()).toBe('opencode-navigator.section.skills')
-    expect(interaction.available().some((item) => item.id === 'opencode-navigator.list.skills')).toBe(false)
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.skills')
+    expect(interaction.available().some((item) => item.id === 'opencode-mcp-deck.list.skills')).toBe(false)
   } finally {
     setup.renderer.destroy()
   }
@@ -272,8 +272,7 @@ test('focus shortcut registration follows runtime replacement and direct command
   try {
     await setup.renderOnce()
     expect(layers.flatMap((layer) => layer.bindings ?? []).map((binding) => binding.key)).toEqual(['ctrl+shift+f'])
-    expect(layers[0].commands?.map((command) => command.name)).toContain('opencode-navigator.focus.skills')
-    expect(layers[0].commands?.map((command) => command.name)).toContain('opencode-pretty-sidebar.focus.skills')
+    expect(layers[0].commands?.map((command) => command.name)).toContain('opencode-mcp-deck.focus.skills')
     expect(layers[0].bindings).toBeUndefined()
 
     setFocusKey('alt+f')

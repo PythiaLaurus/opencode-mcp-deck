@@ -48,7 +48,7 @@ test.each(['DA:0,1', 'DA:1,-1', 'DA:x,1', 'DA:1,Infinity', 'DA:99999999999999999
 )
 
 test('the coverage command writes a real union summary and GitHub job summary', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-coverage-summary-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-coverage-summary-'))
 
   try {
     await Bun.write(join(directory, 'coverage/tui/lcov.info'), report('src/shared.ts', 'DA:1,1\nDA:2,0'))

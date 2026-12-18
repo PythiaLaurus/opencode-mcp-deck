@@ -8,7 +8,7 @@ import { hostVersion as resolvedHostVersion } from '../scripts/host-versions.mjs
 import { VersionFooter, VersionSummary, createVersionStatus, isNewerVersion } from '../src/features/version-footer'
 import { IconProvider, uiIcon } from '../src/shared/ui'
 
-import type { UpdateProgress } from '../src/entities/navigator-release/model'
+import type { UpdateProgress } from '../src/entities/mcp-deck-release/model'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 const theme = {
@@ -32,11 +32,11 @@ test('update progress replaces the running version in a narrow footer and restor
       <IconProvider style={() => 'text'}>
         <VersionSummary
           api={api}
-          navigatorVersion={packageJSON.version}
-          navigatorProgress={progress()}
-          status={{ openCodeUpdate: () => {}, navigatorUpdate: () => {} }}
+          mcpDeckVersion={packageJSON.version}
+          mcpDeckProgress={progress()}
+          status={{ openCodeUpdate: () => {}, mcpDeckUpdate: () => {} }}
           onOpenCodeUpdate={() => {}}
-          onNavigatorUpdate={() => {}}
+          onMcpDeckUpdate={() => {}}
         />
       </IconProvider>
     ),
@@ -79,8 +79,8 @@ test('version comparison handles stable and prerelease versions', () => {
 test('version status tracks OpenCode events and the MCP Deck registry release', async () => {
   const hostVersion = resolvedHostVersion('v1')
   const hostUpdate = nextPatch(hostVersion)
-  const navigatorVersion = packageJSON.version
-  const navigatorUpdate = nextPatch(navigatorVersion)
+  const mcpDeckVersion = packageJSON.version
+  const mcpDeckUpdate = nextPatch(mcpDeckVersion)
   let onUpdate: ((event: { properties: { version: string } }) => void) | undefined
   const disposers: (() => void)[] = []
   const api = {
@@ -94,14 +94,14 @@ test('version status tracks OpenCode events and the MCP Deck registry release', 
     },
     lifecycle: { onDispose: (dispose: () => void) => disposers.push(dispose) },
   } as unknown as TuiPluginApi
-  const request = Object.assign(() => Promise.resolve(Response.json({ version: navigatorUpdate })), { preconnect() {} })
-  const status = createVersionStatus(api, navigatorVersion, request)
+  const request = Object.assign(() => Promise.resolve(Response.json({ version: mcpDeckUpdate })), { preconnect() {} })
+  const status = createVersionStatus(api, mcpDeckVersion, request)
 
   await Bun.sleep(0)
   onUpdate?.({ properties: { version: hostUpdate } })
 
   expect(status.openCodeUpdate()).toBe(hostUpdate)
-  expect(status.navigatorUpdate()).toBe(navigatorUpdate)
+  expect(status.mcpDeckUpdate()).toBe(mcpDeckUpdate)
 
   for (const dispose of disposers) dispose()
 })
@@ -109,9 +109,9 @@ test('version status tracks OpenCode events and the MCP Deck registry release', 
 test('footer keeps each label, version, and update icon independently clickable', async () => {
   const updates: string[] = []
   const hostVersion = resolvedHostVersion('v1')
-  const navigatorVersion = packageJSON.version
+  const mcpDeckVersion = packageJSON.version
   const openCodeTarget = nextPatch(hostVersion)
-  const navigatorTarget = nextPatch(navigatorVersion)
+  const mcpDeckTarget = nextPatch(mcpDeckVersion)
   const api = {
     app: { version: hostVersion },
     state: {
@@ -127,10 +127,10 @@ test('footer keeps each label, version, and update icon independently clickable'
         <VersionFooter
           api={api}
           sessionID="session"
-          navigatorVersion={navigatorVersion}
-          status={{ openCodeUpdate: () => openCodeTarget, navigatorUpdate: () => navigatorTarget }}
+          mcpDeckVersion={mcpDeckVersion}
+          status={{ openCodeUpdate: () => openCodeTarget, mcpDeckUpdate: () => mcpDeckTarget }}
           onOpenCodeUpdate={(target) => updates.push(`opencode:${target}`)}
-          onNavigatorUpdate={(target) => updates.push(`navigator:${target}`)}
+          onMcpDeckUpdate={(target) => updates.push(`mcpDeck:${target}`)}
         />
       </IconProvider>
     ),
@@ -150,24 +150,24 @@ test('footer keeps each label, version, and update icon independently clickable'
     const openCodeVersion = lines[row].indexOf(hostVersion)
     const openCodeIcon = lines[row].indexOf('^')
     const separator = lines[row].indexOf('|')
-    const navigatorLabel = lines[row].indexOf('MCP Deck')
-    const navigatorVersionColumn = lines[row].indexOf(navigatorVersion)
-    const navigatorIcon = lines[row].indexOf('^', openCodeIcon + 1)
+    const mcpDeckLabel = lines[row].indexOf('MCP Deck')
+    const mcpDeckVersionColumn = lines[row].indexOf(mcpDeckVersion)
+    const mcpDeckIcon = lines[row].indexOf('^', openCodeIcon + 1)
 
     await view.mockMouse.click(openCodeLabel, row)
     await view.mockMouse.click(openCodeVersion, row)
     await view.mockMouse.click(openCodeIcon, row)
     await view.mockMouse.click(separator, row)
-    await view.mockMouse.click(navigatorLabel, row)
-    await view.mockMouse.click(navigatorVersionColumn, row)
-    await view.mockMouse.click(navigatorIcon, row)
+    await view.mockMouse.click(mcpDeckLabel, row)
+    await view.mockMouse.click(mcpDeckVersionColumn, row)
+    await view.mockMouse.click(mcpDeckIcon, row)
     expect(updates).toEqual([
       `opencode:${openCodeTarget}`,
       `opencode:${openCodeTarget}`,
       `opencode:${openCodeTarget}`,
-      `navigator:${navigatorTarget}`,
-      `navigator:${navigatorTarget}`,
-      `navigator:${navigatorTarget}`,
+      `mcpDeck:${mcpDeckTarget}`,
+      `mcpDeck:${mcpDeckTarget}`,
+      `mcpDeck:${mcpDeckTarget}`,
     ])
   } finally {
     view.renderer.destroy()
@@ -176,17 +176,17 @@ test('footer keeps each label, version, and update icon independently clickable'
 
 test('available versions render the prominent Nerd Font update indicator', async () => {
   const hostVersion = resolvedHostVersion('v1')
-  const navigatorVersion = packageJSON.version
+  const mcpDeckVersion = packageJSON.version
   const api = { app: { version: hostVersion }, theme: { current: theme } } as unknown as TuiPluginApi
   const view = await testRender(
     () => (
       <IconProvider style={() => 'nerd'}>
         <VersionSummary
           api={api}
-          navigatorVersion={navigatorVersion}
-          status={{ openCodeUpdate: () => nextPatch(hostVersion), navigatorUpdate: () => nextPatch(navigatorVersion) }}
+          mcpDeckVersion={mcpDeckVersion}
+          status={{ openCodeUpdate: () => nextPatch(hostVersion), mcpDeckUpdate: () => nextPatch(mcpDeckVersion) }}
           onOpenCodeUpdate={() => {}}
-          onNavigatorUpdate={() => {}}
+          onMcpDeckUpdate={() => {}}
         />
       </IconProvider>
     ),

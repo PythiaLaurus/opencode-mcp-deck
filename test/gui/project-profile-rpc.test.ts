@@ -10,14 +10,14 @@ import type { Context } from '@opencode/plugin/promise/plugin'
 type Handlers = Record<string, (input: unknown, caller: { signal: AbortSignal }) => Promise<unknown>>
 const caller = () => ({ signal: new AbortController().signal })
 const portable = JSON.stringify({
-  format: 'opencode-navigator/settings',
+  format: 'opencode-mcp-deck/settings',
   version: 1,
   layout: { sections: { todo: true } },
   mcp: { synthetic: 'enabled' },
 })
 
 test('profile RPC previews without writing and binds a single save to the original server session and file', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'navigator-profile-rpc-'))
+  const root = await mkdtemp(join(tmpdir(), 'mcp-deck-profile-rpc-'))
   let handlers!: Handlers
   let directory = root
   const context = {
@@ -38,7 +38,7 @@ test('profile RPC previews without writing and binds a single save to the origin
       { sessionID: 'synthetic-session', name: 'Synthetic profile', source: portable },
       caller(),
     )) as { token: string; after: string }
-    const file = join(root, '.opencode/navigator.json')
+    const file = join(root, '.opencode/mcp-deck.json')
 
     await expect(readFile(file, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     expect(JSON.parse(preview.after).workspaceProfiles).toEqual({ 'Synthetic profile': 'Synthetic profile' })

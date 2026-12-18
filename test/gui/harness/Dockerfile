@@ -3,9 +3,9 @@ FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791c
 ARG MODE=release
 ARG DESKTOP_ARCH=arm64
 ARG DESKTOP_VERSION
-ENV NAVIGATOR_DESKTOP_VERSION=${DESKTOP_VERSION}
+ENV MCP_DECK_DESKTOP_VERSION=${DESKTOP_VERSION}
 
-WORKDIR /opt/navigator-smoke
+WORKDIR /opt/mcp-deck-smoke
 RUN test "$MODE" = release && \
     curl --fail --location --retry 3 -o desktop.deb "https://github.com/anomalyco/opencode/releases/download/v${DESKTOP_VERSION}/opencode-desktop-linux-${DESKTOP_ARCH}.deb" && \
     curl --fail --location --retry 3 -o SHA256SUMS "https://github.com/anomalyco/opencode/releases/download/v${DESKTOP_VERSION}/SHA256SUMS" && \
@@ -41,4 +41,4 @@ COPY test/gui/harness/header.mjs ./header.mjs
 COPY test/gui/harness/subagents.mjs ./subagents.mjs
 COPY test/gui/harness/code-mode.mjs ./code-mode.mjs
 COPY test/gui/harness/code-mode-geometry.mjs ./code-mode-geometry.mjs
-CMD ["dbus-run-session", "--", "xvfb-run", "--auto-servernum", "node", "/opt/navigator-smoke/run.mjs"]
+CMD ["dbus-run-session", "--", "xvfb-run", "--auto-servernum", "node", "/opt/mcp-deck-smoke/run.mjs"]

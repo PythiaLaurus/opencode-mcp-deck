@@ -27,7 +27,7 @@ export function createV2Slots(context: Plugin.Context, onDispose: (dispose: () =
 
       for (const cleanup of cleanups) onDispose(cleanup)
 
-      return 'opencode-navigator'
+      return 'opencode-mcp-deck'
     },
   } as TuiPluginApi['slots']
 }

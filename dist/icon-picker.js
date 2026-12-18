@@ -106,7 +106,7 @@ body?.scrollChildIntoView(`icon-picker.${next}`)
 function select(id=active()){if(items().includes(id))
 props.onSelect(id)
 }
-const prefix="opencode-navigator.icon-picker"
+const prefix="opencode-mcp-deck.icon-picker"
 const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1000,commands:[{name:`${prefix}.left`,run:()=>move(-1,true)
 },{name:`${prefix}.right`,run:()=>move(1,true)
 },{name:`${prefix}.up`,run:()=>move(-columns())
@@ -118,7 +118,7 @@ const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1000,comm
 onCleanup(unregister)
 const theme=()=>props.api.theme.current
 return _$createComponent3(DialogSurface,{get api(){return props.api
-},id:"opencode-navigator.icon-picker",get children(){return [_$createComponent3(DialogHeader,{get api(){return props.api
+},id:"opencode-mcp-deck.icon-picker",get children(){return [_$createComponent3(DialogHeader,{get api(){return props.api
 },title:"Choose an icon",get onBack(){return dialogs.back
 }}),_$createComponent3(IconPickerSearch,{get api(){return props.api
 },get query(){return query()

@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export const capturesEnabled = process.env.NAVIGATOR_GUI_CAPTURE === '1'
+export const capturesEnabled = process.env.MCP_DECK_GUI_CAPTURE === '1'
 
 export async function assertNoConfigurationError(page) {
   const error = page.getByText('MCP Deck configuration could not be loaded; use Reload preferences to retry', {
@@ -44,7 +44,7 @@ export async function captureGui(locator, name) {
 
   if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('GUI captures are restricted to the manual CI workflow')
 
-  const prefix = process.env.NAVIGATOR_GUI_QUOTA_FIXTURE === '1' ? 'quota-' : ''
+  const prefix = process.env.MCP_DECK_GUI_QUOTA_FIXTURE === '1' ? 'quota-' : ''
 
   const frame = await stableFrame(() =>
     locator.screenshot({

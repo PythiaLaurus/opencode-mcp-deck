@@ -18,7 +18,7 @@ test('the built plugin registers its lifecycle and sidebar slots', async () => {
   })
   const api = {
     app: { version: packageJSON.devDependencies['@opencode-ai/plugin'] },
-    state: { path: { state: '/tmp/opencode-pretty-sidebar-test' } },
+    state: { path: { state: '/tmp/opencode-mcp-deck-test' } },
     event: {
       on(name: string) {
         subscriptions.push(name)

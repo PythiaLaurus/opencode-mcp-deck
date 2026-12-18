@@ -38,8 +38,8 @@ export function GuiSettingsPresets(props: GuiSettingsServices) {
         title="Save current layout or MCP states"
         description="Named presets are private and shared across worktrees."
       >
-        <div data-navigator-settings-controls>
-          <TextInput label="New preset name" class="navigator-settings-name" value={name()} onInput={setName} />
+        <div data-mcp-deck-settings-controls>
+          <TextInput label="New preset name" class="mcp-deck-settings-name" value={name()} onInput={setName} />
           <Button disabled={!name().trim()} onClick={() => void save(false)}>
             Save layout preset
           </Button>
@@ -79,7 +79,7 @@ export function GuiSettingsPresets(props: GuiSettingsServices) {
       </For>
       <Row
         title="Project-local profile"
-        description="Preview a commit-safe named profile in .opencode/navigator.json on the selected server. No private preferences are exported."
+        description="Preview a commit-safe named profile in .opencode/mcp-deck.json on the selected server. No private preferences are exported."
       >
         <Button onClick={props.presets.project}>Save project profile…</Button>
       </Row>

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { clampMiniWindow, defaultMiniWindow } from '../../src/pages/navigator/model'
+import { clampMiniWindow, defaultMiniWindow } from '../../src/pages/mcp-deck/model'
 
 test('mini-window stays within narrow, resized and zoomed viewports', () => {
   for (const viewport of [

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { createProviderLimitsController } from '../src/entities/provider-limit/model'
-import { createMonitoringRuntime } from '../src/pages/navigator/model'
+import { createMonitoringRuntime } from '../src/pages/mcp-deck/model'
 import { createLeasePool } from '../src/shared/lib/lifecycle'
 import { sessionTarget } from '../src/shared/lib/location/identity'
 

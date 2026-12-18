@@ -1,5 +1,5 @@
-export async function verifyNavigatorHeader(page, surface, groupName) {
-  const title = surface.locator('[data-navigator-session-title]').first()
+export async function verifyMcpDeckHeader(page, surface, groupName) {
+  const title = surface.locator('[data-mcp-deck-session-title]').first()
   const actions = surface.getByRole('group', { name: groupName, exact: true })
   // Read every relative bound in one renderer turn; the host animates panel entry.
   const { geometry, group, controls } = await title.evaluate((node, name) => {
@@ -78,8 +78,8 @@ export async function verifyNavigatorHeader(page, surface, groupName) {
 }
 
 async function verifySectionIcons(surface, initialLayout) {
-  const icons = surface.locator('[data-navigator-section-icon]')
-  const ids = await icons.evaluateAll((nodes) => nodes.map((node) => node.dataset.navigatorSectionIcon))
+  const icons = surface.locator('[data-mcp-deck-section-icon]')
+  const ids = await icons.evaluateAll((nodes) => nodes.map((node) => node.dataset.mcpDeckSectionIcon))
 
   if (
     initialLayout &&
@@ -89,11 +89,11 @@ async function verifySectionIcons(surface, initialLayout) {
 
   // Settings interactions deliberately hide sections before entering Float.
   for (const id of ids) {
-    const icon = surface.locator(`[data-navigator-section-icon="${id}"]`)
+    const icon = surface.locator(`[data-mcp-deck-section-icon="${id}"]`)
     const button = icon.locator('..')
     const before = await icon.evaluate((node) => {
       const bounds = node.getBoundingClientRect()
-      const chevron = node.parentElement.querySelector('[data-navigator-disclosure]').getBoundingClientRect()
+      const chevron = node.parentElement.querySelector('[data-mcp-deck-disclosure]').getBoundingClientRect()
       const title = node.nextElementSibling.getBoundingClientRect()
 
       return {

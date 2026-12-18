@@ -14,7 +14,7 @@ test('About shares update state, preserves nested release navigation, and never 
   const info = aboutServicesFixture(h.api)
   let claims = 0
 
-  h.preferences.claimNavigatorUpgrade = async () => {
+  h.preferences.claimMcpDeckUpgrade = async () => {
     claims++
   }
   try {
@@ -76,10 +76,10 @@ test('the packaged deferred About tab reads the main runtime service registry', 
   const built = await import('../dist/tui.js')
   const h = await toolbarHarness(() => <box height={6} />)
   const info = aboutServicesFixture(h.api)
-  const unregister = built.registerNavigatorAboutServices(h.api, info.service)
+  const unregister = built.registerMcpDeckAboutServices(h.api, info.service)
 
   try {
-    expect(built.getNavigatorAboutServices(h.api)).toBe(info.service)
+    expect(built.getMcpDeckAboutServices(h.api)).toBe(info.service)
     built.openSettings(h.api, h.preferences, 'about:check')
     await h.wait(`MCP Deck ${metadata.version}`)
     await h.click('Check for updates')
@@ -103,10 +103,10 @@ test('About update confirmation restores its parent on Cancel and shares the exi
   const target = '9.0.0'
   const updates = createVersionUpdateActions(
     h.api,
-    { openCodeUpdate: () => {}, navigatorUpdate: () => target },
+    { openCodeUpdate: () => {}, mcpDeckUpdate: () => target },
     {
       openCode: async () => {},
-      navigator: async (_target, progress) => {
+      mcpDeck: async (_target, progress) => {
         installs++
         progress?.({ phase: 'downloading', received: 4, total: 10 })
         await installation
@@ -116,10 +116,10 @@ test('About update confirmation restores its parent on Cancel and shares the exi
       remembered++
     },
   )
-  const info = aboutServicesFixture(h.api, (dialogs) => updates.navigator(target, dialogs))
+  const info = aboutServicesFixture(h.api, (dialogs) => updates.mcpDeck(target, dialogs))
 
-  info.service.installed = updates.navigatorInstalled
-  info.service.updating = updates.navigatorUpdating
+  info.service.installed = updates.mcpDeckInstalled
+  info.service.updating = updates.mcpDeckUpdating
   info.service.installation = updates
   info.setState({ status: 'available', latest: target })
 
@@ -145,7 +145,7 @@ test('About update confirmation restores its parent on Cancel and shares the exi
     expect(h.captureCharFrame()).not.toContain('Check for updates')
     expect(installs).toBe(1)
     expect(remembered).toBe(1)
-    updates.navigator(target)
+    updates.mcpDeck(target)
     await h.flush()
     expect(installs).toBe(1)
   } finally {

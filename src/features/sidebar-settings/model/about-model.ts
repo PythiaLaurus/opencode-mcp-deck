@@ -1,21 +1,21 @@
-import { navigatorUpdateAction } from '../../../entities/navigator-release/model'
+import { mcpDeckUpdateAction } from '../../../entities/mcp-deck-release/model'
 
-import { getNavigatorAboutServices } from './about-services'
+import { getMcpDeckAboutServices } from './about-services'
 
 import type { useIcons } from '../../../shared/ui'
 import type { SettingsOption } from './settings-groups'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function aboutSettingsOptions(api: TuiPluginApi, icons: ReturnType<typeof useIcons>): SettingsOption[] {
-  const service = getNavigatorAboutServices(api)
+  const service = getMcpDeckAboutServices(api)
   const state = service?.checkState()
-  const action = navigatorUpdateAction({
+  const action = mcpDeckUpdateAction({
     checking: service?.checking() ?? false,
     busy: !service || service.updating(),
     available: state?.status === 'available',
     latest: state?.latest,
     restart: service?.installed?.(),
-    progress: service?.installation?.navigatorProgress(),
+    progress: service?.installation?.mcpDeckProgress(),
   })
   const icon = action.kind === 'update' ? 'update' : 'retry'
 

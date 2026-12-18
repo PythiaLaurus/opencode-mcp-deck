@@ -3,11 +3,11 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { createInterface } from 'node:readline'
 
 // This executable is placed only in the disposable Docker container's PATH.
-const statePath = '/tmp/navigator-synthetic-codex.json'
-const logPath = '/tmp/navigator-synthetic-codex-methods.jsonl'
+const statePath = '/tmp/mcp-deck-synthetic-codex.json'
+const logPath = '/tmp/mcp-deck-synthetic-codex-methods.jsonl'
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : { keys: [] }
 const now =
-  process.env.NAVIGATOR_GUI_CAPTURE === '1' ? Date.parse('2026-11-01T12:00:00Z') / 1000 : Math.floor(Date.now() / 1000)
+  process.env.MCP_DECK_GUI_CAPTURE === '1' ? Date.parse('2026-11-01T12:00:00Z') / 1000 : Math.floor(Date.now() / 1000)
 
 state.resetsAt ??= now + 14_580
 
@@ -44,7 +44,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
           credits: { hasCredits: true, unlimited: false, balance: '1234.567800' },
         },
         rateLimitsByLimitId: null,
-        rateLimitResetCredits: existsSync('/tmp/navigator-synthetic-credit-details')
+        rateLimitResetCredits: existsSync('/tmp/mcp-deck-synthetic-credit-details')
           ? {
               availableCount: 3,
               credits: [

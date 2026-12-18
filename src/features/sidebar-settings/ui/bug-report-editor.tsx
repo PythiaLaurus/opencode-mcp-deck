@@ -24,7 +24,7 @@ export function BugReportEditor(props: {
       <box>
         <text fg={theme().textMuted}>Issue title</text>
         <input
-          id="opencode-navigator.bug-report.title"
+          id="opencode-mcp-deck.bug-report.title"
           ref={props.titleRef}
           value={props.draft.title}
           placeholder="Describe the problem briefly"
@@ -42,7 +42,7 @@ export function BugReportEditor(props: {
       <box>
         <text fg={theme().textMuted}>Description, reproduction, and expected behavior</text>
         <textarea
-          id="opencode-navigator.bug-report.body"
+          id="opencode-mcp-deck.bug-report.body"
           ref={(node) => {
             body = node
             untrack(() => props.bodyRef(node))

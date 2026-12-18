@@ -1,5 +1,5 @@
 import { normalizeProviderQuota } from '../../../entities/provider-limit/model'
-import { NavigatorQuotaRpc } from '../../../entities/provider-limit/server'
+import { McpDeckQuotaRpc } from '../../../entities/provider-limit/server'
 
 import type { ProviderQuotaAdapter, ProviderQuotaSnapshot } from '../../../entities/provider-limit/model'
 import type { GuiSessionScope, createSelectedSessionAccess } from './selected-session'
@@ -23,7 +23,7 @@ export function createGuiNativeQuotaAdapter(
       }
 
       try {
-        const value = (await request.client.rpc(NavigatorQuotaRpc).read(
+        const value = (await request.client.rpc(McpDeckQuotaRpc).read(
           {
             providerID: model.providerID,
             modelID: model.modelID,

@@ -1,6 +1,6 @@
 import { createEffect, onCleanup, untrack } from 'solid-js'
 
-import { changesSince } from '../../entities/navigator-release/model'
+import { changesSince } from '../../entities/mcp-deck-release/model'
 import { GuiUpgradeNotesDialog } from '../../features/upgrade-notes/gui'
 
 import type { PreferencesController } from '../../entities/preferences/model'
@@ -19,7 +19,7 @@ export function registerGuiStartup(
   async function start() {
     const session = context.sessions.current()
     const first = await preferences.claimFirstRun()
-    const previous = await preferences.claimNavigatorUpgrade(release.version)
+    const previous = await preferences.claimMcpDeckUpgrade(release.version)
 
     if (disposed || context.signal.aborted) return
 

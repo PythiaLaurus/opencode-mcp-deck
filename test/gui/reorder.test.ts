@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createRoot } from 'solid-js'
 
-import { updateProgressView } from '../../src/entities/navigator-release/model'
+import { updateProgressView } from '../../src/entities/mcp-deck-release/model'
 import { createPreferencesModel, emptyPreferencesDocument } from '../../src/entities/preferences/model'
 import { pluginConfig } from '../../src/shared/config'
 import { reorderItems } from '../../src/shared/lib/reorder'

@@ -10,8 +10,8 @@ const SOURCE_VERSION = '1.2.3'
 const TARGET_VERSION = '1.2.4'
 
 async function fixture(sourceVersion = SOURCE_VERSION) {
-  const temporary = await mkdtemp(join(tmpdir(), 'navigator-snapshot-'))
-  const root = join(temporary, 'opencode-navigator')
+  const temporary = await mkdtemp(join(tmpdir(), 'mcp-deck-snapshot-'))
+  const root = join(temporary, 'opencode-mcp-deck')
   const current = join(root, 'releases', `v${sourceVersion}`)
   const wrapper = join(root, 'tui.js')
 
@@ -20,7 +20,7 @@ async function fixture(sourceVersion = SOURCE_VERSION) {
   await mkdir(join(current, 'node_modules', '@opentui', 'solid'), { recursive: true })
   await mkdir(join(current, 'node_modules', 'solid-js'), { recursive: true })
   await writeFile(wrapper, `export { default } from "./releases/v${sourceVersion}/dist/tui.js";\n`)
-  await writeFile(join(current, 'dist', 'tui.js'), 'export default { id: "opencode-navigator" };\n')
+  await writeFile(join(current, 'dist', 'tui.js'), 'export default { id: "opencode-mcp-deck" };\n')
   await writeFile(join(current, 'CHANGELOG.md'), `## [${sourceVersion}]\n\n- Original.\n`)
   await writeFile(
     join(current, 'package.json'),
@@ -46,7 +46,7 @@ test('a confirmed pinned update stages a complete new snapshot and only then rep
           join(staging, 'package.json'),
           JSON.stringify({ name: 'opencode-mcp-deck', version, optionalDependencies }),
         )
-        await writeFile(join(staging, 'dist', 'tui.js'), 'export default { id: "opencode-navigator" };\n')
+        await writeFile(join(staging, 'dist', 'tui.js'), 'export default { id: "opencode-mcp-deck" };\n')
         await writeFile(join(staging, 'CHANGELOG.md'), `## [${version}]\n\n`)
       },
       async install(staging: string) {
@@ -118,7 +118,7 @@ test('a target runtime manifest advances dependencies without changing the prede
           join(staging, 'package.json'),
           JSON.stringify({ name: 'opencode-mcp-deck', version: TARGET_VERSION }),
         )
-        await writeFile(join(staging, 'dist', 'tui.js'), 'export default { id: "opencode-navigator" };\n')
+        await writeFile(join(staging, 'dist', 'tui.js'), 'export default { id: "opencode-mcp-deck" };\n')
         await writeFile(
           join(staging, 'dist', 'runtime-dependencies.json'),
           JSON.stringify({ version: 1, dependencies }),
@@ -185,7 +185,7 @@ test.each([
   }
 })
 
-const liveTest = process.env.NAVIGATOR_LIVE_SNAPSHOT_UPDATE === '1' ? test : test.skip
+const liveTest = process.env.MCP_DECK_LIVE_SNAPSHOT_UPDATE === '1' ? test : test.skip
 
 liveTest(
   'a registry package installs as an isolated snapshot without replacing its predecessor',

@@ -3,7 +3,7 @@ import { For, Show, onCleanup } from 'solid-js'
 
 import { DialogHeader, DialogSurface, useDialogScroll, useDialogs, useIcons } from '../../../shared/ui'
 
-import type { ChangelogEntry } from '../../../entities/navigator-release'
+import type { ChangelogEntry } from '../../../entities/mcp-deck-release'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { ScrollBoxRenderable } from '@opentui/core'
 
@@ -17,10 +17,10 @@ export function ChangelogVersionDialog(props: { api: TuiPluginApi; entry: Change
   const unregister = props.api.keymap.registerLayer({
     mode: 'modal',
     commands: keys.map((_key, index) => ({
-      name: `opencode-navigator.changelog.scroll.${index}`,
+      name: `opencode-mcp-deck.changelog.scroll.${index}`,
       run: () => body?.scrollBy([-1, 1, -8, 8][index]),
     })),
-    bindings: keys.map((key, index) => ({ key, cmd: `opencode-navigator.changelog.scroll.${index}` })),
+    bindings: keys.map((key, index) => ({ key, cmd: `opencode-mcp-deck.changelog.scroll.${index}` })),
   })
 
   onCleanup(unregister)
@@ -30,7 +30,7 @@ export function ChangelogVersionDialog(props: { api: TuiPluginApi; entry: Change
       <DialogHeader api={props.api} title={`MCP Deck ${props.entry.version}`} onBack={dialogs.back} />
       <text fg={props.api.theme.current.textMuted}>Release notes</text>
       <scrollbox
-        id="opencode-navigator.changelog.body"
+        id="opencode-mcp-deck.changelog.body"
         ref={(node) => {
           body = node
           scroll.ref(node)

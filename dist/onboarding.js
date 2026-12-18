@@ -1,5 +1,5 @@
 import {SECTION_DEFINITIONS,PLUGIN_ID
-} from "./chunk-g1wvkbk3.js"
+} from "./chunk-2m4sr9ab.js"
 import"./chunk-qmntexwm.js";
 import {createComponent as _$createComponent3} from "@opentui/solid"
 import {effect as _$effect4} from "@opentui/solid"
@@ -100,10 +100,10 @@ else if(props.resetKey)
 body.scrollTo(0)
 }
 renderer.on("frame",reveal)
-const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1001,commands:[{name:"opencode-navigator.wizard.body.up",run:()=>body?.scrollBy(-Math.max(1,props.height-1))
-},{name:"opencode-navigator.wizard.body.down",run:()=>body?.scrollBy(Math.max(1,props.height-1))
-}],bindings:[{key:"pageup",cmd:"opencode-navigator.wizard.body.up"
-},{key:"pagedown",cmd:"opencode-navigator.wizard.body.down"
+const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1001,commands:[{name:"opencode-mcp-deck.wizard.body.up",run:()=>body?.scrollBy(-Math.max(1,props.height-1))
+},{name:"opencode-mcp-deck.wizard.body.down",run:()=>body?.scrollBy(Math.max(1,props.height-1))
+}],bindings:[{key:"pageup",cmd:"opencode-mcp-deck.wizard.body.up"
+},{key:"pagedown",cmd:"opencode-mcp-deck.wizard.body.down"
 }]
 })
 onCleanup2(()=>{unregister()
@@ -112,7 +112,7 @@ renderer.off("frame",reveal)
 return(()=>{var _el$=_$createElement("scrollbox")
 _$use((node)=>{body=node
 },_el$)
-_$setProp(_el$,"id","opencode-navigator.wizard.body")
+_$setProp(_el$,"id","opencode-mcp-deck.wizard.body")
 _$setProp(_el$,"flexShrink",0)
 _$setProp(_el$,"scrollX",false)
 _$setProp(_el$,"horizontalScrollbarOptions",{visible:false
@@ -190,7 +190,7 @@ return _el$2
 }}),_el$1)
 _$setProp2(_el$1,"flexDirection","row")
 _$setProp2(_el$1,"justifyContent","space-between")
-_$insert2(_el$1,_$createComponent(SelectionBox,{id:"opencode-navigator.wizard.back",paddingLeft:1,paddingRight:1,onMouseDown:(event)=>event.stopPropagation(),onMouseUp:(event)=>{event.stopPropagation()
+_$insert2(_el$1,_$createComponent(SelectionBox,{id:"opencode-mcp-deck.wizard.back",paddingLeft:1,paddingRight:1,onMouseDown:(event)=>event.stopPropagation(),onMouseUp:(event)=>{event.stopPropagation()
 props.onBack()
 },get children(){var _el$10=_$createElement2("text"),_el$11=_$createTextNode(` Back`)
 _$insertNode(_el$10,_el$11)
@@ -198,7 +198,7 @@ _$insert2(_el$10,()=>icons.icon("left"),_el$11)
 _$effect2((_$p)=>_$setProp2(_el$10,"fg",theme().textMuted,_$p))
 return _el$10
 }}),null)
-_$insert2(_el$1,_$createComponent(SelectionBox,{id:"opencode-navigator.wizard.next",paddingLeft:1,paddingRight:1,get backgroundColor(){return theme().primary
+_$insert2(_el$1,_$createComponent(SelectionBox,{id:"opencode-mcp-deck.wizard.next",paddingLeft:1,paddingRight:1,get backgroundColor(){return theme().primary
 },onMouseDown:(event)=>event.stopPropagation(),onMouseUp:(event)=>{event.stopPropagation()
 props.onAdvance()
 },get children(){var _el$12=_$createElement2("text"),_el$13=_$createTextNode(` `)
@@ -241,10 +241,10 @@ _$setProp3(_el$4,"wrapMode","word")
 _$setProp3(_el$4,"flexShrink",0)
 _$insert3(_el$,_$createComponent2(WizardScrollBody,{get api(){return props.api
 },get height(){return Math.min(sections.length*2-1,Math.max(3,height()-15))
-},get active(){return _$memo2(()=>props.active<sections.length)()?`opencode-navigator.wizard.section.${props.active}`:undefined
+},get active(){return _$memo2(()=>props.active<sections.length)()?`opencode-mcp-deck.wizard.section.${props.active}`:undefined
 },get children(){var _el$6=_$createElement3("box")
 _$setProp3(_el$6,"gap",1)
-_$insert3(_el$6,_$createComponent2(For2,{each:sections,children:(section,index)=>_$createComponent2(SelectionBox2,{get id(){return `opencode-navigator.wizard.section.${index()}`
+_$insert3(_el$6,_$createComponent2(For2,{each:sections,children:(section,index)=>_$createComponent2(SelectionBox2,{get id(){return `opencode-mcp-deck.wizard.section.${index()}`
 },height:1,flexShrink:0,flexDirection:"row",gap:1,paddingLeft:1,paddingRight:1,get backgroundColor(){return _$memo2(()=>props.active===index())()?theme().backgroundElement:undefined
 },onMouseOver:()=>props.onActive(index()),onMouseDown:(event)=>event.stopPropagation(),onMouseUp:(event)=>{event.stopPropagation()
 props.preferences.toggleSection(section.name)
@@ -267,7 +267,7 @@ return _el$6
 _$setProp3(_el$7,"flexDirection","row")
 _$setProp3(_el$7,"justifyContent","space-between")
 _$setProp3(_el$7,"flexShrink",0)
-_$insert3(_el$7,_$createComponent2(SelectionBox2,{id:"opencode-navigator.wizard.back",paddingLeft:1,paddingRight:1,onMouseDown:(event)=>event.stopPropagation(),onMouseUp:(event)=>{event.stopPropagation()
+_$insert3(_el$7,_$createComponent2(SelectionBox2,{id:"opencode-mcp-deck.wizard.back",paddingLeft:1,paddingRight:1,onMouseDown:(event)=>event.stopPropagation(),onMouseUp:(event)=>{event.stopPropagation()
 props.onBack()
 },get children(){var _el$8=_$createElement3("text"),_el$9=_$createTextNode2(` Back`)
 _$insertNode2(_el$8,_el$9)
@@ -275,7 +275,7 @@ _$insert3(_el$8,()=>icons.icon("left"),_el$9)
 _$effect3((_$p)=>_$setProp3(_el$8,"fg",theme().textMuted,_$p))
 return _el$8
 }}),null)
-_$insert3(_el$7,_$createComponent2(SelectionBox2,{id:"opencode-navigator.wizard.finish",paddingLeft:2,paddingRight:2,get backgroundColor(){return _$memo2(()=>props.active===finishIndex)()?theme().primary:undefined
+_$insert3(_el$7,_$createComponent2(SelectionBox2,{id:"opencode-mcp-deck.wizard.finish",paddingLeft:2,paddingRight:2,get backgroundColor(){return _$memo2(()=>props.active===finishIndex)()?theme().primary:undefined
 },onMouseOver:()=>props.onActive(finishIndex),onMouseDown:(event)=>event.stopPropagation(),onMouseUp:(event)=>{event.stopPropagation()
 props.onFinish()
 },get children(){var _el$0=_$createElement3("text"),_el$1=_$createTextNode2(` Finish`)
@@ -344,7 +344,7 @@ return _$createComponent3(DialogSurface,{get api(){return props.api
 },lift:true,get children(){return [(()=>{var _el$=_$createElement4("box"),_el$2=_$createElement4("text"),_el$3=_$createTextNode3(` MCP Deck setup`),_el$4=_$createElement4("text"),_el$5=_$createTextNode3(`Step `),_el$6=_$createTextNode3(`/`),_el$7=_$createTextNode3(` \xB7 `)
 _$insertNode3(_el$,_el$2)
 _$insertNode3(_el$,_el$4)
-_$setProp4(_el$,"id","opencode-navigator.wizard.header")
+_$setProp4(_el$,"id","opencode-mcp-deck.wizard.header")
 _$setProp4(_el$,"flexDirection","row")
 _$setProp4(_el$,"justifyContent","space-between")
 _$insertNode3(_el$2,_el$3)

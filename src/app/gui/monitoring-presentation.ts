@@ -1,15 +1,15 @@
 import { createEffect } from 'solid-js'
 
-import { defaultMiniWindow } from '../../pages/navigator/model'
+import { defaultMiniWindow } from '../../pages/mcp-deck/model'
 
 import { guiPreferenceSession } from './adapters/settings-session'
 
-import type { MiniWindowRect } from '../../pages/navigator/model'
+import type { MiniWindowRect } from '../../pages/mcp-deck/model'
 import type { MonitoringRegistry } from './monitoring-registry'
 import type { Context } from '@opencode/plugin/gui'
 
 export function createMonitoringPresentation(context: Context, registry: MonitoringRegistry) {
-  const panelKey = `${context.id}:navigator`
+  const panelKey = `${context.id}:mcpDeck`
   const [state, change] = context.storage.memory<{
     floating: boolean
     rect: MiniWindowRect

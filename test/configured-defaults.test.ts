@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { loadConfiguredDefaults } from '../src/app/configured-defaults'
+import { loadConfiguredDefaults, readProjectSettings } from '../src/app/configured-defaults'
 import {
   configuredDefaultsFromPluginOptions,
   createPreferencesController,
@@ -36,8 +36,8 @@ test('parses every portable configured setting and excludes private state', () =
     favoriteSkills: ['/private/skill'],
     favoriteQuickActions: ['session.rename'],
     onboardingCompleted: true,
-    lastNavigatorVersion: '1.2.3',
-    previousNavigatorVersion: '1.2.2',
+    lastMcpDeckVersion: '1.2.3',
+    previousMcpDeckVersion: '1.2.2',
   })
 
   expect(configured.behavior).toMatchObject({
@@ -61,8 +61,8 @@ test('parses every portable configured setting and excludes private state', () =
   expect(configured).not.toHaveProperty('skillGroups')
   expect(configured).not.toHaveProperty('favoriteQuickActions')
   expect(configured).not.toHaveProperty('onboardingCompleted')
-  expect(configured).not.toHaveProperty('lastNavigatorVersion')
-  expect(configured).not.toHaveProperty('previousNavigatorVersion')
+  expect(configured).not.toHaveProperty('lastMcpDeckVersion')
+  expect(configured).not.toHaveProperty('previousMcpDeckVersion')
 })
 
 test('deep-merges configured sources while replacing ordered lists', () => {
@@ -121,9 +121,9 @@ test('Limits refresh settings merge across portable sources and reject invalid o
 })
 
 test('loads user and project files above plugin options without coupling failures', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'navigator-config-'))
+  const root = await mkdtemp(join(tmpdir(), 'mcp-deck-config-'))
   const config = join(root, 'opencode')
-  const userDirectory = join(root, '.opencode-navigator')
+  const userDirectory = join(root, '.opencode-mcp-deck')
   const warnings: string[] = []
   const api = {
     state: { path: { config } },
@@ -149,7 +149,7 @@ test('loads user and project files above plugin options without coupling failure
 
     expect(fallback.behavior?.rowDensity).toBe('comfortable')
     expect(fallback.desiredMcpStates).toEqual({ docs: 'disabled' })
-    expect(warnings[0]).toContain('.opencode/navigator.json')
+    expect(warnings[0]).toContain('.opencode/mcp-deck.json')
 
     warnings.length = 0
     await loadConfiguredDefaults(api, undefined, async () => '')
@@ -280,4 +280,62 @@ test('title and creation date visibility are independent scoped settings', async
   controller.resetPluginSettings()
   expect(controller.showSessionTitle()).toBe(true)
   expect(controller.showSessionDate()).toBe(false)
+})
+
+test('migrates legacy user and project configured defaults files to canonical names', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mcp-deck-config-migration-'))
+  const config = join(root, 'opencode')
+  const warnings: string[] = []
+  const api = {
+    state: { path: { config } },
+    ui: { toast: (toast: { message: string }) => warnings.push(toast.message) },
+  } as unknown as TuiPluginApi
+
+  try {
+    const legacyUserDirectory = join(root, '.opencode-navigator')
+
+    await mkdir(legacyUserDirectory)
+    await writeFile(
+      join(legacyUserDirectory, 'settings.json'),
+      JSON.stringify({ behavior: { rowDensity: 'comfortable' }, mcp: { docs: 'disabled' } }),
+    )
+    const configured = await loadConfiguredDefaults(api, undefined)
+
+    expect(configured.behavior?.rowDensity).toBe('comfortable')
+    expect(configured.desiredMcpStates).toEqual({ docs: 'disabled' })
+    expect(warnings).toEqual([])
+    await Promise.resolve(
+      expect(readFile(join(legacyUserDirectory, 'settings.json'), 'utf8')).rejects.toMatchObject({
+        code: 'ENOENT',
+      }),
+    )
+    expect(await readFile(join(root, '.opencode-mcp-deck', 'settings.json'), 'utf8')).toContain('comfortable')
+
+    const project = join(root, 'project')
+
+    await mkdir(join(project, '.opencode'), { recursive: true })
+    await writeFile(
+      join(project, '.opencode', 'navigator.json'),
+      JSON.stringify({ behavior: { persistMcp: false }, mcp: { docs: 'enabled' } }),
+    )
+    const source = await readProjectSettings(project, async (path) => {
+      try {
+        return await readFile(join(project, path), 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+
+        throw error
+      }
+    })
+
+    expect(JSON.parse(source!)).toEqual({ behavior: { persistMcp: false }, mcp: { docs: 'enabled' } })
+    await Promise.resolve(
+      expect(readFile(join(project, '.opencode', 'navigator.json'), 'utf8')).rejects.toMatchObject({
+        code: 'ENOENT',
+      }),
+    )
+    expect(await readFile(join(project, '.opencode', 'mcp-deck.json'), 'utf8')).toContain('enabled')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

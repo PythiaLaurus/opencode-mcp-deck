@@ -1,4 +1,4 @@
-const { default: navigator } = await import(process.env.NAVIGATOR_TYPING_ENTRY)
+const { default: mcpDeck } = await import(process.env.MCP_DECK_TYPING_ENTRY)
 
 export function observeTyping(renderer, showSidebar) {
   let keys = 0
@@ -32,7 +32,7 @@ export function observeTyping(renderer, showSidebar) {
     const y = lines.findIndex((line) => line.includes('Rename'))
     const x = y === -1 ? -1 : Bun.stringWidth(lines[y].slice(0, lines[y].indexOf('Rename')))
     const row =
-      renderer.root.findDescendantById('opencode-navigator.quick-action.session.rename') ??
+      renderer.root.findDescendantById('opencode-mcp-deck.quick-action.session.rename') ??
       nodes
         .filter((node) => node.height === 1 && node.screenY === y && node.screenX <= x && node.screenX + node.width > x)
         .sort((a, b) => b.width - a.width)[0]
@@ -52,7 +52,7 @@ export function observeTyping(renderer, showSidebar) {
   }
   const write = () =>
     void Bun.write(
-      process.env.NAVIGATOR_TYPING_REPORT,
+      process.env.MCP_DECK_TYPING_REPORT,
       JSON.stringify(
         {
           keys,
@@ -93,13 +93,13 @@ export function observeTyping(renderer, showSidebar) {
 }
 
 export default {
-  id: 'opencode-navigator',
+  id: 'opencode-mcp-deck',
   async tui(api, options, meta) {
-    await navigator.tui(api, options, meta)
+    await mcpDeck.tui(api, options, meta)
     api.lifecycle.onDispose(observeTyping(api.renderer, () => api.keymap.dispatchCommand('session.sidebar.toggle')))
   },
   async setup(context) {
-    const dispose = await navigator.setup(context)
+    const dispose = await mcpDeck.setup(context)
     const stop = observeTyping(context.renderer, () => {
       const command = context.keymap.commands().find((item) => /sidebar/i.test(item.id ?? ''))
 

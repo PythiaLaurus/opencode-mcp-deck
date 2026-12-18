@@ -38,7 +38,7 @@ export function SidebarShortcutHint(props: ShortcutHintProps) {
       overflow="hidden"
     >
       <SelectionBox
-        id="opencode-navigator.shortcuts.hint"
+        id="opencode-mcp-deck.shortcuts.hint"
         width="100%"
         backgroundColor={theme().backgroundPanel}
         paddingTop={dimensions().height < 8 ? 0 : 1}

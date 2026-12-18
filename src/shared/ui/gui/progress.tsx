@@ -2,8 +2,8 @@ import { Show } from 'solid-js'
 
 import type { Ui } from '@opencode/plugin/gui'
 
-const motion = `@keyframes navigator-install-pulse { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
-@media (prefers-reduced-motion: reduce) { [data-navigator-install-pulse] { animation: none !important; } }`
+const motion = `@keyframes mcp-deck-install-pulse { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+@media (prefers-reduced-motion: reduce) { [data-mcp-deck-install-pulse] { animation: none !important; } }`
 
 export function GuiProgress(props: { ui: Ui; label: string; value?: number }) {
   const Loader = props.ui.Loader
@@ -27,13 +27,13 @@ export function GuiProgress(props: { ui: Ui; label: string; value?: number }) {
       </span>
       <span style={{ display: 'block', height: '3px', overflow: 'hidden', background: 'var(--v2-border-border-base)' }}>
         <span
-          data-navigator-install-pulse={props.value === undefined ? '' : undefined}
+          data-mcp-deck-install-pulse={props.value === undefined ? '' : undefined}
           style={{
             display: 'block',
             height: '100%',
             width: props.value === undefined ? '25%' : `${Math.min(1, Math.max(0, props.value)) * 100}%`,
             background: 'var(--v2-text-text-base)',
-            animation: props.value === undefined ? 'navigator-install-pulse 1.2s linear infinite' : undefined,
+            animation: props.value === undefined ? 'mcp-deck-install-pulse 1.2s linear infinite' : undefined,
           }}
         />
       </span>

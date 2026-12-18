@@ -24,7 +24,7 @@ const limit = {
 function response(request) {
   switch (request.method) {
     case 'initialize': {
-      return { userAgent: 'navigator-synthetic-codex' }
+      return { userAgent: 'mcp-deck-synthetic-codex' }
     }
 
     case 'account/read': {

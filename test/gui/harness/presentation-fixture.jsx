@@ -2,7 +2,7 @@ import { Command, Plugin } from '@opencode/plugin/gui'
 import { For, createSignal } from 'solid-js'
 
 import { GuiUpdateAction } from '../../../src/features/sidebar-settings/ui/gui/update-action'
-import { TodoRow } from '../../../src/pages/navigator/ui/gui/todo-row'
+import { TodoRow } from '../../../src/pages/mcp-deck/ui/gui/todo-row'
 import { GuiProgress } from '../../../src/shared/ui/gui/progress'
 
 import { CodeModeFixture } from './code-mode-fixture'
@@ -108,7 +108,7 @@ export default Plugin.define({
         context.dialogs.open((handle) => (
           <Dialog
             title="Synthetic Todo states"
-            description="Production Navigator rows with deterministic task data."
+            description="Production McpDeck rows with deterministic task data."
             footer={<Button onClick={handle.close}>Close</Button>}
           >
             <ul style={{ padding: '0', margin: '0', 'list-style': 'none' }}>
@@ -130,9 +130,9 @@ export default Plugin.define({
           >
             <div style={{ display: 'grid', gap: '24px' }}>
               <UpdateFixture ui={context.ui} />
-              <GuiProgress ui={context.ui} label="Navigator · Downloading 40%" value={0.4} />
-              <GuiProgress ui={context.ui} label="Navigator · Downloading / installing" />
-              <GuiProgress ui={context.ui} label="Navigator · Verifying" />
+              <GuiProgress ui={context.ui} label="McpDeck · Downloading 40%" value={0.4} />
+              <GuiProgress ui={context.ui} label="McpDeck · Downloading / installing" />
+              <GuiProgress ui={context.ui} label="McpDeck · Verifying" />
             </div>
           </Dialog>
         ))

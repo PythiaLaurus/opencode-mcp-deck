@@ -39,8 +39,8 @@ export function executeKeymap(api: TuiPluginApi, model: ExecuteInspector, body: 
   ]
   const unregister = api.keymap.registerLayer({
     mode: 'modal',
-    commands: keys.map(({ run }, index) => ({ name: `opencode-navigator.execute.${index}`, run })),
-    bindings: keys.map(({ key }, index) => ({ key, cmd: `opencode-navigator.execute.${index}` })),
+    commands: keys.map(({ run }, index) => ({ name: `opencode-mcp-deck.execute.${index}`, run })),
+    bindings: keys.map(({ key }, index) => ({ key, cmd: `opencode-mcp-deck.execute.${index}` })),
   })
 
   onCleanup(unregister)

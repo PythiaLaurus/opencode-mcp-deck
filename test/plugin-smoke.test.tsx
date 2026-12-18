@@ -46,7 +46,7 @@ const theme = {
 test('the packaged plugin mounts every slot and aborts in-flight work on disposal', async () => {
   // @ts-expect-error The package intentionally publishes JavaScript without declarations.
   const { default: plugin } = await import('../dist/tui.js')
-  const stateDirectory = await mkdtemp(join(tmpdir(), 'opencode-pretty-sidebar-smoke-'))
+  const stateDirectory = await mkdtemp(join(tmpdir(), 'opencode-mcp-deck-smoke-'))
   const lifecycle = new AbortController()
   const disposers: (() => void | Promise<void>)[] = []
   const requestSignals: AbortSignal[] = []
@@ -82,7 +82,7 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
 
       return registerLayer(copy)
     }
-    const values = new Map<string, unknown>([['opencode-pretty-sidebar.onboarding', true]])
+    const values = new Map<string, unknown>([['opencode-mcp-deck.onboarding', true]])
 
     api = {
       renderer,
@@ -136,7 +136,7 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
         register(value: SlotRegistration) {
           registrations.push(value)
 
-          return 'opencode-navigator'
+          return 'opencode-mcp-deck'
         },
       },
       theme: { current: theme },

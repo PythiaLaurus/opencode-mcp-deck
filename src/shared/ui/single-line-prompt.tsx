@@ -21,7 +21,7 @@ export function SingleLinePrompt(props: TuiDialogPromptProps & { api: TuiPluginA
     if (index === 0) input?.focus()
     else actions?.focus()
   }
-  const prefix = 'opencode-navigator.prompt'
+  const prefix = 'opencode-mcp-deck.prompt'
 
   createEffect(() => {
     const actionsFocused = active() > 0

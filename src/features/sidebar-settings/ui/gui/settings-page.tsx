@@ -27,7 +27,7 @@ const tabs = [
 
 type SettingsTab = (typeof tabs)[number]['id']
 
-export function GuiNavigatorSettings(props: GuiSettingsServices & { target?: string }) {
+export function GuiMcpDeckSettings(props: GuiSettingsServices & { target?: string }) {
   const Layout = props.ui.SettingsLayout
   const action = createSettingsAction()
   const [selected, setSelected] = createSignal<SettingsTab>('layout')
@@ -39,7 +39,7 @@ export function GuiNavigatorSettings(props: GuiSettingsServices & { target?: str
   }
 
   createEffect(() => {
-    if (props.target === 'navigator-overflow' || props.target === 'navigator-quota-refresh') select('behavior')
+    if (props.target === 'mcp-deck-overflow' || props.target === 'mcp-deck-quota-refresh') select('behavior')
   })
 
   return (

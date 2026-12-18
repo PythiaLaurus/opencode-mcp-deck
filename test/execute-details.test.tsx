@@ -81,9 +81,8 @@ test.each(['text', 'nerd'] as const)(
       key('j')
       key('j')
       await setup.flush()
-      const previousScroll = (
-        setup.renderer.root.findDescendantById('navigator.execute.payload') as ScrollBoxRenderable
-      ).scrollTop
+      const previousScroll = (setup.renderer.root.findDescendantById('mcpDeck.execute.payload') as ScrollBoxRenderable)
+        .scrollTop
 
       expect(previousScroll).toBeGreaterThan(0)
       key('1')
@@ -107,9 +106,9 @@ test.each(['text', 'nerd'] as const)(
       expect(setup.captureCharFrame()).toContain('synthetic-operation')
       key('right')
       await setup.flush()
-      expect(
-        (setup.renderer.root.findDescendantById('navigator.execute.payload') as ScrollBoxRenderable).scrollTop,
-      ).toBe(previousScroll)
+      expect((setup.renderer.root.findDescendantById('mcpDeck.execute.payload') as ScrollBoxRenderable).scrollTop).toBe(
+        previousScroll,
+      )
     } finally {
       setup.renderer.destroy()
     }

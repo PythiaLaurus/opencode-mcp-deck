@@ -1,6 +1,6 @@
 import { Command, SettingsPage } from '@opencode/plugin/gui'
 
-import { GuiNavigatorSettings, GuiOnboardingDialog } from '../../features/sidebar-settings/gui'
+import { GuiMcpDeckSettings, GuiOnboardingDialog } from '../../features/sidebar-settings/gui'
 
 import { guiRelease } from './release'
 import { registerGuiStartup } from './startup'
@@ -20,10 +20,10 @@ export function registerGuiSettings(context: Context, services: GuiSettingsServi
     title: 'MCP Deck',
     icon: 'settings-gear',
     entries: [
-      { id: 'navigator-overflow', title: 'Toolbar overflow', keywords: 'pins wrap More' },
-      { id: 'navigator-quota-refresh', title: 'Limits refresh', keywords: 'quota interval minutes' },
+      { id: 'mcp-deck-overflow', title: 'Toolbar overflow', keywords: 'pins wrap More' },
+      { id: 'mcp-deck-quota-refresh', title: 'Limits refresh', keywords: 'quota interval minutes' },
     ],
-    render: (input) => <GuiNavigatorSettings {...services} target={input.target} showGuide={showGuide} />,
+    render: (input) => <GuiMcpDeckSettings {...services} target={input.target} showGuide={showGuide} />,
   })
   context.add(Command, { id: 'settings', title: 'MCP Deck settings', run: open })
 

@@ -33,7 +33,7 @@ test.each(['nerd', 'text'] as const)(
         pin: { kind: 'action', id: 'session.new', icon: 'arrow-down' },
       })
       await h.flush()
-      const button = node('opencode-navigator.toolbar.action:session.new')
+      const button = node('opencode-mcp-deck.toolbar.action:session.new')
       const bounds = [button.screenX, button.screenY, button.width, button.height]
       const y = node('limits-anchor').screenY
 
@@ -54,7 +54,7 @@ test.each(['nerd', 'text'] as const)(
       interaction.leave()
       h.preferences.changeToolbarPin({ operation: 'remove', key: 'action:session.new' })
       await h.flush()
-      expect(node('opencode-navigator.toolbar')).toBeUndefined()
+      expect(node('opencode-mcp-deck.toolbar')).toBeUndefined()
       expect(node('limits-anchor').screenY).toBe(0)
     } finally {
       interaction.dispose()

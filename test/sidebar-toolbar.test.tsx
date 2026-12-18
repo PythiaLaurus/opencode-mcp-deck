@@ -50,7 +50,7 @@ test('toolbar is absent when empty, reacts to state icons, routes overflow, and 
   })
 
   try {
-    expect(h.renderer.root.findDescendantById('opencode-navigator.toolbar')).toBeUndefined()
+    expect(h.renderer.root.findDescendantById('opencode-mcp-deck.toolbar')).toBeUndefined()
     expect((h.renderer.root.findDescendantById('after-toolbar') as BoxRenderable).screenY).toBe(0)
     h.preferences.changeToolbarPin({
       operation: 'pin',
@@ -67,7 +67,7 @@ test('toolbar is absent when empty, reacts to state icons, routes overflow, and 
     })
     await h.flush()
     expect(h.captureCharFrame()).toContain(terminalIcon('lock', 'nerd'))
-    const id = 'opencode-navigator.toolbar.action:permission.mode'
+    const id = 'opencode-mcp-deck.toolbar.action:permission.mode'
     const button = h.renderer.root.findDescendantById(id) as BoxRenderable
 
     interaction.focus(undefined, id)
@@ -75,11 +75,11 @@ test('toolbar is absent when empty, reacts to state icons, routes overflow, and 
     await h.flush()
     expect(h.captureCharFrame()).toContain(terminalIcon('check', 'nerd'))
     expect(h.renderer.root.findDescendantById(id)).toBe(button)
-    interaction.focus(undefined, 'opencode-navigator.toolbar.action:session.new')
+    interaction.focus(undefined, 'opencode-mcp-deck.toolbar.action:session.new')
     interaction.activate()
     expect(intercepts).toBe(1)
     expect(h.dispatched).not.toContain('session.new')
-    interaction.focus(undefined, 'opencode-navigator.toolbar.toolbar:more')
+    interaction.focus(undefined, 'opencode-mcp-deck.toolbar.toolbar:more')
     interaction.activate()
     await h.wait('More pinned buttons')
     await h.click('Absent skill')
@@ -90,15 +90,15 @@ test('toolbar is absent when empty, reacts to state icons, routes overflow, and 
     h.preferences.toggleToolbarOverflow()
     await h.flush()
     const skillButton = h.renderer.root.findDescendantById(
-      'opencode-navigator.toolbar.skill:/synthetic/review',
+      'opencode-mcp-deck.toolbar.skill:/synthetic/review',
     ) as BoxRenderable
 
     expect(skillButton.screenY).toBeGreaterThan(button.screenY)
     interaction.focus(undefined, id)
     interaction.moveHorizontal(1)
-    expect(interaction.selectedId()).toBe('opencode-navigator.toolbar.action:session.new')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.toolbar.action:session.new')
     interaction.move(1)
-    expect(interaction.selectedId()).toBe('opencode-navigator.toolbar.skill:/synthetic/review')
+    expect(interaction.selectedId()).toBe('opencode-mcp-deck.toolbar.skill:/synthetic/review')
     h.setStyle('text')
     await h.flush()
     expect(h.captureCharFrame()).not.toContain(terminalIcon('check', 'nerd'))

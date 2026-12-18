@@ -77,7 +77,7 @@ test('the built bundle preserves its public exports', async () => {
     'createTodoController',
     'currentPermissionMode',
     'default',
-    'getNavigatorAboutServices',
+    'getMcpDeckAboutServices',
     'hostCapabilities',
     'hostCapabilityUnavailable',
     'isEffectivelyVisible',
@@ -95,7 +95,7 @@ test('the built bundle preserves its public exports', async () => {
     'quickActionRequiresSession',
     'quickActionState',
     'quickActionStates',
-    'registerNavigatorAboutServices',
+    'registerMcpDeckAboutServices',
     'setHostCapabilities',
     'setQuickActionStateSource',
     'showFirstRunWizard',
@@ -111,5 +111,5 @@ test('the built bundle preserves its public exports', async () => {
     'useDialogs',
     'useIcons',
   ])
-  expect(module.default.id).toBe('opencode-navigator')
+  expect(module.default.id).toBe('opencode-mcp-deck')
 })

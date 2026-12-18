@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 function run(scenario: string) {
-  const directory = mkdtempSync(join(tmpdir(), 'navigator-release-runner-'))
+  const directory = mkdtempSync(join(tmpdir(), 'mcp-deck-release-runner-'))
 
   directories.push(directory)
   mkdirSync(join(directory, 'bin'))

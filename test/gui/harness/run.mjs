@@ -28,7 +28,7 @@ import { mcpInteractions } from './mcp.mjs'
 // oxlint-disable-next-line import-x-js/extensions
 import { presentationInteractions } from './presentation.mjs'
 // oxlint-disable-next-line import-x-js/extensions
-import { verifyNavigatorHeader } from './header.mjs'
+import { verifyMcpDeckHeader } from './header.mjs'
 // oxlint-disable-next-line import-x-js/extensions
 import { verifyIdleSubagent } from './subagents.mjs'
 // oxlint-disable-next-line import-x-js/extensions
@@ -60,12 +60,12 @@ async function prepareQuotaExecutable(root, enabled) {
   const bin = join(root, 'bin')
 
   await mkdir(bin, { recursive: true })
-  await copyFile('/opt/navigator-smoke/gh-fixture.mjs', join(bin, 'gh'))
+  await copyFile('/opt/mcp-deck-smoke/gh-fixture.mjs', join(bin, 'gh'))
   await chmod(join(bin, 'gh'), 0o755)
 
   if (enabled) {
     await mkdir(bin, { recursive: true })
-    await copyFile('/opt/navigator-smoke/codex-fixture.mjs', join(bin, 'codex'))
+    await copyFile('/opt/mcp-deck-smoke/codex-fixture.mjs', join(bin, 'codex'))
     await chmod(join(bin, 'codex'), 0o755)
   }
 
@@ -73,33 +73,33 @@ async function prepareQuotaExecutable(root, enabled) {
 }
 
 function isolatedFixtureMode(quotaFixture) {
-  if (process.env.NAVIGATOR_GUI_CODE_MODE_ONLY === '1') return 'codeMode'
+  if (process.env.MCP_DECK_GUI_CODE_MODE_ONLY === '1') return 'codeMode'
 
-  if (process.env.NAVIGATOR_GUI_MCP_ONLY === '1') return 'mcp'
+  if (process.env.MCP_DECK_GUI_MCP_ONLY === '1') return 'mcp'
 
   return quotaFixture ? 'quota' : undefined
 }
 
-async function assertNavigatorMain(root) {
+async function assertMcpDeckMain(root) {
   const native = await nativeLogs(root)
 
   assertNoHostUpdate(native)
 
-  if (!native.includes(`MCP Deck ${process.env.NAVIGATOR_VERSION} Desktop main ready`))
+  if (!native.includes(`MCP Deck ${process.env.MCP_DECK_VERSION} Desktop main ready`))
     throw new Error('Packaged Desktop did not execute the MCP Deck main entry')
 }
 
 async function accessibilitySmoke(root) {
   if (capturesEnabled) throw new Error('Use the reviewed CDP fixture for deterministic captures')
 
-  const result = spawnSync('/usr/bin/python3', ['/opt/navigator-smoke/accessibility.py'], {
+  const result = spawnSync('/usr/bin/python3', ['/opt/mcp-deck-smoke/accessibility.py'], {
     timeout: 150_000,
     stdio: 'inherit',
   })
 
   if (result.status !== 0) throw result.error ?? new Error('Packaged Desktop accessibility smoke failed')
 
-  await assertNavigatorMain(root)
+  await assertMcpDeckMain(root)
 }
 
 async function connectToDesktop(deadline, failure, logs) {
@@ -122,9 +122,9 @@ async function connectToDesktop(deadline, failure, logs) {
 }
 
 async function main() {
-  const root = '/tmp/navigator-desktop-fixture'
+  const root = '/tmp/mcp-deck-desktop-fixture'
   const config = join(root, 'config/opencode')
-  const desktopVersion = process.env.NAVIGATOR_DESKTOP_VERSION
+  const desktopVersion = process.env.MCP_DECK_DESKTOP_VERSION
 
   assert.match(desktopVersion ?? '', /^2\.\d+\.\d+$/u, 'Missing exact packaged Desktop fixture version')
 
@@ -140,7 +140,7 @@ async function main() {
       '--omit=optional',
       '--no-audit',
       '--no-fund',
-      '/input/navigator.tgz',
+      '/input/mcpDeck.tgz',
       `@opencode/plugin@${desktopVersion}`,
     ],
     { stdio: 'inherit', timeout: 180_000 },
@@ -148,7 +148,7 @@ async function main() {
 
   if (install.status !== 0) throw new Error('Packaged MCP Deck fixture install failed')
 
-  const fixture = join(root, 'node_modules/navigator-desktop-fixture')
+  const fixture = join(root, 'node_modules/mcp-deck-desktop-fixture')
 
   await mkdir(fixture, { recursive: true })
   await mkdir('/synthetic/project', { recursive: true })
@@ -162,19 +162,19 @@ async function main() {
   await writeFile(
     join(fixture, 'package.json'),
     JSON.stringify({
-      name: 'navigator-desktop-fixture',
+      name: 'mcp-deck-desktop-fixture',
       version: '1.0.0',
       type: 'module',
       exports: { './server': './server.js', './gui-experimental': './gui.cjs' },
     }),
   )
-  await copyFile('/opt/navigator-smoke/server-fixture.mjs', join(fixture, 'server.js'))
-  const quotaFixture = process.env.NAVIGATOR_GUI_QUOTA_FIXTURE === '1'
+  await copyFile('/opt/mcp-deck-smoke/server-fixture.mjs', join(fixture, 'server.js'))
+  const quotaFixture = process.env.MCP_DECK_GUI_QUOTA_FIXTURE === '1'
   const fixturePath = await prepareQuotaExecutable(root, quotaFixture)
 
-  await copyFile('/opt/navigator-smoke/fixture.cjs', join(fixture, 'gui.cjs'))
+  await copyFile('/opt/mcp-deck-smoke/fixture.cjs', join(fixture, 'gui.cjs'))
   const stateDirectory = join(root, 'state')
-  const preferencesDirectory = join(stateDirectory, 'opencode/opencode-pretty-sidebar')
+  const preferencesDirectory = join(stateDirectory, 'opencode/opencode-mcp-deck')
 
   await mkdir(preferencesDirectory, { recursive: true })
   await writeFile(
@@ -201,13 +201,13 @@ async function main() {
     JSON.stringify({
       $schema: 'https://opencode.ai/config.json',
       plugins: [
-        ...(process.env.NAVIGATOR_GUI_NATIVE_DIALOG_PROBE === '1'
+        ...(process.env.MCP_DECK_GUI_NATIVE_DIALOG_PROBE === '1'
           ? []
-          : [{ package: join(root, 'node_modules/opencode-navigator') }]),
+          : [{ package: join(root, 'node_modules/opencode-mcp-deck') }]),
         {
           package: fixture,
           options: {
-            nativeDialogProbe: process.env.NAVIGATOR_GUI_NATIVE_DIALOG_PROBE === '1',
+            nativeDialogProbe: process.env.MCP_DECK_GUI_NATIVE_DIALOG_PROBE === '1',
             quotaFixture,
             captureClock: capturesEnabled,
           },
@@ -222,7 +222,7 @@ async function main() {
   )
   // Verified against the official 2.2.6 Debian package inventory.
   const executable = '/opt/OpenCode/ai.opencode'
-  const accessibility = process.env.NAVIGATOR_GUI_DRIVER === 'accessibility'
+  const accessibility = process.env.MCP_DECK_GUI_DRIVER === 'accessibility'
   const child = spawn(
     executable,
     [
@@ -300,9 +300,9 @@ async function main() {
     await page.keyboard.press('Control+k')
     const search = page.locator('.command-palette input').first()
 
-    const nativeProbe = process.env.NAVIGATOR_GUI_NATIVE_DIALOG_PROBE === '1'
+    const nativeProbe = process.env.MCP_DECK_GUI_NATIVE_DIALOG_PROBE === '1'
     const ping = nativeProbe ? 'Synthetic fixture ping' : 'MCP Deck version'
-    const ready = nativeProbe ? 'Synthetic fixture ready' : `MCP Deck ${process.env.NAVIGATOR_VERSION}`
+    const ready = nativeProbe ? 'Synthetic fixture ready' : `MCP Deck ${process.env.MCP_DECK_VERSION}`
 
     await search.fill(ping, { timeout: 60_000 })
     await page.getByText(ping, { exact: true }).last().click()
@@ -331,7 +331,7 @@ async function main() {
       await page.getByText(title, { exact: true }).last().click()
     }
 
-    if (process.env.NAVIGATOR_GUI_NATIVE_DIALOG_PROBE === '1') {
+    if (process.env.MCP_DECK_GUI_NATIVE_DIALOG_PROBE === '1') {
       await page.getByRole('button', { name: 'Open synthetic native dialog', exact: true }).click()
       await page.getByRole('dialog').last().getByRole('button', { name: 'Close synthetic dialog', exact: true }).click()
       await command(ping)
@@ -356,11 +356,11 @@ async function main() {
 
     await command('Create synthetic monitoring session')
     await command('Open MCP Deck')
-    const panel = page.locator('[data-navigator-panel]')
+    const panel = page.locator('[data-mcp-deck-panel]')
 
     await panel.getByRole('heading', { name: 'Todo', exact: true }).waitFor({ timeout: 30_000 })
     await panel.getByRole('heading', { name: /^Subagents/u }).waitFor()
-    await verifyNavigatorHeader(page, panel, 'MCP Deck actions')
+    await verifyMcpDeckHeader(page, panel, 'MCP Deck actions')
     await verifyObservedVersion(preferencesDirectory)
     await verifyIdleSubagent(panel)
     await captureGui(panel, '01-desktop-panel')
@@ -369,12 +369,12 @@ async function main() {
     // through the public API so host context failures do not block plugin tests.
     fixtureDispatch = true
     await command('Search Everything in MCP Deck')
-    const navigatorSearch = page.getByRole('dialog').last()
-    const query = navigatorSearch.getByRole('textbox', { name: 'Search MCP Deck', exact: true })
+    const mcpDeckSearch = page.getByRole('dialog').last()
+    const query = mcpDeckSearch.getByRole('textbox', { name: 'Search MCP Deck', exact: true })
 
     await query.fill('synthetic-monitoring')
-    await captureGui(navigatorSearch, '02-desktop-search-skills')
-    await navigatorSearch.getByRole('button', { name: /^synthetic-monitoring/u }).click()
+    await captureGui(mcpDeckSearch, '02-desktop-search-skills')
+    await mcpDeckSearch.getByRole('button', { name: /^synthetic-monitoring/u }).click()
     await page.getByRole('dialog').last().getByRole('button', { name: 'Use Skill', exact: true }).waitFor()
     await verifyTrustSwitch(page.getByRole('dialog').last())
 
@@ -384,15 +384,15 @@ async function main() {
     if ((await query.inputValue()) !== 'synthetic-monitoring')
       throw new Error('Nested Skill cancellation lost the Search query')
 
-    await navigatorSearch.getByRole('button', { name: /^Actions/u }).click()
+    await mcpDeckSearch.getByRole('button', { name: /^Actions/u }).click()
     await query.fill('permissions')
-    await navigatorSearch.getByRole('button', { name: /^Permissions settings/u }).waitFor()
-    await navigatorSearch.getByRole('button', { name: /^MCP/u }).click()
+    await mcpDeckSearch.getByRole('button', { name: /^Permissions settings/u }).waitFor()
+    await mcpDeckSearch.getByRole('button', { name: /^MCP/u }).click()
 
     if ((await query.inputValue()) !== 'permissions') throw new Error('Search tabs lost the shared query')
 
-    await navigatorSearch.getByRole('button', { name: /^Actions/u }).click()
-    await navigatorSearch.getByRole('button', { name: /^Permissions settings/u }).waitFor()
+    await mcpDeckSearch.getByRole('button', { name: /^Actions/u }).click()
+    await mcpDeckSearch.getByRole('button', { name: /^Permissions settings/u }).waitFor()
     await page.keyboard.press('Escape')
     console.log('Desktop Search interactions passed; starting toolbar checks.')
     // A separate native-only probe records the 2.2.6 palette-owner defect after session plugin dialogs.
@@ -458,10 +458,10 @@ async function main() {
     await page.getByRole('dialog').last().getByText('No archived MCP Deck tasks.', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
     await panel.getByRole('button', { name: 'Float', exact: true }).click()
-    const floating = page.locator('[data-navigator-floating]')
+    const floating = page.locator('[data-mcp-deck-floating]')
 
     await floating.waitFor()
-    await verifyNavigatorHeader(page, floating, 'Mini-window actions')
+    await verifyMcpDeckHeader(page, floating, 'Mini-window actions')
 
     await floating.waitFor()
     await captureGui(floating, '14-desktop-mini-window')
@@ -494,7 +494,7 @@ async function main() {
     await page.getByRole('tab', { name: 'More...', exact: true }).click()
     await page.getByRole('button', { name: 'MCP Deck', exact: true }).click()
     await page
-      .locator('[data-navigator-panel]:visible')
+      .locator('[data-mcp-deck-panel]:visible')
       .getByRole('textbox', { name: 'Filter Todo', exact: true })
       .waitFor()
     await page.setViewportSize({ width: 1280, height: 850 })
@@ -504,9 +504,9 @@ async function main() {
     await floating.waitFor({ state: 'detached' })
     await assertNoConfigurationError(page)
     console.log('Packaged Desktop panel, Todo preview/archive and floating keyboard interactions passed.')
-    await assertNavigatorMain(root)
+    await assertMcpDeckMain(root)
 
-    const pluginFailure = /\[plugin\] opencode-navigator\.todo-server (?:AbortError|Error|TypeError)[^\n]*/u.exec(logs)
+    const pluginFailure = /\[plugin\] opencode-mcp-deck\.todo-server (?:AbortError|Error|TypeError)[^\n]*/u.exec(logs)
 
     if (pluginFailure) throw new Error(`MCP Deck renderer contribution failed: ${pluginFailure[0]}`)
 
@@ -560,6 +560,6 @@ function assertNoHostUpdate(logs) {
 async function verifyObservedVersion(directory) {
   const preferences = JSON.parse(await readFile(join(directory, 'preferences.json'), 'utf8'))
 
-  if (preferences.user.lastNavigatorVersion !== process.env.NAVIGATOR_VERSION)
+  if (preferences.user.lastMcpDeckVersion !== process.env.MCP_DECK_VERSION)
     throw new Error('Desktop startup did not persist its observed MCP Deck version')
 }

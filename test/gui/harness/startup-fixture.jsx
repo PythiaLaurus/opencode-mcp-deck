@@ -1,10 +1,10 @@
 import { For, Show, createSignal, untrack } from 'solid-js'
 
 import { createGuiSectionLayouts } from '../../../src/app/gui/section-layouts'
-import { NavigatorGuiContext } from '../../../src/pages/navigator/ui/gui/context'
-import { MonitoringSection } from '../../../src/pages/navigator/ui/gui/section'
-import { SectionFilter } from '../../../src/pages/navigator/ui/gui/section-filter'
-import { TodoRow } from '../../../src/pages/navigator/ui/gui/todo-row'
+import { McpDeckGuiContext } from '../../../src/pages/mcp-deck/ui/gui/context'
+import { MonitoringSection } from '../../../src/pages/mcp-deck/ui/gui/section'
+import { SectionFilter } from '../../../src/pages/mcp-deck/ui/gui/section-filter'
+import { TodoRow } from '../../../src/pages/mcp-deck/ui/gui/todo-row'
 import { GuiTabs } from '../../../src/shared/ui/gui'
 
 const ids = ['limits', 'todo', 'subagents', 'skills', 'quick_actions', 'mcp', 'code_mode']
@@ -43,7 +43,7 @@ export function StartupFixture(props) {
   }
 
   return (
-    <NavigatorGuiContext.Provider value={services}>
+    <McpDeckGuiContext.Provider value={services}>
       <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '8px' }}>
         <Button
           onClick={() => {
@@ -107,6 +107,6 @@ export function StartupFixture(props) {
           )}
         </For>
       </div>
-    </NavigatorGuiContext.Provider>
+    </McpDeckGuiContext.Provider>
   )
 }

@@ -21,9 +21,9 @@ const defaults: SectionVisibility = {
 test.each([false, true])(
   'a recovery marker respects the deadline and lock ownership (replaced: %s)',
   async (replaceOwner) => {
-    const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+    const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
     const store = createPreferencesStore(directory)
-    const folder = join(directory, 'opencode-pretty-sidebar')
+    const folder = join(directory, 'opencode-mcp-deck')
     const marker = join(folder, 'preferences.lock.recover.synthetic')
     const lock = join(folder, 'preferences.lock')
     const foreign = JSON.stringify({ token: 'another-owner', pid: process.pid })
@@ -69,7 +69,7 @@ test.each([false, true])(
 )
 
 test('stores and clears the default layout', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
   const layout = {
     sections: { ...defaults, skills: false },
     expanded: { ...defaults, todo: false, skills: true },
@@ -91,19 +91,19 @@ test('stores and clears the default layout', async () => {
 })
 
 test('persists MCP Deck version history privately across other preference updates', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-versions-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-versions-'))
   const previous = '1.2.3'
   const installed = '1.2.4'
 
   try {
     const store = createPreferencesStore(directory)
 
-    await store.update({ user: { lastNavigatorVersion: previous } })
-    await store.update({ user: { previousNavigatorVersion: previous, lastNavigatorVersion: installed } })
+    await store.update({ user: { lastMcpDeckVersion: previous } })
+    await store.update({ user: { previousMcpDeckVersion: previous, lastMcpDeckVersion: installed } })
     await store.update({ behavior: { persistMcp: false } })
     expect((await createPreferencesStore(directory).load()).user).toMatchObject({
-      lastNavigatorVersion: installed,
-      previousNavigatorVersion: previous,
+      lastMcpDeckVersion: installed,
+      previousMcpDeckVersion: previous,
     })
   } finally {
     await rm(directory, { recursive: true, force: true })
@@ -111,7 +111,7 @@ test('persists MCP Deck version history privately across other preference update
 })
 
 test('atomically replaces imported scope settings and rejects a stale preview', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-portable-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-portable-'))
   const target = { kind: 'worktree' as const, key: '/repo' }
   const layout = { sections: { todo: false }, expanded: { mcp: true } }
 
@@ -151,7 +151,7 @@ test('atomically replaces imported scope settings and rejects a stale preview', 
 })
 
 test('stores and clears user layout presets', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
   const layout = {
     sections: { ...defaults, skills: false },
     expanded: { ...defaults, todo: false },
@@ -174,7 +174,7 @@ test('stores and clears user layout presets', async () => {
 })
 
 test('preserves concurrent updates from independent store instances', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -196,7 +196,7 @@ test('preserves concurrent updates from independent store instances', async () =
 })
 
 test('preserves concurrent preset saves from independent store instances', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
   const layout = {
     sections: defaults,
     expanded: defaults,
@@ -223,7 +223,7 @@ test('preserves concurrent preset saves from independent store instances', async
 })
 
 test('preserves concurrent MCP presets and favorite skills', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -247,7 +247,7 @@ test('preserves concurrent MCP presets and favorite skills', async () => {
 })
 
 test('merges concurrent favorite skill toggles', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -269,7 +269,7 @@ test('merges concurrent favorite skill toggles', async () => {
 })
 
 test('merges concurrent trusted skill changes and supports individual revocation', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-trusted-skills-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-trusted-skills-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -288,7 +288,7 @@ test('merges concurrent trusted skill changes and supports individual revocation
 })
 
 test('concurrent MCP favorite deltas preserve independent names', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-mcp-favorites-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-mcp-favorites-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -307,7 +307,7 @@ test('concurrent MCP favorite deltas preserve independent names', async () => {
 })
 
 test('concurrent Quick Action favorite deltas preserve independent actions', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-action-favorites-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-action-favorites-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -326,7 +326,7 @@ test('concurrent Quick Action favorite deltas preserve independent actions', asy
 })
 
 test('recent skills merge concurrent uses, deduplicate, and retain the latest ten', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-recent-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-recent-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -348,7 +348,7 @@ test('recent skills merge concurrent uses, deduplicate, and retain the latest te
 })
 
 test('recent quick actions merge concurrent successful uses and retain the latest ten', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-recent-actions-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-recent-actions-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -370,7 +370,7 @@ test('recent quick actions merge concurrent successful uses and retain the lates
 })
 
 test('MCP group assignments merge concurrently and can be removed without dropping absent servers', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-mcp-groups-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-mcp-groups-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -392,7 +392,7 @@ test('MCP group assignments merge concurrently and can be removed without droppi
 })
 
 test('Skill groups are private per source and retain absent assignments across concurrent updates', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-skill-groups-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-skill-groups-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -417,7 +417,7 @@ test('Skill groups are private per source and retain absent assignments across c
 })
 
 test('keeps concurrent MCP preset operations case-insensitive and rename-safe', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
 
   try {
     const seed = createPreferencesStore(directory)
@@ -462,7 +462,7 @@ test('keeps concurrent MCP preset operations case-insensitive and rename-safe', 
 })
 
 test('workspace profile links follow preset renames and are removed with either preset', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-profiles-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-profiles-'))
 
   try {
     const store = createPreferencesStore(directory)
@@ -483,7 +483,7 @@ test('workspace profile links follow preset renames and are removed with either 
 })
 
 test('merges an update queued before the initial load', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
 
   try {
     const store = createPreferencesStore(directory)
@@ -498,7 +498,7 @@ test('merges an update queued before the initial load', async () => {
 })
 
 test('concurrent list-limit deltas preserve other sections and user preferences', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-limits-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-limits-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -525,7 +525,7 @@ test('concurrent list-limit deltas preserve other sections and user preferences'
 })
 
 test('concurrent quick-action visibility changes preserve separate actions', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-actions-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-actions-'))
 
   try {
     const first = createPreferencesStore(directory)
@@ -545,8 +545,8 @@ test('concurrent quick-action visibility changes preserve separate actions', asy
 })
 
 test('recovers a lock left by a terminated process', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
-  const preferencesDirectory = join(directory, 'opencode-pretty-sidebar')
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+  const preferencesDirectory = join(directory, 'opencode-mcp-deck')
 
   try {
     await mkdir(preferencesDirectory)
@@ -564,8 +564,8 @@ test('recovers a lock left by a terminated process', async () => {
 })
 
 test('recovers a stale lock after a recovery owner also terminates', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
-  const preferencesDirectory = join(directory, 'opencode-pretty-sidebar')
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+  const preferencesDirectory = join(directory, 'opencode-mcp-deck')
 
   try {
     await mkdir(preferencesDirectory)
@@ -591,7 +591,7 @@ test('recovers a stale lock after a recovery owner also terminates', async () =>
 })
 
 test('stores and resets behavior overrides', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
 
   try {
     const store = createPreferencesStore(directory)
@@ -622,7 +622,7 @@ test('stores and resets behavior overrides', async () => {
 })
 
 test('stores and resets every preference group independently per worktree', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
   const target = { kind: 'worktree' as const, key: '/repo' }
 
   try {
@@ -658,8 +658,8 @@ test('stores and resets every preference group independently per worktree', asyn
 })
 
 test('persists all preference groups in one sanitized document', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
-  const preferencesDirectory = join(directory, 'opencode-pretty-sidebar')
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+  const preferencesDirectory = join(directory, 'opencode-mcp-deck')
   const preferencesFile = join(preferencesDirectory, 'preferences.json')
 
   try {
@@ -686,8 +686,8 @@ test('persists all preference groups in one sanitized document', async () => {
 })
 
 test('refuses to overwrite malformed preferences JSON', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'pretty-sidebar-store-'))
-  const preferencesDirectory = join(directory, 'opencode-pretty-sidebar')
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+  const preferencesDirectory = join(directory, 'opencode-mcp-deck')
   const preferencesFile = join(preferencesDirectory, 'preferences.json')
   const malformed = '{"global":'
 
@@ -707,7 +707,7 @@ test('refuses to overwrite malformed preferences JSON', async () => {
 })
 
 test('keeps Codex account bindings private and locks one pending reset attempt across sessions', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-reset-journal-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-reset-journal-'))
   const first = createPreferencesStore(directory)
   const second = createPreferencesStore(directory)
   const attempt = {

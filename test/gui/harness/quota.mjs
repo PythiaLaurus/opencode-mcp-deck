@@ -4,7 +4,7 @@ import { assertNoConfigurationError, captureGui } from './capture.mjs'
 
 export async function quotaInteractions(page, panel, command, preferencesPath) {
   const consumes = async () => {
-    const source = await readFile('/tmp/navigator-synthetic-codex-methods.jsonl', 'utf8').catch(() => '')
+    const source = await readFile('/tmp/mcp-deck-synthetic-codex-methods.jsonl', 'utf8').catch(() => '')
 
     return source
       .trim()
@@ -48,7 +48,7 @@ export async function quotaInteractions(page, panel, command, preferencesPath) {
     throw new Error('Removing quota prose hid Refresh')
 
   await limits.getByRole('meter').first().waitFor()
-  const quotaWindow = limits.locator('[data-navigator-quota-window]').first()
+  const quotaWindow = limits.locator('[data-mcp-deck-quota-window]').first()
   const timeMeter = quotaWindow.getByRole('meter', { name: /^Time remaining/u })
   const timeRemaining = Number(await timeMeter.getAttribute('aria-valuenow'))
 
@@ -61,7 +61,7 @@ export async function quotaInteractions(page, panel, command, preferencesPath) {
     throw new Error('Native provider duration/reset did not produce the two quota/time scales')
 
   const resetTime = quotaWindow.getByRole('button')
-  const readsBeforeToggle = await readFile('/tmp/navigator-synthetic-codex-methods.jsonl', 'utf8')
+  const readsBeforeToggle = await readFile('/tmp/mcp-deck-synthetic-codex-methods.jsonl', 'utf8')
 
   await resetTime.click()
   await resetTime.getByText(/^Resets /u).waitFor()
@@ -69,7 +69,7 @@ export async function quotaInteractions(page, panel, command, preferencesPath) {
   await page.keyboard.press('Enter')
   await resetTime.getByText(/^Reset in /u).waitFor()
 
-  if ((await readFile('/tmp/navigator-synthetic-codex-methods.jsonl', 'utf8')) !== readsBeforeToggle)
+  if ((await readFile('/tmp/mcp-deck-synthetic-codex-methods.jsonl', 'utf8')) !== readsBeforeToggle)
     throw new Error('Switching the reset-time display issued a provider request')
 
   await assertNoConfigurationError(page)
@@ -81,7 +81,7 @@ export async function quotaInteractions(page, panel, command, preferencesPath) {
 
   console.log('Synthetic Desktop account-link cancel and authoritative save passed.')
   console.log('Synthetic account-scoped quota with nullable model metadata loaded.')
-  await writeFile('/tmp/navigator-synthetic-credit-details', 'synthetic')
+  await writeFile('/tmp/mcp-deck-synthetic-credit-details', 'synthetic')
   await panel.getByRole('button', { name: 'Refresh', exact: true }).first().click()
   await panel.getByRole('button', { name: 'Banked Resets (3)', exact: true }).click()
   const detailed = page.getByRole('dialog').last()
@@ -151,7 +151,7 @@ export async function quotaInteractions(page, panel, command, preferencesPath) {
 
   await captureGui(detailed, '21-desktop-credit-expiry')
   await detailed.getByRole('button', { name: 'Close', exact: true }).last().click()
-  await unlink('/tmp/navigator-synthetic-credit-details')
+  await unlink('/tmp/mcp-deck-synthetic-credit-details')
   await panel.getByRole('button', { name: 'Refresh', exact: true }).first().click()
   await panel.getByRole('button', { name: 'Banked Resets (1)', exact: true }).click()
   await captureGui(page.getByRole('dialog').last(), '19-desktop-reset-credits')
@@ -184,7 +184,7 @@ export async function quotaInteractions(page, panel, command, preferencesPath) {
   await page.getByRole('dialog').last().getByRole('button', { name: 'Reconcile attempt', exact: true }).click()
   await page.getByText('This attempt was already redeemed; no second credit was used.', { exact: true }).waitFor()
   const repeated = await consumes()
-  const state = JSON.parse(await readFile('/tmp/navigator-synthetic-codex.json', 'utf8'))
+  const state = JSON.parse(await readFile('/tmp/mcp-deck-synthetic-codex.json', 'utf8'))
   const saved = JSON.parse(await readFile(preferencesPath, 'utf8'))
 
   if (

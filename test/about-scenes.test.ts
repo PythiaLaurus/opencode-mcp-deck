@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { getNavigatorAboutServices, registerNavigatorAboutServices } from '../src/features/sidebar-settings'
+import { getMcpDeckAboutServices, registerMcpDeckAboutServices } from '../src/features/sidebar-settings'
 
 import { aboutServicesFixture } from './fixtures/about-services'
 
@@ -13,8 +13,8 @@ test('release About/report scenes use synthetic services and public editor opera
       scene: string,
       now: number,
       registry: {
-        getNavigatorAboutServices: typeof getNavigatorAboutServices
-        registerNavigatorAboutServices: typeof registerNavigatorAboutServices
+        getMcpDeckAboutServices: typeof getMcpDeckAboutServices
+        registerMcpDeckAboutServices: typeof registerMcpDeckAboutServices
       },
     ): void
     openAboutScene(
@@ -43,13 +43,13 @@ test('release About/report scenes use synthetic services and public editor opera
 
   try {
     module.configureAboutFixture(api, 'bug-report-browser', 1000, {
-      getNavigatorAboutServices,
-      registerNavigatorAboutServices,
+      getMcpDeckAboutServices,
+      registerMcpDeckAboutServices,
     })
-    const service = getNavigatorAboutServices(api)!
+    const service = getMcpDeckAboutServices(api)!
 
     expect((await service.bugReportTransport!.probe()).status).toBe('missing')
-    expect((await service.changelog())[0].version).toBe(info.service.navigatorVersion)
+    expect((await service.changelog())[0].version).toBe(info.service.mcpDeckVersion)
     const scheduled: { fn: () => void | Promise<void>; ms: number }[] = []
     const commands: string[] = []
 
@@ -60,7 +60,7 @@ test('release About/report scenes use synthetic services and public editor opera
         await Promise.resolve()
         commands.push(name)
 
-        if (name === 'opencode-navigator.bug-report.next') renderer.currentFocusedRenderable = body
+        if (name === 'opencode-mcp-deck.bug-report.next') renderer.currentFocusedRenderable = body
       },
       (function_, ms) => {
         scheduled.push({ fn: function_, ms })
@@ -71,8 +71,8 @@ test('release About/report scenes use synthetic services and public editor opera
     for (const task of tasks) await task.fn()
     expect(title.value).toContain('Synthetic')
     expect(text).toContain('Fully synthetic screenshot fixture')
-    expect(commands).toContain('opencode-navigator.bug-report.send')
-    expect(commands).not.toContain('opencode-navigator.bug-report.confirm.activate')
+    expect(commands).toContain('opencode-mcp-deck.bug-report.send')
+    expect(commands).not.toContain('opencode-mcp-deck.bug-report.confirm.activate')
     expect(body.showCursor).toBe(false)
   } finally {
     for (const dispose of cleanups) dispose()

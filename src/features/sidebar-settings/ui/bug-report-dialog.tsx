@@ -30,12 +30,12 @@ export function BugReportDialog(props: { api: TuiPluginApi; controller: BugRepor
       <text height={1} truncate wrapMode="none" fg={props.api.theme.current.textMuted}>
         {model.status()}
       </text>
-      <box id="opencode-navigator.bug-report.actions" ref={model.actionsRef} focusable>
+      <box id="opencode-mcp-deck.bug-report.actions" ref={model.actionsRef} focusable>
         <For each={[0, 1, 2, 3]}>
           {(index) => (
             <DialogAction
               api={props.api}
-              id={`opencode-navigator.bug-report.action.${index}`}
+              id={`opencode-mcp-deck.bug-report.action.${index}`}
               label={model.options()[index].label}
               icon={model.options()[index].icon}
               disabled={model.options()[index].disabled}

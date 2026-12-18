@@ -7,17 +7,17 @@ export async function verifyCodeModeGeometry(dialog) {
     await fixture.evaluate((node, value) => {
       node.style.width = `${value}px`
     }, width)
-    const rows = fixture.locator('[data-navigator-execute-run]')
+    const rows = fixture.locator('[data-mcp-deck-execute-run]')
 
     await expect(rows).toHaveCount(3)
-    let previous = await fixture.locator('[data-navigator-execute-tabs]').boundingBox()
+    let previous = await fixture.locator('[data-mcp-deck-execute-tabs]').boundingBox()
 
     const entries = await rows.all()
 
     for (const row of entries) {
       const bounds = await row.boundingBox()
       const button = await row.getByRole('button').boundingBox()
-      const content = await row.locator('[data-navigator-execute-content]').boundingBox()
+      const content = await row.locator('[data-mcp-deck-execute-content]').boundingBox()
 
       expect(bounds.y, 'Execute row overlaps the preceding row or activity tabs').toBeGreaterThanOrEqual(
         previous.y + previous.height,

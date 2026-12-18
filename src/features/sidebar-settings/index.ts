@@ -17,8 +17,8 @@ export { SettingsFooterButton } from './ui/settings-footer-button'
 export { TrustedSkillsDialog } from './ui/trusted-skills-dialog'
 export { openToolbarManager, openToolbarPin } from './model/toolbar-dialog-loader'
 export {
-  registerNavigatorAboutServices,
-  getNavigatorAboutServices,
-  type NavigatorAboutServices,
+  registerMcpDeckAboutServices,
+  getMcpDeckAboutServices,
+  type McpDeckAboutServices,
 } from './model/about-services'
 export { openMcpSettings } from './ui/mcp-only-settings'

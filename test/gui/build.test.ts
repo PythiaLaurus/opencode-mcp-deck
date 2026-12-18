@@ -10,7 +10,7 @@ import { guiBuildBoundary } from '../../scripts/gui-build-boundary'
 test.each(['@opentui/core', 'bun:ffi', 'web-tree-sitter', '@opencode/plugin/tui', 'solid-js/store/dist/store.js'])(
   'GUI build rejects unsupported runtime import %s',
   async (module) => {
-    const directory = await mkdtemp(join(tmpdir(), 'navigator-gui-build-'))
+    const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-gui-build-'))
     const entry = join(directory, 'gui.ts')
 
     try {

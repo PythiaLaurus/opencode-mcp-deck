@@ -50,7 +50,7 @@ for (const name of [
   'code-mode',
   'native-todo-setup',
   'onboarding',
-  'navigator-updates',
+  'mcp-deck-updates',
   'upgrade-notes',
   'sidebar-shortcuts',
   'icon-picker',

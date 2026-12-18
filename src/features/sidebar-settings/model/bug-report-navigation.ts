@@ -10,7 +10,7 @@ export function registerBugReportNavigation(input: {
   activate(index: number): void
   send(): void
 }) {
-  const prefix = 'opencode-navigator.bug-report'
+  const prefix = 'opencode-mcp-deck.bug-report'
 
   createEffect(() => {
     const actionsFocused = input.active() >= 2

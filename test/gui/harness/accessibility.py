@@ -73,7 +73,7 @@ def main():
     input_key("windowfocus", "--sync", windows[-1])
 
     command("MCP Deck version")
-    wait("MCP Deck " + os.environ["NAVIGATOR_VERSION"])
+    wait("MCP Deck " + os.environ["MCP_DECK_VERSION"])
     command("Create synthetic monitoring session")
     wait("Synthetic monitoring session", prefix=True)
     command("Open MCP Deck")
@@ -86,7 +86,7 @@ def main():
     wait("Recent 1", showing=False)
     wait("Active 0", showing=False)
 
-    if os.environ.get("NAVIGATOR_GUI_QUOTA_FIXTURE") == "1":
+    if os.environ.get("MCP_DECK_GUI_QUOTA_FIXTURE") == "1":
         click("Synthetic fixture commands")
         click("Select synthetic quota model")
         click("Link Codex account")

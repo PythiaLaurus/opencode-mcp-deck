@@ -1,7 +1,7 @@
 import { Command, Panel, Slot } from '@opencode/plugin/gui'
 import { Show } from 'solid-js'
 
-import { MonitoringContent, MonitoringPanel, NavigatorMiniWindow } from '../../pages/navigator/gui'
+import { McpDeckMiniWindow, MonitoringContent, MonitoringPanel } from '../../pages/mcp-deck/gui'
 
 import { createGuiAbout } from './about'
 import { createCodeModeDialogs } from './code-mode-dialogs'
@@ -68,7 +68,7 @@ export function registerMonitoring(context: Context, preferences: PreferencesCon
     onBankedResets: limits.resets,
     onSettings: settings,
   }
-  const tab = { id: 'navigator', title: 'MCP Deck', closable: 'hover' } satisfies PanelTab
+  const tab = { id: 'mcpDeck', title: 'MCP Deck', closable: 'hover' } satisfies PanelTab
 
   context.add(Command, () => ({
     id: 'toolbar',
@@ -95,11 +95,11 @@ export function registerMonitoring(context: Context, preferences: PreferencesCon
     run: float,
   }))
   context.add(Panel, {
-    id: 'navigator',
+    id: 'mcpDeck',
     region: 'side',
     width: 340,
     mobile: { title: 'MCP Deck', order: 50, kind: 'drawer', icon: 'bullet-list' },
-    list: (input) => (input.open.includes('navigator') ? [tab] : []),
+    list: (input) => (input.open.includes('mcpDeck') ? [tab] : []),
     render: () => (
       <MonitoringPanel
         {...services}
@@ -125,7 +125,7 @@ export function registerMonitoring(context: Context, preferences: PreferencesCon
         }
       >
         {(runtime) => (
-          <NavigatorMiniWindow
+          <McpDeckMiniWindow
             ui={context.ui}
             title={`MCP Deck · ${title()}`}
             rect={presentation.state.rect}
@@ -137,7 +137,7 @@ export function registerMonitoring(context: Context, preferences: PreferencesCon
             search={search.open}
           >
             <MonitoringContent {...services} runtime={runtime()} scrollTop={scrollTop()} onScroll={scroll} />
-          </NavigatorMiniWindow>
+          </McpDeckMiniWindow>
         )}
       </Show>
     ),

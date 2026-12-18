@@ -2,30 +2,30 @@ import { createSignal } from 'solid-js'
 
 import { isNewerVersion, isSameMajorVersion } from '../../../shared/lib/version'
 
-import type { NavigatorUpdateCheck } from '../../../entities/navigator-release'
-import type { UpdateProgress } from '../../../entities/navigator-release/model'
+import type { McpDeckUpdateCheck } from '../../../entities/mcp-deck-release'
+import type { UpdateProgress } from '../../../entities/mcp-deck-release/model'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { Accessor } from 'solid-js'
 
-const NAVIGATOR_PACKAGE_URL = 'https://registry.npmjs.org/opencode-mcp-deck/latest'
+const MCP_DECK_PACKAGE_URL = 'https://registry.npmjs.org/opencode-mcp-deck/latest'
 const REQUEST_TIMEOUT_MS = 5000
 
 export type VersionStatus = {
   openCodeUpdate: Accessor<string | undefined>
-  navigatorUpdate: Accessor<string | undefined>
-  refreshNavigator?: () => Promise<'update' | 'current' | 'unavailable'>
-  navigatorCheckState?: Accessor<NavigatorUpdateCheck>
+  mcpDeckUpdate: Accessor<string | undefined>
+  refreshMcpDeck?: () => Promise<'update' | 'current' | 'unavailable'>
+  mcpDeckCheckState?: Accessor<McpDeckUpdateCheck>
 }
 
 export type VersionUpdater = {
   openCode: (target: string, progress?: (value: UpdateProgress) => void) => Promise<void>
-  navigator: (target: string, progress?: (value: UpdateProgress) => void) => Promise<void>
+  mcpDeck: (target: string, progress?: (value: UpdateProgress) => void) => Promise<void>
 }
 
 export { isNewerVersion } from '../../../shared/lib/version'
 
-async function readNavigatorVersion(request: typeof fetch, signal: AbortSignal) {
-  const response = await request(NAVIGATOR_PACKAGE_URL, { headers: { accept: 'application/json' }, signal })
+async function readMcpDeckVersion(request: typeof fetch, signal: AbortSignal) {
+  const response = await request(MCP_DECK_PACKAGE_URL, { headers: { accept: 'application/json' }, signal })
 
   if (!response.ok) throw new Error('Update source unavailable')
 
@@ -39,15 +39,15 @@ async function readNavigatorVersion(request: typeof fetch, signal: AbortSignal) 
 
 export function createVersionStatus(
   api: TuiPluginApi,
-  navigatorVersion: string,
+  mcpDeckVersion: string,
   request: typeof fetch = fetch,
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): VersionStatus {
   const [openCodeUpdate, setOpenCodeUpdate] = createSignal<string>()
-  const [navigatorUpdate, setNavigatorUpdate] = createSignal<string>()
-  const [navigatorCheckState, setNavigatorCheckState] = createSignal<NavigatorUpdateCheck>({ status: 'idle' })
+  const [mcpDeckUpdate, setMcpDeckUpdate] = createSignal<string>()
+  const [mcpDeckCheckState, setMcpDeckCheckState] = createSignal<McpDeckUpdateCheck>({ status: 'idle' })
   let controller: AbortController | undefined
-  let pending: ReturnType<NonNullable<VersionStatus['refreshNavigator']>> | undefined
+  let pending: ReturnType<NonNullable<VersionStatus['refreshMcpDeck']>> | undefined
   let disposed = false
   const unsubscribe = api.event.on('installation.update-available', (event) => {
     const version = event.properties.version
@@ -63,12 +63,12 @@ export function createVersionStatus(
     unsubscribe()
   })
 
-  function refreshNavigator(): ReturnType<NonNullable<VersionStatus['refreshNavigator']>> {
+  function refreshMcpDeck(): ReturnType<NonNullable<VersionStatus['refreshMcpDeck']>> {
     if (disposed) return Promise.resolve('unavailable')
 
     if (pending) return pending
 
-    setNavigatorCheckState((previous) => ({ ...previous, status: 'checking' }))
+    setMcpDeckCheckState((previous) => ({ ...previous, status: 'checking' }))
 
     const active = new AbortController()
 
@@ -79,19 +79,19 @@ export function createVersionStatus(
       abort = () => reject(new Error('Update check interrupted'))
       active.signal.addEventListener('abort', abort, { once: true })
     })
-    const reading = Promise.race([readNavigatorVersion(request, active.signal), cancelled])
+    const reading = Promise.race([readMcpDeckVersion(request, active.signal), cancelled])
       .then((version) => {
         if (disposed || active.signal.aborted) return 'unavailable' as const
 
-        const newer = isNewerVersion(version, navigatorVersion)
+        const newer = isNewerVersion(version, mcpDeckVersion)
 
-        setNavigatorUpdate(newer ? version : undefined)
-        setNavigatorCheckState({ status: newer ? 'available' : 'current', latest: version, checkedAt: Date.now() })
+        setMcpDeckUpdate(newer ? version : undefined)
+        setMcpDeckCheckState({ status: newer ? 'available' : 'current', latest: version, checkedAt: Date.now() })
 
         return newer ? ('update' as const) : ('current' as const)
       })
       .catch(() => {
-        if (!disposed) setNavigatorCheckState((previous) => ({ ...previous, status: 'error', checkedAt: Date.now() }))
+        if (!disposed) setMcpDeckCheckState((previous) => ({ ...previous, status: 'error', checkedAt: Date.now() }))
 
         return 'unavailable' as const
       })
@@ -109,7 +109,7 @@ export function createVersionStatus(
     return reading
   }
 
-  void refreshNavigator()
+  void refreshMcpDeck()
 
-  return { openCodeUpdate, navigatorUpdate, refreshNavigator, navigatorCheckState }
+  return { openCodeUpdate, mcpDeckUpdate, refreshMcpDeck, mcpDeckCheckState }
 }

@@ -1,6 +1,9 @@
+import {randomUUID as randomUUID2} from "crypto"
+import {lstat as lstat2,mkdir as mkdir2,readFile as readFile2,realpath,rename as rename2,unlink as unlink2,writeFile as writeFile2} from "fs/promises"
+import {join as join2,resolve} from "path"
 import {randomUUID} from "crypto"
-import {lstat,mkdir,readFile,realpath,rename,unlink,writeFile} from "fs/promises"
-import {join,resolve} from "path"
+import {lstat,mkdir,readFile,rename,rmdir,unlink,writeFile} from "fs/promises"
+import {dirname,join} from "path"
 var SIDEBAR_SECTIONS=["limits","todo","subagents","skills","quick_actions","lsp","mcp","code_mode"]
 var QUICK_ACTION_IDS=["session.rename","session.timeline","session.copy","session.export","session.compact","session.list","session.new","session.fork","messages.copy","session.first","session.last","session.messages_last_user","session.message.next","session.message.previous","permission.mode"]
 function parseQuickActionOrder(value){if(!Array.isArray(value))
@@ -50,13 +53,58 @@ return Object.fromEntries(SIDEBAR_SECTIONS.flatMap((section)=>{const limit=input
 return typeof limit==="number"&&Number.isSafeInteger(limit)&&limit>=0?[[section,limit]]:[]
 }))
 }
+var PROJECT_SETTINGS_FILE=".opencode/mcp-deck.json"
+var LEGACY_PROJECT_SETTINGS_FILES=[".opencode/navigator.json"]
+var LEGACY_PORTABLE_SETTINGS_FORMATS=["opencode-navigator/settings"]
+var LEGACY_VERSION_FIELDS={last:"lastNavigatorVersion",previous:"previousNavigatorVersion"
+};
 var MAX_LIMITS_REFRESH_MINUTES=Math.floor(2147483647 / 60000)
 function parseLimitsRefreshMinutes(value){return typeof value==="number"&&Number.isSafeInteger(value)&&value>=1&&value<=MAX_LIMITS_REFRESH_MINUTES?value:undefined
 }
-var PLUGIN_ID="opencode-navigator"
+var PLUGIN_ID="opencode-mcp-deck"
 var TOGGLE_COMMAND=`${PLUGIN_ID}.toggle`
 var FOCUS_COMMAND=`${PLUGIN_ID}.focus`
 var SEARCH_COMMAND=`${PLUGIN_ID}.search`;
+function errno(error,code){return error instanceof Error&&"code" in error&&error.code===code
+}
+async function exists(path){try{await lstat(path)
+return true
+} catch(error){if(errno(error,"ENOENT"))
+return false
+throw error
+}}
+async function migrateFile(legacy,target){if(await exists(target))
+return
+const info=await lstat(legacy).catch((error)=>{if(errno(error,"ENOENT"))
+return
+throw error
+})
+if(!info)
+return
+if(info.isSymbolicLink()||!info.isFile())
+throw new Error(`Legacy settings must be a regular file: ${legacy}`)
+const source=await readFile(legacy,"utf8")
+const directory=dirname(target)
+await mkdir(directory,{recursive:true,mode:448})
+const temporary=`${target}.${process.pid}.${randomUUID()}.tmp`
+try{await writeFile(temporary,source,{flag:"wx",mode:384})
+await rename(temporary,target)
+} finally{await unlink(temporary).catch((error)=>{if(!errno(error,"ENOENT"))
+throw error
+})
+}
+await unlink(legacy)
+await rmdir(dirname(legacy)).catch((error)=>{if(!errno(error,"ENOENT")&&!errno(error,"ENOTEMPTY")&&!errno(error,"EEXIST"))
+throw error
+})
+}
+function projectSettingsPath(root){return join(root,PROJECT_SETTINGS_FILE)
+}
+async function migrateProjectSettingsFile(root){const target=projectSettingsPath(root)
+for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join(root,file),target)
+}
+return target
+}
 function record(value){if(!value||typeof value!=="object"||Array.isArray(value))
 return
 return value
@@ -132,7 +180,7 @@ const mcpPresets=parseMcpPresets(input.mcpPresets)
 const workspaceProfiles=parseWorkspaceProfiles(input.workspaceProfiles)
 const mcpServerGroups=parseMcpServerGroups(input.mcpServerGroups)
 return{...present(behavior)&&{behavior},...layout&&{layout},...present(desiredMcpStates)&&{desiredMcpStates},...present(layoutPresets)&&{layoutPresets},...present(mcpPresets)&&{mcpPresets},...present(workspaceProfiles)&&{workspaceProfiles},...present(mcpServerGroups)&&{mcpServerGroups}}}
-var PORTABLE_SETTINGS_FORMAT="opencode-navigator/settings"
+var PORTABLE_SETTINGS_FORMAT="opencode-mcp-deck/settings"
 function object(value,path){if(!value||typeof value!=="object"||Array.isArray(value))
 throw new Error(`${path} must be an object`)
 return value
@@ -186,7 +234,7 @@ try{value=JSON.parse(source)
 } catch(error){throw new Error("Malformed settings JSON",{cause:error})
 }
 const input=object(value,"Settings JSON")
-if(input.format!==PORTABLE_SETTINGS_FORMAT)
+if(input.format!==PORTABLE_SETTINGS_FORMAT&&!LEGACY_PORTABLE_SETTINGS_FORMATS.includes(input.format))
 throw new Error(`Expected format ${PORTABLE_SETTINGS_FORMAT}`)
 if(input.version!==1)
 throw new Error(`Unsupported settings version ${String(input.version)}`)
@@ -210,7 +258,7 @@ throw new Error("Settings JSON contains no supported settings")
 const settings={format:PORTABLE_SETTINGS_FORMAT,version:1,...hasLayout&&{layout:parseLayout(input.layout,unsupported)},...hasMcp&&{mcp:parseMcp(input.mcp)},...(behavior.toolbarOverflow||behavior.codeModePlacement)&&{behavior}}
 unsupported.sort()
 return{settings,unsupported}}
-var PRIVATE_KEYS=new Set(["favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastNavigatorVersion","previousNavigatorVersion","worktrees","user"])
+var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previous,"favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastMcpDeckVersion","previousMcpDeckVersion","worktrees","user"])
 function object2(value){if(!value||typeof value!=="object"||Array.isArray(value))
 throw new Error("Project settings must be an object")
 return value
@@ -253,37 +301,37 @@ parseConfiguredDefaults(next)
 return{name,before,after:`${JSON.stringify(next, undefined, 2)}
 `,layout,mcp:parsed.settings.mcp,skipped:parsed.unsupported
 }}
-var FILENAME=join(".opencode","navigator.json")
-async function readProject(file){const info=await lstat(file).catch((error)=>{if(error.code==="ENOENT")
+async function readProject(file){const info=await lstat2(file).catch((error)=>{if(error.code==="ENOENT")
 return
 throw error
 })
 if(info?.isSymbolicLink()||info&&!info.isFile())
 throw new Error("Project settings must be a regular file")
-try{return await readFile(file,"utf8")
+try{return await readFile2(file,"utf8")
 } catch(error){if(error.code==="ENOENT")
 return
 throw error
 }}
 async function previewProjectProfile(root,nameInput,source,replace=false){const directory=await realpath(resolve(root))
-const file=join(directory,FILENAME)
+await migrateProjectSettingsFile(directory)
+const file=projectSettingsPath(directory)
 const before=await readProject(file)
 return{...buildProjectProfile(nameInput,source,before,replace),root:directory,file}}
 async function saveProjectProfile(preview,root){if(await realpath(resolve(root))!==preview.root)
 throw new Error("Workspace changed; preview again")
-const configDirectory=join(preview.root,".opencode")
-await mkdir(configDirectory,{recursive:true})
-const directoryInfo=await lstat(configDirectory)
+const configDirectory=join2(preview.root,".opencode")
+await mkdir2(configDirectory,{recursive:true})
+const directoryInfo=await lstat2(configDirectory)
 if(!directoryInfo.isDirectory()||directoryInfo.isSymbolicLink()){throw new Error("Project configuration directory must not be a symlink")
 }
 if(await readProject(preview.file)!==preview.before)
 throw new Error("Project settings changed; preview again")
-const temporary=`${preview.file}.${randomUUID()}.tmp`
-try{await writeFile(temporary,preview.after,{flag:"wx",mode:384})
+const temporary=`${preview.file}.${randomUUID2()}.tmp`
+try{await writeFile2(temporary,preview.after,{flag:"wx",mode:384})
 if(await readProject(preview.file)!==preview.before)
 throw new Error("Project settings changed; preview again")
-await rename(temporary,preview.file)
-} finally{await unlink(temporary).catch((error)=>{if(error.code!=="ENOENT")
+await rename2(temporary,preview.file)
+} finally{await unlink2(temporary).catch((error)=>{if(error.code!=="ENOENT")
 throw error
 })
 }

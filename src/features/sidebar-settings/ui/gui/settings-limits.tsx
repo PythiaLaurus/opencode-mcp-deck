@@ -16,7 +16,7 @@ export function GuiSettingsLimits(props: Pick<GuiSettingsServices, 'ui' | 'prefe
   return (
     <SettingsSection title="Limits">
       <SettingsRow
-        id="navigator-quota-refresh"
+        id="mcp-deck-quota-refresh"
         title={
           <GuiSettingsRowIcon ui={props.ui} icon="refresh">
             Limits refresh
@@ -24,10 +24,10 @@ export function GuiSettingsLimits(props: Pick<GuiSettingsServices, 'ui' | 'prefe
         }
         description="At least one whole minute. Manual refresh and model or account switches remain immediate."
       >
-        <div data-navigator-settings-controls>
+        <div data-mcp-deck-settings-controls>
           <TextInput
             label="Limits refresh in minutes"
-            class="navigator-settings-number"
+            class="mcp-deck-settings-number"
             value={minutes()}
             onInput={setMinutes}
             invalid={!validMinutes()}

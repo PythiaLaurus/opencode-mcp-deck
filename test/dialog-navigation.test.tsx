@@ -269,7 +269,7 @@ test('portable settings preview skipped fields and apply only after confirmation
     expect(h.prompt().title).toBe('Import portable settings')
     h.prompt().onConfirm?.(
       JSON.stringify({
-        format: 'opencode-navigator/settings',
+        format: 'opencode-mcp-deck/settings',
         version: 1,
         layout: { sections: { todo: false }, expanded: { mcp: true } },
         mcp: { wiki: 'disabled' },

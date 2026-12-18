@@ -87,7 +87,7 @@ test('Skill group manager shows the full workspace list and keeps absent assignm
     expect(frame).toContain('search')
     expect(frame).toContain('not in workspace')
     expect(frame).toContain('Research')
-    model.commands.get('opencode-navigator.selection-menu.select')?.()
+    model.commands.get('opencode-mcp-deck.selection-menu.select')?.()
     expect(model.replaced()).toBe(1)
   } finally {
     view.renderer.destroy()
@@ -117,7 +117,7 @@ test('Skill group assignment offers existing, new and Ungrouped options for an e
     expect(view.captureCharFrame()).toContain('Research')
     expect(view.captureCharFrame()).toContain('Create new group')
     expect(view.captureCharFrame()).toContain('Ungrouped')
-    model.commands.get('opencode-navigator.selection-menu.select')?.()
+    model.commands.get('opencode-mcp-deck.selection-menu.select')?.()
     expect(model.groups()[location]).toBe('Research')
     expect(model.cleared()).toBe(1)
   } finally {
@@ -187,7 +187,7 @@ test('Settings Sections opens the built Skill group manager by mouse and keyboar
 
         expect(row).toBeGreaterThan(-1)
         await settingsView.mockMouse.click(lines[row].indexOf('Groups'), row)
-      } else commands.get('opencode-navigator.settings.groups')?.()
+      } else commands.get('opencode-mcp-deck.settings.groups')?.()
 
       const render = await opened
 

@@ -36,7 +36,7 @@ test('renderer capture helper cannot call screenshot outside the manual CI envir
   const source = `const { captureGui } = await import('./test/gui/harness/capture.mjs');
     await captureGui({ screenshot() { throw new Error('A screenshot was attempted') } }, 'synthetic');`
   const child = Bun.spawn([process.execPath, '--eval', source], {
-    env: { ...process.env, NAVIGATOR_GUI_CAPTURE: '1', GITHUB_ACTIONS: 'false' },
+    env: { ...process.env, MCP_DECK_GUI_CAPTURE: '1', GITHUB_ACTIONS: 'false' },
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -62,7 +62,7 @@ test('capture settling keeps exact bytes and rejects an unstable frame instead o
     assert.equal(changed, 4);
     console.log('Exact-byte settling verified');`
   const child = Bun.spawn([process.execPath, '--eval', source], {
-    env: { ...process.env, NAVIGATOR_GUI_CAPTURE: '0', GITHUB_ACTIONS: 'false' },
+    env: { ...process.env, MCP_DECK_GUI_CAPTURE: '0', GITHUB_ACTIONS: 'false' },
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -80,7 +80,7 @@ test('capture settling keeps exact bytes and rejects an unstable frame instead o
 test('capture-only launch pins full software rasterization, color and scale without starting a browser', async () => {
   const source = `const { captureArguments } = await import('./test/gui/harness/capture.mjs'); console.log(JSON.stringify(captureArguments()));`
   const child = Bun.spawn([process.execPath, '--eval', source], {
-    env: { ...process.env, NAVIGATOR_GUI_CAPTURE: '1', GITHUB_ACTIONS: 'false' },
+    env: { ...process.env, MCP_DECK_GUI_CAPTURE: '1', GITHUB_ACTIONS: 'false' },
     stdout: 'pipe',
     stderr: 'pipe',
   })

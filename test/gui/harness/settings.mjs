@@ -54,13 +54,13 @@ export async function settingsInteractions(page, panel, command) {
   await settings.getByRole('heading', { name: 'About MCP Deck', exact: true }).waitFor()
   await settings.getByRole('button', { name: 'Check for updates', exact: true }).click()
   const versionRow = settings.locator('[data-component="settings-row"]').filter({
-    has: settings.locator('[data-navigator-update-control]'),
+    has: settings.locator('[data-mcp-deck-update-control]'),
   })
 
   await versionRow.getByRole('status').filter({ hasText: 'This GUI uses a local or unrecognized source.' }).waitFor()
 
   if (
-    (await settings.locator('[data-navigator-update-control] button').count()) !== 1 ||
+    (await settings.locator('[data-mcp-deck-update-control] button').count()) !== 1 ||
     (await settings.getByRole('button', { name: 'Update MCP Deck…', exact: true }).count()) !== 0
   )
     throw new Error('Local packaged GUI fixture duplicated update controls or offered a package-replacing update')
@@ -96,13 +96,13 @@ export async function settingsInteractions(page, panel, command) {
   await captureGui(page.getByRole('dialog').last(), '06-desktop-report-confirmation')
   await page.getByRole('dialog').last().getByRole('button', { name: 'Cancel', exact: true }).click()
 
-  if (await readFile('/tmp/navigator-synthetic-gh.jsonl', 'utf8').catch(() => ''))
+  if (await readFile('/tmp/mcp-deck-synthetic-gh.jsonl', 'utf8').catch(() => ''))
     throw new Error('Cancelling report confirmation sent an issue')
 
   await report.getByRole('button', { name: 'Review direct submission', exact: true }).click()
   await page.getByRole('dialog').last().getByRole('button', { name: 'Submit Bug report', exact: true }).click()
   await page.getByRole('dialog').last().getByText('Bug report created.', { exact: true }).waitFor()
-  const sent = await readFile('/tmp/navigator-synthetic-gh.jsonl', 'utf8')
+  const sent = await readFile('/tmp/mcp-deck-synthetic-gh.jsonl', 'utf8')
   const reports = sent
     .trim()
     .split('\n')

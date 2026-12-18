@@ -1,11 +1,11 @@
-import { NavigatorTodoRpc } from './navigator-rpc'
-import { normalizeTodoState } from './navigator-state'
+import { McpDeckTodoRpc } from './todo-rpc'
+import { normalizeTodoState } from './todo-state'
 
 import type { Rpc } from '@opencode/schema/rpc'
 
 export const LegacyTodoArchiveRpc = {
-  id: NavigatorTodoRpc.id,
-  methods: { list: NavigatorTodoRpc.methods.list },
+  id: McpDeckTodoRpc.id,
+  methods: { list: McpDeckTodoRpc.methods.list },
   events: {},
 } as const satisfies Rpc.PortableDefinition
 

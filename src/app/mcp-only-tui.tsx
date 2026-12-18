@@ -14,7 +14,7 @@ import {
 import { PLUGIN_ID, pluginConfig } from '../shared/config'
 import { IconProvider } from '../shared/ui'
 
-import { loadConfiguredDefaults } from './configured-defaults'
+import { loadConfiguredDefaults, readProjectSettings } from './configured-defaults'
 import { createOpenCodeV2Api } from './opencode-v2/adapter'
 import { createV2McpSource } from './opencode-v2/mcp-source'
 
@@ -131,18 +131,22 @@ async function setupMcp(
 }
 
 export const setupOpenCodeV1: TuiPlugin = async (api, options) => {
-  await setupMcp(api, options, async () => {
-    if (!api.client?.file?.read || !api.state.path.worktree) return
+  await setupMcp(api, options, () => {
+    const directory = api.state.path.worktree
 
-    const result = await api.client.file.read({ directory: api.state.path.worktree, path: '.opencode/navigator.json' })
+    if (!api.client?.file?.read || !directory) return Promise.resolve(undefined)
 
-    if (result.error) {
-      if (result.response.status === 404) return
+    return readProjectSettings(directory, async (path) => {
+      const result = await api.client.file.read({ directory, path })
 
-      throw result.error
-    }
+      if (result.error) {
+        if (result.response.status === 404) return
 
-    return result.data?.type === 'text' ? result.data.content : undefined
+        throw result.error
+      }
+
+      return result.data?.type === 'text' ? result.data.content : undefined
+    })
   })
 }
 
@@ -152,13 +156,12 @@ export const setupOpenCodeV2: OpenCodeV2Plugin.Definition['setup'] = async (cont
   await setupMcp(
     adapter.api,
     context.options as never,
-    async () => {
-      if (!context.client.file?.read) return
+    () =>
+      readProjectSettings(context.location?.directory, async (path) => {
+        if (!context.client.file?.read) return
 
-      return new TextDecoder().decode(
-        await context.client.file.read({ location: context.location, path: '.opencode/navigator.json' }),
-      )
-    },
+        return new TextDecoder().decode(await context.client.file.read({ location: context.location, path }))
+      }),
     context,
   )
 

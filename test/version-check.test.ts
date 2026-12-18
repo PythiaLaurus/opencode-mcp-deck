@@ -27,25 +27,25 @@ test('manual update checks can repeat, clear an obsolete indicator, and distingu
   const status = createVersionStatus(h.host, '1.2.3', request)
 
   try {
-    expect(await status.refreshNavigator!()).toBe('update')
-    expect(status.navigatorUpdate()).toBe('1.2.4')
-    expect(status.navigatorCheckState?.().status).toBe('available')
+    expect(await status.refreshMcpDeck!()).toBe('update')
+    expect(status.mcpDeckUpdate()).toBe('1.2.4')
+    expect(status.mcpDeckCheckState?.().status).toBe('available')
     statusCode = 503
-    expect(await status.refreshNavigator!()).toBe('unavailable')
-    expect(status.navigatorUpdate()).toBe('1.2.4')
-    expect(status.navigatorCheckState?.().status).toBe('error')
+    expect(await status.refreshMcpDeck!()).toBe('unavailable')
+    expect(status.mcpDeckUpdate()).toBe('1.2.4')
+    expect(status.mcpDeckCheckState?.().status).toBe('error')
     statusCode = 200
     version = '1.2.3'
-    expect(await status.refreshNavigator!()).toBe('current')
-    expect(status.navigatorCheckState?.().status).toBe('current')
-    expect(status.navigatorUpdate()).toBeUndefined()
+    expect(await status.refreshMcpDeck!()).toBe('current')
+    expect(status.mcpDeckCheckState?.().status).toBe('current')
+    expect(status.mcpDeckUpdate()).toBeUndefined()
     version = null
-    expect(await status.refreshNavigator!()).toBe('unavailable')
+    expect(await status.refreshMcpDeck!()).toBe('unavailable')
     version = 'not-a-version'
-    expect(await status.refreshNavigator!()).toBe('unavailable')
+    expect(await status.refreshMcpDeck!()).toBe('unavailable')
     statusCode = 503
     version = '1.2.4'
-    expect(await status.refreshNavigator!()).toBe('unavailable')
+    expect(await status.refreshMcpDeck!()).toBe('unavailable')
   } finally {
     for (const dispose of h.disposers) dispose()
   }
@@ -66,16 +66,16 @@ test('startup/manual checks share one request and disposal prevents a late updat
     { preconnect() {} },
   ) as typeof fetch
   const status = createVersionStatus(h.host, '1.2.3', request)
-  const pending = status.refreshNavigator!()
+  const pending = status.refreshMcpDeck!()
 
-  expect(status.navigatorCheckState?.().status).toBe('checking')
+  expect(status.mcpDeckCheckState?.().status).toBe('checking')
   expect(calls).toBe(1)
-  expect(status.refreshNavigator!()).toBe(pending)
+  expect(status.refreshMcpDeck!()).toBe(pending)
   for (const dispose of h.disposers) dispose()
   expect(await pending).toBe('unavailable')
   finish(Response.json({ version: '1.2.4' }))
   await Bun.sleep(0)
-  expect(status.navigatorUpdate()).toBeUndefined()
+  expect(status.mcpDeckUpdate()).toBeUndefined()
 })
 
 test('update checking deadlines settle even when a fetch implementation ignores AbortSignal', async () => {
@@ -84,8 +84,8 @@ test('update checking deadlines settle even when a fetch implementation ignores 
   const status = createVersionStatus(h.host, '1.2.3', request, 15)
 
   try {
-    expect(await status.refreshNavigator!()).toBe('unavailable')
-    expect(await status.refreshNavigator!()).toBe('unavailable')
+    expect(await status.refreshMcpDeck!()).toBe('unavailable')
+    expect(await status.refreshMcpDeck!()).toBe('unavailable')
   } finally {
     for (const dispose of h.disposers) dispose()
   }
@@ -102,10 +102,10 @@ test('the update-check deadline also covers a stalled response body and permits 
   const status = createVersionStatus(h.host, '1.2.3', request, 15)
 
   try {
-    expect(await status.refreshNavigator!()).toBe('unavailable')
+    expect(await status.refreshMcpDeck!()).toBe('unavailable')
     stalled = false
-    expect(await status.refreshNavigator!()).toBe('update')
-    expect(status.navigatorUpdate()).toBe('1.2.4')
+    expect(await status.refreshMcpDeck!()).toBe('update')
+    expect(status.mcpDeckUpdate()).toBe('1.2.4')
   } finally {
     for (const dispose of h.disposers) dispose()
   }

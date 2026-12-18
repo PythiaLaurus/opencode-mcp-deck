@@ -6,7 +6,7 @@ import {
   createCatalogRuntime,
   createMonitoringRuntime,
   createSidebarStartup,
-} from '../../pages/navigator/model'
+} from '../../pages/mcp-deck/model'
 import { createLeasePool } from '../../shared/lib/lifecycle'
 
 import { createGuiCatalogSources } from './adapters/catalog-sources'

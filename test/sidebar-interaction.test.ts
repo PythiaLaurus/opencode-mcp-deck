@@ -214,7 +214,7 @@ test('interaction defers hidden focus, supports direct sections, and passes retu
   ;(root as unknown as { visible: boolean }).visible = false
   interaction.setContentRoot(root)
   interaction.register({
-    id: 'opencode-navigator.section.skills',
+    id: 'opencode-mcp-deck.section.skills',
     position: { section: 3, row: 0, column: 0 },
     renderable: renderable(renderer, 'skills', root),
     activate: () => {},
@@ -226,12 +226,12 @@ test('interaction defers hidden focus, supports direct sections, and passes retu
   expect(dispatched[0].command).toBe('session.sidebar.toggle')
   ;(root as unknown as { visible: boolean }).visible = true
   expect(interaction.fulfillPendingFocus()).toBe(true)
-  expect(interaction.selectedId()).toBe('opencode-navigator.section.skills')
+  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.skills')
 
   const todo = renderable(renderer, 'todo', root)
 
   interaction.register({
-    id: 'opencode-navigator.section.todo',
+    id: 'opencode-mcp-deck.section.todo',
     position: { section: 1, row: 0, column: 0 },
     renderable: todo,
     activate: () => {},
@@ -240,11 +240,11 @@ test('interaction defers hidden focus, supports direct sections, and passes retu
 
   direct?.run()
   await Bun.sleep(60)
-  expect(interaction.selectedId()).toBe('opencode-navigator.section.todo')
+  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.todo')
 
   ;(todo as unknown as { visible: boolean }).visible = false
   interaction.focusSection('todo', outside)
-  expect(interaction.selectedId()).toBe('opencode-navigator.section.skills')
+  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.skills')
 
   interaction.dispatchFromReturnTarget('session.rename')
   expect(dispatched.at(-1)).toEqual({

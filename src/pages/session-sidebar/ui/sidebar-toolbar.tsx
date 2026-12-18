@@ -72,7 +72,7 @@ export function SidebarToolbar(props: ToolbarServices) {
   return (
     <Show when={keys().length > 0}>
       <box
-        id="opencode-navigator.toolbar"
+        id="opencode-mcp-deck.toolbar"
         overflow="visible"
         onSizeChange={function (this: BoxRenderable) {
           setWidth(this.width)
@@ -85,7 +85,7 @@ export function SidebarToolbar(props: ToolbarServices) {
                 {(key, column) => (
                   <ToolbarButton
                     {...props}
-                    id={`opencode-navigator.toolbar.${key}`}
+                    id={`opencode-mcp-deck.toolbar.${key}`}
                     row={row}
                     column={column()}
                     label={view(key)?.label ?? 'More'}

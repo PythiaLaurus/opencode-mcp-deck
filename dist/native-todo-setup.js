@@ -164,16 +164,16 @@ setError(error_ instanceof Error?error_.message:"Could not enable Todo. Go back 
 } finally{if(!disposed)
 setBusy(false)
 }}
-const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1100,commands:[{name:"opencode-navigator.todo.enable.switch",run:()=>setSelected(!selected())
-},{name:"opencode-navigator.todo.enable.confirm",run:()=>selected()?void confirm():dialogs.back()
-},{name:"opencode-navigator.todo.enable.page-up",run:()=>body?.scrollBy(-5)
-},{name:"opencode-navigator.todo.enable.page-down",run:()=>body?.scrollBy(5)
-}],bindings:[{key:"left",cmd:"opencode-navigator.todo.enable.switch"
-},{key:"right",cmd:"opencode-navigator.todo.enable.switch"
-},{key:"return",cmd:"opencode-navigator.todo.enable.confirm"
-},{key:"tab",cmd:"opencode-navigator.todo.enable.switch"
-},{key:"pageup",cmd:"opencode-navigator.todo.enable.page-up"
-},{key:"pagedown",cmd:"opencode-navigator.todo.enable.page-down"
+const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1100,commands:[{name:"opencode-mcp-deck.todo.enable.switch",run:()=>setSelected(!selected())
+},{name:"opencode-mcp-deck.todo.enable.confirm",run:()=>selected()?void confirm():dialogs.back()
+},{name:"opencode-mcp-deck.todo.enable.page-up",run:()=>body?.scrollBy(-5)
+},{name:"opencode-mcp-deck.todo.enable.page-down",run:()=>body?.scrollBy(5)
+}],bindings:[{key:"left",cmd:"opencode-mcp-deck.todo.enable.switch"
+},{key:"right",cmd:"opencode-mcp-deck.todo.enable.switch"
+},{key:"return",cmd:"opencode-mcp-deck.todo.enable.confirm"
+},{key:"tab",cmd:"opencode-mcp-deck.todo.enable.switch"
+},{key:"pageup",cmd:"opencode-mcp-deck.todo.enable.page-up"
+},{key:"pagedown",cmd:"opencode-mcp-deck.todo.enable.page-down"
 }]
 })
 onCleanup(()=>{disposed=true
@@ -219,17 +219,17 @@ return _p$
 })
 return _el$2
 })(),(()=>{var _el$10=_$createElement("box")
-_$setProp(_el$10,"id","opencode-navigator.todo.enable.actions")
+_$setProp(_el$10,"id","opencode-mcp-deck.todo.enable.actions")
 _$setProp(_el$10,"flexDirection","row")
 _$setProp(_el$10,"gap",1)
 _$setProp(_el$10,"flexShrink",0)
 _$insert(_el$10,_$createComponent(DialogAction,{get api(){return props.api
-},id:"opencode-navigator.todo.enable.cancel",get label(){return error()?"Back and refresh":"Cancel"
+},id:"opencode-mcp-deck.todo.enable.cancel",get label(){return error()?"Back and refresh":"Cancel"
 },icon:"close",get selected(){return !selected()
 },onSelect:()=>setSelected(false),get onActivate(){return dialogs.back
 }}),null)
 _$insert(_el$10,_$createComponent(DialogAction,{get api(){return props.api
-},id:"opencode-navigator.todo.enable.apply",get label(){return busy()?"Enabling\u2026":"Enable Todo"
+},id:"opencode-mcp-deck.todo.enable.apply",get label(){return busy()?"Enabling\u2026":"Enable Todo"
 },icon:"add",get selected(){return selected()
 },onSelect:()=>setSelected(true),onActivate:()=>void confirm()
 }),null)
@@ -248,8 +248,8 @@ import {createComponent as _$createComponent2} from "@opentui/solid"
 import {onCleanup as onCleanup2} from "solid-js"
 import {DialogAction as DialogAction2,DialogHeader as DialogHeader2,DialogSurface as DialogSurface2,useDialogs as useDialogs2} from "./tui.js"
 function TodoSetupReadNotice(props){const dialogs=useDialogs2(props.api)
-const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1100,commands:[{name:"opencode-navigator.todo.setup.retry",run:props.refresh
-}],bindings:[{key:"return",cmd:"opencode-navigator.todo.setup.retry"
+const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1100,commands:[{name:"opencode-mcp-deck.todo.setup.retry",run:props.refresh
+}],bindings:[{key:"return",cmd:"opencode-mcp-deck.todo.setup.retry"
 }]
 })
 onCleanup2(unregister)
@@ -262,7 +262,7 @@ _$insert2(_el$,()=>props.message)
 _$effect2((_$p)=>_$setProp2(_el$,"fg",props.api.theme.current.textMuted,_$p))
 return _el$
 })(),_$createComponent2(DialogAction2,{get api(){return props.api
-},id:"opencode-navigator.todo.setup.retry",label:"Refresh configuration",icon:"retry",selected:true,onSelect:()=>{},get onActivate(){return props.refresh
+},id:"opencode-mcp-deck.todo.setup.retry",label:"Refresh configuration",icon:"retry",selected:true,onSelect:()=>{},get onActivate(){return props.refresh
 }})]
 }})
 }
@@ -339,7 +339,7 @@ return
 const id=route.params?.sessionID
 return typeof id==="string"?id:undefined
 }
-context.keymap.layer(()=>({mode:"global",commands:[{id:"opencode-navigator.todo.enable",title:"Enable native Todo",group:"MCP Deck",palette:true,enabled:()=>{const id=sessionID()
+context.keymap.layer(()=>({mode:"global",commands:[{id:"opencode-mcp-deck.todo.enable",title:"Enable native Todo",group:"MCP Deck",palette:true,enabled:()=>{const id=sessionID()
 const state=id?model.state(id):undefined
 return Boolean(state&&state.enabled!==true&&!state.enableUnavailable)
 },run:()=>{const id=sessionID()

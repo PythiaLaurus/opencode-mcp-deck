@@ -39,7 +39,7 @@ test('keyboard help uses the shortcut inventory and scrolls within a short modal
 
   try {
     await setup.flush()
-    const body = setup.renderer.root.findDescendantById('opencode-navigator.keyboard-help.body') as ScrollBoxRenderable
+    const body = setup.renderer.root.findDescendantById('opencode-mcp-deck.keyboard-help.body') as ScrollBoxRenderable
     const commands = layers.flatMap((layer) => layer.commands ?? [])
 
     expect(body.height).toBeLessThanOrEqual(9)

@@ -13,9 +13,9 @@ test('required TUI and packaged Desktop checks execute both compatibility endpoi
   ]) {
     const commands = workflow.jobs[job].steps.map((step) => step.run).join('\n')
 
-    expect(commands).toContain(`NAVIGATOR_HOST_ENDPOINT=minimum ${command}`)
+    expect(commands).toContain(`MCP_DECK_HOST_ENDPOINT=minimum ${command}`)
     expect(commands).toContain(`latest=$(node scripts/published-host.mjs ${line})`)
-    expect(commands).toContain('NAVIGATOR_HOST_ENDPOINT=latest NAVIGATOR_HOST_VERSION="$latest"')
+    expect(commands).toContain('MCP_DECK_HOST_ENDPOINT=latest MCP_DECK_HOST_VERSION="$latest"')
     expect(commands.split(command)).toHaveLength(3)
   }
 })

@@ -24,8 +24,8 @@ export type PreferencesUpdate = {
     skillConfirmation?: { location: string; skipped: boolean }
     clearSkillConfirmations?: boolean
     onboardingCompleted?: boolean
-    lastNavigatorVersion?: string
-    previousNavigatorVersion?: string
+    lastMcpDeckVersion?: string
+    previousMcpDeckVersion?: string
     layoutPresets?: LayoutPresets
     layoutPreset?: { name: string; layout?: SectionLayoutDefault; previousName?: string }
     mcpPresets?: McpPresets

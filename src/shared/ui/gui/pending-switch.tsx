@@ -15,7 +15,7 @@ export function GuiPendingSwitch(props: {
   const Loader = props.ui.Loader
 
   return (
-    <span data-navigator-switch-slot style={{ position: 'relative', display: 'inline-flex', 'flex-shrink': '0' }}>
+    <span data-mcp-deck-switch-slot style={{ position: 'relative', display: 'inline-flex', 'flex-shrink': '0' }}>
       <span
         aria-hidden={props.busy || undefined}
         style={{ display: 'flex', visibility: props.busy ? 'hidden' : 'visible' }}

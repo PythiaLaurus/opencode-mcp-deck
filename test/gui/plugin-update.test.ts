@@ -16,7 +16,7 @@ function fixture(source: PluginInfo['source'], outdated = true) {
     plugins: [source.type === 'package' ? { package: source.target, options: { synthetic: true } } : 'unrelated'],
   })
   const context = {
-    id: 'synthetic.navigator',
+    id: 'synthetic.mcpDeck',
     signal: new AbortController().signal,
     client: {
       config: { get: async () => [{ type: 'document', path: '/synthetic/config/opencode.jsonc' }] },
@@ -31,7 +31,7 @@ function fixture(source: PluginInfo['source'], outdated = true) {
       plugin: {
         list: async () => ({
           location: { directory: '/synthetic/config' },
-          data: [{ id: 'synthetic.navigator', source: current }],
+          data: [{ id: 'synthetic.mcpDeck', source: current }],
         }),
         check: async () => {
           checks++
@@ -40,7 +40,7 @@ function fixture(source: PluginInfo['source'], outdated = true) {
 
           return {
             location: { directory: '/synthetic/config' },
-            data: [{ id: 'synthetic.navigator', source: current }],
+            data: [{ id: 'synthetic.mcpDeck', source: current }],
           }
         },
         update: async (input: unknown) => {

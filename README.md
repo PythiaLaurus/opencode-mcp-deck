@@ -3,11 +3,11 @@
 > **MCP-only** — the running plugin exposes MCP server and group switches,
 > favorites, filtering, presets and remembered connection states. Open MCP Deck
 > from the Desktop side-panel **+** menu or the command palette. TUI settings are
-> available through MCP Deck settings. The existing preference location and MCP
-> group assignments are retained, and the historical internal plugin ID
-> `opencode-navigator` remains for compatibility. Install this repository by its
-> exact Git commit; the upstream package is not automatically substituted for
-> this pinned build.
+> available through MCP Deck settings. Existing preferences, MCP group
+> assignments, presets, remembered connection states and configured defaults
+> migrate automatically on first launch. Install this repository by its exact
+> Git commit; the upstream package is not automatically substituted for this
+> pinned build.
 >
 > The remaining documentation describes the inherited project for reference;
 > its non-MCP features are not activated by the MCP-only plugin.
@@ -93,7 +93,7 @@ Components read the live style through the shared icon context; host-mounted
 and nested dialogs inherit the same context through the dialog adapter.
 Highlighted rows, tabs, and buttons use rounded ends in Nerd Font mode;
 multiline selections use inverse corner masks over a solid background from the additional
-**OpenCode Navigator Corners** fallback font. Installing that font is required
+**OpenCode MCP Deck Corners** fallback font. Installing that font is required
 for rounded multiline selections; Nerd Fonts alone do not contain these four
 custom glyphs. Without it, disable **Multiline corner font** in Behavior: Nerd Font
 icons and single-line rounded controls remain enabled, while multiline highlights
@@ -281,7 +281,7 @@ For a local source installation, use the directory containing MCP Deck's
 `server.js` in the `plugin` array. Keep the TUI package in `cli.json` as above;
 the server configuration alone does not replace it. Restart OpenCode after
 configuring both. OpenCode owns native Todo persistence and tool instructions;
-the separate `navigator_todo_write` tool and MCP Deck Todo-instructions control
+the separate `mcp_deck_todo_write` tool and MCP Deck Todo-instructions control
 are retired. OpenCode 1.x continues to show its supported host Todo source.
 
 Previous MCP Deck tasks stay in their original plugin-scoped storage. Their
@@ -289,7 +289,7 @@ existing RPC is now a read-only archive; it never replaces native history or
 deletes the saved list. To inspect a previous session explicitly:
 
 ```sh
-opencode api --standalone rpc.call --param rpcID=opencode-navigator.todo --param method=list --data '{"input":{"sessionID":"ses_previous"},"location":{"directory":"/path/to/project"}}'
+opencode api --standalone rpc.call --param rpcID=opencode-mcp-deck.todo --param method=list --data '{"input":{"sessionID":"ses_previous"},"location":{"directory":"/path/to/project"}}'
 ```
 
 After reviewing the archive, an ordinary chat request can transfer its content
@@ -424,7 +424,7 @@ npx --yes --package=opencode-mcp-deck opencode-mcp-deck-font
 ```
 
 This command requires Node.js 20+ and npm. It installs the small bundled
-[`OpenCodeNavigatorCorners.ttf`](assets/OpenCodeNavigatorCorners.ttf)
+[`OpenCodeMCPDeckCorners.ttf`](assets/OpenCodeMCPDeckCorners.ttf)
 for your user account. Version 1.001 contains four corner masks and preserves the
 four legacy filled corners. It is licensed under MIT. Keep your existing Nerd Font selected as the terminal font; the new
 font supplies only the missing corner characters through font fallback.
@@ -474,18 +474,27 @@ Use `.opencode/tui.json` for a project installation or
 `~/.config/opencode/tui.json` for a global installation. Restart OpenCode after
 changing the configuration.
 
-### Upgrading from Pretty Sidebar
+### Migrating from earlier names
 
-OpenCode MCP Deck is the new name of `opencode-pretty-sidebar`. Replace the old
-package entry in `tui.json` with `opencode-mcp-deck` rather than loading both.
-If you disabled the plugin through `plugin_enabled`, rename that key to
-`opencode-mcp-deck` as well.
+MCP Deck migrates persisted data explicitly from earlier names on first load:
 
-Existing settings, presets, favorites, recent skills, Quick Action bookmarks, and shortcuts are retained:
-MCP Deck uses the established `opencode-pretty-sidebar/preferences.json` and its
-lock under OpenCode's state directory. No file copying is required. Public
-`opencode-pretty-sidebar.toggle`, `.focus`, `.focus.<section>`, and `.search`
-commands remain available as aliases for custom keybindings.
+- OpenCode state preferences move from `opencode-pretty-sidebar/preferences.json`
+  (and the intermediate `opencode-navigator` directory) to
+  `opencode-mcp-deck/preferences.json`. The legacy file is removed only after
+  the canonical copy is written successfully.
+- User configured defaults move from `~/.config/.opencode-navigator/settings.json`
+  to `~/.config/.opencode-mcp-deck/settings.json`.
+- Project profiles move from `.opencode/navigator.json` to
+  `.opencode/mcp-deck.json`.
+- Stored version-history fields and the portable settings format are normalized
+  to their `opencode-mcp-deck` names. Old portable JSON is accepted and
+  re-serialized in the canonical format.
+- Installing the new `OpenCodeMCPDeckCorners.ttf` font removes the old
+  `OpenCodeNavigatorCorners.ttf` file; reinstall the font and fully restart the
+  terminal.
+- Internal plugin, RPC and command IDs now use `opencode-mcp-deck.*`. Legacy
+  `opencode-pretty-sidebar.*` command aliases and old `opencode-navigator-*` CLI
+  aliases are removed; update custom keybindings and scripts to the new names.
 
 ## Develop locally
 
@@ -827,8 +836,8 @@ MCP Deck validates and deep-merges three simultaneous sources in this order:
 
 1. The `options` dictionary in MCP Deck's `opencode.json` plugin tuple. OpenCode
    1.x also passes the same dictionary from its `tui.json` tuple.
-2. `~/.config/.opencode-navigator/settings.json` for user-wide configured defaults.
-3. `.opencode/navigator.json` in the current worktree for commit-safe project defaults.
+2. `~/.config/.opencode-mcp-deck/settings.json` for user-wide configured defaults.
+3. `.opencode/mcp-deck.json` in the current worktree for commit-safe project defaults.
 
 Later sources override earlier sources. Object fields merge independently, while
 ordered arrays are replaced and normalized. A malformed file is ignored with a
@@ -941,7 +950,7 @@ opencode-mcp-deck-profile save Focus --apply < /path/to/portable-settings.json
 If the command is not installed globally, run it with
 `npx --yes --package=opencode-mcp-deck opencode-mcp-deck-profile` instead.
 The command writes only the validated layout preset, desired MCP states, and
-their optional link into `.opencode/navigator.json`. It preserves other project
+their optional link into `.opencode/mcp-deck.json`. It preserves other project
 configuration, rejects stale or symlinked targets, and never copies favorites,
 history, trust choices, or private paths. Use `--replace` deliberately to update
 an existing project profile. After saving, restart OpenCode to load the project

@@ -7,7 +7,7 @@ import type { TuiDialogConfirmProps, TuiPluginApi } from '@opencode-ai/plugin/tu
 
 test('version updates require confirmation and report restart and update failures', async () => {
   const hostTarget = '2.1.0'
-  const navigatorTarget = '1.2.4'
+  const mcpDeckTarget = '1.2.4'
   let confirm: TuiDialogConfirmProps | undefined
   const toasts: { variant: string; title?: string; message: string }[] = []
   const updated: string[] = []
@@ -31,13 +31,13 @@ test('version updates require confirmation and report restart and update failure
     async openCode(target) {
       updated.push(`opencode:${target}`)
     },
-    async navigator() {
+    async mcpDeck() {
       throw new Error('Package download failed')
     },
   }
   const actions = createVersionUpdateActions(
     api,
-    { openCodeUpdate: () => hostTarget, navigatorUpdate: () => navigatorTarget },
+    { openCodeUpdate: () => hostTarget, mcpDeckUpdate: () => mcpDeckTarget },
     updater,
     async () => {
       updated.push('remember current MCP Deck version')
@@ -51,7 +51,7 @@ test('version updates require confirmation and report restart and update failure
   expect(updated).toEqual([`opencode:${hostTarget}`])
   expect(toasts.at(-1)).toMatchObject({ variant: 'success', message: expect.stringContaining('Restart OpenCode') })
 
-  actions.navigator(navigatorTarget)
+  actions.mcpDeck(mcpDeckTarget)
   confirm?.onConfirm?.()
   await Bun.sleep(0)
   expect(updated.at(-1)).toBe('remember current MCP Deck version')
@@ -95,8 +95,8 @@ test('manual check/update commands report results, require confirmation, and rej
     api,
     {
       openCodeUpdate: () => '2.1.0',
-      navigatorUpdate: () => version,
-      refreshNavigator: async () => {
+      mcpDeckUpdate: () => version,
+      refreshMcpDeck: async () => {
         if (rejectRead) throw new Error('Network error')
 
         return result
@@ -104,7 +104,7 @@ test('manual check/update commands report results, require confirmation, and rej
     },
     {
       openCode: async () => {},
-      navigator: async () => {
+      mcpDeck: async () => {
         installations++
         await Bun.sleep(10)
       },
@@ -114,7 +114,7 @@ test('manual check/update commands report results, require confirmation, and rej
     },
   )
   const run = async (name: string) => {
-    commands.find((command) => command.name === `opencode-navigator.${name}`)?.run()
+    commands.find((command) => command.name === `opencode-mcp-deck.${name}`)?.run()
     await Bun.sleep(0)
   }
 
@@ -122,18 +122,18 @@ test('manual check/update commands report results, require confirmation, and rej
   expect(messages.at(-1)).toContain('1.2.4 is available')
   expect(installations).toBe(0)
   result = 'current'
-  await run('update-navigator')
+  await run('update-mcpDeck')
   expect(messages.at(-1)).toContain('up to date')
   expect(confirm).toBeUndefined()
   result = 'unavailable'
   await run('check-update')
   expect(messages.at(-1)).toContain('Could not check')
   rejectRead = true
-  await run('update-navigator')
+  await run('update-mcpDeck')
   expect(messages.at(-1)).toContain('Could not check')
   rejectRead = false
   result = 'update'
-  await run('update-navigator')
+  await run('update-mcpDeck')
   expect(confirm?.title).toBe('Update MCP Deck')
   expect(installations).toBe(0)
   const cancelled = confirm!
@@ -142,14 +142,14 @@ test('manual check/update commands report results, require confirmation, and rej
   cancelled.onConfirm?.()
   await Bun.sleep(0)
   expect(installations).toBe(0)
-  await run('update-navigator')
+  await run('update-mcpDeck')
   const stale = confirm!
 
   version = '1.2.5'
   stale.onConfirm?.()
   await Bun.sleep(0)
   expect(installations).toBe(0)
-  await run('update-navigator')
+  await run('update-mcpDeck')
   confirm?.onConfirm?.()
   confirm?.onConfirm?.()
   await Bun.sleep(20)
@@ -157,11 +157,11 @@ test('manual check/update commands report results, require confirmation, and rej
   expect(remembered).toBe(1)
   expect(messages.at(-1)).toContain('Restart OpenCode')
   confirm?.onConfirm?.()
-  await run('update-navigator')
+  await run('update-mcpDeck')
   expect(installations).toBe(1)
   expect(messages.at(-1)).toContain('installed update')
   version = '1.2.6'
-  await run('update-navigator')
+  await run('update-mcpDeck')
   for (const dispose of disposers) dispose()
   confirm?.onConfirm?.()
   const messageCount = messages.length

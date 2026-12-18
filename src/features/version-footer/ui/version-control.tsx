@@ -2,7 +2,7 @@ import { useIcons } from '../../../shared/ui'
 
 import { VersionInstallProgress } from './install-progress'
 
-import type { UpdateProgress } from '../../../entities/navigator-release/model'
+import type { UpdateProgress } from '../../../entities/mcp-deck-release/model'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function VersionControl(props: {

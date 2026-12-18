@@ -48,7 +48,7 @@ test('Codex app-server bounds pending requests, aborts and disposes without retr
 })
 
 test('Codex app-server can initialize again after an explicit retry of a failed launch', async () => {
-  const command = ['navigator-synthetic-missing-codex-executable']
+  const command = ['mcp-deck-synthetic-missing-codex-executable']
   const rpc = createCodexAppServerClient({ command, version: 'test', timeoutMs: 300 })
 
   try {

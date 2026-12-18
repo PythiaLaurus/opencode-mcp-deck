@@ -115,7 +115,7 @@ test('the native Todo palette action uses a global native layer so it remains re
     }))
     expect(layer?.mode).toBe('global')
     expect(layer?.commands?.[0].palette).toBe(true)
-    expect(layer?.commands?.[0].id).toBe('opencode-navigator.todo.enable')
+    expect(layer?.commands?.[0].id).toBe('opencode-mcp-deck.todo.enable')
   } finally {
     lifecycle.abort()
   }

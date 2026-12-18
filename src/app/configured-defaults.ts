@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 
 import {
   type ConfiguredDefaults,
@@ -7,10 +7,31 @@ import {
   mergeConfiguredDefaults,
   parseConfiguredDefaults,
 } from '../entities/preferences'
+import { migrateProjectSettingsFile, migrateUserSettingsFile } from '../entities/preferences/server'
+import { LEGACY_PROJECT_SETTINGS_FILES, PROJECT_SETTINGS_FILE } from '../shared/config'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 type ProjectReader = () => Promise<string | undefined>
+
+export async function readProjectSettings(
+  root: string | undefined,
+  read: (path: string) => Promise<string | undefined>,
+): Promise<string | undefined> {
+  if (root) await migrateProjectSettingsFile(root).catch(() => {})
+
+  const current = await read(PROJECT_SETTINGS_FILE)
+
+  if (current !== undefined) return current
+
+  for (const legacy of LEGACY_PROJECT_SETTINGS_FILES) {
+    const source = await read(legacy)
+
+    if (source !== undefined) return source
+  }
+
+  return await Promise.resolve(void 0)
+}
 
 function isMissing(error: unknown) {
   const value = error as { code?: string; status?: number; statusCode?: number; message?: string }
@@ -45,9 +66,7 @@ export async function loadConfiguredDefaults(
   options: Record<string, unknown> | undefined,
   readProject?: ProjectReader,
 ) {
-  const userPath = api.state.path.config
-    ? join(dirname(api.state.path.config), '.opencode-navigator', 'settings.json')
-    : undefined
+  const configRoot = api.state.path.config ? dirname(api.state.path.config) : undefined
   const safe = async (request: Promise<ConfiguredDefaults | undefined> | undefined) => {
     try {
       return await request
@@ -63,8 +82,16 @@ export async function loadConfiguredDefaults(
     }
   }
   const [user, project] = await Promise.all([
-    safe(userPath ? readSource(userPath, () => readFile(userPath, 'utf8')) : undefined),
-    safe(readProject ? readSource('.opencode/navigator.json', readProject) : undefined),
+    safe(
+      configRoot
+        ? (async () => {
+            const userPath = await migrateUserSettingsFile(configRoot)
+
+            return readSource(userPath, () => readFile(userPath, 'utf8'))
+          })()
+        : undefined,
+    ),
+    safe(readProject ? readSource('.opencode/mcp-deck.json', readProject) : undefined),
   ])
 
   return mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(options), user, project)

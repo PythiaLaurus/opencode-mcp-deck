@@ -1,6 +1,6 @@
 import { createEffect, onCleanup, untrack } from 'solid-js'
 
-import { NavigatorQuotaRpc } from '../../../entities/provider-limit/server'
+import { McpDeckQuotaRpc } from '../../../entities/provider-limit/server'
 
 import type { ProviderLimitsController } from '../../../entities/provider-limit/model'
 import type { GuiSessionScope, createSelectedSessionAccess } from './selected-session'
@@ -15,7 +15,7 @@ export function subscribeGuiQuotaEvents(
     if (signal.aborted || !access.current(scope)) return
 
     const request = access.cache(scope)
-    const stop = request.client.rpc(NavigatorQuotaRpc).events.on('updated', (event) =>
+    const stop = request.client.rpc(McpDeckQuotaRpc).events.on('updated', (event) =>
       untrack(() => {
         if (
           signal.aborted ||

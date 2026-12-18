@@ -112,7 +112,7 @@ test('hint layout survives narrow and short terminal resizes without stealing pr
     ]) {
       h.renderer.resize(width, height)
       await h.flush()
-      const hint = h.renderer.root.findDescendantById('opencode-navigator.shortcuts.hint') as BoxRenderable
+      const hint = h.renderer.root.findDescendantById('opencode-mcp-deck.shortcuts.hint') as BoxRenderable
       const frame = h.captureCharFrame()
 
       expect(hint.screenX).toBeGreaterThanOrEqual(0)

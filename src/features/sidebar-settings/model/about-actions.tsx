@@ -1,6 +1,6 @@
 import { ChangelogVersionsDialog } from '../ui/changelog-versions-dialog'
 
-import { getNavigatorAboutServices } from './about-services'
+import { getMcpDeckAboutServices } from './about-services'
 
 import type { DialogNavigation } from '../../../shared/ui'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
@@ -11,7 +11,7 @@ export function selectAboutAction(
   value: string,
   openBugReport: () => void,
 ) {
-  const service = getNavigatorAboutServices(api)
+  const service = getMcpDeckAboutServices(api)
 
   if (!service) return
 

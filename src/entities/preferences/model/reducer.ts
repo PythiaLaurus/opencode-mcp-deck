@@ -286,11 +286,11 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
       }),
       ...(typeof onboardingCompleted === 'boolean' && { onboardingCompleted }),
       ...(toolbarPins?.length && { toolbarPins }),
-      ...((update.user?.lastNavigatorVersion ?? current.user.lastNavigatorVersion) && {
-        lastNavigatorVersion: update.user?.lastNavigatorVersion ?? current.user.lastNavigatorVersion,
+      ...((update.user?.lastMcpDeckVersion ?? current.user.lastMcpDeckVersion) && {
+        lastMcpDeckVersion: update.user?.lastMcpDeckVersion ?? current.user.lastMcpDeckVersion,
       }),
-      ...((update.user?.previousNavigatorVersion ?? current.user.previousNavigatorVersion) && {
-        previousNavigatorVersion: update.user?.previousNavigatorVersion ?? current.user.previousNavigatorVersion,
+      ...((update.user?.previousMcpDeckVersion ?? current.user.previousMcpDeckVersion) && {
+        previousMcpDeckVersion: update.user?.previousMcpDeckVersion ?? current.user.previousMcpDeckVersion,
       }),
       ...(Object.keys(parsedLayoutPresets).length > 0 && { layoutPresets: parsedLayoutPresets }),
       ...(Object.keys(parsedMcpPresets).length > 0 && { mcpPresets: parsedMcpPresets }),

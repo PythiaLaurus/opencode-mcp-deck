@@ -37,13 +37,13 @@ export function SectionConfig(props: {
       <WizardScrollBody
         api={props.api}
         height={Math.min(sections.length * 2 - 1, Math.max(3, height() - 15))}
-        active={props.active < sections.length ? `opencode-navigator.wizard.section.${props.active}` : undefined}
+        active={props.active < sections.length ? `opencode-mcp-deck.wizard.section.${props.active}` : undefined}
       >
         <box gap={1}>
           <For each={sections}>
             {(section, index) => (
               <SelectionBox
-                id={`opencode-navigator.wizard.section.${index()}`}
+                id={`opencode-mcp-deck.wizard.section.${index()}`}
                 height={1}
                 flexShrink={0}
                 flexDirection="row"
@@ -74,7 +74,7 @@ export function SectionConfig(props: {
       </WizardScrollBody>
       <box flexDirection="row" justifyContent="space-between" flexShrink={0}>
         <SelectionBox
-          id="opencode-navigator.wizard.back"
+          id="opencode-mcp-deck.wizard.back"
           paddingLeft={1}
           paddingRight={1}
           onMouseDown={(event) => event.stopPropagation()}
@@ -86,7 +86,7 @@ export function SectionConfig(props: {
           <text fg={theme().textMuted}>{icons.icon('left')} Back</text>
         </SelectionBox>
         <SelectionBox
-          id="opencode-navigator.wizard.finish"
+          id="opencode-mcp-deck.wizard.finish"
           paddingLeft={2}
           paddingRight={2}
           backgroundColor={props.active === finishIndex ? theme().primary : undefined}

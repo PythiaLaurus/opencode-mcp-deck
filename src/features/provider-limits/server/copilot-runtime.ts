@@ -46,7 +46,7 @@ export function createCopilotRuntime(load: () => Promise<typeof CopilotSDK>, tim
         const sdk = await load()
 
         signal.throwIfAborted()
-        const directory = await mkdtemp(join(tmpdir(), 'navigator-copilot-quotas-'))
+        const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-copilot-quotas-'))
 
         runtime.directory = directory
 

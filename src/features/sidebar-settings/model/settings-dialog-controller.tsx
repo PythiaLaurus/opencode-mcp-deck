@@ -6,7 +6,7 @@ import { PLUGIN_ID } from '../../../shared/config'
 import { useDialogScroll, useDialogState, useDialogs, useIcons } from '../../../shared/ui'
 import { BugReportDialog } from '../ui/bug-report-dialog'
 
-import { getNavigatorAboutServices } from './about-services'
+import { getMcpDeckAboutServices } from './about-services'
 import { createBugReportController } from './bug-report-controller'
 import { createSettingsGroups } from './settings-groups'
 import { registerSettingsKeymap } from './settings-keymap'
@@ -138,13 +138,13 @@ export function createSettingsDialogController(props: {
       let controller = report()
 
       if (!controller) {
-        const service = getNavigatorAboutServices(props.api)
+        const service = getMcpDeckAboutServices(props.api)
 
         if (!service) return
 
         controller = createBugReportController(
           {
-            navigatorVersion: service.navigatorVersion,
+            mcpDeckVersion: service.mcpDeckVersion,
             openCodeVersion: service.openCodeVersion,
             platform: process.platform,
             runtime: `Bun ${Bun.version}`,

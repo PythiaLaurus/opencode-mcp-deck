@@ -2,7 +2,7 @@
 
 ## [1.2.3] - 2026-12-15
 
-- Allow turning off MCP servers that failed, need authentication or registration, or are stuck pending from Navigator rows, groups and bulk actions.
+- Allow turning off MCP servers that failed, need authentication or registration, or are stuck pending from MCP Deck rows, groups and bulk actions.
 
 ## [1.2.2] - 2026-12-06
 
@@ -11,8 +11,8 @@
 
 ## [1.2.1] - 2026-12-06
 
-- Add Navigator to the native Desktop side-panel new-tab menu.
-- Focus Navigator on MCP connections, groups, favorites, presets, filtering and remembered states. Existing private MCP preferences are retained.
+- Add MCP Deck to the native Desktop side-panel new-tab menu.
+- Focus MCP Deck on MCP connections, groups, favorites, presets, filtering and remembered states. Existing private MCP preferences are retained.
 
 ## [1.2.0] - 2026-11-25
 
@@ -22,18 +22,18 @@
 
 ## [1.1.0] - 2026-11-20
 
-- Replace exact OpenCode and plugin SDK version requirements with compatible ranges. The minimum OpenCode versions remain 1.19.5 and 2.2.6, and Navigator now also supports OpenCode 1.19.6 and 2.3.2.
+- Replace exact OpenCode and plugin SDK version requirements with compatible ranges. The minimum OpenCode versions remain 1.19.5 and 2.2.6, and MCP Deck now also supports OpenCode 1.19.6 and 2.3.2.
 - Avoid a premature Desktop configuration error while OpenCode starts a session's server plugin. Report the error if the configuration RPC remains unavailable.
 
 ## [1.0.0] - 2026-11-18
 
 - Give Desktop Settings native icon tabs and group Behavior into Limits, Toolbar, MCP, OpenCode preferences, and Desktop presentation. Show Global or Worktree scope in the header on tabs where it matters.
 - Align settings actions and compact numeric fields. At narrow widths, move the controls below their labels without clipping them. Keep unsaved drafts when switching tabs.
-- Show the update status beside the running Navigator version in About, with help and release notes in separate groups.
+- Show the update status beside the running MCP Deck version in About, with help and release notes in separate groups.
 
 ## [0.27.9] - 2026-11-18
 
-- Remove the extra outer scrollbar from Desktop Navigator Settings. Keep native settings scrolling and keyboard drag-order announcements without allowing the page to scroll into blank space.
+- Remove the extra outer scrollbar from Desktop MCP Deck Settings. Keep native settings scrolling and keyboard drag-order announcements without allowing the page to scroll into blank space.
 - Add startup skeletons for initially expanded Desktop sections, using measured control and text geometry. Keep existing rows mounted and hidden controls out of keyboard focus while data arrives. Remember numeric geometry within the window across plugin reloads; ordinary refreshes, later section expansion and Float/Dock do not restart skeletons.
 
 ## [0.27.8] - 2026-11-14
@@ -62,7 +62,7 @@
 - Add native icons beside Desktop sidebar section titles, independently of their disclosure arrows.
 - Combine About's update check, update offer, installation progress and restart guidance in one stable control. Fix skipped exact-version checks and the historical plugin-ID lookup while preserving the installation source and configuration options.
 - Recognize ChatGPT token-sharing connections and allow an explicit Codex account link without treating the client ID as an account identity.
-- Preserve native confirmation results and externally opened dialogs when returning to Navigator in OpenCode 2.
+- Preserve native confirmation results and externally opened dialogs when returning to MCP Deck in OpenCode 2.
 
 ## [0.27.4] - 2026-11-12
 
@@ -125,18 +125,18 @@
 
 - Support only the latest stable OpenCode 1.x and 2.x releases, currently 1.19.5 and 2.2.0, including the newer terminal renderer.
 - Keep Skills, MCP servers, and Subagents current as OpenCode 2 updates, and launch the intended Skill when multiple sources have the same name.
-- Show OpenCode Console workspace budgets and Go allowance through the public host usage API without a Navigator server plugin. Preserve workspace scope, native units, reset times, and explicit failure/retry states.
-- Preserve Navigator shortcuts and nested-dialog navigation with OpenCode 2.2's keyboard handling.
-- Verify a supported runtime before changing a pinned Navigator snapshot, preserving the installed version when no compatible verifier is available.
+- Show OpenCode Console workspace budgets and Go allowance through the public host usage API without a MCP Deck server plugin. Preserve workspace scope, native units, reset times, and explicit failure/retry states.
+- Preserve MCP Deck shortcuts and nested-dialog navigation with OpenCode 2.2's keyboard handling.
+- Verify a supported runtime before changing a pinned MCP Deck snapshot, preserving the installed version when no compatible verifier is available.
 
 ## [0.22.0] - 2026-10-23
 
 - Pin Quick Actions and Skills to a compact sidebar toolbar independently of bookmarks. Choose icons in a searchable picker, customize supported state icons, reorder buttons, and select a More menu or wrapping rows. Preserve Skill confirmations, unavailable reasons, keyboard navigation, and Text fallback; hide the toolbar entirely when empty.
-- Use OpenCode 2's built-in Todo history for the sidebar, with native completed-write and revert semantics, existing filters/progress, and manual Refresh. Keep edits in ordinary chat, preserve previous Navigator tasks as a read-only archive, and retain the independent provider-quota server integration.
+- Use OpenCode 2's built-in Todo history for the sidebar, with native completed-write and revert semantics, existing filters/progress, and manual Refresh. Keep edits in ordinary chat, preserve previous MCP Deck tasks as a read-only archive, and retain the independent provider-quota server integration.
 - Support OpenCode 2.1's plugin and rendering APIs while retaining the OpenCode 1.x adapter; restore custom dialogs and rounded selections on the newer native renderer.
 - Replace the shortcut toast with an icon-led hint featuring highlighted keys, navigation/update groups, a distinct Escape action, and responsive Text/no-corner-font layouts. Keep prompt focus and share its action list with scrollable keyboard help.
 - Update Subagent status immediately from OpenCode 2's execution lifecycle and keep unresolved external credentials separate from verified provider accounts.
-- Keep OpenCode updates on the current major line and preserve pinned-source Navigator updates when a target release needs newer runtime dependencies.
+- Keep OpenCode updates on the current major line and preserve pinned-source MCP Deck updates when a target release needs newer runtime dependencies.
 
 ## [0.21.8] - 2026-10-09
 
@@ -157,7 +157,7 @@
 
 ## [0.21.4] - 2026-10-07
 
-- Add `c` to Navigator shortcuts for a manual update check and `u` to check then confirm a Navigator update. Report available, current, or unavailable results, preserve the installation method and scope, and require a restart after updating.
+- Add `c` to MCP Deck shortcuts for a manual update check and `u` to check then confirm a MCP Deck update. Report available, current, or unavailable results, preserve the installation method and scope, and require a restart after updating.
 - Ignore cancelled, outdated, and repeated update confirmations, and recover from stalled update checks without blocking later checks.
 
 ## [0.21.3] - 2026-10-06
@@ -184,7 +184,7 @@
 
 - Add a default-visible Limits section for the selected model's provider-native quota windows, reset times, account identity, and freshness. Codex CLI support requires an explicit private account binding; unsupported providers show calm guidance.
 - Review Codex banked reset credits and use them only after a separate confirmation and fresh eligibility checks. Preserve the same attempt key when reconciling an uncertain result, including after a restart.
-- Save named, commit-safe project layout and MCP profiles to `.opencode/navigator.json` with the `opencode-navigator-profile` command, an explicit preview, and `--apply`; profile application remains manual.
+- Save named, commit-safe project layout and MCP profiles to `.opencode/mcp-deck.json` with the `opencode-mcp-deck-profile` command, an explicit preview, and `--apply`; profile application remains manual.
 
 ## [0.19.3] - 2026-10-03
 
@@ -203,7 +203,7 @@
 
 - Connect or disconnect all eligible MCP servers in a group from its heading, including filtered-out items, with keyboard access and failed-only retry.
 - Organize Skills into user-wide groups by source location, with Favorites first and group names searchable across the full catalog.
-- Reload saved Navigator settings from disk in another running OpenCode session without restarting it.
+- Reload saved MCP Deck settings from disk in another running OpenCode session without restarting it.
 
 ## [0.18.2] - 2026-10-02
 
@@ -211,12 +211,12 @@
 
 ## [0.18.1] - 2026-10-01
 
-- Show calm Todo setup guidance in OpenCode 2.x when Navigator's server plugin is absent, without a request error or Retry control. Actual server failures still offer Retry.
+- Show calm Todo setup guidance in OpenCode 2.x when MCP Deck's server plugin is absent, without a request error or Retry control. Actual server failures still offer Retry.
 - Keep Quick Action names readable in narrow sidebars by placing unavailable reasons below them and showing shortcuts only when they fit.
 
 ## [0.18.0] - 2026-10-01
 
-- Add durable per-session Todo lists to OpenCode 2.x through a separately configured Navigator server plugin and an agent Todo tool.
+- Add durable per-session Todo lists to OpenCode 2.x through a separately configured MCP Deck server plugin and an agent Todo tool.
 - Update Todo in the sidebar as tasks change, and offer an off-by-default per-session switch for model-context Todo instructions.
 - Keep Todo visible with setup guidance when the OpenCode 2.x server plugin is missing.
 
@@ -224,51 +224,26 @@
 
 ## [0.17.2] - 2026-09-30
 
-- Update a pinned local Navigator installation from its version label while keeping its file or directory source unchanged.
+- Update a pinned local MCP Deck installation from its version label while keeping its file or directory source unchanged.
 - Hide the session title and creation date independently with Global/Worktree settings in OpenCode 1.x.
 
 ## [0.17.1] - 2026-09-29
 
-- Fix the local Navigator installation changing unexpectedly when rebuilding the repository; it now stays on its pinned version.
+- Fix the local MCP Deck installation changing unexpectedly when rebuilding the repository; it now stays on its pinned version.
 
 ## [0.17.0] - 2026-09-29
 
 - Add an opt-in Behavior setting to start a new session directly in chat with the sidebar from Home or New session.
-- Remember the previously installed Navigator version and show the intervening release notes once after an update.
+- Remember the previously installed MCP Deck version and show the intervening release notes once after an update.
 
 ## [0.16.1] - 2026-09-25
 
-- Make the entire OpenCode or Navigator version label open its own update confirmation when an update is available. The separator and the other version remain inactive.
+- Make the entire OpenCode or MCP Deck version label open its own update confirmation when an update is available. The separator and the other version remain inactive.
 - Replace the small update arrow with a more prominent filled-circle Nerd Font indicator, retaining an ASCII fallback.
 
 ## [0.16.0] - 2026-09-25
 
-- Show both OpenCode and Navigator versions in the OpenCode 2.x footer.
+- Show both OpenCode and MCP Deck versions in the OpenCode 2.x footer.
 - Confirm updates from the footer or command palette, preserve the original installation method and scope, and report the outcome with a restart reminder.
 
-Earlier release notes are available on [GitHub Releases](https://github.com/St1ggy/opencode-navigator/releases).
-
-[0.22.0]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.8...v0.22.0
-[0.21.8]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.7...v0.21.8
-[0.21.7]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.6...v0.21.7
-[0.21.6]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.5...v0.21.6
-[0.21.5]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.4...v0.21.5
-[0.21.4]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.3...v0.21.4
-[0.21.3]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.2...v0.21.3
-[0.21.2]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.1...v0.21.2
-[0.21.1]: https://github.com/St1ggy/opencode-navigator/compare/v0.21.0...v0.21.1
-[0.21.0]: https://github.com/St1ggy/opencode-navigator/compare/v0.20.0...v0.21.0
-[0.20.0]: https://github.com/St1ggy/opencode-navigator/compare/v0.19.3...v0.20.0
-[0.19.3]: https://github.com/St1ggy/opencode-navigator/compare/v0.19.2...v0.19.3
-[0.19.2]: https://github.com/St1ggy/opencode-navigator/compare/v0.19.1...v0.19.2
-[0.19.1]: https://github.com/St1ggy/opencode-navigator/compare/v0.19.0...v0.19.1
-[0.19.0]: https://github.com/St1ggy/opencode-navigator/compare/v0.18.2...v0.19.0
-[0.18.2]: https://github.com/St1ggy/opencode-navigator/compare/v0.18.1...v0.18.2
-[0.18.1]: https://github.com/St1ggy/opencode-navigator/compare/v0.18.0...v0.18.1
-[0.18.0]: https://github.com/St1ggy/opencode-navigator/compare/v0.17.3...v0.18.0
-[0.17.3]: https://github.com/St1ggy/opencode-navigator/compare/v0.17.2...v0.17.3
-[0.17.2]: https://github.com/St1ggy/opencode-navigator/compare/v0.17.1...v0.17.2
-[0.17.1]: https://github.com/St1ggy/opencode-navigator/compare/v0.17.0...v0.17.1
-[0.17.0]: https://github.com/St1ggy/opencode-navigator/compare/v0.16.1...v0.17.0
-[0.16.1]: https://github.com/St1ggy/opencode-navigator/compare/v0.16.0...v0.16.1
-[0.16.0]: https://github.com/St1ggy/opencode-navigator/compare/v0.15.0...v0.16.0
+Earlier release notes are preserved in the legacy project archive.

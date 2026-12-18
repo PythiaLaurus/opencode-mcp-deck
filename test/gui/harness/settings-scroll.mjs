@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
 
 export async function verifySettingsScroll(page, width, category) {
-  const geometry = await page.locator('[data-navigator-settings]').evaluate((surface) => {
+  const geometry = await page.locator('[data-mcp-deck-settings]').evaluate((surface) => {
     const ancestors = []
 
     for (let node = surface; node; node = node.parentElement) {
@@ -50,7 +50,7 @@ export async function verifySettingsScroll(page, width, category) {
     geometry.announcements.every(Boolean),
     'Reorder instructions must remain accessible and locally positioned',
   ).toBe(true)
-  const scroll = await page.locator('[data-navigator-settings]').evaluate((surface) => {
+  const scroll = await page.locator('[data-mcp-deck-settings]').evaluate((surface) => {
     const screen = surface.closest('.settings-screen')
     const top = screen.getBoundingClientRect().top
 

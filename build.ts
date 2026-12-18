@@ -232,7 +232,7 @@ const result = await Bun.build({
   ],
   plugins: [solidPlugin],
   define: {
-    __NAVIGATOR_VERSION__: JSON.stringify(((await Bun.file('package.json').json()) as { version: string }).version),
+    __MCP_DECK_VERSION__: JSON.stringify(((await Bun.file('package.json').json()) as { version: string }).version),
   },
 })
 
@@ -263,7 +263,7 @@ const dialogs = await Bun.build({
     'src/code-mode.tsx',
     'src/native-todo-setup.ts',
     'src/onboarding.ts',
-    'src/navigator-updates.ts',
+    'src/mcp-deck-updates.ts',
     'src/upgrade-notes.ts',
     'src/sidebar-shortcuts.ts',
     'src/icon-picker.ts',
@@ -286,7 +286,7 @@ const dialogs = await Bun.build({
   plugins: [
     solidPlugin,
     {
-      name: 'share-navigator-ui',
+      name: 'share-mcp-deck-ui',
       setup(build) {
         build.onResolve({ filter: /\/about-services$/ }, () => ({ path: './tui.js', external: true }))
         build.onResolve({ filter: /(?:shared\/lib\/host-capabilities|entities\/quick-action)$/ }, () => ({
@@ -309,7 +309,7 @@ if (!dialogs.success) {
 for (const output of dialogs.outputs) {
   // The update adapter bundles regex-heavy JSONC/path dependencies. Preserve its
   // generated source rather than applying the UI-only whitespace scanner.
-  if (output.path.endsWith('/navigator-updates.js') || output.path.endsWith('/code-mode.js') || output.kind === 'chunk')
+  if (output.path.endsWith('/mcp-deck-updates.js') || output.path.endsWith('/code-mode.js') || output.kind === 'chunk')
     continue
 
   if (output.kind === 'entry-point') await Bun.write(output.path, stripGeneratedIndentation(await output.text()))

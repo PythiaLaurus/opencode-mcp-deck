@@ -11,9 +11,7 @@ on the pinned capture host; separate real-host smokes verify native 2.x operatio
 
 The v0.27.4 manual **Prepare Release** workflow refreshed all 96 terminal scenes
 and 39 Desktop captures, verified every PNG against a second capture,
-and merged the update after owner approval and mandatory PR CI passed. The final run was
-[43206854581](https://github.com/St1ggy/opencode-navigator/actions/runs/43206854581),
-with [screenshot PR #44](https://github.com/St1ggy/opencode-navigator/pull/44).
+and merged the update after owner approval and mandatory PR CI passed in the legacy project history.
 
 ## Experimental Desktop
 
@@ -126,7 +124,7 @@ the intermediate capabilities, host differences and short-terminal scrolling.
 
 ![About with running versions and update status](67-settings-about.png)
 
-![An available Navigator update](68-about-update.png)
+![An available MCP Deck update](68-about-update.png)
 
 ![Update check failure](69-about-update-error.png)
 
@@ -170,7 +168,7 @@ the intermediate capabilities, host differences and short-terminal scrolling.
 
 ![Native request failure with Retry](66-native-usage-retry.png)
 
-## Navigator Shortcut Hint
+## MCP Deck Shortcut Hint
 
 Four shortcut-hint scenes cover grouped actions and highlighted keys with
 Nerd Font icons, Text fallback, a narrow Ghostty window, and Nerd Font icons
@@ -178,7 +176,7 @@ without the additional corner font. The files are
 `48-sidebar-shortcuts.png`, `49-sidebar-shortcuts-text.png`,
 `50-sidebar-shortcuts-narrow.png`, and `51-no-corner-font-sidebar-shortcuts.png`.
 
-![Grouped Navigator shortcuts](48-sidebar-shortcuts.png)
+![Grouped MCP Deck shortcuts](48-sidebar-shortcuts.png)
 
 ![Shortcut hint in Text fallback](49-sidebar-shortcuts-text.png)
 
@@ -213,7 +211,7 @@ visible below its automatic visibility threshold.
 | `59-toolbar-wrapping.png` | Multiple compact button rows |
 | `60-toolbar-text.png` | Single-cell Text fallbacks |
 | `61-toolbar-narrow.png` | Narrow-terminal toolbar |
-| `62-no-corner-font-icon-picker.png` | Nerd Font picker without Navigator corner masks |
+| `62-no-corner-font-icon-picker.png` | Nerd Font picker without MCP Deck corner masks |
 
 ![Pinned toolbar with permissions off](53-toolbar-permissions-off.png)
 
@@ -289,7 +287,7 @@ theme-derived tone as the section dividers.
 
 ### Overview
 
-![Navigator overview](01-hero-sidebar.png)
+![MCP Deck overview](01-hero-sidebar.png)
 
 ### Active Todo Filter
 
@@ -438,7 +436,7 @@ The linked layout and MCP presets share one explicit preview and Apply action.
 
 ### Keyboard Help
 
-![Navigator keyboard help](25-keyboard-help.png)
+![MCP Deck keyboard help](25-keyboard-help.png)
 
 ### First-Run Capability Tour
 
@@ -460,16 +458,16 @@ The linked layout and MCP presets share one explicit preview and Apply action.
 
 ![Centered settings control](30-settings-control-hover.png)
 
-### Nerd Font Without Navigator Corner Font
+### Nerd Font Without MCP Deck Corner Font
 
 These captures retain the pinned JetBrainsMono Nerd Font, deliberately remove the
-additional Navigator corner font, and disable only multiline masks. Nerd icons and
+additional MCP Deck corner font, and disable only multiline masks. Nerd icons and
 single-line rounded controls remain, while multiline highlights become rectangles.
 
-![Layout preview without Navigator corner font](35-no-corner-font-layout-preview.png)
+![Layout preview without MCP Deck corner font](35-no-corner-font-layout-preview.png)
 
-![MCP preview without Navigator corner font](36-no-corner-font-mcp-preview.png)
+![MCP preview without MCP Deck corner font](36-no-corner-font-mcp-preview.png)
 
-![Import preview without Navigator corner font](37-no-corner-font-import-preview.png)
+![Import preview without MCP Deck corner font](37-no-corner-font-import-preview.png)
 
-![Reset credit review without Navigator corner font](45-no-corner-font-reset-credits.png)
+![Reset credit review without MCP Deck corner font](45-no-corner-font-reset-credits.png)

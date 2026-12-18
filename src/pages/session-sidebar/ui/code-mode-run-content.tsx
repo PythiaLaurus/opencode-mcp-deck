@@ -44,7 +44,7 @@ export function CodeModeRunContent(props: {
   return (
     <CodeModeAction
       {...props}
-      id={`navigator.execute.${props.id}`}
+      id={`mcpDeck.execute.${props.id}`}
       activate={open}
       render={(foreground, focused) => (
         <>

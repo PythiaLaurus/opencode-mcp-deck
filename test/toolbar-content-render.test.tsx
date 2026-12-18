@@ -32,9 +32,7 @@ test.each(['nerd', 'text'] as const)(
         pin: { kind: 'action', id: 'session.new', icon: 'plus', icons: ['plus', 'rocket'], text: 'Start' },
       })
       await h.flush()
-      const button = h.renderer.root.findDescendantById(
-        'opencode-navigator.toolbar.action:session.new',
-      ) as BoxRenderable
+      const button = h.renderer.root.findDescendantById('opencode-mcp-deck.toolbar.action:session.new') as BoxRenderable
       const anchor = h.renderer.root.findDescendantById('limits-anchor') as BoxRenderable
       const y = anchor.screenY
 
@@ -70,7 +68,7 @@ test.each(['nerd', 'text'] as const)(
       })
       await h.flush()
       const stateful = h.renderer.root.findDescendantById(
-        'opencode-navigator.toolbar.action:permission.mode',
+        'opencode-mcp-deck.toolbar.action:permission.mode',
       ) as BoxRenderable
       const stateWidth = stateful.width
 

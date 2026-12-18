@@ -15,8 +15,8 @@ const model = {
   additionalProperties: false,
 } as const
 
-export const NavigatorQuotaRpc = {
-  id: 'opencode-navigator.quotas',
+export const McpDeckQuotaRpc = {
+  id: 'opencode-mcp-deck.quotas',
   methods: {
     read: { input: model, output: { type: 'object', additionalProperties: true } },
     capabilities: {

@@ -2,7 +2,7 @@
 import { captureGui } from './capture.mjs'
 
 export async function toolbarInteractions(page, panel, command) {
-  const toolbar = panel.locator('[data-navigator-toolbar]')
+  const toolbar = panel.locator('[data-mcp-deck-toolbar]')
 
   if (await toolbar.count()) throw new Error('Empty toolbar did not collapse')
 

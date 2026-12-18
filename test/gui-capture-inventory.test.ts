@@ -30,7 +30,7 @@ test('Settings captures use the visible Desktop viewport instead of a clipped ov
   const source = readFileSync('test/gui/harness/settings-geometry.mjs', 'utf8')
 
   expect(source).toMatch(/captureGui\(\s*page\s*,/u)
-  expect(source).not.toContain("captureGui(page.locator('[data-navigator-settings]')")
+  expect(source).not.toContain("captureGui(page.locator('[data-mcp-deck-settings]')")
 })
 
 test('MCP capture shows production row state before exercising the synthetic information callback', () => {

@@ -79,14 +79,14 @@ test('TUI activity uses stable public run identity, real payload states and expl
     expect(setup.captureCharFrame()).toContain('MCP / method not identified')
     expect(setup.captureCharFrame()).toContain('completed')
     expect(setup.captureCharFrame()).toContain('time ?')
-    const original = setup.renderer.root.findDescendantById('navigator.execute.message:execute')
+    const original = setup.renderer.root.findDescendantById('mcpDeck.execute.message:execute')
 
     setRuns([{ ...runs()[0], status: 'error', started: 10, completed: 1210 }])
     await setup.flush()
     expect(setup.captureCharFrame()).toContain('error')
     expect(setup.captureCharFrame()).toContain('1.2s')
     expect(setup.captureCharFrame()).toContain('not MCP call counts')
-    expect(setup.renderer.root.findDescendantById('navigator.execute.message:execute')).toBe(original)
+    expect(setup.renderer.root.findDescendantById('mcpDeck.execute.message:execute')).toBe(original)
     setRuns([
       {
         ...runs()[0],
@@ -103,7 +103,7 @@ test('TUI activity uses stable public run identity, real payload states and expl
     expect(frame).toContain('Some references unresolved')
     expect(frame.match(/completed/gu)).toHaveLength(1)
     expect(frame.match(/1\.2s/gu)).toHaveLength(1)
-    expect(setup.renderer.root.findDescendantById('navigator.execute.message:execute')).toBe(original)
+    expect(setup.renderer.root.findDescendantById('mcpDeck.execute.message:execute')).toBe(original)
     setup.renderer.resize(26, 24)
     await setup.flush()
     const summary = setup

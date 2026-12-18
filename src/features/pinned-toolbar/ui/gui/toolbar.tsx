@@ -52,7 +52,7 @@ export function GuiPinnedToolbar(props: {
     <Show when={keys().length > 0}>
       <div
         ref={layout.root}
-        data-navigator-toolbar
+        data-mcp-deck-toolbar
         role="toolbar"
         tabIndex={-1}
         aria-label="MCP Deck pins"

@@ -45,7 +45,7 @@ export async function verifyFloatingDarkTheme(page, floating) {
 
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.waitForFunction((previous) => {
-    const node = document.querySelector('[data-navigator-floating]')
+    const node = document.querySelector('[data-mcp-deck-floating]')
 
     return node && getComputedStyle(node).backgroundColor !== previous
   }, light)
@@ -53,7 +53,7 @@ export async function verifyFloatingDarkTheme(page, floating) {
   await captureGui(floating, '13-desktop-mini-window-dark')
   await page.emulateMedia({ colorScheme: 'light' })
   await page.waitForFunction((previous) => {
-    const node = document.querySelector('[data-navigator-floating]')
+    const node = document.querySelector('[data-mcp-deck-floating]')
 
     return node && getComputedStyle(node).backgroundColor === previous
   }, light)

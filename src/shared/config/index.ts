@@ -1,4 +1,5 @@
 export * from './contracts'
+export * from './legacy-migration'
 export * from './limits-refresh'
 export * from './plugin-config'
 export * from './plugin-identity'

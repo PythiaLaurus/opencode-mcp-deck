@@ -22,7 +22,7 @@ const action: ToolbarPin = { kind: 'action', id: 'session.new', icon: 'plus' }
 const skill: ToolbarPin = { kind: 'skill', location: '/synthetic/skills/review', name: 'review', icon: 'check' }
 
 test('toolbar overflow inherits configured defaults, updates scopes, reloads and imports independently of private pins', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-overflow-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-overflow-'))
 
   try {
     const defaults = pluginConfig({ toolbar_overflow: 'wrap' })
@@ -95,7 +95,7 @@ test('validates private pins without conflating bookmarks or exact source paths'
 })
 
 test('merges interleaved pin edits and unrelated preferences under the existing file lock', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-toolbar-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-toolbar-'))
 
   try {
     const first = createPreferencesStore(directory)

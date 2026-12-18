@@ -33,12 +33,12 @@ export function WizardScrollBody(props: {
     mode: 'modal',
     priority: 1001,
     commands: [
-      { name: 'opencode-navigator.wizard.body.up', run: () => body?.scrollBy(-Math.max(1, props.height - 1)) },
-      { name: 'opencode-navigator.wizard.body.down', run: () => body?.scrollBy(Math.max(1, props.height - 1)) },
+      { name: 'opencode-mcp-deck.wizard.body.up', run: () => body?.scrollBy(-Math.max(1, props.height - 1)) },
+      { name: 'opencode-mcp-deck.wizard.body.down', run: () => body?.scrollBy(Math.max(1, props.height - 1)) },
     ],
     bindings: [
-      { key: 'pageup', cmd: 'opencode-navigator.wizard.body.up' },
-      { key: 'pagedown', cmd: 'opencode-navigator.wizard.body.down' },
+      { key: 'pageup', cmd: 'opencode-mcp-deck.wizard.body.up' },
+      { key: 'pagedown', cmd: 'opencode-mcp-deck.wizard.body.down' },
     ],
   })
 
@@ -49,7 +49,7 @@ export function WizardScrollBody(props: {
 
   return (
     <scrollbox
-      id="opencode-navigator.wizard.body"
+      id="opencode-mcp-deck.wizard.body"
       ref={(node) => {
         body = node
       }}

@@ -49,7 +49,7 @@ test('native Todo capture scenes use synthetic config and preview without writin
     )
     for (const run of timers) run()
     expect(opened).toBe(1)
-    expect(commands).toEqual(['opencode-navigator.selection-menu.select'])
+    expect(commands).toEqual(['opencode-mcp-deck.selection-menu.select'])
     const wizard: string[] = []
 
     openWizardScene(

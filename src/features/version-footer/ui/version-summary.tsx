@@ -1,20 +1,20 @@
 import { VersionControl } from './version-control'
 
-import type { UpdateProgress } from '../../../entities/navigator-release/model'
+import type { UpdateProgress } from '../../../entities/mcp-deck-release/model'
 import type { VersionStatus } from '../model/version-status'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function VersionSummary(props: {
   api: TuiPluginApi
-  navigatorVersion: string
+  mcpDeckVersion: string
   status: VersionStatus
   onOpenCodeUpdate: (target: string) => void
-  onNavigatorUpdate: (target: string) => void
-  navigatorProgress?: UpdateProgress
+  onMcpDeckUpdate: (target: string) => void
+  mcpDeckProgress?: UpdateProgress
   openCodeProgress?: UpdateProgress
 }) {
   return (
-    <box flexDirection={props.navigatorProgress || props.openCodeProgress ? 'column' : 'row'}>
+    <box flexDirection={props.mcpDeckProgress || props.openCodeProgress ? 'column' : 'row'}>
       <VersionControl
         api={props.api}
         label="OpenCode"
@@ -23,16 +23,14 @@ export function VersionSummary(props: {
         onUpdate={props.onOpenCodeUpdate}
         progress={props.openCodeProgress}
       />
-      {props.navigatorProgress || props.openCodeProgress ? null : (
-        <text fg={props.api.theme.current.textMuted}> | </text>
-      )}
+      {props.mcpDeckProgress || props.openCodeProgress ? null : <text fg={props.api.theme.current.textMuted}> | </text>}
       <VersionControl
         api={props.api}
         label="MCP Deck"
-        version={props.navigatorVersion}
-        update={props.status.navigatorUpdate()}
-        onUpdate={props.onNavigatorUpdate}
-        progress={props.navigatorProgress}
+        version={props.mcpDeckVersion}
+        update={props.status.mcpDeckUpdate()}
+        onUpdate={props.onMcpDeckUpdate}
+        progress={props.mcpDeckProgress}
       />
     </box>
   )

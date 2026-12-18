@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: navigator-release-screenshots
+  group: mcp-deck-release-screenshots
   cancel-in-progress: false
 
 jobs:

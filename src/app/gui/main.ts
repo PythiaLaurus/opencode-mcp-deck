@@ -5,5 +5,5 @@ import type { Plugin } from '@opencode/plugin/gui/main'
 
 export const main: Plugin.MainSetup = (context) => {
   context.provide(preferencesIpc(context.id), createMainPreferencesHandlers(desktopPreferencesStore()))
-  context.log.write('info', `MCP Deck ${__NAVIGATOR_VERSION__} MCP-only Desktop main ready`)
+  context.log.write('info', `MCP Deck ${__MCP_DECK_VERSION__} MCP-only Desktop main ready`)
 }

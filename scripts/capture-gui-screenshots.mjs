@@ -12,7 +12,7 @@ if (!['generate', '--verify'].includes(mode)) throw new Error('Usage: capture-gu
 
 const root = resolve(import.meta.dirname, '..')
 const committed = join(root, 'screenshots/gui')
-const output = mode === '--verify' ? await mkdtemp(join(tmpdir(), 'navigator-gui-captures-')) : committed
+const output = mode === '--verify' ? await mkdtemp(join(tmpdir(), 'mcp-deck-gui-captures-')) : committed
 const normal = [
   '01-desktop-panel',
   '02-desktop-search-skills',
@@ -66,11 +66,11 @@ for (const quotaMode of ['0', '1']) {
       stdio: 'inherit',
       env: {
         ...process.env,
-        NAVIGATOR_HOST_ENDPOINT: 'minimum',
-        NAVIGATOR_HOST_VERSION: '',
-        NAVIGATOR_GUI_DRIVER: 'cdp',
-        NAVIGATOR_GUI_CAPTURE_DIR: output,
-        NAVIGATOR_GUI_QUOTA_FIXTURE: quotaMode,
+        MCP_DECK_HOST_ENDPOINT: 'minimum',
+        MCP_DECK_HOST_VERSION: '',
+        MCP_DECK_GUI_DRIVER: 'cdp',
+        MCP_DECK_GUI_CAPTURE_DIR: output,
+        MCP_DECK_GUI_QUOTA_FIXTURE: quotaMode,
       },
     })
 

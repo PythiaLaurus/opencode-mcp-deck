@@ -68,23 +68,23 @@ test('fresh installs only record the current version; installed and external upg
   const api = { ui: { toast() {} } } as unknown as TuiPluginApi
   const fresh = preferences(api)
 
-  expect(await fresh.controller.claimNavigatorUpgrade(versions.previous)).toBeUndefined()
-  expect(fresh.document().user).toMatchObject({ lastNavigatorVersion: versions.previous })
-  await fresh.controller.rememberNavigatorVersionBeforeUpdate(versions.previous)
-  expect(fresh.document().user.previousNavigatorVersion).toBe(versions.previous)
-  expect(await fresh.controller.claimNavigatorUpgrade(versions.current)).toBe(versions.previous)
-  expect(await fresh.controller.claimNavigatorUpgrade(versions.current)).toBeUndefined()
+  expect(await fresh.controller.claimMcpDeckUpgrade(versions.previous)).toBeUndefined()
+  expect(fresh.document().user).toMatchObject({ lastMcpDeckVersion: versions.previous })
+  await fresh.controller.rememberMcpDeckVersionBeforeUpdate(versions.previous)
+  expect(fresh.document().user.previousMcpDeckVersion).toBe(versions.previous)
+  expect(await fresh.controller.claimMcpDeckUpgrade(versions.current)).toBe(versions.previous)
+  expect(await fresh.controller.claimMcpDeckUpgrade(versions.current)).toBeUndefined()
 
   const external = preferences(api, {
     global: {},
     worktrees: {},
-    user: { lastNavigatorVersion: versions.older },
+    user: { lastMcpDeckVersion: versions.older },
   })
 
-  expect(await external.controller.claimNavigatorUpgrade(versions.current)).toBe(versions.older)
+  expect(await external.controller.claimMcpDeckUpgrade(versions.current)).toBe(versions.older)
   expect(external.document().user).toMatchObject({
-    lastNavigatorVersion: versions.current,
-    previousNavigatorVersion: versions.older,
+    lastMcpDeckVersion: versions.current,
+    previousMcpDeckVersion: versions.older,
   })
 })
 
@@ -94,7 +94,7 @@ test('technical-only release records its version without opening an empty upgrad
     ui: { dialog: { open: false, replace: () => opened++ }, toast() {} },
     lifecycle: { signal: new AbortController().signal },
   } as unknown as TuiPluginApi
-  const saved = preferences(api, { global: {}, worktrees: {}, user: { lastNavigatorVersion: versions.older } })
+  const saved = preferences(api, { global: {}, worktrees: {}, user: { lastMcpDeckVersion: versions.older } })
   const view = await testRender(
     () => (
       <UpgradeNotesBinding
@@ -111,7 +111,7 @@ test('technical-only release records its version without opening an empty upgrad
     await view.flush()
     await Bun.sleep(0)
     expect(opened).toBe(0)
-    expect(saved.document().user.lastNavigatorVersion).toBe(versions.technical)
+    expect(saved.document().user.lastMcpDeckVersion).toBe(versions.technical)
   } finally {
     view.renderer.destroy()
   }
@@ -143,7 +143,7 @@ test('updated launches open release notes once and leave first-run onboarding un
       },
     },
   } as unknown as TuiPluginApi
-  const saved = preferences(api, { global: {}, worktrees: {}, user: { lastNavigatorVersion: versions.previous } })
+  const saved = preferences(api, { global: {}, worktrees: {}, user: { lastMcpDeckVersion: versions.previous } })
   const view = await testRender(
     () => (
       <UpgradeNotesBinding
@@ -163,7 +163,7 @@ test('updated launches open release notes once and leave first-run onboarding un
     dialog.open = false
     await Bun.sleep(250)
     expect(dialogs).toHaveLength(1)
-    expect(saved.document().user.previousNavigatorVersion).toBe(versions.previous)
+    expect(saved.document().user.previousMcpDeckVersion).toBe(versions.previous)
     const modal = await testRender(() => <box paddingTop={5}>{dialogs[0]() as JSX.Element}</box>, {
       width: 70,
       height: 30,

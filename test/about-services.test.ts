@@ -3,10 +3,10 @@ import { createMemo, createRoot } from 'solid-js'
 
 import metadata from '../package.json'
 import { hostVersion } from '../scripts/host-versions.mjs'
-import { changesSince, parseChangelog } from '../src/entities/navigator-release'
-import { getNavigatorAboutServices, registerNavigatorAboutServices } from '../src/features/sidebar-settings'
+import { changesSince, parseChangelog } from '../src/entities/mcp-deck-release'
+import { getMcpDeckAboutServices, registerMcpDeckAboutServices } from '../src/features/sidebar-settings'
 
-import type { NavigatorAboutServices } from '../src/features/sidebar-settings'
+import type { McpDeckAboutServices } from '../src/features/sidebar-settings'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 test('manual changelog preserves every version without changing the automatic upgrade interval', () => {
@@ -25,9 +25,9 @@ test('About registry is reactive, per host, and a stale cleanup cannot remove a 
   createRoot((dispose) => {
     const api = {} as TuiPluginApi
     const other = {} as TuiPluginApi
-    const current = createMemo(() => getNavigatorAboutServices(api))
-    const services: NavigatorAboutServices = {
-      navigatorVersion: metadata.version,
+    const current = createMemo(() => getMcpDeckAboutServices(api))
+    const services: McpDeckAboutServices = {
+      mcpDeckVersion: metadata.version,
       openCodeVersion: hostVersion('v2'),
       checkState: () => ({ status: 'current' }),
       checking: () => false,
@@ -36,12 +36,12 @@ test('About registry is reactive, per host, and a stale cleanup cannot remove a 
       update() {},
       changelog: async () => [],
     }
-    const old = registerNavigatorAboutServices(api, services)
+    const old = registerMcpDeckAboutServices(api, services)
     const next = { ...services }
-    const latest = registerNavigatorAboutServices(api, next)
+    const latest = registerMcpDeckAboutServices(api, next)
 
     expect(current()).toBe(next)
-    expect(getNavigatorAboutServices(other)).toBeUndefined()
+    expect(getMcpDeckAboutServices(other)).toBeUndefined()
     old()
     expect(current()).toBe(next)
     latest()

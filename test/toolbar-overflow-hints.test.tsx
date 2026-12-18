@@ -38,7 +38,7 @@ test.each(['menu', 'wrap'] as const)(
       const anchor = h.renderer.root.findDescendantById('limits-anchor') as BoxRenderable
       const y = anchor.screenY
       const key = overflow === 'menu' ? 'toolbar:more' : 'skill:/synthetic/absent'
-      const button = h.renderer.root.findDescendantById(`opencode-navigator.toolbar.${key}`) as BoxRenderable
+      const button = h.renderer.root.findDescendantById(`opencode-mcp-deck.toolbar.${key}`) as BoxRenderable
 
       await h.mockMouse.moveTo(button.screenX + 1, button.screenY)
       await h.flush()

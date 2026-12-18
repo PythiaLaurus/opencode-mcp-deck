@@ -1,6 +1,6 @@
 import { createSignal } from 'solid-js'
 
-import { parseChangelog } from '../../entities/navigator-release/model'
+import { parseChangelog } from '../../entities/mcp-deck-release/model'
 import { isNewerVersion } from '../../shared/lib/version'
 
 import { createGuiBugReport } from './bug-report'

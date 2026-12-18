@@ -18,7 +18,7 @@ import type { McpController } from '../../../entities/mcp'
 import type { PreferencesController } from '../../../entities/preferences'
 import type { SkillController } from '../../../entities/skill'
 import type { SubagentController } from '../../../entities/subagent'
-import type { NavigatorTodoController, TodoController } from '../../../entities/todo'
+import type { McpDeckTodoController, TodoController } from '../../../entities/todo'
 import type { SidebarInteraction } from '../model/sidebar-interaction'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { BoxRenderable } from '@opentui/core'
@@ -27,7 +27,7 @@ import type { JSX } from 'solid-js'
 export function SidebarContent(props: {
   api: TuiPluginApi
   mcp: McpController
-  todo: TodoController | NavigatorTodoController
+  todo: TodoController | McpDeckTodoController
   subagents: SubagentController
   skills: SkillController
   preferences: PreferencesController

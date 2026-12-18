@@ -8,6 +8,9 @@ import { pathToFileURL } from 'node:url'
 import { snapshotRuntime } from './snapshot-runtime.mjs'
 import { snapshotVerifier } from './snapshot-verifier.mjs'
 
+// Snapshot roots created by earlier package names are migrated in place when updated.
+const SNAPSHOT_DIRECTORIES = new Set(['opencode-mcp-deck', 'opencode-navigator'])
+
 function command(program, args, capture = false) {
   return new Promise((resolveCommand, reject) => {
     const child = spawn(program, args, { stdio: ['ignore', capture ? 'pipe' : 'ignore', 'pipe'] })
@@ -28,10 +31,7 @@ function command(program, args, capture = false) {
 }
 
 export function pinnedSnapshot(wrapper, read = readFile) {
-  if (
-    basename(wrapper) !== 'tui.js' ||
-    !['opencode-navigator', 'opencode-mcp-deck'].includes(basename(dirname(wrapper)))
-  )
+  if (basename(wrapper) !== 'tui.js' || !SNAPSHOT_DIRECTORIES.has(basename(dirname(wrapper))))
     throw new Error('This local MCP Deck source is not a recognized pinned snapshot')
 
   return read(wrapper, 'utf8').then((source) => {
@@ -76,7 +76,7 @@ async function verifySnapshot(directory, runtime) {
   await command(verifier, [
     '--input-type=module',
     '--eval',
-    `const plugin=(await import(${importURL})).default;if(plugin?.id!=='opencode-navigator')throw Error('Invalid MCP Deck plugin bundle')`,
+    `const plugin=(await import(${importURL})).default;if(plugin?.id!=='opencode-mcp-deck')throw Error('Invalid MCP Deck plugin bundle')`,
   ])
 }
 
@@ -183,7 +183,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     await updateLocalSnapshot(process.argv[2], process.argv[3], {
       progress: process.argv.includes('--progress-json')
-        ? (value) => process.stdout.write(`navigator-update-progress:${JSON.stringify(value)}\n`)
+        ? (value) => process.stdout.write(`mcp-deck-update-progress:${JSON.stringify(value)}\n`)
         : undefined,
     })
   } catch (error) {

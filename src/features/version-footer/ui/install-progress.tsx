@@ -1,8 +1,8 @@
 import { createEffect, createSignal, onCleanup } from 'solid-js'
 
-import { updateProgressView } from '../../../entities/navigator-release/model'
+import { updateProgressView } from '../../../entities/mcp-deck-release/model'
 
-import type { UpdateProgress } from '../../../entities/navigator-release/model'
+import type { UpdateProgress } from '../../../entities/mcp-deck-release/model'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function VersionInstallProgress(props: { api: TuiPluginApi; label: string; progress: UpdateProgress }) {

@@ -48,18 +48,18 @@ export function EnableTodoConfirmation(props: {
     mode: 'modal',
     priority: 1100,
     commands: [
-      { name: 'opencode-navigator.todo.enable.switch', run: () => setSelected(!selected()) },
-      { name: 'opencode-navigator.todo.enable.confirm', run: () => (selected() ? void confirm() : dialogs.back()) },
-      { name: 'opencode-navigator.todo.enable.page-up', run: () => body?.scrollBy(-5) },
-      { name: 'opencode-navigator.todo.enable.page-down', run: () => body?.scrollBy(5) },
+      { name: 'opencode-mcp-deck.todo.enable.switch', run: () => setSelected(!selected()) },
+      { name: 'opencode-mcp-deck.todo.enable.confirm', run: () => (selected() ? void confirm() : dialogs.back()) },
+      { name: 'opencode-mcp-deck.todo.enable.page-up', run: () => body?.scrollBy(-5) },
+      { name: 'opencode-mcp-deck.todo.enable.page-down', run: () => body?.scrollBy(5) },
     ],
     bindings: [
-      { key: 'left', cmd: 'opencode-navigator.todo.enable.switch' },
-      { key: 'right', cmd: 'opencode-navigator.todo.enable.switch' },
-      { key: 'return', cmd: 'opencode-navigator.todo.enable.confirm' },
-      { key: 'tab', cmd: 'opencode-navigator.todo.enable.switch' },
-      { key: 'pageup', cmd: 'opencode-navigator.todo.enable.page-up' },
-      { key: 'pagedown', cmd: 'opencode-navigator.todo.enable.page-down' },
+      { key: 'left', cmd: 'opencode-mcp-deck.todo.enable.switch' },
+      { key: 'right', cmd: 'opencode-mcp-deck.todo.enable.switch' },
+      { key: 'return', cmd: 'opencode-mcp-deck.todo.enable.confirm' },
+      { key: 'tab', cmd: 'opencode-mcp-deck.todo.enable.switch' },
+      { key: 'pageup', cmd: 'opencode-mcp-deck.todo.enable.page-up' },
+      { key: 'pagedown', cmd: 'opencode-mcp-deck.todo.enable.page-down' },
     ],
   })
 
@@ -105,10 +105,10 @@ export function EnableTodoConfirmation(props: {
                 </text>
               </box>
             </scrollbox>
-            <box id="opencode-navigator.todo.enable.actions" flexDirection="row" gap={1} flexShrink={0}>
+            <box id="opencode-mcp-deck.todo.enable.actions" flexDirection="row" gap={1} flexShrink={0}>
               <DialogAction
                 api={props.api}
-                id="opencode-navigator.todo.enable.cancel"
+                id="opencode-mcp-deck.todo.enable.cancel"
                 label={error() ? 'Back and refresh' : 'Cancel'}
                 icon="close"
                 selected={!selected()}
@@ -117,7 +117,7 @@ export function EnableTodoConfirmation(props: {
               />
               <DialogAction
                 api={props.api}
-                id="opencode-navigator.todo.enable.apply"
+                id="opencode-mcp-deck.todo.enable.apply"
                 label={busy() ? 'Enabling…' : 'Enable Todo'}
                 icon="add"
                 selected={selected()}

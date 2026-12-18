@@ -29,7 +29,7 @@ export async function advanceCliPin(
 
   if (!next) return false
 
-  const temporary = `${resolved}.navigator-${randomUUID()}`
+  const temporary = `${resolved}.mcp-deck-${randomUUID()}`
   const metadata = await stat(resolved)
   const mode = metadata.mode
 

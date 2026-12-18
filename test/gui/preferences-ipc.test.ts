@@ -47,7 +47,7 @@ test.each([
 })
 
 test('Desktop preference IPC shares the established filesystem document/lock with TUI writes', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-gui-prefs-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-gui-prefs-'))
   const tui = createPreferencesStore(directory)
   const gui = createMainPreferencesHandlers(createPreferencesStore(directory))
 

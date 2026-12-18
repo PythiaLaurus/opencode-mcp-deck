@@ -68,12 +68,20 @@ return Object.fromEntries(Object.entries(defaults).map(([name,visible])=>[name,t
 function parseSectionVisibility(value){return resolveSectionVisibility({limits:true,todo:true,subagents:true,skills:true,quick_actions:true,lsp:true,mcp:true,code_mode:true
 },value)
 }
+var USER_SETTINGS_DIRECTORY=".opencode-mcp-deck"
+var USER_SETTINGS_FILENAME="settings.json"
+var PROJECT_SETTINGS_FILE=".opencode/mcp-deck.json"
+var LEGACY_STATE_DIRECTORIES=["opencode-pretty-sidebar","opencode-navigator"]
+var LEGACY_USER_SETTINGS_DIRECTORIES=[".opencode-navigator"]
+var LEGACY_PROJECT_SETTINGS_FILES=[".opencode/navigator.json"]
+var LEGACY_PORTABLE_SETTINGS_FORMATS=["opencode-navigator/settings"]
+var LEGACY_VERSION_FIELDS={last:"lastNavigatorVersion",previous:"previousNavigatorVersion"
+};
 var DEFAULT_LIMITS_REFRESH_MINUTES=5
 var MAX_LIMITS_REFRESH_MINUTES=Math.floor(2147483647 / 60000)
 function parseLimitsRefreshMinutes(value){return typeof value==="number"&&Number.isSafeInteger(value)&&value>=1&&value<=MAX_LIMITS_REFRESH_MINUTES?value:undefined
 }
-var PLUGIN_ID="opencode-navigator"
-var LEGACY_PLUGIN_ID="opencode-pretty-sidebar"
+var PLUGIN_ID="opencode-mcp-deck"
 var TOGGLE_COMMAND=`${PLUGIN_ID}.toggle`
 var FOCUS_COMMAND=`${PLUGIN_ID}.focus`
 var SEARCH_COMMAND=`${PLUGIN_ID}.search`
@@ -1173,7 +1181,7 @@ input?.focus()
 else
 actions?.focus()
 }
-const prefix="opencode-navigator.prompt"
+const prefix="opencode-mcp-deck.prompt"
 createEffect5(()=>{const actionsFocused=active()>0
 const unregister=props.api.keymap.registerLayer({mode:"modal",priority:1100,commands:[{name:`${prefix}.next`,run:()=>focus((active() + 1)%3)
 },{name:`${prefix}.previous`,run:()=>focus((active() + 2)%3)
@@ -1319,7 +1327,7 @@ const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===grou
 next[key]=canonical??group
 return next
 }
-var PORTABLE_SETTINGS_FORMAT="opencode-navigator/settings"
+var PORTABLE_SETTINGS_FORMAT="opencode-mcp-deck/settings"
 function object(value,path){if(!value||typeof value!=="object"||Array.isArray(value))
 throw new Error(`${path} must be an object`)
 return value
@@ -1373,7 +1381,7 @@ try{value=JSON.parse(source)
 } catch(error){throw new Error("Malformed settings JSON",{cause:error})
 }
 const input=object(value,"Settings JSON")
-if(input.format!==PORTABLE_SETTINGS_FORMAT)
+if(input.format!==PORTABLE_SETTINGS_FORMAT&&!LEGACY_PORTABLE_SETTINGS_FORMATS.includes(input.format))
 throw new Error(`Expected format ${PORTABLE_SETTINGS_FORMAT}`)
 if(input.version!==1)
 throw new Error(`Unsupported settings version ${String(input.version)}`)
@@ -1578,6 +1586,12 @@ function record(value){if(!value||typeof value!=="object"||Array.isArray(value))
 return
 return value
 }
+function versionField(input,key,legacyKey){const current=input?.[key]
+if(typeof current==="string")
+return current
+const legacy=input?.[legacyKey]
+return typeof legacy==="string"?legacy:undefined
+}
 function parsePluginSettings(value){const input=record(value)
 if(!input)
 return{}
@@ -1673,6 +1687,8 @@ const scopedLayout=parseSectionLayout(candidateInput?.layout)
 const mcp=parseDesiredMcpStates(candidateInput?.mcp)
 if(Object.keys(scopedBehavior).length>0||scopedLayout||Object.keys(mcp).length>0){worktrees[scope]={...Object.keys(scopedBehavior).length>0&&{behavior:scopedBehavior},...scopedLayout&&{layout:scopedLayout},...Object.keys(mcp).length>0&&{mcp}}}}
 const userInput=record(input.user)
+const lastMcpDeckVersion=versionField(userInput,"lastMcpDeckVersion",LEGACY_VERSION_FIELDS.last)
+const previousMcpDeckVersion=versionField(userInput,"previousMcpDeckVersion",LEGACY_VERSION_FIELDS.previous)
 const skippedSkillConfirmations=parseStringList(userInput?.skippedSkillConfirmations)
 const layoutPresets=parseLayoutPresets(userInput?.layoutPresets)
 const mcpPresets=parseMcpPresets(userInput?.mcpPresets)
@@ -1687,9 +1703,7 @@ const codexAccountBindings=migrateCodexAccountBindings(userInput?.codexAccountBi
 const pendingResetAttempt=parsePendingResetAttempt(userInput?.pendingResetAttempt)
 const workspaceProfiles=parseWorkspaceProfiles(userInput?.workspaceProfiles)
 return{global:{...Object.keys(behavior).length>0&&{behavior},...layout&&{layout},...Object.keys(globalMcp).length>0&&{mcp:globalMcp}},worktrees,user:{...skippedSkillConfirmations&&{skippedSkillConfirmations},...typeof userInput?.onboardingCompleted==="boolean"&&{onboardingCompleted:userInput.onboardingCompleted
-},...typeof userInput?.lastNavigatorVersion==="string"&&{lastNavigatorVersion:userInput.lastNavigatorVersion
-},...typeof userInput?.previousNavigatorVersion==="string"&&{previousNavigatorVersion:userInput.previousNavigatorVersion
-},...Object.keys(layoutPresets).length>0&&{layoutPresets},...Object.keys(mcpPresets).length>0&&{mcpPresets},...favoriteSkills&&{favoriteSkills},...favoriteMcpServers?.length&&{favoriteMcpServers},...favoriteQuickActions.length>0&&{favoriteQuickActions},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups},...Object.keys(skillGroups).length>0&&{skillGroups},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings},...pendingResetAttempt&&{pendingResetAttempt},...typeof userInput?.autoApprovePermissions==="boolean"&&{autoApprovePermissions:userInput.autoApprovePermissions
+},...lastMcpDeckVersion!==undefined&&{lastMcpDeckVersion},...previousMcpDeckVersion!==undefined&&{previousMcpDeckVersion},...Object.keys(layoutPresets).length>0&&{layoutPresets},...Object.keys(mcpPresets).length>0&&{mcpPresets},...favoriteSkills&&{favoriteSkills},...favoriteMcpServers?.length&&{favoriteMcpServers},...favoriteQuickActions.length>0&&{favoriteQuickActions},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups},...Object.keys(skillGroups).length>0&&{skillGroups},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings},...pendingResetAttempt&&{pendingResetAttempt},...typeof userInput?.autoApprovePermissions==="boolean"&&{autoApprovePermissions:userInput.autoApprovePermissions
 },...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles},...parseToolbarPins(userInput?.toolbarPins).length>0&&{toolbarPins:parseToolbarPins(userInput?.toolbarPins)
 }}}}
 function parseValues(value){if(!value)
@@ -1852,8 +1866,8 @@ favoriteSkills.sort()
 const onboardingCompleted=typeof update.user?.onboardingCompleted==="boolean"?update.user.onboardingCompleted:current.user.onboardingCompleted
 const toolbarPins=update.user?.toolbarPin?changeToolbarPins(current.user.toolbarPins,update.user.toolbarPin):current.user.toolbarPins
 return{global:target.kind==="global"?scope:current.global,worktrees,user:{...skippedSkillConfirmations.size>0&&{skippedSkillConfirmations:[...skippedSkillConfirmations].sort()
-},...typeof onboardingCompleted==="boolean"&&{onboardingCompleted},...toolbarPins?.length&&{toolbarPins},...(update.user?.lastNavigatorVersion??current.user.lastNavigatorVersion)&&{lastNavigatorVersion:update.user?.lastNavigatorVersion??current.user.lastNavigatorVersion
-},...(update.user?.previousNavigatorVersion??current.user.previousNavigatorVersion)&&{previousNavigatorVersion:update.user?.previousNavigatorVersion??current.user.previousNavigatorVersion
+},...typeof onboardingCompleted==="boolean"&&{onboardingCompleted},...toolbarPins?.length&&{toolbarPins},...(update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion)&&{lastMcpDeckVersion:update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion
+},...(update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion)&&{previousMcpDeckVersion:update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion
 },...Object.keys(parsedLayoutPresets).length>0&&{layoutPresets:parsedLayoutPresets},...Object.keys(parsedMcpPresets).length>0&&{mcpPresets:parsedMcpPresets},...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles:parseWorkspaceProfiles(workspaceProfiles)
 },...favoriteSkills.length>0&&{favoriteSkills},...favoriteMcpServers.size>0&&{favoriteMcpServers:[...favoriteMcpServers].sort()},...favoriteQuickActions.size>0&&{favoriteQuickActions:parseFavoriteQuickActions([...favoriteQuickActions])
 },...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups:parseMcpServerGroups(mcpServerGroups)},...Object.keys(skillGroups).length>0&&{skillGroups:parseSkillGroups(skillGroups)},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings:migrateCodexAccountBindings(codexAccountBindings)
@@ -2220,15 +2234,15 @@ setRevision((value)=>value + 1)
 },async flush(){await hydration
 await store.flush()
 await mcpPresetReconciliation
-},reloadFromFile,async claimNavigatorUpgrade(version){await load()
-const previous=document.user.lastNavigatorVersion
+},reloadFromFile,async claimMcpDeckUpgrade(version){await load()
+const previous=document.user.lastMcpDeckVersion
 if(previous===version)
 return
-update({user:{lastNavigatorVersion:version,...previous&&{previousNavigatorVersion:previous}}})
+update({user:{lastMcpDeckVersion:version,...previous&&{previousMcpDeckVersion:previous}}})
 await store.flush()
 return previous
-},async rememberNavigatorVersionBeforeUpdate(version){await load()
-update({user:{previousNavigatorVersion:version}})
+},async rememberMcpDeckVersionBeforeUpdate(version){await load()
+update({user:{previousMcpDeckVersion:version}})
 await store.flush()
 },toggleSection(name){load()
 setSessionLayout({sections:{[name]:!resolved().layout.sections[name]}})
@@ -2365,15 +2379,15 @@ function legacyDefaults(config){const{sections,sectionOrder,...behavior}=config
 return{behavior,layout:{sections,expanded:{},...sectionOrder&&{order:sectionOrder}}}}
 function configuredDefaultsFromPluginOptions(options){return mergeConfiguredDefaults(legacyDefaults(pluginConfig(options)),parseConfiguredDefaults(options??{}))
 }
-import {randomUUID} from "crypto"
-import {link,mkdir,readFile,readdir,rename,rm,unlink,writeFile,readFile as readFile2} from "fs/promises"
-import {join,dirname,join as join2,join as join3} from "path"
+import {randomUUID,randomUUID as randomUUID2} from "crypto"
+import {link,mkdir,readFile,readdir,rename,rm,unlink,writeFile,readFile as readFile3,lstat,mkdir as mkdir2,readFile as readFile2,rename as rename2,rmdir,unlink as unlink2,writeFile as writeFile2} from "fs/promises"
+import {join,dirname as dirname2,dirname,join as join2,join as join3} from "path"
 var LOCK_TIMEOUT_MS=3000
 function errno(error,code){return error instanceof Error&&"code" in error&&error.code===code
 }
 function delay(milliseconds){return new Promise((resolve)=>setTimeout(resolve,milliseconds))
 }
-function createPreferencesStore(stateDirectory){const directory=join(stateDirectory,LEGACY_PLUGIN_ID)
+function createPreferencesStore(stateDirectory){const directory=join(stateDirectory,PLUGIN_ID)
 const file=join(directory,"preferences.json")
 const lock=join(directory,"preferences.lock")
 let writes=Promise.resolve()
@@ -2491,17 +2505,37 @@ async function withLock(operation){const release=await acquireLock()
 try{return await operation()
 } finally{await release()
 }}
-async function read(){const source=await readFile(file,"utf8").catch((error)=>{if(errno(error,"ENOENT"))
+async function readSource(path){return readFile(path,"utf8").catch((error)=>{if(errno(error,"ENOENT"))
 return
 throw error
 })
-if(source===undefined)
-return
-try{return parsePreferencesDocument(JSON.parse(source))
+}
+function parseSource(source,path){try{return parsePreferencesDocument(JSON.parse(source))
 } catch(error){if(error instanceof SyntaxError)
-throw new Error(`Malformed preferences JSON: ${file}`,{cause:error})
+throw new Error(`Malformed preferences JSON: ${path}`,{cause:error})
 throw error
 }}
+async function read(){const source=await readSource(file)
+if(source===undefined)
+return
+return parseSource(source,file)
+}
+async function migrateLegacy(){if(await readSource(file)!==undefined)
+return
+for(const legacyDirectory of LEGACY_STATE_DIRECTORIES){const legacyPath=join(stateDirectory,legacyDirectory)
+const legacyFile=join(legacyPath,"preferences.json")
+const source=await readSource(legacyFile)
+if(source===undefined)
+continue
+await write(parseSource(source,legacyFile))
+await rm(legacyPath,{recursive:true,force:true})
+return
+}}
+async function normalizeLegacyFields(){const source=await readSource(file)
+if(source===undefined||!source.includes(LEGACY_VERSION_FIELDS.last)&&!source.includes(LEGACY_VERSION_FIELDS.previous))
+return
+await write(parseSource(source,file))
+}
 async function write(value){const temporary=`${file}.${process.pid}.${randomUUID()}.tmp`
 try{await writeFile(temporary,`${JSON.stringify(value)}
 `,{mode:384})
@@ -2514,8 +2548,12 @@ function enqueue(operation){const result=writes.then(operation)
 writes=result.catch(()=>{})
 return result
 }
-return{load(){return withLock(async ()=>await read()??emptyPreferencesDocument())
-},update(update){return enqueue(()=>withLock(async ()=>{const current=await read()??emptyPreferencesDocument()
+return{load(){return withLock(async ()=>{await migrateLegacy()
+await normalizeLegacyFields()
+return await read()??emptyPreferencesDocument()
+})
+},update(update){return enqueue(()=>withLock(async ()=>{await migrateLegacy()
+const current=await read()??emptyPreferencesDocument()
 await write(applyPreferencesUpdate(current,update))
 }))
 },async flush(){await writes
@@ -3087,12 +3125,12 @@ services.set(api,entry)
 }
 return entry
 }
-function registerNavigatorAboutServices(api,value){const entry=slot(api)
+function registerMcpDeckAboutServices(api,value){const entry=slot(api)
 entry.write(value)
 return()=>{if(entry.read()===value)
 entry.write(undefined)
 }}
-function getNavigatorAboutServices(api){return slot(api).read()
+function getMcpDeckAboutServices(api){return slot(api).read()
 }
 
 function openMcpSettings(api,preferences,mcp){const dialogs=createDialogStack(api,preferences.lspIconStyle,()=>true,preferences.cornerFont)
@@ -4110,7 +4148,7 @@ _$setProp(_el$4,"flexDirection","row")
 _$setProp(_el$4,"gap",1)
 _$insert(_el$4,_$createComponent(For9,{each:["active","recent"],children:(value,index)=>_$createComponent(SectionTab,{get api(){return props.api
 },get interaction(){return props.interaction
-},id:`navigator.code-mode.${value}`,get position(){return position(0,index())
+},id:`mcpDeck.code-mode.${value}`,get position(){return position(0,index())
 },label:value==="active"?"Active":"Recent",get count(){return value==="active"?model.active().length:model.recent().length
 },get selected(){return selected()===value
 },onActivate:()=>model.setTab(value)
@@ -4131,11 +4169,11 @@ return _el$9
 },children:(id,index)=>_$createComponent(CodeModeRun,_$mergeProps(props,{id,get position(){return position(1 + index())
 }}))
 }),_$createComponent(Show13,{get when(){return rows().length>5
-},get children(){return _$createComponent(CodeModeAction,_$mergeProps(props,{id:"navigator.execute.more",get position(){return position(rows().length + 2)
+},get children(){return _$createComponent(CodeModeAction,_$mergeProps(props,{id:"mcpDeck.execute.more",get position(){return position(rows().length + 2)
 },get label(){return _$memo(()=>!!model.showAll())()?"Show less":`Show ${rows().length - 5} more\u2026`
 },get activate(){return model.toggleAll
 }}))
-}}),_$createComponent(CodeModeAction,_$mergeProps(props,{id:"navigator.execute.refresh",get position(){return position(rows().length + 3)
+}}),_$createComponent(CodeModeAction,_$mergeProps(props,{id:"mcpDeck.execute.refresh",get position(){return position(rows().length + 3)
 },get label(){return model.busy()?"Refreshing\u2026":"Refresh activity"
 },get disabled(){return model.busy()
 },activate:()=>void model.refresh()
@@ -4640,7 +4678,7 @@ return _$createComponent(SectionWithHeaderAction,{get api(){return props.api
 }),_$createComponent(Show19,{get when(){return _$memo(()=>!!(codeMode&&props.preferences.sections().code_mode))()&&props.preferences.codeModePlacement()==="mcp"
 },get children(){var _el$=_$createElement("box")
 _$setProp(_el$,"marginTop",1)
-_$insert(_el$,_$createComponent(CodeModeAction,_$mergeProps(props,{id:"navigator.code-mode.inline",get position(){return{section:navigationSection(),row:model.list().length*3 + 9,column:0
+_$insert(_el$,_$createComponent(CodeModeAction,_$mergeProps(props,{id:"mcpDeck.code-mode.inline",get position(){return{section:navigationSection(),row:model.list().length*3 + 9,column:0
 }},get label(){return `${icons.icon(props.preferences.expanded().code_mode ? "expanded" : "collapsed")} Code Mode activity`
 },activate:()=>props.preferences.toggleSectionExpanded("code_mode")
 })),null)
@@ -4806,7 +4844,7 @@ var ACTIONS=[{key:"h",label:"Toggle sidebar",icon:"sections",group:"navigate",co
 },{key:"s",label:"Skills",icon:"skills",group:"navigate",command:`${PLUGIN_ID}.focus.skills`,section:"skills"
 },{key:"q",label:"Quick actions",icon:"actions",group:"navigate",command:`${PLUGIN_ID}.focus.quick_actions`,section:"quick_actions"
 },{key:"l",label:"LSP",icon:"lsp",group:"navigate",command:`${PLUGIN_ID}.focus.lsp`,section:"lsp"},{key:"m",label:"MCP",icon:"mcp",group:"navigate",command:`${PLUGIN_ID}.focus.mcp`,section:"mcp"},{key:"c",label:"Check update",icon:"search",group:"updates",command:`${PLUGIN_ID}.check-update`,section:undefined
-},{key:"u",label:"Update MCP Deck",icon:"update",group:"updates",command:`${PLUGIN_ID}.update-navigator`,section:undefined
+},{key:"u",label:"Update MCP Deck",icon:"update",group:"updates",command:`${PLUGIN_ID}.update-mcpDeck`,section:undefined
 }]
 function sidebarShortcutActions(api){return ACTIONS.filter(({section})=>!section||supportsSidebarSection(api,section))
 }
@@ -4849,7 +4887,6 @@ setActive(true)
 return true
 }
 const unregisterCommands=api.keymap.registerLayer({mode:"base",commands:[{name:TOGGLE_COMMAND,title:"Toggle sidebar",category:"MCP Deck",namespace:"palette",enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:()=>api.keymap.dispatchCommand("session.sidebar.toggle")
-},{name:`${LEGACY_PLUGIN_ID}.toggle`,run:()=>api.keymap.dispatchCommand("session.sidebar.toggle")
 },{name:ENTRY_COMMAND,enabled:()=>api.route.current.name==="session"&&!api.ui?.dialog?.open,run:enter
 }]
 })
@@ -4918,10 +4955,7 @@ _$effect((_$p)=>_$setProp(_el$,"visible",shortcuts.active(),_$p))
 return _el$
 })()
 }
-function SidebarFocusBinding(props){const commands=props.interaction.baseCommands()
-const unregisterCommands=props.api.keymap.registerLayer({commands:[...commands,...commands.map(({name,run,enabled
-})=>({name:name.replace(PLUGIN_ID,()=>LEGACY_PLUGIN_ID),run,enabled
-}))]
+function SidebarFocusBinding(props){const unregisterCommands=props.api.keymap.registerLayer({commands:props.interaction.baseCommands()
 })
 onCleanup20(unregisterCommands)
 createEffect14(()=>{const unregister=props.api.keymap.registerLayer({bindings:[{key:props.preferences.focusKey(),cmd:FOCUS_COMMAND
@@ -5329,7 +5363,7 @@ input.dialogs.open(()=>_$createComponent(SkillDialog,{get api(){return input.api
 },onAccept:(skip)=>{insert(skip)
 }}))
 }
-var PRIVATE_KEYS=new Set(["favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastNavigatorVersion","previousNavigatorVersion","worktrees","user"]);
+var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previous,"favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastMcpDeckVersion","previousMcpDeckVersion","worktrees","user"]);
 
 
 
@@ -5938,7 +5972,7 @@ _$insert(_el$2,message,null)
 _$insert(_el$,_$createComponent(Show44,{get when(){return _$memo(()=>!!props.setup)()&&(failed()||disabled()&&!state()?.enableUnavailable)
 },get children(){return _$createComponent(SectionTab,{get api(){return props.api
 },get interaction(){return props.interaction
-},id:"opencode-navigator.todo.setup",get position(){return{section:props.navigationSection,row:2,column:0
+},id:"opencode-mcp-deck.todo.setup",get position(){return{section:props.navigationSection,row:2,column:0
 }},get label(){return failed()?"Retry Todo configuration":"Enable Todo\u2026"
 },selected:false,get disabled(){return state()?.status==="saving"
 },onActivate:()=>failed()?void props.setup?.refresh(props.sessionID):props.setup?.configure(props.sessionID)
@@ -6225,6 +6259,67 @@ return _$createElement("box")
 
 
 
+
+
+
+function errno2(error,code){return error instanceof Error&&"code" in error&&error.code===code
+}
+async function exists(path){try{await lstat(path)
+return true
+} catch(error){if(errno2(error,"ENOENT"))
+return false
+throw error
+}}
+async function migrateFile(legacy,target){if(await exists(target))
+return
+const info=await lstat(legacy).catch((error)=>{if(errno2(error,"ENOENT"))
+return
+throw error
+})
+if(!info)
+return
+if(info.isSymbolicLink()||!info.isFile())
+throw new Error(`Legacy settings must be a regular file: ${legacy}`)
+const source=await readFile2(legacy,"utf8")
+const directory=dirname(target)
+await mkdir2(directory,{recursive:true,mode:448})
+const temporary=`${target}.${process.pid}.${randomUUID2()}.tmp`
+try{await writeFile2(temporary,source,{flag:"wx",mode:384})
+await rename2(temporary,target)
+} finally{await unlink2(temporary).catch((error)=>{if(!errno2(error,"ENOENT"))
+throw error
+})
+}
+await unlink2(legacy)
+await rmdir(dirname(legacy)).catch((error)=>{if(!errno2(error,"ENOENT")&&!errno2(error,"ENOTEMPTY")&&!errno2(error,"EEXIST"))
+throw error
+})
+}
+function userSettingsPath(configRoot){return join2(configRoot,USER_SETTINGS_DIRECTORY,USER_SETTINGS_FILENAME)
+}
+async function migrateUserSettingsFile(configRoot){const target=userSettingsPath(configRoot)
+for(const directory of LEGACY_USER_SETTINGS_DIRECTORIES){await migrateFile(join2(configRoot,directory,USER_SETTINGS_FILENAME),target)
+}
+return target
+}
+function projectSettingsPath(root){return join2(root,PROJECT_SETTINGS_FILE)
+}
+async function migrateProjectSettingsFile(root){const target=projectSettingsPath(root)
+for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join2(root,file),target)
+}
+return target
+}
+async function readProjectSettings(root,read){if(root)
+await migrateProjectSettingsFile(root).catch(()=>{})
+const current=await read(PROJECT_SETTINGS_FILE)
+if(current!==undefined)
+return current
+for(const legacy of LEGACY_PROJECT_SETTINGS_FILES){const source=await read(legacy)
+if(source!==undefined)
+return source
+}
+return await Promise.resolve(undefined)
+}
 function isMissing(error){const value=error
 return value?.code==="ENOENT"||value?.status===404||value?.statusCode===404||/not found|enoent/i.test(value?.message??"")
 }
@@ -6236,13 +6331,15 @@ return parseConfiguredDefaults(JSON.parse(content))
 return
 throw new Error(`${source}: ${error instanceof Error ? error.message : "could not be read"}`,{cause:error})
 }}
-async function loadConfiguredDefaults(api,options,readProject){const userPath=api.state.path.config?join2(dirname(api.state.path.config),".opencode-navigator","settings.json"):undefined
+async function loadConfiguredDefaults(api,options,readProject){const configRoot=api.state.path.config?dirname2(api.state.path.config):undefined
 const safe=async (request)=>{try{return await request
 } catch(error){api.ui.toast({variant:"warning",title:"MCP Deck configuration",message:error instanceof Error?error.message:"MCP Deck configuration could not be loaded",duration:5000
 })
 return
 }}
-const [user,project]=await Promise.all([safe(userPath?readSource(userPath,()=>readFile2(userPath,"utf8")):undefined),safe(readProject?readSource(".opencode/navigator.json",readProject):undefined)])
+const [user,project]=await Promise.all([safe(configRoot?(async ()=>{const userPath=await migrateUserSettingsFile(configRoot)
+return readSource(userPath,()=>readFile3(userPath,"utf8"))
+})():undefined),safe(readProject?readSource(".opencode/mcp-deck.json",readProject):undefined)])
 return mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(options),user,project)
 }
 import {homedir} from "os"
@@ -6474,7 +6571,7 @@ return slots.sidebar_content?.(undefined,{session_id:sessionID
 }})]
 for(const cleanup of cleanups)
 onDispose(cleanup)
-return "opencode-navigator"
+return "opencode-mcp-deck"
 }}}
 function legacyTheme(theme){return{primary:theme.hue.interactive[200],secondary:theme.categorical[0]?.[200]??theme.hue.accent[200],accent:theme.hue.accent[200],error:theme.text.feedback.error.base,warning:theme.text.feedback.warning.base,success:theme.text.feedback.success.base,info:theme.text.feedback.info.base,text:theme.text.base,textMuted:theme.text.muted,selectedListItemText:theme.text.action.primary.focused,background:theme.background.base,backgroundPanel:theme.background.raised.base,backgroundElement:theme.background.raised.high,backgroundMenu:theme.background.raised.max,border:theme.border.base,borderActive:theme.scrollbar.base,borderSubtle:theme.hue.neutral[500],diffAdded:theme.diff.text.added,diffRemoved:theme.diff.text.removed,diffContext:theme.diff.text.context,diffHunkHeader:theme.diff.text.hunkHeader,diffHighlightAdded:theme.diff.highlight.added,diffHighlightRemoved:theme.diff.highlight.removed,diffAddedBg:theme.diff.background.added,diffRemovedBg:theme.diff.background.removed,diffContextBg:theme.diff.background.context,diffLineNumber:theme.diff.lineNumber.text,diffAddedLineNumberBg:theme.diff.lineNumber.background.added,diffRemovedLineNumberBg:theme.diff.lineNumber.background.removed,markdownText:theme.markdown.text,markdownHeading:theme.markdown.heading,markdownLink:theme.markdown.link,markdownLinkText:theme.markdown.linkText,markdownCode:theme.markdown.code,markdownBlockQuote:theme.markdown.blockQuote,markdownEmph:theme.markdown.emphasis,markdownStrong:theme.markdown.strong,markdownHorizontalRule:theme.markdown.horizontalRule,markdownListItem:theme.markdown.listItem,markdownListEnumeration:theme.markdown.listEnumeration,markdownImage:theme.markdown.image,markdownImageText:theme.markdown.imageText,markdownCodeBlock:theme.markdown.codeBlock,syntaxComment:theme.syntax.comment,syntaxKeyword:theme.syntax.keyword,syntaxFunction:theme.syntax.function,syntaxVariable:theme.syntax.variable,syntaxString:theme.syntax.string,syntaxNumber:theme.syntax.number,syntaxType:theme.syntax.type,syntaxOperator:theme.syntax.operator,syntaxPunctuation:theme.syntax.punctuation,thinkingOpacity:0.6
 }}
@@ -6668,9 +6765,10 @@ api.slots.register({order:100,slots:{app:()=>_$createComponent(IconProvider,{get
 }}),sidebar_content:()=>_$createComponent(Content,{})
 }})
 }
-var setupOpenCodeV1=async (api,options)=>{await setupMcp(api,options,async ()=>{if(!api.client?.file?.read||!api.state.path.worktree)
-return
-const result=await api.client.file.read({directory:api.state.path.worktree,path:".opencode/navigator.json"
+var setupOpenCodeV1=async (api,options)=>{await setupMcp(api,options,()=>{const directory=api.state.path.worktree
+if(!api.client?.file?.read||!directory)
+return Promise.resolve(undefined)
+return readProjectSettings(directory,async (path)=>{const result=await api.client.file.read({directory,path
 })
 if(result.error){if(result.response.status===404)
 return
@@ -6678,13 +6776,14 @@ throw result.error
 }
 return result.data?.type==="text"?result.data.content:undefined
 })
+})
 }
 var setupOpenCodeV2=async (context)=>{const adapter=createOpenCodeV2Api(context,true)
-await setupMcp(adapter.api,context.options,async ()=>{if(!context.client.file?.read)
+await setupMcp(adapter.api,context.options,()=>readProjectSettings(context.location?.directory,async (path)=>{if(!context.client.file?.read)
 return
-return new TextDecoder().decode(await context.client.file.read({location:context.location,path:".opencode/navigator.json"
+return new TextDecoder().decode(await context.client.file.read({location:context.location,path
 }))
-},context)
+}),context)
 return()=>adapter.dispose()
 }
 var plugin={id:PLUGIN_ID,tui:setupOpenCodeV1,setup:setupOpenCodeV2
@@ -6824,5 +6923,5 @@ signal.throwIfAborted()
 return list(sessionID)
 }}})
 }}
-export{BookmarkControl,DEFAULT_SECTION_EXPANSION,DialogAction,DialogHeader,DialogSurface,FOCUS_COMMAND,FirstRunWizard,GuardedConfirmation,IconControl,IconPicker,KeyboardHelpDialog,ListRow,LspBadge,McpSection,SelectionMenu as PresetMenu,QUICK_ACTIONS,QUICK_ACTION_IDS,Section,SectionFilter,SelectionBox,SelectionMenu,SettingsDialog,SidebarFocusBinding,SidebarToggleBinding,SkillsSection,Tab,TodoSection,createDialogStack,createMcpController,createNativeTodoController,createPreferencesController,createQuickActionRevision,createSidebarInteraction,createSkillController,createSubagentController,createTodoController,currentPermissionMode,mcp_only_tui_default as default,getNavigatorAboutServices,hostCapabilities,hostCapabilityUnavailable,isEffectivelyVisible,lspIcon,lspIconName,matchesFilter,openFirstRunWizard,openKeyboardHelp,openSettings,orderQuickActionIds,parseQuickActionOrder,parseQuickActionVisibility,quickActionDisabledReason,quickActionLabel,quickActionRequiresSession,quickActionState,quickActionStates,registerNavigatorAboutServices,setHostCapabilities,setQuickActionStateSource,showFirstRunWizard,subtleLineColor,supportsPermissionMode,supportsSidebarSection,supportsTitleVisibility,terminalIcon,terminalIconIDs,terminalIconLabel,useDialogScroll,useDialogState,useDialogs,useIcons
+export{BookmarkControl,DEFAULT_SECTION_EXPANSION,DialogAction,DialogHeader,DialogSurface,FOCUS_COMMAND,FirstRunWizard,GuardedConfirmation,IconControl,IconPicker,KeyboardHelpDialog,ListRow,LspBadge,McpSection,SelectionMenu as PresetMenu,QUICK_ACTIONS,QUICK_ACTION_IDS,Section,SectionFilter,SelectionBox,SelectionMenu,SettingsDialog,SidebarFocusBinding,SidebarToggleBinding,SkillsSection,Tab,TodoSection,createDialogStack,createMcpController,createNativeTodoController,createPreferencesController,createQuickActionRevision,createSidebarInteraction,createSkillController,createSubagentController,createTodoController,currentPermissionMode,mcp_only_tui_default as default,getMcpDeckAboutServices,hostCapabilities,hostCapabilityUnavailable,isEffectivelyVisible,lspIcon,lspIconName,matchesFilter,openFirstRunWizard,openKeyboardHelp,openSettings,orderQuickActionIds,parseQuickActionOrder,parseQuickActionVisibility,quickActionDisabledReason,quickActionLabel,quickActionRequiresSession,quickActionState,quickActionStates,registerMcpDeckAboutServices,setHostCapabilities,setQuickActionStateSource,showFirstRunWizard,subtleLineColor,supportsPermissionMode,supportsSidebarSection,supportsTitleVisibility,terminalIcon,terminalIconIDs,terminalIconLabel,useDialogScroll,useDialogState,useDialogs,useIcons
 }

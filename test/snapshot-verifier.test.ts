@@ -6,7 +6,7 @@ import { join } from 'node:path'
 const { snapshotVerifier } = await import(new URL('../scripts/snapshot-verifier.mjs', import.meta.url).href)
 
 test('snapshot verifier honors published runtime minima without changing dependencies or the live installation', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'navigator-verifier-'))
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-verifier-'))
 
   try {
     await mkdir(join(directory, 'dist'))

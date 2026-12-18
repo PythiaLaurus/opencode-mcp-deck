@@ -93,7 +93,7 @@ export function FirstRunWizard(props: { api: TuiPluginApi; preferences: Preferen
 
   return (
     <DialogSurface api={props.api} lift>
-      <box id="opencode-navigator.wizard.header" flexDirection="row" justifyContent="space-between">
+      <box id="opencode-mcp-deck.wizard.header" flexDirection="row" justifyContent="space-between">
         <text attributes={TextAttributes.BOLD} fg={theme().text}>
           {icons.icon('help')} MCP Deck setup
         </text>

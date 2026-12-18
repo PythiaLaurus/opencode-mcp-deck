@@ -54,7 +54,7 @@ export function OnboardingStep(props: {
       </WizardScrollBody>
       <box flexDirection="row" justifyContent="space-between">
         <SelectionBox
-          id="opencode-navigator.wizard.back"
+          id="opencode-mcp-deck.wizard.back"
           paddingLeft={1}
           paddingRight={1}
           onMouseDown={(event) => event.stopPropagation()}
@@ -66,7 +66,7 @@ export function OnboardingStep(props: {
           <text fg={theme().textMuted}>{icons.icon('left')} Back</text>
         </SelectionBox>
         <SelectionBox
-          id="opencode-navigator.wizard.next"
+          id="opencode-mcp-deck.wizard.next"
           paddingLeft={1}
           paddingRight={1}
           backgroundColor={theme().primary}

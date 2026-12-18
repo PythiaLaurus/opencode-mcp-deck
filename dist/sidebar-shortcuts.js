@@ -1,5 +1,5 @@
-import"./chunk-g1wvkbk3.js"
+import"./chunk-2m4sr9ab.js"
 import {KeyboardHelpDialog2,SidebarShortcutHint
-} from "./chunk-fywvtw2r.js"
+} from "./chunk-rq4w21ht.js"
 export{KeyboardHelpDialog2 as KeyboardHelpDialog,SidebarShortcutHint as default
 }

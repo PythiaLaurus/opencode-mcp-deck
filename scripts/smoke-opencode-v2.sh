@@ -33,18 +33,18 @@ cat >"$temporary/bin/gh" <<'SH'
 if [ "$1" = '--version' ]; then printf 'gh synthetic smoke fixture\n'; exit 0; fi
 if [ "$1" = 'auth' ]; then exit 0; fi
 if [ "$1" = 'issue' ] && [ "$2" = 'create' ] && [ "$3" = '--help' ]; then printf '%s\n' '--type <name>'; exit 0; fi
-if [ "$1" = 'issue' ] && [ "$2" = 'create' ]; then printf 'blocked-create\n' >> "$NAVIGATOR_SMOKE_GH_ATTEMPTS"; fi
+if [ "$1" = 'issue' ] && [ "$2" = 'create' ]; then printf 'blocked-create\n' >> "$MCP_DECK_SMOKE_GH_ATTEMPTS"; fi
 exit 1
 SH
 chmod +x "$temporary/bin/gh"
 export PATH="$temporary/bin:$PATH"
-export NAVIGATOR_SMOKE_ABOUT_SCRIPT="$root/scripts/smoke-about.tcl"
-export NAVIGATOR_SMOKE_TOOLBAR_SCRIPT="$root/scripts/smoke-toolbar-content.tcl"
-export NAVIGATOR_SMOKE_TODO_SCRIPT="$root/scripts/smoke-native-todo.tcl"
-export NAVIGATOR_SMOKE_FRAME_SCRIPT="$root/scripts/pty-frame.mjs"
-export NAVIGATOR_SMOKE_GH_ATTEMPTS="$temporary/gh-attempts"
+export MCP_DECK_SMOKE_ABOUT_SCRIPT="$root/scripts/smoke-about.tcl"
+export MCP_DECK_SMOKE_TOOLBAR_SCRIPT="$root/scripts/smoke-toolbar-content.tcl"
+export MCP_DECK_SMOKE_TODO_SCRIPT="$root/scripts/smoke-native-todo.tcl"
+export MCP_DECK_SMOKE_FRAME_SCRIPT="$root/scripts/pty-frame.mjs"
+export MCP_DECK_SMOKE_GH_ATTEMPTS="$temporary/gh-attempts"
 
-host_version="$(node "$root/scripts/host-versions.mjs" v2 "${NAVIGATOR_HOST_ENDPOINT:-latest}")"
+host_version="$(node "$root/scripts/host-versions.mjs" v2 "${MCP_DECK_HOST_ENDPOINT:-latest}")"
 printf 'OpenCode V2 smoke host: %s\n' "$host_version"
 opencode_bin="${OPENCODE_V2_SMOKE_BIN:-$(command -v opencode2 || command -v opencode || true)}"
 if [[ -z "${OPENCODE_V2_SMOKE_BIN:-}" && -x /opt/homebrew/opt/opencode-v2/bin/opencode ]]; then
@@ -108,7 +108,7 @@ cat >"$temporary/config/opencode/opencode.json" <<JSON
 JSON
 export OPENCODE_V2_SMOKE_SERVER_CONFIG="$temporary/config/opencode/opencode.json"
 
-cat >"$temporary/workspace/.opencode/navigator.json" <<JSON
+cat >"$temporary/workspace/.opencode/mcp-deck.json" <<JSON
 {
   "behavior": {
     "persistMcp": false,
@@ -138,7 +138,7 @@ export OPENCODE_DISABLE_TERMINAL_TITLE=true
 export OPENCODE_V2_SMOKE_BIN="$opencode_bin"
 export OPENCODE_V2_SMOKE_TRANSCRIPT="$temporary/transcript.log"
 export OPENCODE_V2_SMOKE_WORKSPACE="$temporary/workspace"
-export OPENCODE_V2_SMOKE_MARKER="$temporary/state/opencode/opencode-pretty-sidebar/preferences.json"
+export OPENCODE_V2_SMOKE_MARKER="$temporary/state/opencode/opencode-mcp-deck/preferences.json"
 export OPENCODE_V2_SMOKE_TABS="$temporary/state/opencode/latest/tui/tabs.json"
 export TERM=xterm-256color
 export COLORTERM=truecolor
@@ -217,7 +217,7 @@ expect <<'EXPECT'
   expect { -re {Base icon} {} timeout { puts stderr "Toolbar pin configuration did not open in OpenCode 2"; exit 1 } }
   send -- "\r"
   expect { -re {Choose an icon} {} timeout { puts stderr "Toolbar icon picker did not open in OpenCode 2"; exit 1 } }
-  source $env(NAVIGATOR_SMOKE_TOOLBAR_SCRIPT)
+  source $env(MCP_DECK_SMOKE_TOOLBAR_SCRIPT)
   for {set index 0} {$index < 4} {incr index} { send -- "\033\[27u"; after 500 }
   send -- "\033\[27u"
   after 300
@@ -246,8 +246,8 @@ expect <<'EXPECT'
   }
   send -- "\033\[27u"
   after 200
-  source $env(NAVIGATOR_SMOKE_ABOUT_SCRIPT)
-  source $env(NAVIGATOR_SMOKE_TODO_SCRIPT)
+  source $env(MCP_DECK_SMOKE_ABOUT_SCRIPT)
+  source $env(MCP_DECK_SMOKE_TODO_SCRIPT)
   send -- "\003"
   after 200
   send -- "\003"
@@ -262,7 +262,7 @@ expect <<'EXPECT'
 EXPECT
 
 plain_transcript="$temporary/transcript.txt"
-if [[ -e "$NAVIGATOR_SMOKE_GH_ATTEMPTS" ]]; then
+if [[ -e "$MCP_DECK_SMOKE_GH_ATTEMPTS" ]]; then
   printf 'The smoke must not submit GitHub reports.\n' >&2
   exit 1
 fi
@@ -275,7 +275,7 @@ if ! grep -Eq '"onboardingCompleted"[[:space:]]*:[[:space:]]*true' "$OPENCODE_V2
   exit 1
 fi
 
-if grep -Eqi 'failed to load.*opencode-navigator|error.*dist/tui\.js' "$plain_transcript"; then
+if grep -Eqi 'failed to load.*opencode-mcp-deck|error.*dist/tui\.js' "$plain_transcript"; then
   printf 'OpenCode 2 reported a MCP Deck load error.\n' >&2
   printf 'Transcript: %s\n' "$plain_transcript" >&2
   exit 1

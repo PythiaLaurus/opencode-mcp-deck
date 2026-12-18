@@ -1,6 +1,7 @@
 import {
   type DesiredMcpState,
   type DesiredMcpStates,
+  LEGACY_VERSION_FIELDS,
   type LayoutPresets,
   type McpPresets,
   type McpServerGroups,
@@ -60,8 +61,8 @@ export type PreferencesDocument = {
   user: {
     skippedSkillConfirmations?: string[]
     onboardingCompleted?: boolean
-    lastNavigatorVersion?: string
-    previousNavigatorVersion?: string
+    lastMcpDeckVersion?: string
+    previousMcpDeckVersion?: string
     layoutPresets?: LayoutPresets
     mcpPresets?: McpPresets
     workspaceProfiles?: WorkspaceProfiles
@@ -109,6 +110,16 @@ function record(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return
 
   return value as Record<string, unknown>
+}
+
+function versionField(input: Record<string, unknown> | undefined, key: string, legacyKey: string) {
+  const current = input?.[key]
+
+  if (typeof current === 'string') return current
+
+  const legacy = input?.[legacyKey]
+
+  return typeof legacy === 'string' ? legacy : undefined
 }
 
 export function parsePluginSettings(value: unknown): Partial<PluginSettings> {
@@ -335,6 +346,8 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
     }
   }
   const userInput = record(input.user)
+  const lastMcpDeckVersion = versionField(userInput, 'lastMcpDeckVersion', LEGACY_VERSION_FIELDS.last)
+  const previousMcpDeckVersion = versionField(userInput, 'previousMcpDeckVersion', LEGACY_VERSION_FIELDS.previous)
   const skippedSkillConfirmations = parseStringList(userInput?.skippedSkillConfirmations)
   const layoutPresets = parseLayoutPresets(userInput?.layoutPresets)
   const mcpPresets = parseMcpPresets(userInput?.mcpPresets)
@@ -361,12 +374,8 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
       ...(typeof userInput?.onboardingCompleted === 'boolean' && {
         onboardingCompleted: userInput.onboardingCompleted,
       }),
-      ...(typeof userInput?.lastNavigatorVersion === 'string' && {
-        lastNavigatorVersion: userInput.lastNavigatorVersion,
-      }),
-      ...(typeof userInput?.previousNavigatorVersion === 'string' && {
-        previousNavigatorVersion: userInput.previousNavigatorVersion,
-      }),
+      ...(lastMcpDeckVersion !== undefined && { lastMcpDeckVersion }),
+      ...(previousMcpDeckVersion !== undefined && { previousMcpDeckVersion }),
       ...(Object.keys(layoutPresets).length > 0 && { layoutPresets }),
       ...(Object.keys(mcpPresets).length > 0 && { mcpPresets }),
       ...(favoriteSkills && { favoriteSkills }),

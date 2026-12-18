@@ -5,7 +5,7 @@ import {
   mergeConfiguredDefaults,
   parseConfiguredDefaults,
 } from '../../entities/preferences/model'
-import { NavigatorDefaultsRpc } from '../../features/sidebar-settings/rpc'
+import { McpDeckDefaultsRpc } from '../../features/sidebar-settings/rpc'
 import { retryBackgroundRefresh } from '../../shared/lib/request-state'
 
 import { guiPreferenceSession } from './adapters/settings-session'
@@ -60,7 +60,7 @@ export function createGuiConfiguredDefaults(context: Context, preferences: Prefe
       const revision = ++generation
       const signal = AbortSignal.any([context.signal, abort.signal, AbortSignal.timeout(15_000)])
       const result = await retryBackgroundRefresh(
-        () => client.rpc(NavigatorDefaultsRpc).defaults(session ? { sessionID: session.id } : {}, { location, signal }),
+        () => client.rpc(McpDeckDefaultsRpc).defaults(session ? { sessionID: session.id } : {}, { location, signal }),
         { signal, delays: [250, 1000, 2000], retryOn: (error) => current() && profileRpcStarting(error) },
       )
 

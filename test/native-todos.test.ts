@@ -48,7 +48,7 @@ test('native todos follow completed calls, clearing, tool identity, and the reve
   expect(nativeTodos([first, message('msg_stream', [], 'streaming')])).toEqual([
     { content: 'First', status: 'pending' },
   ])
-  expect(nativeTodos([first, message('msg_other', [], 'completed', 'navigator_todo_write')])).toEqual([
+  expect(nativeTodos([first, message('msg_other', [], 'completed', 'mcp_deck_todo_write')])).toEqual([
     { content: 'First', status: 'pending' },
   ])
   expect(nativeTodos([first, message('msg_clear', [])])).toEqual([])
