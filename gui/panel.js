@@ -138,7 +138,7 @@ function renderBody(view, ui, runtime) {
   const panel = runtime.panelView()
   const hasFilter = runtime.editors.filter.Text().trim().length > 0
 
-  return ui.col({ key: 'body', gap: 12, w: 'full' }, [
+  return ui.col({ key: 'body', gap: runtime.isCjk?.() ? 14 : 12, w: 'full' }, [
     runtime.canWrite()
       ? null
       : ui.text(t('Some MCP actions are unavailable on this server.'), {
@@ -156,6 +156,15 @@ function renderBody(view, ui, runtime) {
       clearable: runtime.editors.filter.Text().length > 0,
       w: 'full',
     }),
+    runtime.folderPath()
+      ? ui.text(t('Switches here apply only to this folder, not other folders.'), {
+          key: 'scope-hint',
+          size: 11,
+          color: 'text-weak',
+          wrap: true,
+          ...(runtime.isCjk?.() && { lineHeight: 16 }),
+        })
+      : null,
     mcp.error ? errorNotice(view, ui, 'error', mcp.error, t('Retry'), () => void runtime.refreshAll()) : null,
     mcp.bulk?.status === 'error'
       ? errorNotice(
@@ -178,7 +187,7 @@ function renderBody(view, ui, runtime) {
           }),
         ])
       : ui.col(
-          { key: 'groups', gap: 12 },
+          { key: 'groups', gap: runtime.isCjk?.() ? 14 : 12 },
           panel.buckets.map((group) => renderGroup(view, ui, runtime, group.name, group)),
         ),
   ])
@@ -203,7 +212,7 @@ function renderPanel(view, runtime, ui) {
     else body = renderBody(view, ui, runtime)
 
     return ui.col({ key: 'panel', w: 'full', h: 'full', fill: 'bg-base' }, [
-      ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: 4, w: 'full' }, [
+      ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: runtime.isCjk?.() ? 6 : 4, w: 'full' }, [
         ui.row({ key: 'top', gap: 4, align: 'center', justify: 'between' }, [
           ui.text(t('MCP'), { weight: 'semibold', size: 13 }),
           ui.row({ key: 'actions', gap: 4, align: 'center' }, [
@@ -231,14 +240,6 @@ function renderPanel(view, runtime, ui) {
             }),
           ]),
         ]),
-        runtime.folderPath()
-          ? ui.text(t('This folder only — switches here do not affect other folders.'), {
-              key: 'scope-hint',
-              size: 11,
-              color: 'text-weak',
-              wrap: true,
-            })
-          : null,
       ]),
       ui.col({ key: 'content', grow: 1, minH: 0, scrollY: true, px: 12, pb: 12 }, [body]),
     ])

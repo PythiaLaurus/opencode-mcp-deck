@@ -167,6 +167,12 @@ function createRuntime(ctx) {
     return true
   }
 
+  function isCjk() {
+    const locale = I18n.Locale?.()
+
+    return locale?.id === 'zh' || locale?.id === 'zht' || /^zh\b/iu.test(locale?.tag ?? '')
+  }
+
   function showWarnings(warnings) {
     const list = warnings ?? []
 
@@ -1153,6 +1159,7 @@ function createRuntime(ctx) {
   return {
     state,
     t,
+    isCjk,
     editors: {
       filter: filterEditor,
       presetName: presetNameEditor,

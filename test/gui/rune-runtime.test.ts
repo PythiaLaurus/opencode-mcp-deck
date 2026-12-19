@@ -45,6 +45,7 @@ type Runtime = {
   }
   editors: { filter: Editor; presetName: Editor; presetFilter: Editor }
   t: (key: string, args?: Record<string, unknown>) => string
+  isCjk: () => boolean
   version: () => string
   folderPath: () => string
   folderName: () => string
@@ -557,12 +558,14 @@ test('language changes refresh runtime version and translated messages', async (
   await fixture.drain()
   const before = fixture.runtime.version()
 
+  expect(fixture.runtime.isCjk()).toBe(false)
   fixture.setLocale('zh')
   expect(fixture.runtime.version()).not.toBe(before)
   expect(fixture.runtime.version()).toContain('zh')
+  expect(fixture.runtime.isCjk()).toBe(true)
   expect(fixture.runtime.t('All folders')).toBe('所有文件夹')
-  expect(fixture.runtime.t('This folder only — switches here do not affect other folders.')).toBe(
-    '仅当前文件夹 — 这里的开关不会影响其他文件夹。',
+  expect(fixture.runtime.t('Switches here apply only to this folder, not other folders.')).toBe(
+    '这里的开关只对当前文件夹生效，不会影响其他文件夹。',
   )
 })
 

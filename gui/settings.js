@@ -1,10 +1,17 @@
 const version = require('./version')
 
-function section(ui, t, titleKey, rows, description) {
-  return ui.col({ key: titleKey, gap: 6, w: 'full' }, [
-    ui.col({ key: 'heading', gap: 2 }, [
-      ui.text(t(titleKey), { size: 13, weight: 'semibold', color: 'text-strong' }),
-      description ? ui.text(description, { size: 11, color: 'text-weak', wrap: true }) : null,
+function section(ui, t, titleKey, rows, description, cjk = false) {
+  return ui.col({ key: titleKey, gap: cjk ? 8 : 6, w: 'full' }, [
+    ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
+      ui.text(t(titleKey), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
+      description
+        ? ui.text(description, {
+            size: 11,
+            color: 'text-weak',
+            wrap: true,
+            ...(cjk && { lineHeight: 16 }),
+          })
+        : null,
     ]),
     ui.settingsList({ key: 'list', w: 'full' }, rows),
   ])
@@ -56,11 +63,12 @@ function renderGroupControl(view, ui, runtime, server, prefs, groups) {
 
 function renderGroupBlock(view, ui, runtime, prefs, group, servers, groups) {
   const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
 
-  return ui.col({ key: `group-block-${group}`, gap: 4, w: 'full' }, [
+  return ui.col({ key: `group-block-${group}`, gap: cjk ? 6 : 4, w: 'full' }, [
     ui.row({ key: 'heading', gap: 6, align: 'center', px: 2 }, [
       ui.text(group === 'Ungrouped' ? t('Ungrouped') : group, {
-        size: 12,
+        size: cjk ? 11 : 12,
         weight: 'semibold',
         color: 'text-strong',
       }),
@@ -100,19 +108,21 @@ function renderGroups(view, ui, runtime, prefs) {
   })
 
   const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
 
-  return ui.col({ key: 'MCP groups', gap: 10, w: 'full' }, [
-    ui.col({ key: 'heading', gap: 2 }, [
-      ui.text(t('MCP groups'), { size: 13, weight: 'semibold', color: 'text-strong' }),
+  return ui.col({ key: 'MCP groups', gap: cjk ? 12 : 10, w: 'full' }, [
+    ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
+      ui.text(t('MCP groups'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
       ui.text(t('Shared across all folders. Choose a group for each MCP server.'), {
         size: 11,
         color: 'text-weak',
         wrap: true,
+        ...(cjk && { lineHeight: 16 }),
       }),
     ]),
     servers.length > 0
       ? ui.col(
-          { key: 'group-blocks', gap: 12, w: 'full' },
+          { key: 'group-blocks', gap: cjk ? 14 : 12, w: 'full' },
           ordered.map((group) => renderGroupBlock(view, ui, runtime, prefs, group, grouped.get(group) ?? [], groups)),
         )
       : ui.settingsList({ key: 'empty-list', w: 'full' }, [
@@ -124,6 +134,7 @@ function renderGroups(view, ui, runtime, prefs) {
 function renderScopeCard(view, ui, runtime, prefs) {
   const at = runtime.state
   const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
   const folder = runtime.folderPath()
   const name = runtime.folderName() || t('current folder')
   const canUseFolder = Boolean(prefs.canUseWorktreeScope && folder)
@@ -142,8 +153,8 @@ function renderScopeCard(view, ui, runtime, prefs) {
     {
       key: 'scope-card',
       w: 'full',
-      gap: 10,
-      pad: 14,
+      gap: cjk ? 12 : 10,
+      pad: cjk ? 16 : 14,
       fill: 'surface-1',
       border: 'border-weak',
       borderWidth: 1,
@@ -152,8 +163,13 @@ function renderScopeCard(view, ui, runtime, prefs) {
     [
       ui.row({ key: 'scope-row', gap: 12, align: 'center', justify: 'between', wrap: true }, [
         ui.col({ key: 'scope-copy', gap: 2, grow: 1, minW: 0 }, [
-          ui.text(t('Settings scope'), { size: 13, weight: 'semibold', color: 'text-strong' }),
-          ui.text(description, { size: 12, color: 'text-weak', wrap: true }),
+          ui.text(t('Settings scope'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
+          ui.text(description, {
+            size: 12,
+            color: 'text-weak',
+            wrap: true,
+            ...(cjk && { lineHeight: 17 }),
+          }),
         ]),
         canUseFolder
           ? ui.select({
@@ -190,7 +206,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
         t(
           'Changes save immediately for the selected scope. Switching scope only changes what you edit; it does not copy or move settings.',
         ),
-        { size: 11, color: 'text-weak', wrap: true },
+        { size: 11, color: 'text-weak', wrap: true, ...(cjk && { lineHeight: 16 }) },
       ),
       at.prefsLoading
         ? ui.row({ key: 'scope-loading', gap: 6, align: 'center' }, [
@@ -229,6 +245,7 @@ function renderStatus(ui, at) {
 function renderConnectionPreferences(view, ui, runtime, prefs) {
   const disabled = busy(runtime)
   const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
   const scope = runtime.scopeLabel()
   const clearDescription = t(
     runtime.state.preferenceScope === 'worktree'
@@ -279,12 +296,14 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
       ),
     ],
     t('Saved immediately for {{scope}}.', { scope }),
+    cjk,
   )
 }
 
 function renderPresets(view, ui, runtime, prefs) {
   const at = runtime.state
   const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
   const disabled = busy(runtime)
   const name = runtime.editors.presetName.Text()
   const canSave = Boolean(
@@ -388,6 +407,7 @@ function renderPresets(view, ui, runtime, prefs) {
     'MCP presets',
     rows,
     t('Shared across all folders. Applying a preset changes connections in the current session.'),
+    cjk,
   )
 }
 
@@ -417,21 +437,30 @@ function renderSettingsPage(view, runtime, ui) {
         ui.text(t('Loading MCP preferences…'), { role: 'status', color: 'text-weak' }),
       ])
 
-    return ui.col({ key: 'settings', gap: 20, w: 'full', minW: 0 }, [
+    const cjk = Boolean(runtime.isCjk?.())
+
+    return ui.col({ key: 'settings', gap: cjk ? 24 : 20, w: 'full', minW: 0 }, [
       renderScopeCard(view, ui, runtime, prefs),
       renderStatus(ui, at),
       renderGroups(view, ui, runtime, prefs),
       renderConnectionPreferences(view, ui, runtime, prefs),
       renderPresets(view, ui, runtime, prefs),
-      section(ui, t, 'About', [
-        ui.settingsRow(
-          { key: 'about', id: 'mcp-deck-about', title: t('MCP Deck') },
-          ui.text(version, {
-            size: 12,
-            color: 'text-weak',
-          }),
-        ),
-      ]),
+      section(
+        ui,
+        t,
+        'About',
+        [
+          ui.settingsRow(
+            { key: 'about', id: 'mcp-deck-about', title: t('MCP Deck') },
+            ui.text(version, {
+              size: cjk ? 11 : 12,
+              color: 'text-weak',
+            }),
+          ),
+        ],
+        undefined,
+        cjk,
+      ),
     ])
   })
 }

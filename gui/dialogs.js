@@ -14,33 +14,41 @@ function previewGroup(change) {
   return change === 'missing' || change === 'unavailable' ? 'Skipped' : 'Unchanged'
 }
 
-function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1' } = {}) {
+function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1', cjk = false } = {}) {
   return ui.col(
     {
       key,
       w: 'full',
       pad: 10,
-      gap: 4,
+      gap: cjk ? 6 : 4,
       fill: error ? 'status-danger-bg' : tone,
       border: error ? 'status-danger' : 'border-weak',
       borderWidth: 1,
       radius: 8,
     },
     [
-      ui.text(title, { size: 12, weight: 'semibold', color: error ? 'status-danger-strong' : 'text-strong' }),
-      ui.text(text, { size: 12, color: error ? 'status-danger-strong' : 'text-weak' }),
+      ui.text(title, {
+        size: cjk ? 11 : 12,
+        weight: 'semibold',
+        color: error ? 'status-danger-strong' : 'text-strong',
+      }),
+      ui.text(text, {
+        size: cjk ? 11 : 12,
+        color: error ? 'status-danger-strong' : 'text-weak',
+        ...(cjk && { lineHeight: 16 }),
+      }),
     ],
   )
 }
 
-function renderReviewRow(ui, row, t) {
+function renderReviewRow(ui, row, t, cjk = false) {
   let description
 
   if (row.change === 'missing') description = t('Not configured on this server.')
   else if (row.change === 'unavailable') description = t('This server does not support this action.')
 
   const control = ui.text(changeLabels[row.change] ? t(changeLabels[row.change]) : row.change, {
-    size: 12,
+    size: cjk ? 11 : 12,
     color: row.change === 'connect' || row.change === 'disconnect' ? 'text-base' : 'text-muted',
   })
 
@@ -50,7 +58,7 @@ function renderReviewRow(ui, row, t) {
   )
 }
 
-function renderReviewRows(ui, preview, t) {
+function renderReviewRows(ui, preview, t, cjk = false) {
   const sections = []
 
   for (const title of ['Changes', 'Skipped', 'Unchanged']) {
@@ -59,11 +67,11 @@ function renderReviewRows(ui, preview, t) {
     if (rows.length === 0) continue
 
     sections.push(
-      ui.col({ key: `section-${title}`, gap: 6, w: 'full' }, [
-        ui.text(t(title), { size: 12, weight: 'semibold', color: 'text-strong' }),
+      ui.col({ key: `section-${title}`, gap: cjk ? 8 : 6, w: 'full' }, [
+        ui.text(t(title), { size: cjk ? 11 : 12, weight: 'semibold', color: 'text-strong' }),
         ui.settingsList(
           { key: 'list', w: 'full' },
-          rows.map((row) => renderReviewRow(ui, row, t)),
+          rows.map((row) => renderReviewRow(ui, row, t, cjk)),
         ),
       ]),
     )
@@ -76,6 +84,7 @@ function renderInfoDialog(view, runtime, ui) {
   return view.Memo('mcp-info-dialog', runtime.version(), () => {
     const info = runtime.state.dialog.info
     const t = runtime.t
+    const cjk = Boolean(runtime.isCjk?.())
 
     return ui.col({ key: 'info', gap: 0, w: 'full', minH: 0, shrink: true }, [
       ui.dialogHeader({
@@ -83,7 +92,7 @@ function renderInfoDialog(view, runtime, ui) {
         title: t('MCP · {{name}}', { name: info.name }),
         description: t('Status: {{status}}', { status: mcpStatusLabel(info.status, t) }),
       }),
-      ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
+      ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 14 : 12, minH: 0, shrink: true, w: 'full' }, [
         ui.col({ key: 'body', maxH: 380, scrollY: true, w: 'full' }, [
           ui.col(
             {
@@ -97,11 +106,12 @@ function renderInfoDialog(view, runtime, ui) {
             },
             [
               ui.text(info.error || mcpStatusHint(info.status, t) || t('No additional details were provided.'), {
-                size: 12,
+                size: cjk ? 11 : 12,
                 color: info.error ? 'text-base' : 'text-weak',
                 mono: Boolean(info.error),
                 selectable: Boolean(info.error),
                 wrap: true,
+                ...(cjk && !info.error && { lineHeight: 16 }),
               }),
             ],
           ),
@@ -121,6 +131,7 @@ function renderInfoDialog(view, runtime, ui) {
 
 function renderPresetMenu(view, runtime, ui) {
   const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
   const rawQuery = runtime.editors.presetFilter.Text()
   const query = rawQuery.toLocaleLowerCase()
   const names = Object.keys(runtime.state.prefs?.mcpPresets ?? {})
@@ -177,8 +188,9 @@ function renderPresetMenu(view, runtime, ui) {
                 },
                 [
                   ui.text(t(rawQuery.trim() ? 'No presets match this filter.' : 'No saved presets yet.'), {
-                    size: 12,
+                    size: cjk ? 11 : 12,
                     color: 'text-weak',
+                    ...(cjk && { lineHeight: 16 }),
                   }),
                 ],
               ),
@@ -206,6 +218,7 @@ function previewNoticeText(persistent, folder, t) {
 
 function renderPresetPreview(view, runtime, ui) {
   const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
   const info = runtime.presetDialogState()
   const dialog = info.dialog
   const persistent = Boolean(runtime.state.prefs?.persistMcp)
@@ -220,17 +233,18 @@ function renderPresetPreview(view, runtime, ui) {
       title: t('MCP preview: {{name}}', { name: dialog.name }),
       description: t('Review changes before applying.'),
     }),
-    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
+    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 14 : 12, minH: 0, shrink: true, w: 'full' }, [
       noticeBox(
         ui,
         'notice',
         t(persistent ? 'Connection states will be remembered' : 'Connection states will not be saved'),
         noticeText,
+        { cjk },
       ),
-      blocked ? noticeBox(ui, 'blocked', t('Cannot apply yet'), blocked, { error: true }) : null,
+      blocked ? noticeBox(ui, 'blocked', t('Cannot apply yet'), blocked, { error: true, cjk }) : null,
       ui.col(
-        { key: 'body', maxH: 340, scrollY: true, gap: 10, w: 'full' },
-        preview ? renderReviewRows(ui, preview, t) : [],
+        { key: 'body', maxH: 340, scrollY: true, gap: cjk ? 12 : 10, w: 'full' },
+        preview ? renderReviewRows(ui, preview, t, cjk) : [],
       ),
       ui.row({ key: 'actions', justify: 'end', gap: 8 }, [
         ui.button({

@@ -101,6 +101,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
   }
   const runtime = {
     t: createTranslator(),
+    isCjk: () => false,
     state: {
       target: {
         sessionID: 'ses_demo',
@@ -200,9 +201,14 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
     find(
       tree,
       (node) =>
-        node.type === 'text' && node.props.content === 'This folder only — switches here do not affect other folders.',
+        node.type === 'text' && node.props.content === 'Switches here apply only to this folder, not other folders.',
     ),
   ).toBeDefined()
+  const body = find(tree, (node) => node.type === 'col' && node.props.key === 'body')!
+  const filterIndex = body.children.findIndex((node) => node.type === 'field' && node.props.key === 'filter')
+  const hintIndex = body.children.findIndex((node) => node.type === 'text' && node.props.key === 'scope-hint')
+
+  expect(hintIndex).toBeGreaterThan(filterIndex)
 
   const alphaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'alpha')
   const betaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'beta')
@@ -262,7 +268,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
     find(
       guidance,
       (node) =>
-        node.type === 'text' && node.props.content === 'This folder only — switches here do not affect other folders.',
+        node.type === 'text' && node.props.content === 'Switches here apply only to this folder, not other folders.',
     ),
   ).toBeUndefined()
 
@@ -464,6 +470,7 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   })
 
   runtime.t = t
+  runtime.isCjk = () => true
   runtime.scopeLabel = (scope: string = runtime.state.preferenceScope) =>
     scope === 'worktree' && runtime.state.target
       ? t('This folder — {{name}}', { name: runtime.folderName() })
@@ -472,15 +479,18 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   const panel = renderPanel(view, runtime, ui)
   const panelJson = JSON.stringify(panel)
 
-  expect(panelJson).toContain('仅当前文件夹 — 这里的开关不会影响其他文件夹。')
+  expect(panelJson).toContain('这里的开关只对当前文件夹生效，不会影响其他文件夹。')
   expect(panelJson).toContain('筛选 MCP')
   expect(panelJson).toContain('刷新 MCP')
+  expect(find(panel, (node) => node.type === 'text' && node.props.key === 'scope-hint')?.props.lineHeight).toBe(16)
 
   const page = renderSettingsPage(view, runtime, ui)
   const pageJson = JSON.stringify(page)
 
   expect(pageJson).toContain('记住 MCP 状态')
   expect(pageJson).toContain('保存每台服务器的开关选择。记住为开启的会自动连接，记住为关闭的会自动断开。')
+  expect(find(page, (node) => node.type === 'text' && node.props.content === 'MCP 分组')?.props.size).toBe(12)
+  expect(find(page, (node) => node.type === 'text' && node.props.content === '连接设置')?.props.size).toBe(12)
   expect(pageJson).toContain('连接设置')
   expect(pageJson).toContain('清除记住的状态')
   expect(pageJson).toContain('所有文件夹')
