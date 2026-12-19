@@ -329,12 +329,21 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(groupSelects.map((select) => select.props.key)).toEqual(['group-alpha', 'group-beta', 'group-gamma'])
   expect(find(page, (node) => node.type === 'select' && node.props.key === 'group-alpha')?.props.value).toBe('Core')
 
+  const connectionSection = find(page, (node) => node.type === 'col' && node.props.key === 'Connection settings')!
   const scopeCard = find(page, (node) => node.props.key === 'scope-card')
 
   expect(scopeCard).toBeDefined()
-  expect(find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Settings scope')).toBeDefined()
+  expect(find(connectionSection, (node) => node === scopeCard)).toBe(scopeCard)
+  expect(page.children.some((child) => child.props.key === 'scope-card')).toBe(false)
   expect(
-    find(scopeCard!, (node) => node.type === 'text' && String(node.props.content).includes('Changes save immediately')),
+    find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Remembered settings scope'),
+  ).toBeDefined()
+  expect(
+    find(
+      scopeCard!,
+      (node) =>
+        node.type === 'text' && String(node.props.content).includes('Remembered settings save to the selected scope'),
+    ),
   ).toBeDefined()
   expect(
     find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
@@ -344,7 +353,7 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   const rendered = JSON.stringify(page)
 
   expect(scope?.props.value).toBe('global')
-  expect(scope?.props.label).toBe('Settings scope')
+  expect(scope?.props.label).toBe('Remembered settings scope')
   expect(scope?.props.options).toContainEqual({ value: 'global', label: 'All folders' })
   expect(scope?.props.options).toContainEqual({ value: 'worktree', label: 'This folder — work' })
   expect(rendered).toContain('Shared across all folders. Choose a group for each MCP server.')
@@ -400,7 +409,7 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(
     find(overrideScope!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
   ).toBeUndefined()
-  expect(JSON.stringify(overridePage)).toContain('Current folder has saved connection settings.')
+  expect(JSON.stringify(overridePage)).toContain('This folder has saved remembered settings.')
 
   runtime.state.settings = {
     ...runtime.state.settings,
@@ -492,6 +501,10 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(find(page, (node) => node.type === 'text' && node.props.content === 'MCP 分组')?.props.size).toBe(12)
   expect(find(page, (node) => node.type === 'text' && node.props.content === '连接设置')?.props.size).toBe(12)
   expect(pageJson).toContain('连接设置')
+  expect(pageJson).toContain('记忆设置作用域')
+  expect(pageJson).toContain(
+    '记忆设置会保存到所选作用域。切换作用域只改变正在编辑的作用域，不会复制或移动已记住的状态。',
+  )
   expect(pageJson).toContain('清除记住的状态')
   expect(pageJson).toContain('所有文件夹')
 

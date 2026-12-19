@@ -145,7 +145,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
     description =
       scope === 'worktree'
         ? t('Applies only to this folder ({{name}}) and overrides All folders.', { name })
-        : t('Applies to all folders unless a folder has its own saved settings.')
+        : t('Applies to all folders unless a folder overrides these settings.')
 
   const hasFolderOverride = Boolean(prefs.folderOverrides?.persistMcp)
 
@@ -163,7 +163,11 @@ function renderScopeCard(view, ui, runtime, prefs) {
     [
       ui.row({ key: 'scope-row', gap: 12, align: 'center', justify: 'between', wrap: true }, [
         ui.col({ key: 'scope-copy', gap: 2, grow: 1, minW: 0 }, [
-          ui.text(t('Settings scope'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
+          ui.text(t('Remembered settings scope'), {
+            size: cjk ? 12 : 13,
+            weight: 'semibold',
+            color: 'text-strong',
+          }),
           ui.text(description, {
             size: 12,
             color: 'text-weak',
@@ -174,7 +178,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
         canUseFolder
           ? ui.select({
               key: 'scope',
-              label: t('Settings scope'),
+              label: t('Remembered settings scope'),
               value: scope,
               options: [
                 { value: 'global', label: t('All folders') },
@@ -196,7 +200,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
         ? ui.text(t('Folder: {{folder}}', { folder }), { size: 11, color: 'text-weak', wrap: true })
         : null,
       canUseFolder && scope === 'global' && hasFolderOverride
-        ? ui.text(t('Current folder has saved connection settings. Switch to This folder to edit them.'), {
+        ? ui.text(t('This folder has saved remembered settings. Switch to This folder to edit them.'), {
             size: 11,
             color: 'text-weak',
             wrap: true,
@@ -204,7 +208,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
         : null,
       ui.text(
         t(
-          'Changes save immediately for the selected scope. Switching scope only changes what you edit; it does not copy or move settings.',
+          'Remembered settings save to the selected scope. Switching scope changes what you edit; it does not copy or move remembered states.',
         ),
         { size: 11, color: 'text-weak', wrap: true, ...(cjk && { lineHeight: 16 }) },
       ),
@@ -259,11 +263,18 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
     overrideNote(runtime, prefs, 'persistMcp', t),
   )
 
-  return section(
-    ui,
-    t,
-    'Connection settings',
-    [
+  return ui.col({ key: 'Connection settings', gap: cjk ? 8 : 6, w: 'full' }, [
+    ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
+      ui.text(t('Connection settings'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
+      ui.text(t('Saved immediately for {{scope}}.', { scope }), {
+        size: 11,
+        color: 'text-weak',
+        wrap: true,
+        ...(cjk && { lineHeight: 16 }),
+      }),
+    ]),
+    renderScopeCard(view, ui, runtime, prefs),
+    ui.settingsList({ key: 'list', w: 'full' }, [
       ui.settingsRow(
         {
           key: 'persist',
@@ -294,10 +305,8 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
           onPress: view.Handler(() => void runtime.clearMcpStates()),
         }),
       ),
-    ],
-    t('Saved immediately for {{scope}}.', { scope }),
-    cjk,
-  )
+    ]),
+  ])
 }
 
 function renderPresets(view, ui, runtime, prefs) {
@@ -440,7 +449,6 @@ function renderSettingsPage(view, runtime, ui) {
     const cjk = Boolean(runtime.isCjk?.())
 
     return ui.col({ key: 'settings', gap: cjk ? 24 : 20, w: 'full', minW: 0 }, [
-      renderScopeCard(view, ui, runtime, prefs),
       renderStatus(ui, at),
       renderGroups(view, ui, runtime, prefs),
       renderConnectionPreferences(view, ui, runtime, prefs),
