@@ -8,6 +8,31 @@ const {
 } = require('./mcp-logic')
 const { bookmarkAction, iconAction, pendingSwitch } = require('./ui-helpers')
 
+function presetTrigger(view, ui, runtime, label) {
+  return ui.box(
+    {
+      key: 'preset',
+      role: 'button',
+      label,
+      focusable: true,
+      cursor: 'pointer',
+      px: 6,
+      py: 3,
+      radius: 6,
+      hover: 'surface-hover',
+      press: 'surface-press',
+      onPress: view.Handler(() => runtime.openPresets()),
+    },
+    [
+      ui.text(label, {
+        size: runtime.isCjk?.() ? 11 : 12,
+        color: 'text-base',
+        noWrap: true,
+      }),
+    ],
+  )
+}
+
 function renderRow(view, ui, runtime, item) {
   const at = runtime.state
   const t = runtime.t
@@ -82,7 +107,7 @@ function renderGroup(view, ui, runtime, group, buckets) {
     ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
       ui.text(`${mcpBucketLabel(group, t)} ${full.length}`, {
         key: 'title',
-        size: 12,
+        size: runtime.isCjk?.() ? 11 : 12,
         weight: 'semibold',
         color: 'text-strong',
         grow: 1,
@@ -149,15 +174,15 @@ function renderBody(view, ui, runtime) {
     ui.field({
       key: 'filter',
       editor: runtime.editors.filter,
-      label: t('Filter MCP'),
-      placeholder: t('Filter servers and groups'),
+      label: t('Search MCP'),
+      placeholder: t('Search MCP servers or groups'),
       size: 'small',
       icon: 'magnifying-glass',
       clearable: runtime.editors.filter.Text().length > 0,
       w: 'full',
     }),
     runtime.folderPath()
-      ? ui.text(t('Switches here apply only to this folder, not other folders.'), {
+      ? ui.text(t('Applies to this folder only.'), {
           key: 'scope-hint',
           size: 11,
           color: 'text-weak',
@@ -214,16 +239,10 @@ function renderPanel(view, runtime, ui) {
     return ui.col({ key: 'panel', w: 'full', h: 'full', fill: 'bg-base' }, [
       ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: runtime.isCjk?.() ? 6 : 4, w: 'full' }, [
         ui.row({ key: 'top', gap: 4, align: 'center', justify: 'between' }, [
-          ui.text(t('MCP'), { weight: 'semibold', size: 13 }),
+          ui.text(t('MCP'), { weight: 'semibold', size: runtime.isCjk?.() ? 12 : 13 }),
           ui.row({ key: 'actions', gap: 4, align: 'center' }, [
             prefs
-              ? ui.button({
-                  key: 'preset',
-                  size: 'small',
-                  variant: 'ghost',
-                  text: matchingMcpPreset(mcp.items, prefs.mcpPresets) ?? t('Preset'),
-                  onPress: view.Handler(() => runtime.openPresets()),
-                })
+              ? presetTrigger(view, ui, runtime, matchingMcpPreset(mcp.items, prefs.mcpPresets) ?? t('Preset'))
               : null,
             iconAction(view, ui, {
               key: 'refresh',

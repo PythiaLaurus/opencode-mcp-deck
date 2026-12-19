@@ -193,16 +193,19 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   const idle = baseRuntime()
   const tree = renderPanel(view, idle, ui)
 
-  expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Filter MCP')
+  expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Search MCP')
+  expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.placeholder).toBe(
+    'Search MCP servers or groups',
+  )
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.w).toBe('full')
-  expect(find(tree, (node) => node.type === 'button' && node.props.key === 'preset')?.props.text).toBe('Preset')
+  const presetTrigger = find(tree, (node) => node.type === 'box' && node.props.key === 'preset')
+
+  expect(presetTrigger?.props.role).toBe('button')
+  expect(presetTrigger?.props.label).toBe('Preset')
+  expect(find(presetTrigger!, (node) => node.type === 'text' && node.props.content === 'Preset')?.props.size).toBe(12)
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')).toBeUndefined()
   expect(
-    find(
-      tree,
-      (node) =>
-        node.type === 'text' && node.props.content === 'Switches here apply only to this folder, not other folders.',
-    ),
+    find(tree, (node) => node.type === 'text' && node.props.content === 'Applies to this folder only.'),
   ).toBeDefined()
   const body = find(tree, (node) => node.type === 'col' && node.props.key === 'body')!
   const filterIndex = body.children.findIndex((node) => node.type === 'field' && node.props.key === 'filter')
@@ -265,11 +268,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
     find(guidance, (node) => node.type === 'text' && node.props.content === 'Open a session to manage MCP servers.'),
   ).toBeDefined()
   expect(
-    find(
-      guidance,
-      (node) =>
-        node.type === 'text' && node.props.content === 'Switches here apply only to this folder, not other folders.',
-    ),
+    find(guidance, (node) => node.type === 'text' && node.props.content === 'Applies to this folder only.'),
   ).toBeUndefined()
 
   const unavailable = baseRuntime()
@@ -354,9 +353,11 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(scope?.props.label).toBe('Remembered settings scope')
   expect(scope?.props.options).toContainEqual({ value: 'global', label: 'All folders' })
   expect(scope?.props.options).toContainEqual({ value: 'worktree', label: 'This folder — work' })
-  expect(rendered).toContain('Shared across all folders. Choose a group for each MCP server.')
-  expect(rendered).toContain('Shared across all folders. Applying a preset changes connections in the current session.')
-  expect(rendered).toContain('Saved immediately.')
+  expect(rendered).not.toContain('Shared across all folders. Choose a group for each MCP server.')
+  expect(rendered).not.toContain(
+    'Shared across all folders. Applying a preset changes connections in the current session.',
+  )
+  expect(rendered).not.toContain('Saved immediately.')
 
   const actions = renderSettingsActions(view, runtime, ui)
 
@@ -489,10 +490,14 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   const panel = renderPanel(view, runtime, ui)
   const panelJson = JSON.stringify(panel)
 
-  expect(panelJson).toContain('这里的开关只对当前文件夹生效，不会影响其他文件夹。')
-  expect(panelJson).toContain('筛选 MCP')
+  expect(panelJson).toContain('仅对当前文件夹生效。')
+  expect(panelJson).toContain('搜索 MCP')
+  expect(panelJson).toContain('搜索 MCP 或分组')
   expect(panelJson).toContain('刷新 MCP')
   expect(find(panel, (node) => node.type === 'text' && node.props.key === 'scope-hint')?.props.lineHeight).toBe(16)
+  const chinesePreset = find(panel, (node) => node.type === 'box' && node.props.key === 'preset')
+
+  expect(find(chinesePreset!, (node) => node.type === 'text' && node.props.content === '预设')?.props.size).toBe(11)
 
   const page = renderSettingsPage(view, runtime, ui)
   const pageJson = JSON.stringify(page)
@@ -504,8 +509,10 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(pageJson).toContain('连接设置')
   expect(pageJson).toContain('记忆设置作用域')
   expect(pageJson).toContain('应用于所有文件夹。')
-  expect(pageJson).toContain('立即保存。')
+  expect(pageJson).not.toContain('立即保存。')
   expect(pageJson).not.toContain('不会复制或移动')
+  expect(pageJson).not.toContain('在所有文件夹间共享。为每台 MCP 服务器选择分组。')
+  expect(pageJson).not.toContain('在所有文件夹间共享。应用预设会改变当前会话的连接。')
   expect(pageJson).toContain('清除记住的状态')
   expect(pageJson).toContain('所有文件夹')
 

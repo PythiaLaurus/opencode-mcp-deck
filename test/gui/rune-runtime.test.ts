@@ -564,9 +564,7 @@ test('language changes refresh runtime version and translated messages', async (
   expect(fixture.runtime.version()).toContain('zh')
   expect(fixture.runtime.isCjk()).toBe(true)
   expect(fixture.runtime.t('All folders')).toBe('所有文件夹')
-  expect(fixture.runtime.t('Switches here apply only to this folder, not other folders.')).toBe(
-    '这里的开关只对当前文件夹生效，不会影响其他文件夹。',
-  )
+  expect(fixture.runtime.t('Applies to this folder only.')).toBe('仅对当前文件夹生效。')
 })
 
 test('preferences startup failures retry and restore remembered MCP states', async () => {

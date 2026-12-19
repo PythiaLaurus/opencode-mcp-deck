@@ -113,12 +113,6 @@ function renderGroups(view, ui, runtime, prefs) {
   return ui.col({ key: 'MCP groups', gap: cjk ? 12 : 10, w: 'full' }, [
     ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
       ui.text(t('MCP groups'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
-      ui.text(t('Shared across all folders. Choose a group for each MCP server.'), {
-        size: 11,
-        color: 'text-weak',
-        wrap: true,
-        ...(cjk && { lineHeight: 16 }),
-      }),
     ]),
     servers.length > 0
       ? ui.col(
@@ -253,12 +247,6 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
   return ui.col({ key: 'Connection settings', gap: cjk ? 8 : 6, w: 'full' }, [
     ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
       ui.text(t('Connection settings'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
-      ui.text(t('Saved immediately.'), {
-        size: 11,
-        color: 'text-weak',
-        wrap: true,
-        ...(cjk && { lineHeight: 16 }),
-      }),
     ]),
     renderScopeCard(view, ui, runtime, prefs),
     ui.settingsList({ key: 'list', w: 'full' }, [
@@ -397,14 +385,7 @@ function renderPresets(view, ui, runtime, prefs) {
     }),
   ]
 
-  return section(
-    ui,
-    t,
-    'MCP presets',
-    rows,
-    t('Shared across all folders. Applying a preset changes connections in the current session.'),
-    cjk,
-  )
+  return section(ui, t, 'MCP presets', rows, undefined, cjk)
 }
 
 function renderSettingsPage(view, runtime, ui) {
