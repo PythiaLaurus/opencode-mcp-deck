@@ -377,8 +377,13 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   const homePage = renderSettingsPage(view, home, ui)
   const homeScopeCard = find(homePage, (node) => node.props.key === 'scope-card')
 
-  expect(find(homeScopeCard!, (node) => node.type === 'select')).toBeUndefined()
-  expect(find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === 'All folders')).toBeDefined()
+  const homeScope = find(homeScopeCard!, (node) => node.type === 'select')
+
+  expect(homeScope).toBeDefined()
+  expect(homeScope?.props.label).toBe(scope?.props.label)
+  expect(homeScope?.props.value).toBe(scope?.props.value)
+  expect(homeScope?.props.disabled).toBe(scope?.props.disabled)
+  expect(homeScope?.props.options).toEqual([{ value: 'global', label: 'All folders' }])
   expect(
     find(
       homeScopeCard!,

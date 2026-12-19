@@ -163,19 +163,19 @@ function renderScopeCard(view, ui, runtime, prefs) {
             ...(cjk && { lineHeight: 17 }),
           }),
         ]),
-        canUseFolder
-          ? ui.select({
-              key: 'scope',
-              label: t('Remembered settings scope'),
-              value: scope,
-              options: [
+        ui.select({
+          key: 'scope',
+          label: t('Remembered settings scope'),
+          value: scope,
+          options: canUseFolder
+            ? [
                 { value: 'global', label: t('All folders') },
                 { value: 'worktree', label: t('This folder — {{name}}', { name }) },
-              ],
-              disabled: busy(runtime),
-              onChange: view.Handler((event) => runtime.setPreferenceScope(event?.value ?? 'global')),
-            })
-          : ui.text(t('All folders'), { size: 12, weight: 'semibold', color: 'text-strong' }),
+              ]
+            : [{ value: 'global', label: t('All folders') }],
+          disabled: busy(runtime),
+          onChange: view.Handler((event) => runtime.setPreferenceScope(event?.value ?? 'global')),
+        }),
       ]),
       canUseFolder
         ? null
