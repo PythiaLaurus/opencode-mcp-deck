@@ -48,7 +48,7 @@ function renderRow(view, ui, runtime, item) {
   const showInfo = Boolean(error) || exceptional
   const statusText = exceptional ? mcpStatusLabel(item.status, t) : ''
 
-  return ui.row({ key: item.name, hoverGroup: true, gap: 4, align: 'start', py: 3 }, [
+  return ui.row({ key: item.name, hoverGroup: true, gap: 4, align: 'start', py: 2 }, [
     ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
       bookmarkAction(view, ui, {
         key: 'favorite',
@@ -103,7 +103,7 @@ function renderGroup(view, ui, runtime, group, buckets) {
   const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
   const checked = mcpGroupStatus(full, busy) === 'connected'
 
-  return ui.col({ key: group, gap: 4 }, [
+  return ui.col({ key: group, gap: 2 }, [
     ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
       ui.text(`${mcpBucketLabel(group, t)} ${full.length}`, {
         key: 'title',
@@ -124,7 +124,7 @@ function renderGroup(view, ui, runtime, group, buckets) {
       }),
     ]),
     ui.col(
-      { key: 'rows', gap: 2, pl: 10 },
+      { key: 'rows', gap: 1, pl: 10 },
       buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item)),
     ),
   ])
@@ -212,7 +212,7 @@ function renderBody(view, ui, runtime) {
           }),
         ])
       : ui.col(
-          { key: 'groups', gap: runtime.isCjk?.() ? 14 : 12 },
+          { key: 'groups', gap: runtime.isCjk?.() ? 16 : 14 },
           panel.buckets.map((group) => renderGroup(view, ui, runtime, group.name, group)),
         ),
   ])

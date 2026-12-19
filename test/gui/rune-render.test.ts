@@ -215,7 +215,13 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
 
   const alphaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'alpha')
   const betaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'beta')
+  const groupsCol = find(tree, (node) => node.type === 'col' && node.props.key === 'groups')!
+  const favoritesGroup = find(groupsCol, (node) => node.type === 'col' && node.props.key === 'Favorites')!
 
+  expect(groupsCol.props.gap).toBe(14)
+  expect(favoritesGroup.props.gap).toBe(2)
+  expect(find(favoritesGroup, (node) => node.type === 'col' && node.props.key === 'rows')?.props.gap).toBe(1)
+  expect(alphaRow?.props.py).toBe(2)
   expect(alphaRow).toBeDefined()
   expect(betaRow).toBeDefined()
   expect(find(alphaRow!, (node) => node.type === 'button' && node.props.key === 'favorite')?.props.label).toBe(
@@ -495,6 +501,7 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(panelJson).toContain('搜索 MCP 或分组')
   expect(panelJson).toContain('刷新 MCP')
   expect(find(panel, (node) => node.type === 'text' && node.props.key === 'scope-hint')?.props.lineHeight).toBe(16)
+  expect(find(panel, (node) => node.type === 'col' && node.props.key === 'groups')?.props.gap).toBe(16)
   const chinesePreset = find(panel, (node) => node.type === 'box' && node.props.key === 'preset')
 
   expect(find(chinesePreset!, (node) => node.type === 'text' && node.props.content === '预设')?.props.size).toBe(11)
