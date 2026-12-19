@@ -339,12 +339,10 @@ test('settings pages expose groups, connection preferences, presets, scope and r
     find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Remembered settings scope'),
   ).toBeDefined()
   expect(
-    find(
-      scopeCard!,
-      (node) =>
-        node.type === 'text' && String(node.props.content).includes('Remembered settings save to the selected scope'),
-    ),
+    find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Applies to every folder.'),
   ).toBeDefined()
+  expect(JSON.stringify(scopeCard)).not.toContain('does not copy')
+  expect(JSON.stringify(scopeCard)).not.toContain('unless a folder')
   expect(
     find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
   ).toBeUndefined()
@@ -358,7 +356,7 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(scope?.props.options).toContainEqual({ value: 'worktree', label: 'This folder — work' })
   expect(rendered).toContain('Shared across all folders. Choose a group for each MCP server.')
   expect(rendered).toContain('Shared across all folders. Applying a preset changes connections in the current session.')
-  expect(rendered).toContain('Saved immediately for All folders.')
+  expect(rendered).toContain('Saved immediately.')
 
   const actions = renderSettingsActions(view, runtime, ui)
 
@@ -378,7 +376,7 @@ test('settings pages expose groups, connection preferences, presets, scope and r
     find(
       homeScopeCard!,
       (node) =>
-        node.type === 'text' && node.props.content === 'Open a folder or session to configure settings for one folder.',
+        node.type === 'text' && node.props.content === 'Open a folder or session to configure a folder override.',
     ),
   ).toBeDefined()
 
@@ -395,6 +393,9 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(
     find(folderPageScope!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
   ).toBeDefined()
+  expect(
+    find(folderPageScope!, (node) => node.type === 'text' && node.props.content === 'Applies only to this folder.'),
+  ).toBeDefined()
   expect(JSON.stringify(folderPage)).toContain('Overrides All folders.')
 
   const overrideRuntime = baseRuntime()
@@ -409,7 +410,7 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(
     find(overrideScope!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
   ).toBeUndefined()
-  expect(JSON.stringify(overridePage)).toContain('This folder has saved remembered settings.')
+  expect(JSON.stringify(overridePage)).toContain('This folder has its own remembered settings.')
 
   runtime.state.settings = {
     ...runtime.state.settings,
@@ -502,9 +503,9 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(find(page, (node) => node.type === 'text' && node.props.content === '连接设置')?.props.size).toBe(12)
   expect(pageJson).toContain('连接设置')
   expect(pageJson).toContain('记忆设置作用域')
-  expect(pageJson).toContain(
-    '记忆设置会保存到所选作用域。切换作用域只改变正在编辑的作用域，不会复制或移动已记住的状态。',
-  )
+  expect(pageJson).toContain('应用于所有文件夹。')
+  expect(pageJson).toContain('立即保存。')
+  expect(pageJson).not.toContain('不会复制或移动')
   expect(pageJson).toContain('清除记住的状态')
   expect(pageJson).toContain('所有文件夹')
 

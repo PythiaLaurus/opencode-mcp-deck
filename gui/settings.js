@@ -139,13 +139,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
   const name = runtime.folderName() || t('current folder')
   const canUseFolder = Boolean(prefs.canUseWorktreeScope && folder)
   const scope = canUseFolder && at.preferenceScope === 'worktree' ? 'worktree' : 'global'
-  let description = t('Applies to every folder.')
-
-  if (canUseFolder)
-    description =
-      scope === 'worktree'
-        ? t('Applies only to this folder ({{name}}) and overrides All folders.', { name })
-        : t('Applies to all folders unless a folder overrides these settings.')
+  const description = t(scope === 'worktree' ? 'Applies only to this folder.' : 'Applies to every folder.')
 
   const hasFolderOverride = Boolean(prefs.folderOverrides?.persistMcp)
 
@@ -191,7 +185,7 @@ function renderScopeCard(view, ui, runtime, prefs) {
       ]),
       canUseFolder
         ? null
-        : ui.text(t('Open a folder or session to configure settings for one folder.'), {
+        : ui.text(t('Open a folder or session to configure a folder override.'), {
             size: 11,
             color: 'text-weak',
             wrap: true,
@@ -200,18 +194,12 @@ function renderScopeCard(view, ui, runtime, prefs) {
         ? ui.text(t('Folder: {{folder}}', { folder }), { size: 11, color: 'text-weak', wrap: true })
         : null,
       canUseFolder && scope === 'global' && hasFolderOverride
-        ? ui.text(t('This folder has saved remembered settings. Switch to This folder to edit them.'), {
+        ? ui.text(t('This folder has its own remembered settings.'), {
             size: 11,
             color: 'text-weak',
             wrap: true,
           })
         : null,
-      ui.text(
-        t(
-          'Remembered settings save to the selected scope. Switching scope changes what you edit; it does not copy or move remembered states.',
-        ),
-        { size: 11, color: 'text-weak', wrap: true, ...(cjk && { lineHeight: 16 }) },
-      ),
       at.prefsLoading
         ? ui.row({ key: 'scope-loading', gap: 6, align: 'center' }, [
             ui.loader({ key: 'loader', size: 12 }),
@@ -250,7 +238,6 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
   const disabled = busy(runtime)
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
-  const scope = runtime.scopeLabel()
   const clearDescription = t(
     runtime.state.preferenceScope === 'worktree'
       ? 'Forget remembered choices for this folder without changing current connections.'
@@ -266,7 +253,7 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
   return ui.col({ key: 'Connection settings', gap: cjk ? 8 : 6, w: 'full' }, [
     ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
       ui.text(t('Connection settings'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
-      ui.text(t('Saved immediately for {{scope}}.', { scope }), {
+      ui.text(t('Saved immediately.'), {
         size: 11,
         color: 'text-weak',
         wrap: true,
