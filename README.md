@@ -340,6 +340,9 @@ The manifest targets contract `1.21` and keeps MCP Deck's MCP-only surface:
   with a group selector per server, manages remembered states for All folders or
   This folder scope, clears remembered states, saves/renames/updates/deletes
   presets, and exposes About/reload controls.
+- The Desktop interface uses Rune's host I18n service with bundled English and
+  Simplified Chinese catalogs; unsupported interface languages fall back to
+  English.
 - Preferences use the established private preferences file and lock through the
   `opencode-mcp-deck.preferences` server RPC on the selected server and
   location, so local TUI and Desktop instances continue sharing one store.

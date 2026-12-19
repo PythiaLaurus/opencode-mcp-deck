@@ -3,6 +3,12 @@ import { createRequire } from 'node:module'
 
 // oxlint-disable-next-line typescript/no-require-imports
 const require = createRequire(import.meta.url)
+const { createTranslator, formatMessage } = require('../../gui/i18n.js') as {
+  createTranslator: (service?: unknown) => (key: string, args?: Record<string, unknown>) => string
+  formatMessage: (template: string, args?: Record<string, unknown>) => string
+}
+const en = require('../../gui/locales/en.json') as Record<string, string>
+const zh = require('../../gui/locales/zh.json') as Record<string, string>
 const { renderPanel } = require('../../gui/panel.js') as {
   renderPanel: (view: unknown, runtime: unknown, ui: unknown) => Node
 }
@@ -94,6 +100,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     warnings: [],
   }
   const runtime = {
+    t: createTranslator(),
     state: {
       target: {
         sessionID: 'ses_demo',
@@ -189,6 +196,13 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.w).toBe('full')
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'preset')?.props.text).toBe('Preset')
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')).toBeUndefined()
+  expect(
+    find(
+      tree,
+      (node) =>
+        node.type === 'text' && node.props.content === 'This folder only — switches here do not affect other folders.',
+    ),
+  ).toBeDefined()
 
   const alphaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'alpha')
   const betaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'beta')
@@ -244,6 +258,27 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(
     find(guidance, (node) => node.type === 'text' && node.props.content === 'Open a session to manage MCP servers.'),
   ).toBeDefined()
+  expect(
+    find(
+      guidance,
+      (node) =>
+        node.type === 'text' && node.props.content === 'This folder only — switches here do not affect other folders.',
+    ),
+  ).toBeUndefined()
+
+  const unavailable = baseRuntime()
+
+  unavailable.state.prefs = undefined
+  unavailable.state.prefsError = 'Preferences RPC unavailable'
+  const unavailableTree = renderPanel(view, unavailable, ui)
+
+  expect(
+    find(unavailableTree, (node) => node.type === 'text' && node.props.content === 'Preferences RPC unavailable'),
+  ).toBeDefined()
+  expect(find(unavailableTree, (node) => node.type === 'button' && node.props.key === 'retry')?.props.text).toBe(
+    'Retry',
+  )
+  expect(find(unavailableTree, (node) => node.props.key === 'alpha')).toBeUndefined()
 
   const failed = baseRuntime()
 
@@ -260,9 +295,11 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   const runtime = baseRuntime()
   const page = renderSettingsPage(view, runtime, ui)
 
-  expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-persist')?.props.title).toBe(
-    'Remember MCP states',
-  )
+  const rememberRow = find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-persist')
+
+  expect(rememberRow?.props.title).toBe('Remember MCP states')
+  expect(rememberRow?.props.description).toContain('Remembered on servers reconnect automatically')
+  expect(rememberRow?.props.description).toContain('servers saved as off are disconnected automatically')
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-limit')).toBeUndefined()
   expect(JSON.stringify(page)).not.toContain('MCP item limit')
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-group-alpha')).toBeDefined()
@@ -415,6 +452,71 @@ test('settings group sections keep named groups alphabetical and show ungrouped 
       (node) => node.type === 'settingsRow' && String(node.props.id).startsWith('mcp-deck-group-'),
     ).map((row) => row.props.id),
   ).toEqual(['mcp-deck-group-gamma'])
+})
+
+test('Chinese locale translates settings, panel scope hints and dialogs', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const t = createTranslator({
+    Locale: () => ({ id: 'zh', tag: 'zh-CN', name: '简体中文', direction: 'ltr' }),
+    Has: (key: string) => Object.hasOwn(zh, key),
+    T: (key: string, args?: Record<string, unknown>) => formatMessage(zh[key] ?? key, args),
+  })
+
+  runtime.t = t
+  runtime.scopeLabel = (scope: string = runtime.state.preferenceScope) =>
+    scope === 'worktree' && runtime.state.target
+      ? t('This folder — {{name}}', { name: runtime.folderName() })
+      : t('All folders')
+
+  const panel = renderPanel(view, runtime, ui)
+  const panelJson = JSON.stringify(panel)
+
+  expect(panelJson).toContain('仅当前文件夹 — 这里的开关不会影响其他文件夹。')
+  expect(panelJson).toContain('筛选 MCP')
+  expect(panelJson).toContain('刷新 MCP')
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const pageJson = JSON.stringify(page)
+
+  expect(pageJson).toContain('记住 MCP 状态')
+  expect(pageJson).toContain('保存每台服务器的开关选择。记住为开启的会自动连接，记住为关闭的会自动断开。')
+  expect(pageJson).toContain('连接设置')
+  expect(pageJson).toContain('清除记住的状态')
+  expect(pageJson).toContain('所有文件夹')
+
+  const info = renderInfoDialog(view, runtime, ui)
+  const infoJson = JSON.stringify(info)
+
+  expect(infoJson).toContain('MCP · beta')
+  expect(infoJson).toContain('状态：已关闭')
+  expect(infoJson).toContain('关闭')
+})
+
+test('English and Chinese catalogs cover the same keys and placeholders', () => {
+  const englishKeys = Object.keys(en).sort()
+  const chineseKeys = Object.keys(zh).sort()
+
+  expect(chineseKeys).toEqual(englishKeys)
+
+  for (const key of englishKeys) {
+    const placeholders = (value: string) =>
+      [...value.matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g)].map((match) => match[1]).sort()
+
+    expect(placeholders(zh[key])).toEqual(placeholders(en[key]))
+  }
+})
+
+test('translator falls back to English when the host catalog lacks a key', () => {
+  const t = createTranslator({
+    Locale: () => ({ id: 'fr', tag: 'fr-FR', name: 'Français', direction: 'ltr' }),
+    Has: () => false,
+    T: () => 'unexpected',
+  })
+
+  expect(t('All folders')).toBe('All folders')
+  expect(t('Applied {{name}}', { name: 'Daily' })).toBe('Applied Daily')
+  expect(t('Untranslated key')).toBe('Untranslated key')
 })
 
 test('info and preset dialogs present full errors, changes, skipped rows and explicit apply controls', () => {

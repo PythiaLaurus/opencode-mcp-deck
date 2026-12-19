@@ -33,13 +33,13 @@ function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1' } =
   )
 }
 
-function renderReviewRow(ui, row) {
+function renderReviewRow(ui, row, t) {
   let description
 
-  if (row.change === 'missing') description = 'Not configured on this server.'
-  else if (row.change === 'unavailable') description = 'This server does not support this action.'
+  if (row.change === 'missing') description = t('Not configured on this server.')
+  else if (row.change === 'unavailable') description = t('This server does not support this action.')
 
-  const control = ui.text(changeLabels[row.change] ?? row.change, {
+  const control = ui.text(changeLabels[row.change] ? t(changeLabels[row.change]) : row.change, {
     size: 12,
     color: row.change === 'connect' || row.change === 'disconnect' ? 'text-base' : 'text-muted',
   })
@@ -50,7 +50,7 @@ function renderReviewRow(ui, row) {
   )
 }
 
-function renderReviewRows(ui, preview) {
+function renderReviewRows(ui, preview, t) {
   const sections = []
 
   for (const title of ['Changes', 'Skipped', 'Unchanged']) {
@@ -60,10 +60,10 @@ function renderReviewRows(ui, preview) {
 
     sections.push(
       ui.col({ key: `section-${title}`, gap: 6, w: 'full' }, [
-        ui.text(title, { size: 12, weight: 'semibold', color: 'text-strong' }),
+        ui.text(t(title), { size: 12, weight: 'semibold', color: 'text-strong' }),
         ui.settingsList(
           { key: 'list', w: 'full' },
-          rows.map((row) => renderReviewRow(ui, row)),
+          rows.map((row) => renderReviewRow(ui, row, t)),
         ),
       ]),
     )
@@ -75,12 +75,13 @@ function renderReviewRows(ui, preview) {
 function renderInfoDialog(view, runtime, ui) {
   return view.Memo('mcp-info-dialog', runtime.version(), () => {
     const info = runtime.state.dialog.info
+    const t = runtime.t
 
     return ui.col({ key: 'info', gap: 0, w: 'full', minH: 0, shrink: true }, [
       ui.dialogHeader({
         key: 'header',
-        title: `MCP · ${info.name}`,
-        description: `Status: ${mcpStatusLabel(info.status)}`,
+        title: t('MCP · {{name}}', { name: info.name }),
+        description: t('Status: {{status}}', { status: mcpStatusLabel(info.status, t) }),
       }),
       ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
         ui.col({ key: 'body', maxH: 380, scrollY: true, w: 'full' }, [
@@ -95,7 +96,7 @@ function renderInfoDialog(view, runtime, ui) {
               radius: 8,
             },
             [
-              ui.text(info.error || mcpStatusHint(info.status) || 'No additional details were provided.', {
+              ui.text(info.error || mcpStatusHint(info.status, t) || t('No additional details were provided.'), {
                 size: 12,
                 color: info.error ? 'text-base' : 'text-weak',
                 mono: Boolean(info.error),
@@ -109,7 +110,7 @@ function renderInfoDialog(view, runtime, ui) {
           ui.button({
             key: 'close',
             size: 'small',
-            text: 'Close',
+            text: t('Close'),
             onPress: view.Handler(() => runtime.closeDialog()),
           }),
         ]),
@@ -119,6 +120,7 @@ function renderInfoDialog(view, runtime, ui) {
 }
 
 function renderPresetMenu(view, runtime, ui) {
+  const t = runtime.t
   const rawQuery = runtime.editors.presetFilter.Text()
   const query = rawQuery.toLocaleLowerCase()
   const names = Object.keys(runtime.state.prefs?.mcpPresets ?? {})
@@ -128,15 +130,15 @@ function renderPresetMenu(view, runtime, ui) {
   return ui.col({ key: 'menu', gap: 0, w: 'full', minH: 0, shrink: true }, [
     ui.dialogHeader({
       key: 'header',
-      title: 'MCP presets',
-      description: 'Shared across all folders. Choose a saved preset to preview.',
+      title: t('MCP presets'),
+      description: t('Shared across all folders. Choose a saved preset to preview.'),
     }),
     ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
       ui.field({
         key: 'filter',
         editor: runtime.editors.presetFilter,
-        label: 'Filter presets',
-        placeholder: 'Filter presets',
+        label: t('Filter presets'),
+        placeholder: t('Filter presets'),
         size: 'small',
         icon: 'magnifying-glass',
         clearable: query.length > 0,
@@ -154,8 +156,8 @@ function renderPresetMenu(view, runtime, ui) {
                     ui.button({
                       key: 'preview',
                       size: 'small',
-                      text: 'Preview',
-                      label: `Preview ${name}`,
+                      text: t('Preview'),
+                      label: t('Preview {{name}}', { name }),
                       onPress: view.Handler(() => runtime.previewPreset(name)),
                     }),
                   ),
@@ -174,7 +176,7 @@ function renderPresetMenu(view, runtime, ui) {
                   radius: 8,
                 },
                 [
-                  ui.text(rawQuery.trim() ? 'No presets match this filter.' : 'No saved presets yet.', {
+                  ui.text(t(rawQuery.trim() ? 'No presets match this filter.' : 'No saved presets yet.'), {
                     size: 12,
                     color: 'text-weak',
                   }),
@@ -186,7 +188,7 @@ function renderPresetMenu(view, runtime, ui) {
         ui.button({
           key: 'cancel',
           size: 'small',
-          text: 'Cancel',
+          text: t('Cancel'),
           onPress: view.Handler(() => runtime.closeDialog()),
         }),
       ]),
@@ -194,59 +196,60 @@ function renderPresetMenu(view, runtime, ui) {
   ])
 }
 
-function previewNoticeText(persistent, folder) {
-  if (!persistent) return 'Changes apply now. Turn on Remember MCP states in Settings to save them for later.'
+function previewNoticeText(persistent, folder, t) {
+  if (!persistent) return t('Changes apply now. Turn on Remember MCP states in Settings to save them for later.')
 
   return folder
-    ? `Applied states will be remembered for this folder: ${folder}`
-    : 'Applied states will be remembered for later.'
+    ? t('Applied states will be remembered for this folder: {{folder}}', { folder })
+    : t('Applied states will be remembered for later.')
 }
 
 function renderPresetPreview(view, runtime, ui) {
+  const t = runtime.t
   const info = runtime.presetDialogState()
   const dialog = info.dialog
   const persistent = Boolean(runtime.state.prefs?.persistMcp)
   const blocked = info.blocked || dialog.error
   const preview = info.preview
   const folder = runtime.folderPath?.() || runtime.state.target?.directory || ''
-  const noticeText = previewNoticeText(persistent, folder)
+  const noticeText = previewNoticeText(persistent, folder, t)
 
   return ui.col({ key: 'preview', gap: 0, w: 'full', minH: 0, shrink: true }, [
     ui.dialogHeader({
       key: 'header',
-      title: `MCP preview: ${dialog.name}`,
-      description: 'Review changes before applying.',
+      title: t('MCP preview: {{name}}', { name: dialog.name }),
+      description: t('Review changes before applying.'),
     }),
     ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: 12, minH: 0, shrink: true, w: 'full' }, [
       noticeBox(
         ui,
         'notice',
-        persistent ? 'Connection states will be remembered' : 'Connection states will not be saved',
+        t(persistent ? 'Connection states will be remembered' : 'Connection states will not be saved'),
         noticeText,
       ),
-      blocked ? noticeBox(ui, 'blocked', 'Cannot apply yet', blocked, { error: true }) : null,
+      blocked ? noticeBox(ui, 'blocked', t('Cannot apply yet'), blocked, { error: true }) : null,
       ui.col(
         { key: 'body', maxH: 340, scrollY: true, gap: 10, w: 'full' },
-        preview ? renderReviewRows(ui, preview) : [],
+        preview ? renderReviewRows(ui, preview, t) : [],
       ),
       ui.row({ key: 'actions', justify: 'end', gap: 8 }, [
         ui.button({
           key: 'back',
           size: 'small',
-          text: 'Back',
+          text: t('Back'),
           onPress: view.Handler(() => runtime.presetBackToMenu()),
         }),
         ui.button({
           key: 'refresh',
           size: 'small',
-          text: 'Refresh',
+          text: t('Refresh'),
           onPress: view.Handler(() => runtime.refreshAll()),
         }),
         ui.button({
           key: 'apply',
           size: 'small',
           variant: 'contrast',
-          text: 'Apply',
+          text: t('Apply'),
           loading: dialog.busy,
           disabled: Boolean(blocked) || dialog.busy || !preview,
           onPress: view.Handler(() => runtime.applyPresetPreview()),

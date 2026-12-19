@@ -1,9 +1,9 @@
 const version = require('./version')
 
-function section(ui, title, rows, description) {
-  return ui.col({ key: title, gap: 6, w: 'full' }, [
+function section(ui, t, titleKey, rows, description) {
+  return ui.col({ key: titleKey, gap: 6, w: 'full' }, [
     ui.col({ key: 'heading', gap: 2 }, [
-      ui.text(title, { size: 13, weight: 'semibold', color: 'text-strong' }),
+      ui.text(t(titleKey), { size: 13, weight: 'semibold', color: 'text-strong' }),
       description ? ui.text(description, { size: 11, color: 'text-weak', wrap: true }) : null,
     ]),
     ui.settingsList({ key: 'list', w: 'full' }, rows),
@@ -14,21 +14,27 @@ function busy(runtime) {
   return Boolean(runtime.state.settings.busy || runtime.state.prefsLoading)
 }
 
-function overrideNote(runtime, prefs, key) {
+function overrideNote(runtime, prefs, key, t) {
   if (runtime.state.preferenceScope !== 'worktree') return ''
 
-  return prefs.folderOverrides?.[key] ? ' Overrides All folders.' : ' Uses the All folders value.'
+  return t(prefs.folderOverrides?.[key] ? 'Overrides All folders.' : 'Uses the All folders value.')
+}
+
+function withNote(description, note) {
+  return note ? `${description} ${note}` : description
 }
 
 function groupSelect(view, ui, runtime, server, groups, current, disabled) {
+  const t = runtime.t
+
   return ui.select({
     key: `group-${server}`,
-    label: `${server} group`,
+    label: t('{{server}} group', { server }),
     value: groups.includes(current) ? current : '',
     options: [
-      { value: '', label: 'Ungrouped' },
+      { value: '', label: t('Ungrouped') },
       ...groups.map((value) => ({ value, label: value })),
-      { value: '__new__', label: 'New group…' },
+      { value: '__new__', label: t('New group…') },
     ],
     disabled,
     onChange: view.Handler((event) => {
@@ -49,9 +55,15 @@ function renderGroupControl(view, ui, runtime, server, prefs, groups) {
 }
 
 function renderGroupBlock(view, ui, runtime, prefs, group, servers, groups) {
+  const t = runtime.t
+
   return ui.col({ key: `group-block-${group}`, gap: 4, w: 'full' }, [
     ui.row({ key: 'heading', gap: 6, align: 'center', px: 2 }, [
-      ui.text(group, { size: 12, weight: 'semibold', color: 'text-strong' }),
+      ui.text(group === 'Ungrouped' ? t('Ungrouped') : group, {
+        size: 12,
+        weight: 'semibold',
+        color: 'text-strong',
+      }),
       ui.text(String(servers.length), { size: 11, color: 'text-weak' }),
     ]),
     ui.settingsList(
@@ -87,10 +99,12 @@ function renderGroups(view, ui, runtime, prefs) {
     return left.localeCompare(right)
   })
 
+  const t = runtime.t
+
   return ui.col({ key: 'MCP groups', gap: 10, w: 'full' }, [
     ui.col({ key: 'heading', gap: 2 }, [
-      ui.text('MCP groups', { size: 13, weight: 'semibold', color: 'text-strong' }),
-      ui.text('Shared across all folders. Choose a group for each MCP server.', {
+      ui.text(t('MCP groups'), { size: 13, weight: 'semibold', color: 'text-strong' }),
+      ui.text(t('Shared across all folders. Choose a group for each MCP server.'), {
         size: 11,
         color: 'text-weak',
         wrap: true,
@@ -102,24 +116,25 @@ function renderGroups(view, ui, runtime, prefs) {
           ordered.map((group) => renderGroupBlock(view, ui, runtime, prefs, group, grouped.get(group) ?? [], groups)),
         )
       : ui.settingsList({ key: 'empty-list', w: 'full' }, [
-          ui.settingsRow({ key: 'empty', id: 'mcp-deck-groups-empty', title: 'No MCP servers' }),
+          ui.settingsRow({ key: 'empty', id: 'mcp-deck-groups-empty', title: t('No MCP servers') }),
         ]),
   ])
 }
 
 function renderScopeCard(view, ui, runtime, prefs) {
   const at = runtime.state
+  const t = runtime.t
   const folder = runtime.folderPath()
-  const name = runtime.folderName() || 'current folder'
+  const name = runtime.folderName() || t('current folder')
   const canUseFolder = Boolean(prefs.canUseWorktreeScope && folder)
   const scope = canUseFolder && at.preferenceScope === 'worktree' ? 'worktree' : 'global'
-  let description = 'Applies to every folder.'
+  let description = t('Applies to every folder.')
 
   if (canUseFolder)
     description =
       scope === 'worktree'
-        ? `Applies only to this folder (${name}) and overrides All folders.`
-        : 'Applies to all folders unless a folder has its own saved settings.'
+        ? t('Applies only to this folder ({{name}}) and overrides All folders.', { name })
+        : t('Applies to all folders unless a folder has its own saved settings.')
 
   const hasFolderOverride = Boolean(prefs.folderOverrides?.persistMcp)
 
@@ -137,46 +152,50 @@ function renderScopeCard(view, ui, runtime, prefs) {
     [
       ui.row({ key: 'scope-row', gap: 12, align: 'center', justify: 'between', wrap: true }, [
         ui.col({ key: 'scope-copy', gap: 2, grow: 1, minW: 0 }, [
-          ui.text('Settings scope', { size: 13, weight: 'semibold', color: 'text-strong' }),
+          ui.text(t('Settings scope'), { size: 13, weight: 'semibold', color: 'text-strong' }),
           ui.text(description, { size: 12, color: 'text-weak', wrap: true }),
         ]),
         canUseFolder
           ? ui.select({
               key: 'scope',
-              label: 'Settings scope',
+              label: t('Settings scope'),
               value: scope,
               options: [
-                { value: 'global', label: 'All folders' },
-                { value: 'worktree', label: `This folder — ${name}` },
+                { value: 'global', label: t('All folders') },
+                { value: 'worktree', label: t('This folder — {{name}}', { name }) },
               ],
               disabled: busy(runtime),
               onChange: view.Handler((event) => runtime.setPreferenceScope(event?.value ?? 'global')),
             })
-          : ui.text('All folders', { size: 12, weight: 'semibold', color: 'text-strong' }),
+          : ui.text(t('All folders'), { size: 12, weight: 'semibold', color: 'text-strong' }),
       ]),
       canUseFolder
         ? null
-        : ui.text('Open a folder or session to configure settings for one folder.', {
+        : ui.text(t('Open a folder or session to configure settings for one folder.'), {
             size: 11,
             color: 'text-weak',
             wrap: true,
           }),
-      scope === 'worktree' ? ui.text(`Folder: ${folder}`, { size: 11, color: 'text-weak', wrap: true }) : null,
+      scope === 'worktree'
+        ? ui.text(t('Folder: {{folder}}', { folder }), { size: 11, color: 'text-weak', wrap: true })
+        : null,
       canUseFolder && scope === 'global' && hasFolderOverride
-        ? ui.text('Current folder has saved connection settings. Switch to This folder to edit them.', {
+        ? ui.text(t('Current folder has saved connection settings. Switch to This folder to edit them.'), {
             size: 11,
             color: 'text-weak',
             wrap: true,
           })
         : null,
       ui.text(
-        'Changes save immediately for the selected scope. Switching scope only changes what you edit; it does not copy or move settings.',
+        t(
+          'Changes save immediately for the selected scope. Switching scope only changes what you edit; it does not copy or move settings.',
+        ),
         { size: 11, color: 'text-weak', wrap: true },
       ),
       at.prefsLoading
         ? ui.row({ key: 'scope-loading', gap: 6, align: 'center' }, [
             ui.loader({ key: 'loader', size: 12 }),
-            ui.text('Loading settings…', { size: 11, color: 'text-weak' }),
+            ui.text(t('Loading settings…'), { size: 11, color: 'text-weak' }),
           ])
         : null,
     ],
@@ -209,26 +228,35 @@ function renderStatus(ui, at) {
 
 function renderConnectionPreferences(view, ui, runtime, prefs) {
   const disabled = busy(runtime)
+  const t = runtime.t
   const scope = runtime.scopeLabel()
-  const clearDescription =
+  const clearDescription = t(
     runtime.state.preferenceScope === 'worktree'
       ? 'Forget remembered choices for this folder without changing current connections.'
-      : 'Forget remembered choices for all folders without changing current connections.'
+      : 'Forget remembered choices for all folders without changing current connections.',
+  )
+  const persistDescription = withNote(
+    t(
+      "Save each server's on/off choice. Remembered on servers reconnect automatically; servers saved as off are disconnected automatically.",
+    ),
+    overrideNote(runtime, prefs, 'persistMcp', t),
+  )
 
   return section(
     ui,
+    t,
     'Connection settings',
     [
       ui.settingsRow(
         {
           key: 'persist',
           id: 'mcp-deck-persist',
-          title: 'Remember MCP states',
-          description: `Reconnect remembered servers automatically.${overrideNote(runtime, prefs, 'persistMcp')}`,
+          title: t('Remember MCP states'),
+          description: persistDescription,
         },
         ui.switch({
           key: 'switch',
-          label: 'Remember MCP states',
+          label: t('Remember MCP states'),
           checked: prefs.selectedPersistMcp,
           disabled,
           onChange: view.Handler((event) => void runtime.setPersistMcp(Boolean(event.checked))),
@@ -238,24 +266,25 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
         {
           key: 'clear',
           id: 'mcp-deck-clear',
-          title: 'Remembered MCP states',
+          title: t('Remembered MCP states'),
           description: clearDescription,
         },
         ui.button({
           key: 'clear',
           size: 'small',
-          text: 'Clear remembered states',
+          text: t('Clear remembered states'),
           disabled,
           onPress: view.Handler(() => void runtime.clearMcpStates()),
         }),
       ),
     ],
-    `Saved immediately for ${scope}.`,
+    t('Saved immediately for {{scope}}.', { scope }),
   )
 }
 
 function renderPresets(view, ui, runtime, prefs) {
   const at = runtime.state
+  const t = runtime.t
   const disabled = busy(runtime)
   const name = runtime.editors.presetName.Text()
   const canSave = Boolean(
@@ -272,17 +301,19 @@ function renderPresets(view, ui, runtime, prefs) {
       {
         key: 'save',
         id: 'mcp-deck-save-preset',
-        title: 'Save current MCP states',
-        description: canSave
-          ? "Save this session's server states as a shared preset."
-          : 'Open a session and wait for MCP states to finish loading.',
+        title: t('Save current MCP states'),
+        description: t(
+          canSave
+            ? "Save this session's server states as a shared preset."
+            : 'Open a session and wait for MCP states to finish loading.',
+        ),
       },
       ui.row({ gap: 8, align: 'center', justify: 'end' }, [
         ui.field({
           key: 'name',
           editor: runtime.editors.presetName,
-          label: 'Preset name',
-          placeholder: 'Preset name',
+          label: t('Preset name'),
+          placeholder: t('Preset name'),
           size: 'small',
           w: 160,
           disabled,
@@ -290,20 +321,20 @@ function renderPresets(view, ui, runtime, prefs) {
         ui.button({
           key: 'save',
           size: 'small',
-          text: 'Save preset',
-          label: 'Save MCP preset',
+          text: t('Save preset'),
+          label: t('Save MCP preset'),
           disabled: disabled || !name.trim() || !canSave,
           onPress: view.Handler(() => void runtime.savePresetFromCurrent()),
         }),
       ]),
     ),
     ui.settingsRow(
-      { key: 'browse', id: 'mcp-deck-browse-presets', title: 'Apply a saved preset' },
+      { key: 'browse', id: 'mcp-deck-browse-presets', title: t('Apply a saved preset') },
       ui.button({
         key: 'browse',
         size: 'small',
-        text: 'Browse presets',
-        label: 'Browse MCP presets',
+        text: t('Browse presets'),
+        label: t('Browse MCP presets'),
         onPress: view.Handler(() => runtime.openPresets()),
       }),
     ),
@@ -317,30 +348,32 @@ function renderPresets(view, ui, runtime, prefs) {
           key: `preset-${preset}`,
           id: `mcp-deck-preset-${preset}`,
           title: preset,
-          ...(total > 0 && { description: `${enabled} of ${total} servers enabled` }),
+          ...(total > 0 && {
+            description: t('{{enabled}} of {{total}} servers enabled', { enabled, total }),
+          }),
         },
         ui.row({ gap: 8, wrap: true, align: 'center', justify: 'end' }, [
           ui.button({
             key: 'rename',
             size: 'small',
-            text: 'Rename',
-            label: `Rename preset ${preset}`,
+            text: t('Rename'),
+            label: t('Rename preset {{name}}', { name: preset }),
             disabled,
             onPress: view.Handler(() => void runtime.renamePreset(preset)),
           }),
           ui.button({
             key: 'update',
             size: 'small',
-            text: 'Update',
-            label: `Update preset ${preset}`,
+            text: t('Update'),
+            label: t('Update preset {{name}}', { name: preset }),
             disabled: disabled || !canSave,
             onPress: view.Handler(() => void runtime.updatePreset(preset)),
           }),
           ui.button({
             key: 'delete',
             size: 'small',
-            text: 'Delete',
-            label: `Delete preset ${preset}`,
+            text: t('Delete'),
+            label: t('Delete preset {{name}}', { name: preset }),
             disabled,
             onPress: view.Handler(() => void runtime.deletePreset(preset)),
           }),
@@ -351,15 +384,17 @@ function renderPresets(view, ui, runtime, prefs) {
 
   return section(
     ui,
+    t,
     'MCP presets',
     rows,
-    'Shared across all folders. Applying a preset changes connections in the current session.',
+    t('Shared across all folders. Applying a preset changes connections in the current session.'),
   )
 }
 
 function renderSettingsPage(view, runtime, ui) {
   return view.Memo('mcp-settings', runtime.version(), () => {
     const at = runtime.state
+    const t = runtime.t
 
     if (at.prefsError)
       return ui.col({ key: 'error', gap: 12 }, [
@@ -368,7 +403,7 @@ function renderSettingsPage(view, runtime, ui) {
           ui.button({
             key: 'retry',
             size: 'small',
-            text: 'Retry',
+            text: t('Retry'),
             onPress: view.Handler(() => void runtime.reloadFromFile()),
           }),
         ]),
@@ -379,7 +414,7 @@ function renderSettingsPage(view, runtime, ui) {
     if (!prefs)
       return ui.row({ key: 'loading', gap: 8, align: 'center' }, [
         ui.loader({ key: 'loader', size: 14 }),
-        ui.text('Loading MCP preferences…', { role: 'status', color: 'text-weak' }),
+        ui.text(t('Loading MCP preferences…'), { role: 'status', color: 'text-weak' }),
       ])
 
     return ui.col({ key: 'settings', gap: 20, w: 'full', minW: 0 }, [
@@ -388,9 +423,9 @@ function renderSettingsPage(view, runtime, ui) {
       renderGroups(view, ui, runtime, prefs),
       renderConnectionPreferences(view, ui, runtime, prefs),
       renderPresets(view, ui, runtime, prefs),
-      section(ui, 'About', [
+      section(ui, t, 'About', [
         ui.settingsRow(
-          { key: 'about', id: 'mcp-deck-about', title: 'MCP Deck' },
+          { key: 'about', id: 'mcp-deck-about', title: t('MCP Deck') },
           ui.text(version, {
             size: 12,
             color: 'text-weak',
@@ -402,13 +437,15 @@ function renderSettingsPage(view, runtime, ui) {
 }
 
 function renderSettingsActions(view, runtime, ui) {
+  const t = runtime.t
+
   return view.Memo('mcp-settings-actions', runtime.version(), () =>
     ui.row({ key: 'actions', gap: 8, align: 'center', wrap: true }, [
       ui.iconButton({
         key: 'reload',
         icon: 'refresh',
-        label: 'Reload preferences',
-        help: 'Reload preferences',
+        label: t('Reload preferences'),
+        help: t('Reload preferences'),
         size: 'small',
         variant: 'ghost-muted',
         disabled: busy(runtime),

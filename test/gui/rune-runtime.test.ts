@@ -6,6 +6,11 @@ const require = createRequire(import.meta.url)
 const { createRuntime } = require('../../gui/runtime.js') as {
   createRuntime: (ctx: unknown) => Runtime
 }
+const { formatMessage } = require('../../gui/i18n.js') as {
+  formatMessage: (template: string, args?: Record<string, unknown>) => string
+}
+const en = require('../../gui/locales/en.json') as Record<string, string>
+const zh = require('../../gui/locales/zh.json') as Record<string, string>
 
 type Runtime = {
   state: {
@@ -39,6 +44,7 @@ type Runtime = {
     }
   }
   editors: { filter: Editor; presetName: Editor; presetFilter: Editor }
+  t: (key: string, args?: Record<string, unknown>) => string
   version: () => string
   folderPath: () => string
   folderName: () => string
@@ -188,6 +194,7 @@ function createFixture(
     items?: { name: string; status: string; title?: string; error?: string }[]
     presets?: Record<string, Record<string, string>>
     persistMcp?: boolean
+    preferencesFailures?: number
   } = {},
 ) {
   const session = options.session ?? { id: 'ses_demo', serverId: 'local', directory: '/synthetic/work' }
@@ -228,6 +235,7 @@ function createFixture(
   let postGate: ReturnType<typeof deferred> | undefined
   let postFailure: string | undefined
   let listError: string | undefined
+  let preferencesFailures = options.preferencesFailures ?? 0
   let openDialog: string | undefined
   const prompts: (() => Promise<string | null>)[] = []
   const confirmations: (() => Promise<boolean>)[] = []
@@ -261,7 +269,15 @@ function createFixture(
     async RpcAsync(id: string, method: string, input: Record<string, unknown>, requestOptions: unknown) {
       calls.rpc.push({ id, method, input, options: requestOptions })
 
-      if (method === 'state') return { ok: true, json: { output: JSON.stringify(snapshot(input)) } }
+      if (method === 'state') {
+        if (preferencesFailures > 0) {
+          preferencesFailures--
+
+          return { ok: false, status: 400, json: { message: 'Preferences RPC unavailable' } }
+        }
+
+        return { ok: true, json: { output: JSON.stringify(snapshot(input)) } }
+      }
 
       switch (method) {
         case 'toggleFavorite': {
@@ -449,7 +465,18 @@ function createFixture(
       throw new Error(`Unknown service ${name}`)
     },
   }
-  const runtime = createRuntime(ctx)
+  let localeId = 'en'
+  const localeChanged = signal()
+  const catalogs = { en, zh } as Record<string, Record<string, string>>
+  const i18n = {
+    Locale: () => ({ id: localeId, tag: localeId === 'zh' ? 'zh-CN' : 'en-US', name: localeId, direction: 'ltr' }),
+    Changed: localeChanged,
+    Has: (key: string) => Object.hasOwn(catalogs[localeId] ?? {}, key) || Object.hasOwn(en, key),
+    T: (key: string, args?: Record<string, unknown>) =>
+      formatMessage((catalogs[localeId] ?? en)[key] ?? en[key] ?? key, args),
+  }
+  const ctxWithI18n = { ...ctx, GetService: (name: string) => (name === 'I18n' ? i18n : ctx.GetService(name)) }
+  const runtime = createRuntime(ctxWithI18n)
 
   async function drain() {
     for (let round = 0; round < 8; round++) {
@@ -502,6 +529,13 @@ function createFixture(
     setListError(message: string | undefined) {
       listError = message
     },
+    failPreferences(count: number) {
+      preferencesFailures = count
+    },
+    setLocale(next: 'en' | 'zh') {
+      localeId = next
+      localeChanged.Fire(i18n.Locale())
+    },
     setCanWrite(value: boolean) {
       state.canWrite = value
     },
@@ -515,6 +549,75 @@ function createFixture(
     waitFor,
   }
 }
+
+test('language changes refresh runtime version and translated messages', async () => {
+  const fixture = createFixture()
+
+  fixture.runtime.start()
+  await fixture.drain()
+  const before = fixture.runtime.version()
+
+  fixture.setLocale('zh')
+  expect(fixture.runtime.version()).not.toBe(before)
+  expect(fixture.runtime.version()).toContain('zh')
+  expect(fixture.runtime.t('All folders')).toBe('所有文件夹')
+  expect(fixture.runtime.t('This folder only — switches here do not affect other folders.')).toBe(
+    '仅当前文件夹 — 这里的开关不会影响其他文件夹。',
+  )
+})
+
+test('preferences startup failures retry and restore remembered MCP states', async () => {
+  const fixture = createFixture({ preferencesFailures: 2 })
+
+  fixture.backend.desiredMcpStates = { alpha: 'disabled', beta: 'enabled' }
+  fixture.runtime.start()
+  await fixture.drain()
+
+  expect(fixture.calls.rpc.filter((call) => call.method === 'state')).toHaveLength(3)
+  expect(fixture.runtime.state.prefsError).toBe('')
+  expect(fixture.runtime.state.prefsLoading).toBe(false)
+  expect(fixture.calls.posts.map((post) => `${post.name}:${post.action}`).sort()).toEqual([
+    'alpha:disconnect',
+    'beta:connect',
+  ])
+  expect(fixture.runtime.state.mcp.items.find((item) => item.name === 'alpha')?.status).toBe('disabled')
+  expect(fixture.runtime.state.mcp.items.find((item) => item.name === 'beta')?.status).toBe('connected')
+})
+
+test('remembered disabled states are enforced after MCP statuses finish connecting', async () => {
+  const fixture = createFixture()
+
+  fixture.backend.desiredMcpStates = { beta: 'disabled' }
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(fixture.calls.posts).toHaveLength(0)
+
+  const beta = fixture.state.items.find((item) => item.name === 'beta')!
+
+  beta.status = 'connected'
+  fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  await fixture.drain()
+
+  expect(fixture.calls.posts.map((post) => `${post.name}:${post.action}`)).toEqual(['beta:disconnect'])
+  expect(fixture.runtime.state.mcp.items.find((item) => item.name === 'beta')?.status).toBe('disabled')
+  expect(fixture.backend.desiredMcpStates).toEqual({ beta: 'disabled' })
+})
+
+test('MCP switches do not silently drop remembered changes while preferences are unavailable', async () => {
+  const fixture = createFixture({ preferencesFailures: 1 })
+
+  fixture.runtime.start()
+  expect(fixture.runtime.state.prefs).toBeUndefined()
+
+  await fixture.runtime.toggleServer({ name: 'beta', status: 'connected' })
+  expect(fixture.calls.posts).toHaveLength(0)
+  expect(fixture.calls.toasts.at(-1)).toMatchObject({ title: 'MCP Deck', variant: 'error' })
+  expect(fixture.calls.toasts.at(-1)?.description).toContain('Settings are still loading')
+
+  await fixture.drain()
+  expect(fixture.runtime.state.prefs).toBeDefined()
+  expect(fixture.runtime.state.prefsError).toBe('')
+})
 
 test('startup scopes MCP to the routed location, toggles favorites and swaps the switch slot with a pending guard', async () => {
   const fixture = createFixture()

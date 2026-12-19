@@ -1,3 +1,5 @@
+const { translate: t } = require('./i18n')
+
 const PREFERENCES_RPC = 'opencode-mcp-deck.preferences'
 
 function errorMessage(response) {
@@ -15,7 +17,7 @@ function errorMessage(response) {
 
   if (typeof response?.text === 'string' && response.text) return response.text.slice(0, 500)
 
-  return `Request failed (${response?.status ?? 0})`
+  return t('Request failed ({{status}})', { status: response?.status ?? 0 })
 }
 
 function targetOptions(target) {
@@ -29,7 +31,7 @@ async function preferencesCall(Server, target, method, input) {
 
   const output = response.json?.output ?? response.json
 
-  if (typeof output !== 'string') throw new Error('MCP Deck preferences response was invalid.')
+  if (typeof output !== 'string') throw new Error(t('MCP Deck preferences response was invalid.'))
 
   return JSON.parse(output)
 }

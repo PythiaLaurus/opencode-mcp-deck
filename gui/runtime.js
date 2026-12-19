@@ -7,7 +7,11 @@ const {
   mcpToggleAction,
   normalizeMcpItems,
 } = require('./mcp-logic')
+const { createTranslator } = require('./i18n')
 const { errorMessage, mcpChange, mcpList, preferencesCall } = require('./rpc')
+
+const MAX_PREFERENCES_RETRIES = 4
+const PREFERENCES_RETRY_BASE_SECONDS = 0.08
 
 function targetKey(target) {
   return target ? JSON.stringify([target.sessionID, target.serverId, target.directory, target.scopeKey]) : 'none'
@@ -22,6 +26,8 @@ function createRuntime(ctx) {
   const Dialog = ctx.GetService('Dialog')
   const Toast = ctx.GetService('Toast')
   const Theme = ctx.GetService('Theme')
+  const I18n = ctx.GetService('I18n')
+  const t = createTranslator(I18n)
   const changed = ctx.CreateSignal()
   const filterEditor = ctx.CreateEditor('')
   const presetNameEditor = ctx.CreateEditor('')
@@ -32,6 +38,7 @@ function createRuntime(ctx) {
   let bulkGeneration = 0
   let scopeFolderKey = ''
   let initialized = false
+  let localeRevision = 0
 
   const state = {
     target: undefined,
@@ -64,7 +71,7 @@ function createRuntime(ctx) {
 
   const notify = () => changed.Fire()
   const version = () =>
-    `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${Theme.IsDark() ? 1 : 0}`
+    `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${localeRevision}:${I18n.Locale?.().id ?? 'en'}:${Theme.IsDark() ? 1 : 0}`
 
   function sameTarget(target) {
     return targetKey(state.target) === targetKey(target)
@@ -132,9 +139,32 @@ function createRuntime(ctx) {
   }
 
   function scopeLabel(scope = state.preferenceScope) {
-    if (scope === 'worktree' && hasFolderTarget()) return `This folder — ${folderName() || 'current folder'}`
+    if (scope === 'worktree' && hasFolderTarget())
+      return t('This folder — {{name}}', { name: folderName() || t('current folder') })
 
-    return 'All folders'
+    return t('All folders')
+  }
+
+  function showPreferencesUnavailable() {
+    Toast.Show({
+      title: t('MCP Deck'),
+      description: t('Settings are still loading. Wait a moment and try again.'),
+      variant: 'error',
+    })
+  }
+
+  function schedulePreferencesRetry(target, generation, attempt) {
+    if (attempt >= MAX_PREFERENCES_RETRIES) return false
+
+    const delay = PREFERENCES_RETRY_BASE_SECONDS * 2 ** attempt
+
+    task.delay(delay, () => {
+      if (generation !== loadGeneration || !sameTarget(target)) return
+
+      task.spawn(() => loadAll(target, { preferencesAttempt: attempt + 1 }))
+    })
+
+    return true
   }
 
   function showWarnings(warnings) {
@@ -144,7 +174,7 @@ function createRuntime(ctx) {
       if (warningsShown.has(warning)) continue
 
       warningsShown.add(warning)
-      Toast.Show({ title: 'MCP Deck configuration', description: String(warning), variant: 'error' })
+      Toast.Show({ title: t('MCP Deck configuration'), description: String(warning), variant: 'error' })
     }
   }
 
@@ -164,7 +194,7 @@ function createRuntime(ctx) {
 
       return result !== false
     } catch (error) {
-      state.settings.status = error instanceof Error ? error.message : 'Settings could not be saved. Try again.'
+      state.settings.status = error instanceof Error ? error.message : t('Settings could not be saved. Try again.')
       state.settings.statusError = true
 
       return false
@@ -175,7 +205,9 @@ function createRuntime(ctx) {
   }
 
   async function saveDesiredState(target, server, enabled) {
-    if (!state.prefs?.persistMcp || !sameTarget(target)) return
+    if (!state.prefs) throw new Error(t('Settings are still loading. Wait a moment and try again.'))
+
+    if (!state.prefs.persistMcp || !sameTarget(target)) return
 
     const prefs = await preferencesCall(Server, target, 'setDesiredMcpState', {
       ...contextFor(target),
@@ -188,7 +220,9 @@ function createRuntime(ctx) {
   }
 
   async function saveDesiredStates(target, states) {
-    if (!state.prefs?.persistMcp || !sameTarget(target)) return
+    if (!state.prefs) throw new Error(t('Settings are still loading. Wait a moment and try again.'))
+
+    if (!state.prefs.persistMcp || !sameTarget(target)) return
 
     const prefs = await preferencesCall(Server, target, 'setDesiredMcpStates', {
       ...contextFor(target),
@@ -226,13 +260,17 @@ function createRuntime(ctx) {
     }
   }
 
-  async function restoreDesired(generation, target, prefs, items) {
+  async function restoreDesired(generation, target, prefs, items, disabledOnly = false) {
     if (!prefs.persistMcp || !sameTarget(target) || state.mcp.mutating > 0) return
 
     const changes = []
 
     for (const item of items) {
-      const action = mcpRestoreAction(item.status, prefs.desiredMcpStates?.[item.name])
+      const desired = prefs.desiredMcpStates?.[item.name]
+
+      if (disabledOnly && desired !== 'disabled') continue
+
+      const action = mcpRestoreAction(item.status, desired)
 
       if (action) changes.push({ name: item.name, action })
     }
@@ -254,13 +292,18 @@ function createRuntime(ctx) {
     if (generation !== loadGeneration || !sameTarget(target)) return
 
     if (failed.length > 0)
-      Toast.Show({ title: 'MCP preferences', description: `Could not restore: ${failed.join(', ')}`, variant: 'error' })
+      Toast.Show({
+        title: t('MCP preferences'),
+        description: t('Could not restore: {{names}}', { names: failed.join(', ') }),
+        variant: 'error',
+      })
 
     await loadMcpOnly(target, true)
   }
 
-  async function loadAll(target) {
+  async function loadAll(target, options = {}) {
     const generation = ++loadGeneration
+    const attempt = options.preferencesAttempt ?? 0
 
     prefsGeneration++
     state.prefsLoading = true
@@ -275,12 +318,15 @@ function createRuntime(ctx) {
 
     if (generation !== loadGeneration || !sameTarget(target)) return
 
-    state.prefsLoading = false
+    const retryingPreferences =
+      prefsResult.status === 'rejected' && schedulePreferencesRetry(target, generation, attempt)
+
+    state.prefsLoading = retryingPreferences
 
     if (prefsResult.status === 'fulfilled') {
       state.prefs = prefsResult.value
       showWarnings(prefsResult.value.warnings)
-    } else state.prefsError = errorMessage(prefsResult.reason)
+    } else if (!retryingPreferences) state.prefsError = errorMessage(prefsResult.reason)
 
     if (target) {
       state.mcp.loading = false
@@ -356,6 +402,8 @@ function createRuntime(ctx) {
 
     if (changedTarget) {
       prefsGeneration++
+      state.prefs = undefined
+      state.prefsError = ''
       state.mcp.items = []
       state.mcp.loadedKey = ''
       state.mcp.error = ''
@@ -397,7 +445,7 @@ function createRuntime(ctx) {
       state.prefs = prefs
       showWarnings(prefs.warnings)
     } catch (error) {
-      Toast.Show({ title: 'MCP Deck', description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP Deck'), description: errorMessage(error), variant: 'error' })
     } finally {
       if (state.mcp.favoritePending.has(name)) {
         const next = new Set(state.mcp.favoritePending)
@@ -410,11 +458,11 @@ function createRuntime(ctx) {
   }
 
   async function changeServerRaw(target, name, action) {
-    if (!sameTarget(target)) throw new Error('Session or server changed; retry the action.')
+    if (!sameTarget(target)) throw new Error(t('Session or server changed; retry the action.'))
 
-    if (!canWrite()) throw new Error('This OpenCode server does not allow MCP connection changes.')
+    if (!canWrite()) throw new Error(t('This OpenCode server does not allow MCP connection changes.'))
 
-    if (state.mcp.pending.has(name)) throw new Error('This MCP server is already changing.')
+    if (state.mcp.pending.has(name)) throw new Error(t('This MCP server is already changing.'))
 
     state.mcp.pending.add(name)
     state.mcp.mutating++
@@ -460,6 +508,12 @@ function createRuntime(ctx) {
     const action = mcpToggleAction(item.status)
 
     if (!target || !action || state.mcp.mutating > 0 || state.mcp.pending.has(item.name) || !canWrite()) return
+
+    if (!state.prefs) {
+      showPreferencesUnavailable()
+
+      return
+    }
 
     try {
       await saveDesiredState(target, item.name, action === 'connect')
@@ -526,13 +580,20 @@ function createRuntime(ctx) {
     notify()
 
     if (failed.length > 0) {
-      let action = operation.action
+      let action
 
-      if (operation.group) action += ` ${operation.group}`
+      if (operation.action === 'preset') action = t('apply {{preset}}', { preset: operation.preset })
+      else if (operation.group)
+        action = t(operation.action === 'connect' ? 'connect {{group}}' : 'disconnect {{group}}', {
+          group: operation.group,
+        })
+      else action = t(operation.action === 'connect' ? 'connect' : 'disconnect')
 
-      if (operation.action === 'preset') action = `apply ${operation.preset}`
-
-      Toast.Show({ title: 'MCP servers', description: `Could not ${action}: ${failed.join(', ')}`, variant: 'error' })
+      Toast.Show({
+        title: t('MCP servers'),
+        description: t('Could not {{action}}: {{names}}', { action, names: failed.join(', ') }),
+        variant: 'error',
+      })
     }
 
     return true
@@ -543,6 +604,12 @@ function createRuntime(ctx) {
     const action = mcpGroupToggleAction(bucket)
 
     if (!target || !action || !canWrite() || state.mcp.mutating > 0 || state.mcp.bulk?.status === 'running') return
+
+    if (!state.prefs) {
+      showPreferencesUnavailable()
+
+      return
+    }
 
     try {
       const desired = Object.fromEntries(
@@ -559,7 +626,7 @@ function createRuntime(ctx) {
 
       await runBulk(target, { action, group }, changes)
     } catch (error) {
-      Toast.Show({ title: 'MCP Deck', description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP Deck'), description: errorMessage(error), variant: 'error' })
     }
   }
 
@@ -612,35 +679,42 @@ function createRuntime(ctx) {
 
     if (dialog.mode !== 'preview') return { dialog, blocked: '', preview: undefined }
 
+    if (!state.prefs || state.prefsLoading)
+      return {
+        dialog,
+        blocked: t('Settings are still loading. Wait a moment and try again.'),
+        preview: undefined,
+      }
+
     if (!state.target || !hasFolderTarget(state.target))
-      return { dialog, blocked: 'Open a session to apply a preset.', preview: undefined }
+      return { dialog, blocked: t('Open a session to apply a preset.'), preview: undefined }
 
     if (dialog.targetKey !== targetKey(state.target))
-      return { dialog, blocked: 'Session or server changed; reopen the preview.', preview: undefined }
+      return { dialog, blocked: t('Session or server changed; reopen the preview.'), preview: undefined }
 
     const preset = state.prefs?.mcpPresets?.[dialog.name]
 
-    if (!preset) return { dialog, blocked: 'Preset no longer exists.', preview: undefined }
+    if (!preset) return { dialog, blocked: t('Preset no longer exists.'), preview: undefined }
 
     if (state.mcp.mutating > 0 || state.mcp.bulk?.status === 'running')
-      return { dialog, blocked: 'Wait for the current MCP operation to finish.', preview: undefined }
+      return { dialog, blocked: t('Wait for the current MCP operation to finish.'), preview: undefined }
 
     if (state.mcp.error)
       return {
         dialog,
-        blocked: `Could not refresh MCP: ${state.mcp.error}. Retry to update the preview.`,
+        blocked: t('Could not refresh MCP: {{error}}. Retry to update the preview.', { error: state.mcp.error }),
         preview: undefined,
       }
 
     if (!canWrite())
       return {
         dialog,
-        blocked: 'This OpenCode server does not allow MCP connection changes.',
+        blocked: t('This OpenCode server does not allow MCP connection changes.'),
         preview: undefined,
       }
 
     if (state.mcp.loading || state.prefsLoading || state.mcp.loadedKey !== targetKey(state.target))
-      return { dialog, blocked: 'Refreshing MCP states…', preview: undefined }
+      return { dialog, blocked: t('Refreshing MCP states…'), preview: undefined }
 
     return { dialog, blocked: '', preview: mcpPresetPreview(state.mcp.items, preset), preset }
   }
@@ -659,30 +733,32 @@ function createRuntime(ctx) {
       if (state.prefs?.persistMcp) {
         await saveDesiredStates(target, info.preset)
 
-        if (!sameTarget(target)) throw new Error('Session or server changed; reopen the preview.')
+        if (!sameTarget(target)) throw new Error(t('Session or server changed; reopen the preview.'))
       }
 
       const completed = await runBulk(target, { action: 'preset', preset: dialog.name }, info.preview.changes)
 
       if (!sameTarget(target) || completed === false)
-        throw new Error('Session, server or MCP state changed; reopen the preview.')
+        throw new Error(t('Session, server or MCP state changed; reopen the preview.'))
 
       if (state.mcp.bulk?.status === 'error')
-        throw new Error('Some servers could not change. Review the MCP section and retry the failed servers.')
+        throw new Error(t('Some servers could not change. Review the MCP section and retry the failed servers.'))
 
       dialog.busy = false
       Dialog.Close()
       notify()
       Toast.Show({
-        title: `Applied ${dialog.name}`,
+        title: t('Applied {{name}}', { name: dialog.name }),
         description: state.prefs?.persistMcp
-          ? `Connections updated. Remembered for this folder: ${folderName() || folderPath()}.`
-          : 'Connections updated. Nothing was remembered.',
+          ? t('Connections updated. Remembered for this folder: {{folder}}.', {
+              folder: folderName() || folderPath(),
+            })
+          : t('Connections updated. Nothing was remembered.'),
         variant: 'success',
       })
     } catch (error) {
       dialog.busy = false
-      dialog.error = error instanceof Error ? error.message : 'Could not apply this preset.'
+      dialog.error = error instanceof Error ? error.message : t('Could not apply this preset.')
       notify()
     }
   }
@@ -725,16 +801,18 @@ function createRuntime(ctx) {
 
     await settingsAction(async () => {
       const confirmed = await Dialog.ConfirmAsync({
-        title: 'Clear remembered MCP states?',
-        body: `This clears remembered choices for ${name}. Current connections will not change.`,
-        confirmLabel: 'Clear',
+        title: t('Clear remembered MCP states?'),
+        body: t('This clears remembered choices for {{scope}}. Current connections will not change.', {
+          scope: name,
+        }),
+        confirmLabel: t('Clear'),
         destructive: true,
       })
 
       if (!confirmed) return false
 
       if (!sameTarget(target) || state.preferenceScope !== scope)
-        throw new Error('Session or preference changed. Try again.')
+        throw new Error(t('Session or preference changed. Try again.'))
 
       const prefs = await preferencesCall(Server, target, 'clearMcpStates', contextFor(target))
 
@@ -747,7 +825,7 @@ function createRuntime(ctx) {
   async function savePresetFromCurrent() {
     await settingsAction(async () => {
       if (!state.target || !state.mcp.loadedKey || state.mcp.loading || state.mcp.error || state.mcp.mutating > 0)
-        throw new Error('Open a session and wait for MCP states to finish loading, then try again.')
+        throw new Error(t('Open a session and wait for MCP states to finish loading, then try again.'))
 
       const target = state.target
       const items = state.mcp.items
@@ -772,7 +850,7 @@ function createRuntime(ctx) {
     const before = state.prefs?.mcpPresets?.[current]
 
     if (!before) {
-      state.settings.status = 'MCP preset no longer exists.'
+      state.settings.status = t('MCP preset no longer exists.')
       state.settings.statusError = true
       notify()
 
@@ -782,7 +860,7 @@ function createRuntime(ctx) {
     await settingsAction(async () => {
       const original = state.prefs?.mcpPresets?.[current]
 
-      if (!original) throw new Error('MCP preset no longer exists.')
+      if (!original) throw new Error(t('MCP preset no longer exists.'))
 
       let initial = current
       let error = ''
@@ -790,10 +868,10 @@ function createRuntime(ctx) {
 
       for (;;) {
         const value = await Dialog.PromptAsync({
-          title: 'Rename MCP preset',
-          body: error || 'Presets are shared across all folders.',
+          title: t('Rename MCP preset'),
+          body: error || t('Presets are shared across all folders.'),
           initial,
-          confirmLabel: 'Rename',
+          confirmLabel: t('Rename'),
         })
 
         if (value === null || value === undefined) return false
@@ -801,13 +879,13 @@ function createRuntime(ctx) {
         const trimmed = value.trim()
 
         if (!trimmed) {
-          error = 'Enter a preset name.'
+          error = t('Enter a preset name.')
           initial = value
           continue
         }
 
         if (trimmed.length > 64) {
-          error = 'Preset names can contain at most 64 characters.'
+          error = t('Preset names can contain at most 64 characters.')
           initial = value
           continue
         }
@@ -819,7 +897,7 @@ function createRuntime(ctx) {
         )
 
         if (duplicate) {
-          error = 'A preset with this name already exists.'
+          error = t('A preset with this name already exists.')
           initial = value
           continue
         }
@@ -833,7 +911,7 @@ function createRuntime(ctx) {
         JSON.stringify(before) !== JSON.stringify(state.prefs?.mcpPresets?.[current]) ||
         !state.prefs?.mcpPresets?.[current]
       )
-        throw new Error('Preset or session changed. Try again.')
+        throw new Error(t('Preset or session changed. Try again.'))
 
       const prefs = await preferencesCall(Server, target, 'renamePreset', {
         ...contextFor(target),
@@ -849,26 +927,26 @@ function createRuntime(ctx) {
 
   async function updatePreset(name) {
     await settingsAction(async () => {
-      if (!state.prefs?.mcpPresets?.[name]) throw new Error('MCP preset no longer exists.')
+      if (!state.prefs?.mcpPresets?.[name]) throw new Error(t('MCP preset no longer exists.'))
 
       if (!state.target || !state.mcp.loadedKey || state.mcp.loading || state.mcp.error || state.mcp.mutating > 0)
-        throw new Error('Open a session and wait for MCP states to finish loading, then try again.')
+        throw new Error(t('Open a session and wait for MCP states to finish loading, then try again.'))
 
       const target = state.target
       const before = state.prefs.mcpPresets[name]
       const states = captureMcpPreset(state.mcp.items)
       const confirmed = await Dialog.ConfirmAsync({
-        title: `Update preset ${name}?`,
-        body: 'Save the current connection states into this shared preset. Connections will not change.',
-        confirmLabel: 'Update preset',
+        title: t('Update preset {{name}}?', { name }),
+        body: t('Save the current connection states into this shared preset. Connections will not change.'),
+        confirmLabel: t('Update preset'),
       })
 
       if (!confirmed) return false
 
-      if (!sameTarget(target)) throw new Error('Preset or session changed. Review the action again.')
+      if (!sameTarget(target)) throw new Error(t('Preset or session changed. Review the action again.'))
 
       if (JSON.stringify(before) !== JSON.stringify(state.prefs?.mcpPresets?.[name]))
-        throw new Error('Preset or session changed. Review the action again.')
+        throw new Error(t('Preset or session changed. Review the action again.'))
 
       if (
         !state.mcp.loadedKey ||
@@ -877,7 +955,7 @@ function createRuntime(ctx) {
         state.mcp.mutating > 0 ||
         JSON.stringify(states) !== JSON.stringify(captureMcpPreset(state.mcp.items))
       )
-        throw new Error('MCP states changed. Refresh and review again.')
+        throw new Error(t('MCP states changed. Refresh and review again.'))
 
       const prefs = await preferencesCall(Server, target, 'updatePreset', {
         ...contextFor(target),
@@ -893,20 +971,20 @@ function createRuntime(ctx) {
 
   async function deletePreset(name) {
     await settingsAction(async () => {
-      if (!state.prefs?.mcpPresets?.[name]) throw new Error('MCP preset no longer exists.')
+      if (!state.prefs?.mcpPresets?.[name]) throw new Error(t('MCP preset no longer exists.'))
 
       const target = state.target
       const confirmed = await Dialog.ConfirmAsync({
-        title: `Delete preset ${name}?`,
-        body: 'This deletes the shared preset and cannot be undone. Current connections will not change.',
-        confirmLabel: 'Delete preset',
+        title: t('Delete preset {{name}}?', { name }),
+        body: t('This deletes the shared preset and cannot be undone. Current connections will not change.'),
+        confirmLabel: t('Delete preset'),
         destructive: true,
       })
 
       if (!confirmed) return false
 
       if (!sameTarget(target) || !state.prefs?.mcpPresets?.[name])
-        throw new Error('Preset or session changed. Try again.')
+        throw new Error(t('Preset or session changed. Try again.'))
 
       const prefs = await preferencesCall(Server, target, 'deletePreset', { ...contextFor(target), name })
 
@@ -921,8 +999,8 @@ function createRuntime(ctx) {
 
     if (group.length > 64) {
       Toast.Show({
-        title: 'MCP groups',
-        description: 'Group names can contain at most 64 characters.',
+        title: t('MCP groups'),
+        description: t('Group names can contain at most 64 characters.'),
         variant: 'error',
       })
 
@@ -945,7 +1023,7 @@ function createRuntime(ctx) {
 
       return true
     } catch (error) {
-      Toast.Show({ title: 'MCP groups', description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
 
       return false
     }
@@ -960,11 +1038,11 @@ function createRuntime(ctx) {
 
     for (;;) {
       const raw = await Dialog.PromptAsync({
-        title: `New group for ${server}`,
-        body: error || 'Group names are shared across all folders. Up to 64 characters.',
+        title: t('New group for {{server}}', { server }),
+        body: error || t('Group names are shared across all folders. Up to 64 characters.'),
         initial,
-        placeholder: 'Group name',
-        confirmLabel: 'Save',
+        placeholder: t('Group name'),
+        confirmLabel: t('Save'),
       })
 
       if (raw === null || raw === undefined) return false
@@ -972,19 +1050,23 @@ function createRuntime(ctx) {
       const group = raw.trim()
 
       if (!group) {
-        error = 'Enter a group name.'
+        error = t('Enter a group name.')
         initial = raw
         continue
       }
 
       if (group.length > 64) {
-        error = 'Group names can contain at most 64 characters.'
+        error = t('Group names can contain at most 64 characters.')
         initial = raw
         continue
       }
 
       if (!sameTarget(target)) {
-        Toast.Show({ title: 'MCP groups', description: 'Session or server changed. Try again.', variant: 'error' })
+        Toast.Show({
+          title: t('MCP groups'),
+          description: t('Session or server changed. Try again.'),
+          variant: 'error',
+        })
 
         return false
       }
@@ -1003,7 +1085,7 @@ function createRuntime(ctx) {
 
         return true
       } catch (error_) {
-        Toast.Show({ title: 'MCP groups', description: errorMessage(error_), variant: 'error' })
+        Toast.Show({ title: t('MCP groups'), description: errorMessage(error_), variant: 'error' })
 
         return false
       }
@@ -1042,6 +1124,10 @@ function createRuntime(ctx) {
     if (initialized) return
 
     initialized = true
+    I18n.Changed.Connect(() => {
+      localeRevision++
+      notify()
+    })
     Sessions.RoutedChanged.Connect(() => syncTarget())
     Sessions.Changed.Connect(() => syncTarget())
     Tabs.Changed.Connect(() => syncTarget())
@@ -1053,13 +1139,20 @@ function createRuntime(ctx) {
       const target = state.target
 
       if (target && event?.serverId === target.serverId && (!event.directory || event.directory === target.directory))
-        task.spawn(() => loadMcpOnly(target, true))
+        task.spawn(async () => {
+          await loadMcpOnly(target, true)
+
+          if (!sameTarget(target) || state.mcp.mutating > 0 || !state.prefs?.persistMcp) return
+
+          await restoreDesired(loadGeneration, target, state.prefs, state.mcp.items, true)
+        })
     })
     syncTarget(true)
   }
 
   return {
     state,
+    t,
     editors: {
       filter: filterEditor,
       presetName: presetNameEditor,

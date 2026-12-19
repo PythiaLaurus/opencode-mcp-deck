@@ -9,41 +9,42 @@ const { renderSettingsActions, renderSettingsPage } = require('./settings')
 module.exports = plugin.defineWindow((ctx) => {
   const runtime = createRuntime(ctx)
   const Toast = ctx.GetService('Toast')
+  const t = runtime.t
 
   runtime.start()
 
   ctx.AddCommand({
     id: 'open',
-    title: 'Open MCP Deck',
-    group: 'MCP Deck',
+    title: t('Open MCP Deck'),
+    group: t('MCP Deck'),
     requiresSession: true,
     run: () => runtime.openPanel(),
   })
   ctx.AddCommand({
     id: 'settings',
-    title: 'MCP Deck settings',
-    group: 'MCP Deck',
+    title: t('MCP Deck settings'),
+    group: t('MCP Deck'),
     run: () => runtime.openSettings(),
   })
   ctx.AddCommand({
     id: 'version',
-    title: 'MCP Deck version',
-    group: 'MCP Deck',
-    run: () => Toast.Show({ title: `MCP Deck ${version}`, variant: 'default' }),
+    title: t('MCP Deck version'),
+    group: t('MCP Deck'),
+    run: () => Toast.Show({ title: t('MCP Deck {{version}}', { version }), variant: 'default' }),
   })
 
   ctx.AddPanel({
     id: 'mcpDeck',
-    title: 'MCP Deck',
+    title: t('MCP Deck'),
     icon: 'mcp',
     width: 340,
-    mobile: { title: 'MCP Deck', order: 50, kind: 'drawer', icon: 'mcp' },
+    mobile: { title: t('MCP Deck'), order: 50, kind: 'drawer', icon: 'mcp' },
     render: (view) => renderPanel(view, runtime, ui),
   })
 
   ctx.AddSettingsPage({
     id: 'settings',
-    title: 'MCP Deck',
+    title: t('MCP Deck'),
     icon: 'mcp',
     renderActions: (view) => renderSettingsActions(view, runtime, ui),
     render: (view, props) => renderSettingsPage(view, runtime, ui, props),
@@ -51,14 +52,14 @@ module.exports = plugin.defineWindow((ctx) => {
 
   ctx.AddDialog({
     id: 'mcp-deck-info',
-    title: 'MCP server details',
+    title: t('MCP server details'),
     size: 'tall',
     render: (view) => renderInfoDialog(view, runtime, ui),
   })
 
   ctx.AddDialog({
     id: 'mcp-deck-presets',
-    title: 'MCP presets',
+    title: t('MCP presets'),
     size: 'tall',
     render: (view) => renderPresetDialog(view, runtime, ui),
   })

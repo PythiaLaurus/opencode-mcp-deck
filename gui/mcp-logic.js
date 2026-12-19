@@ -1,3 +1,5 @@
+const { translate } = require('./i18n')
+
 const BUCKET_RANK = { Favorites: 0, Ungrouped: 2 }
 
 const STATUS_LABELS = {
@@ -18,12 +20,16 @@ const STATUS_HINTS = {
   pending: 'A connection change is in progress.',
 }
 
-function mcpStatusLabel(status) {
-  return STATUS_LABELS[status] ?? (status || 'Unknown')
+function mcpStatusLabel(status, t = translate) {
+  return STATUS_LABELS[status] ? t(STATUS_LABELS[status]) : status || t('Unknown')
 }
 
-function mcpStatusHint(status) {
-  return STATUS_HINTS[status] ?? ''
+function mcpStatusHint(status, t = translate) {
+  return STATUS_HINTS[status] ? t(STATUS_HINTS[status]) : ''
+}
+
+function mcpBucketLabel(bucket, t = translate) {
+  return bucket === 'Favorites' || bucket === 'Ungrouped' ? t(bucket) : bucket
 }
 
 function statusOf(item) {
@@ -194,6 +200,7 @@ module.exports = {
   captureMcpPreset,
   matchesFilter,
   matchingMcpPreset,
+  mcpBucketLabel,
   mcpGroupStatus,
   mcpGroupToggleAction,
   mcpPresetPreview,
