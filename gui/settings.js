@@ -133,7 +133,11 @@ function renderScopeCard(view, ui, runtime, prefs) {
   const name = runtime.folderName() || t('current folder')
   const canUseFolder = Boolean(prefs.canUseWorktreeScope && folder)
   const scope = canUseFolder && at.preferenceScope === 'worktree' ? 'worktree' : 'global'
-  const description = t(scope === 'worktree' ? 'Applies only to this folder.' : 'Applies to every folder.')
+  let description = t(
+    "Applies to every folder. Click the settings button at the top right of the MCP Deck sidebar in a session, then choose This folder in the dropdown to override that folder's settings.",
+  )
+
+  if (canUseFolder) description = t(scope === 'worktree' ? 'Applies only to this folder.' : 'Applies to every folder.')
 
   const hasFolderOverride = Boolean(prefs.folderOverrides?.persistMcp)
 
@@ -163,27 +167,25 @@ function renderScopeCard(view, ui, runtime, prefs) {
             ...(cjk && { lineHeight: 17 }),
           }),
         ]),
-        ui.select({
-          key: 'scope',
-          label: t('Remembered settings scope'),
-          value: scope,
-          options: canUseFolder
-            ? [
+        canUseFolder
+          ? ui.select({
+              key: 'scope',
+              label: t('Remembered settings scope'),
+              value: scope,
+              options: [
                 { value: 'global', label: t('All folders') },
                 { value: 'worktree', label: t('This folder — {{name}}', { name }) },
-              ]
-            : [{ value: 'global', label: t('All folders') }],
-          disabled: busy(runtime),
-          onChange: view.Handler((event) => runtime.setPreferenceScope(event?.value ?? 'global')),
-        }),
+              ],
+              disabled: busy(runtime),
+              onChange: view.Handler((event) => runtime.setPreferenceScope(event?.value ?? 'global')),
+            })
+          : ui.row({ key: 'scope-static', align: 'center', justify: 'end', pr: 24 }, [
+              ui.text(t('All folders'), {
+                size: 13,
+                color: 'text-strong',
+              }),
+            ]),
       ]),
-      canUseFolder
-        ? null
-        : ui.text(t('Open a folder or session to configure a folder override.'), {
-            size: 11,
-            color: 'text-weak',
-            wrap: true,
-          }),
       scope === 'worktree'
         ? ui.text(t('Folder: {{folder}}', { folder }), { size: 11, color: 'text-weak', wrap: true })
         : null,
@@ -332,7 +334,12 @@ function renderPresets(view, ui, runtime, prefs) {
       ]),
     ),
     ui.settingsRow(
-      { key: 'browse', id: 'mcp-deck-browse-presets', title: t('Apply a saved preset') },
+      {
+        key: 'browse',
+        id: 'mcp-deck-browse-presets',
+        title: t('Apply a saved preset'),
+        description: t('Applying a preset immediately changes the current connection states.'),
+      },
       ui.button({
         key: 'browse',
         size: 'small',

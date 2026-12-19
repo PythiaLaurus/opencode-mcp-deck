@@ -322,6 +322,9 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(find(groupBlocks[1], (node) => node.type === 'text' && node.props.content === 'Ungrouped')).toBeDefined()
   expect(find(groupBlocks[1], (node) => node.type === 'text' && node.props.content === '2')).toBeDefined()
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-preset-Daily')).toBeDefined()
+  expect(
+    find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-browse-presets')?.props.description,
+  ).toBe('Applying a preset immediately changes the current connection states.')
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-about')?.props.title).toBe(
     'MCP Deck',
   )
@@ -377,20 +380,21 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   const homePage = renderSettingsPage(view, home, ui)
   const homeScopeCard = find(homePage, (node) => node.props.key === 'scope-card')
 
-  const homeScope = find(homeScopeCard!, (node) => node.type === 'select')
+  const homeDescription =
+    "Applies to every folder. Click the settings button at the top right of the MCP Deck sidebar in a session, then choose This folder in the dropdown to override that folder's settings."
+  const homeScopeText = find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === homeDescription)
+  const homeStatic = find(homeScopeCard!, (node) => node.type === 'row' && node.props.key === 'scope-static')
 
-  expect(homeScope).toBeDefined()
-  expect(homeScope?.props.label).toBe(scope?.props.label)
-  expect(homeScope?.props.value).toBe(scope?.props.value)
-  expect(homeScope?.props.disabled).toBe(scope?.props.disabled)
-  expect(homeScope?.props.options).toEqual([{ value: 'global', label: 'All folders' }])
+  expect(find(homeScopeCard!, (node) => node.type === 'select')).toBeUndefined()
+  expect(find(homeScopeCard!, (node) => node.type === 'icon')).toBeUndefined()
+  expect(homeStatic?.props.pr).toBe(24)
+  expect(find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === 'All folders')).toBeDefined()
   expect(
-    find(
-      homeScopeCard!,
-      (node) =>
-        node.type === 'text' && node.props.content === 'Open a folder or session to configure a folder override.',
-    ),
-  ).toBeDefined()
+    find(homeStatic!, (node) => node.type === 'text' && node.props.content === 'All folders')?.props,
+  ).toMatchObject({ size: 13, color: 'text-strong' })
+  expect(homeScopeText?.props).toMatchObject({ size: 12, color: 'text-weak' })
+  expect(JSON.stringify(homeScopeCard)).not.toContain('Open a folder or session')
+  expect(JSON.stringify(homeScopeCard)).not.toContain('configure a folder override')
 
   const folderRuntime = baseRuntime()
 
@@ -521,12 +525,30 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(pageJson).toContain('连接设置')
   expect(pageJson).toContain('记忆设置作用域')
   expect(pageJson).toContain('应用于所有文件夹。')
+  expect(pageJson).toContain('应用预设会立即改变当前的连接状态。')
   expect(pageJson).not.toContain('立即保存。')
   expect(pageJson).not.toContain('不会复制或移动')
   expect(pageJson).not.toContain('在所有文件夹间共享。为每台 MCP 服务器选择分组。')
   expect(pageJson).not.toContain('在所有文件夹间共享。应用预设会改变当前会话的连接。')
   expect(pageJson).toContain('清除记住的状态')
   expect(pageJson).toContain('所有文件夹')
+
+  const home = baseRuntime()
+
+  home.t = t
+  home.isCjk = () => true
+  home.state.target = undefined
+  home.state.prefs = { ...runtime.state.prefs, canUseWorktreeScope: false }
+  const homePage = renderSettingsPage(view, home, ui)
+  const homeScopeCard = find(homePage, (node) => node.props.key === 'scope-card')
+  const homeScopeJson = JSON.stringify(homeScopeCard)
+
+  expect(find(homeScopeCard!, (node) => node.type === 'select')).toBeUndefined()
+  expect(homeScopeJson).toContain(
+    '应用于所有文件夹。在会话内点击 MCP Deck 侧边栏右上角的设置按钮，可在下拉框中选择“此文件夹”来覆盖该文件夹的设置。',
+  )
+  expect(find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === '所有文件夹')).toBeDefined()
+  expect(JSON.stringify(homePage)).toContain('应用预设会立即改变当前的连接状态。')
 
   const info = renderInfoDialog(view, runtime, ui)
   const infoJson = JSON.stringify(info)
