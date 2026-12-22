@@ -3181,7 +3181,7 @@ dialogs.open(()=>_$createComponent(SelectionMenu,{api,title:"MCP Deck \xB7 MCP s
 },{title:"MCP item limit",value:"limit",description:String(preferences.selectedSectionItemLimit("mcp")||"All")
 },{title:"Reload preferences",value:"reload",description:"Read saved changes from other clients"
 },{title:"Clear remembered MCP states",value:"clear",description:"Current connections stay unchanged"
-},{title:"About MCP Deck",value:"version",description:"1.2.3"
+},{title:"About MCP Deck",value:"version",description:"1.0.0"
 }]
 },onSelect:({value
 })=>{switch(value){case "groups":{dialogs.open(()=>_$createComponent(McpGroupsDialog,{api,preferences,mcp
