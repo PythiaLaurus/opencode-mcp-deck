@@ -1,26 +1,32 @@
 import { expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
 
-test('README uses real status sources, both host lines and no npm-version badge', async () => {
+test('README documents only user-facing plugin information', async () => {
   const readme = await readFile('README.md', 'utf8')
-  const header = readme.slice(0, readme.indexOf('Search, navigate,'))
 
-  expect(header).toContain('github/v/release/PythiaLaurus/opencode-mcp-deck')
-  expect(header).toContain('ci.yml/badge.svg?branch=main&event=push')
-  expect(header).toContain('publish.yml/badge.svg?event=release')
-  expect(header).toContain('[Unit coverage reports](')
-  expect(header).not.toContain('codecov')
-  expect(header).not.toContain('shields.io/npm/v/')
-  expect(header).toContain('OpenCode%201.x-TUI-')
-  expect(header).toContain('OpenCode%202.x-TUI-')
-  expect(header).toContain('npm/dm/opencode-mcp-deck')
-  const footer = readme.slice(readme.lastIndexOf('\n## '))
-
-  expect(footer).toStartWith('\n## Star History\n')
-  expect(footer).toContain('(prefers-color-scheme: dark)')
-  expect(footer).toContain('(prefers-color-scheme: light)')
-  expect(footer).toContain('alt="Star history for OpenCode MCP Deck"')
-  expect(footer).not.toContain('sealed_token')
+  expect(readme).toContain('[OpenCode Navigator](https://github.com/St1ggy/opencode-navigator)')
+  expect(readme).toContain('OpenCode 1.x')
+  expect(readme).toContain('OpenCode 2.x')
+  expect(readme).toContain('OpenCode Desktop')
+  expect(readme).toContain('## Features')
+  expect(readme).toContain('## Installation')
+  expect(readme).toContain('## Using MCP Deck')
+  expect(readme).toContain('## Configuration')
+  expect(readme).toContain('## License')
+  for (const internal of [
+    'ci.yml',
+    'publish.yml',
+    'Unit coverage',
+    'codecov',
+    'Star History',
+    'RELEASE_APP_ID',
+    'RELEASE_APP_PRIVATE_KEY',
+    'Release App',
+    '## Develop locally',
+    '## Scripts',
+  ]) {
+    expect(readme).not.toContain(internal)
+  }
 })
 
 test('coverage reports stay in read-only CI without an external upload job or skipped required checks', async () => {
