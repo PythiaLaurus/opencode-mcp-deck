@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.1] - 2026-12-22
+
+- Update the package README with user-facing documentation.
+
 ## [1.0.0] - 2026-12-22
 
 - Initial standalone MCP-only release for OpenCode 1.x/2.x TUI and OpenCode 2.6+ Desktop (Rune).
