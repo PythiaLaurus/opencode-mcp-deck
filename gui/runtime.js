@@ -1141,7 +1141,7 @@ function createRuntime(ctx) {
     Server.Connected.Connect((connected) => {
       if (connected) task.spawn(() => refreshAll())
     })
-    Server.OnEvent('mcp.status.changed', { server: '*' }).Connect((event) => {
+    Server.OnEvent('mcp.status.changed').Connect((event) => {
       const target = state.target
 
       if (target && event?.serverId === target.serverId && (!event.directory || event.directory === target.directory))

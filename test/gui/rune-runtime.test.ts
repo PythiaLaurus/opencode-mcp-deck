@@ -232,6 +232,7 @@ function createFixture(
     openedSettings: [] as unknown[],
     openedDialogs: [] as string[],
     closedDialogs: 0,
+    events: [] as unknown[][],
   }
   let postGate: ReturnType<typeof deferred> | undefined
   let postFailure: string | undefined
@@ -266,7 +267,11 @@ function createFixture(
   const server = {
     CanWrite: () => state.canWrite,
     Connected: runtimeSignals.server,
-    OnEvent: () => signals.mcpEvent,
+    OnEvent: (...args: unknown[]) => {
+      calls.events.push(args)
+
+      return signals.mcpEvent
+    },
     async RpcAsync(id: string, method: string, input: Record<string, unknown>, requestOptions: unknown) {
       calls.rpc.push({ id, method, input, options: requestOptions })
 
@@ -575,6 +580,7 @@ test('preferences startup failures retry and restore remembered MCP states', asy
   await fixture.drain()
 
   expect(fixture.calls.rpc.filter((call) => call.method === 'state')).toHaveLength(3)
+  expect(fixture.calls.events).toEqual([['mcp.status.changed']])
   expect(fixture.runtime.state.prefsError).toBe('')
   expect(fixture.runtime.state.prefsLoading).toBe(false)
   expect(fixture.calls.posts.map((post) => `${post.name}:${post.action}`).sort()).toEqual([
