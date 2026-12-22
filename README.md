@@ -2,7 +2,7 @@
 
 OpenCode MCP Deck is an MCP-only plugin for OpenCode TUI and OpenCode Desktop. It provides a focused place to review, organize, connect, disconnect, favorite, and save the state of your MCP servers.
 
-The project is derived from [OpenCode Navigator](https://github.com/St1ggy/opencode-navigator). Existing preferences, MCP group assignments, presets, and remembered MCP states are retained when moving from earlier installations.
+The project is derived from [OpenCode Navigator](https://github.com/St1ggy/opencode-navigator). Existing MCP Deck preferences, group assignments, presets, and remembered MCP states are retained across updates.
 
 See the [changelog](CHANGELOG.md) for release notes.
 
@@ -162,11 +162,9 @@ MCP-related configuration can define:
 
 Malformed or unknown values are ignored safely. The Desktop settings page saves changes immediately to OpenCode's MCP Deck preferences store. Use the reload button on the Desktop settings page to read changes saved by another client without restarting.
 
-## Preferences and migration
+## Preferences
 
-MCP Deck stores preferences in OpenCode's state directory under `opencode-mcp-deck`. Existing MCP Deck preferences, MCP group assignments, presets, and remembered states are retained across updates, including installations that previously used the `opencode-navigator` plugin identity.
-
-Only MCP-related behavior is active. Non-MCP features documented by the original OpenCode Navigator project are not part of this plugin.
+MCP Deck stores preferences in OpenCode's state directory under `opencode-mcp-deck`.
 
 ## License
 
