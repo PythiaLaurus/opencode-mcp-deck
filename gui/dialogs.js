@@ -294,10 +294,12 @@ function nativeScopeLabel(scope, t) {
 
 function nativeSourceRow(ui, dialog, t, path) {
   const scopeLabel = nativeScopeLabel(dialog.scope, t)
-
-  return ui.row({ key: 'source', gap: 6, align: 'center', wrap: true, w: 'full' }, [
+  const serverName = dialog.serverName || dialog.serverKey || ''
+  const parts = [
+    serverName ? ui.text(serverName, { key: 'server', size: 11, weight: 'semibold', color: 'text-weak' }) : null,
+    serverName ? ui.text('·', { key: 'separator-server', size: 11, color: 'text-weak' }) : null,
     scopeLabel ? ui.text(scopeLabel, { key: 'scope', size: 11, color: 'text-weak' }) : null,
-    scopeLabel ? ui.text('·', { key: 'separator', size: 11, color: 'text-weak' }) : null,
+    scopeLabel ? ui.text('·', { key: 'separator-scope', size: 11, color: 'text-weak' }) : null,
     ui.text(path, {
       key: 'path',
       size: 11,
@@ -306,7 +308,9 @@ function nativeSourceRow(ui, dialog, t, path) {
       selectable: true,
       grow: 1,
     }),
-  ])
+  ]
+
+  return ui.row({ key: 'source', gap: 6, align: 'center', wrap: true, w: 'full' }, parts)
 }
 
 function nativeErrorText(errors, t) {

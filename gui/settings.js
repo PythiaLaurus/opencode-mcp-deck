@@ -300,7 +300,7 @@ function nativeDisabledBadge(ui, t, cjk) {
       shrink: false,
     },
     [
-      ui.text(t('Disabled by default in config'), {
+      ui.text(t('Off by default in config'), {
         key: 'text',
         size: cjk ? 10 : 11,
         color: 'text-weak',
@@ -309,7 +309,22 @@ function nativeDisabledBadge(ui, t, cjk) {
   )
 }
 
-function renderNativeServerRow(view, ui, runtime, server) {
+function nativeRowId(serverKey, name) {
+  const safeKey = String(serverKey || 'server').replaceAll(/[^a-zA-Z0-9_-]+/gu, '-')
+  const safeName = String(name || 'server').replaceAll(/[^a-zA-Z0-9_-]+/gu, '-')
+
+  return ['mcp-deck-native', safeKey, safeName].join('-')
+}
+
+function nativeServerMeta(group, t) {
+  const label = String(group.label || '').trim()
+
+  if (label) return label
+
+  return t(group.isLocal ? 'Local' : 'Remote')
+}
+
+function renderNativeServerRow(view, ui, runtime, group, server) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const disabled = !server.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
@@ -317,7 +332,7 @@ function renderNativeServerRow(view, ui, runtime, server) {
   return ui.row(
     {
       key: server.name,
-      id: `mcp-deck-native-${server.name}`,
+      id: nativeRowId(group.key, server.name),
       w: 'full',
       px: 16,
       py: 12,
@@ -343,28 +358,25 @@ function renderNativeServerRow(view, ui, runtime, server) {
         text: t('Edit'),
         label: t('Edit {{name}} native MCP settings', { name: server.name }),
         disabled,
-        onPress: view.Handler(() => runtime.openNativeConfig(server.name)),
+        onPress: view.Handler(() => runtime.openNativeConfig(group.key, server.name)),
       }),
     ],
   )
 }
 
-function renderNativeConfig(view, ui, runtime) {
-  const at = runtime.state
+function renderNativeGroup(view, ui, runtime, group) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
-  const native = at.nativeConfig
-  const servers = native.servers ?? []
   let rows
 
-  if (native.error)
+  if (group.error)
     rows = [
       ui.settingsRow(
         {
           key: 'native-error',
-          id: 'mcp-deck-native-error',
+          id: nativeRowId(group.key, 'error'),
           title: t('Could not load native MCP configuration'),
-          description: nativeErrorMessage(native.error, t),
+          description: nativeErrorMessage(group.error, t),
         },
         ui.button({
           key: 'retry',
@@ -374,30 +386,33 @@ function renderNativeConfig(view, ui, runtime) {
         }),
       ),
     ]
-  else if (native.loading && servers.length === 0)
-    rows = [
-      ui.settingsRow({
-        key: 'native-loading',
-        id: 'mcp-deck-native-loading',
-        title: t('Loading native MCP configuration…'),
-      }),
-    ]
-  else if (servers.length === 0)
+  else if (group.servers.length === 0)
     rows = [
       ui.settingsRow({
         key: 'native-empty',
-        id: 'mcp-deck-native-empty',
-        title: t('No native MCP servers were found in OpenCode configuration files.'),
+        id: nativeRowId(group.key, 'empty'),
+        title: t('No native MCP servers'),
       }),
     ]
-  else rows = servers.map((server) => renderNativeServerRow(view, ui, runtime, server))
+  else rows = group.servers.map((server) => renderNativeServerRow(view, ui, runtime, group, server))
 
-  const warnings = native.warnings ?? []
+  const warnings = group.warnings || []
 
   return ui.col(
-    { key: 'native-config-section', gap: cjk ? 8 : 6, w: 'full' },
+    { key: `native-group-${group.key}`, gap: cjk ? 8 : 6, w: 'full' },
     [
-      section(ui, t, 'Native MCP configuration', rows, undefined, cjk),
+      ui.row({ key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full', px: 2 }, [
+        ui.text(group.name, {
+          key: 'name',
+          size: cjk ? 12 : 13,
+          weight: 'semibold',
+          color: 'text-strong',
+          wrap: true,
+          grow: 1,
+        }),
+        ui.text(nativeServerMeta(group, t), { key: 'meta', size: 11, color: 'text-weak' }),
+      ]),
+      ui.settingsList({ key: 'list', w: 'full' }, rows),
       warnings.length > 0
         ? ui.col({ key: 'native-warnings', gap: cjk ? 4 : 2, w: 'full' }, [
             ui.text(t('Configuration warnings'), {
@@ -415,6 +430,65 @@ function renderNativeConfig(view, ui, runtime) {
         : null,
     ].filter(Boolean),
   )
+}
+
+function renderNativeConfig(view, ui, runtime) {
+  const at = runtime.state
+  const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
+  const native = at.nativeConfig
+  const groups = native.groups ?? []
+  const heading = ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
+    ui.text(t('Native MCP configuration'), {
+      size: cjk ? 12 : 13,
+      weight: 'semibold',
+      color: 'text-strong',
+    }),
+  ])
+  let content
+
+  if (native.error)
+    content = [
+      ui.settingsList({ key: 'native-error-list', w: 'full' }, [
+        ui.settingsRow(
+          {
+            key: 'native-error',
+            id: 'mcp-deck-native-error',
+            title: t('Could not load native MCP configuration'),
+            description: nativeErrorMessage(native.error, t),
+          },
+          ui.button({
+            key: 'retry',
+            size: 'small',
+            text: t('Retry'),
+            onPress: view.Handler(() => void runtime.refreshNativeConfig()),
+          }),
+        ),
+      ]),
+    ]
+  else if (native.loading && groups.length === 0)
+    content = [
+      ui.settingsList({ key: 'native-loading-list', w: 'full' }, [
+        ui.settingsRow({
+          key: 'native-loading',
+          id: 'mcp-deck-native-loading',
+          title: t('Loading native MCP configuration…'),
+        }),
+      ]),
+    ]
+  else if (groups.length === 0)
+    content = [
+      ui.settingsList({ key: 'native-empty-list', w: 'full' }, [
+        ui.settingsRow({
+          key: 'native-empty',
+          id: 'mcp-deck-native-empty',
+          title: t('No native MCP servers were found in OpenCode configuration files.'),
+        }),
+      ]),
+    ]
+  else content = groups.map((group) => renderNativeGroup(view, ui, runtime, group))
+
+  return ui.col({ key: 'native-config-section', gap: cjk ? 16 : 14, w: 'full' }, [heading, ...content])
 }
 
 function renderPresets(view, ui, runtime, prefs) {

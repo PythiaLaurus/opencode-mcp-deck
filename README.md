@@ -98,7 +98,7 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 - Group headings show the server count and a group-wide connection switch. Group switches act on all servers in the group, including servers hidden by a search filter.
 - MCP presets list the planned connection changes before you confirm **Apply**. Applying a preset changes the current connection states immediately; if **Remember MCP states** is enabled, the preset also updates the remembered states for the selected scope.
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
-- **Native MCP configuration** lists existing MCP servers found in OpenCode's source configuration files. Choose **Edit** to change a server's native fields: enabled state, Code Mode, connection pool, protocol, and startup, catalog, and execution timeouts. Changes apply immediately, preserving comments, formatting, credentials, and unrelated settings in the source file; OpenCode reloads configuration automatically.
+- **Native MCP configuration** lists existing MCP servers from every connected OpenCode server, grouped by server. Choose **Edit** to change a server's native fields: enabled state, Code Mode, connection pool, protocol, and startup, catalog, and execution timeouts. Changes apply immediately, preserving comments, formatting, credentials, and unrelated settings in the source file; OpenCode reloads configuration automatically.
 
 ### Remembered MCP states
 
@@ -115,11 +115,11 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 ### Native MCP configuration
 
-**Native MCP configuration** in Desktop settings edits the source OpenCode configuration files, such as `opencode.jsonc`, on the selected OpenCode server. Without an open session it loads that server's global configuration; open a session to include that session's project-level configuration.
+**Native MCP configuration** in Desktop settings edits the source OpenCode configuration files, such as `opencode.jsonc`, on every connected OpenCode server. It is independent of the active session: servers are grouped by OpenCode server, and each group lists the MCP entries found in that server's OpenCode configuration files.
 
 - Only existing MCP server entries are edited. Adding, replacing, and deleting servers is not part of this editor.
 - Only the changed native fields are written to the server's highest-precedence source entry in that file. JSONC comments, formatting, credentials, environment variables, headers, and other servers are preserved.
-- Changes apply immediately: each switch or selector change writes that field, and timeout edits apply after a short pause, on Enter, or when leaving the field. MCP Deck checks that the selected session, source file, and file contents have not changed before each write.
+- Changes apply immediately: each switch or selector change writes that field, and timeout edits apply after a short pause, on Enter, or when leaving the field. MCP Deck checks that the target server, source file, and file contents have not changed before each write.
 - A source configuration file may be shared with other folders or projects. Edits apply wherever that file is loaded.
 - Native configuration fields belong to OpenCode. MCP Deck connection states and remembered settings are managed separately in **Connection settings**.
 

@@ -134,18 +134,21 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       settings: { busy: false, status: '', statusError: false },
       nativeConfig: {
         loading: false,
-        loadedKey: 'loaded',
         error: '',
-        servers: [],
-        warnings: [],
+        groups: [],
       },
       dialog: {
         info: { name: 'beta', status: 'disabled', error: 'transport failed' },
         preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: 'target' },
         nativeConfig: {
           mode: 'closed',
+          serverKey: '',
           server: '',
+          serverName: '',
+          serverLabel: '',
+          serverIsLocal: false,
           source: '',
+          scope: '',
           type: '',
           original: undefined,
           draft: undefined,
@@ -688,52 +691,82 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
   ).toBeDefined()
 })
 
-test('native MCP configuration lists editable servers directly in Settings', () => {
+test('native MCP configuration lists every server group directly in Settings', () => {
   const ui = createUi()
   const runtime = baseRuntime()
 
   runtime.state.nativeConfig = {
     loading: false,
-    loadedKey: 'loaded',
     error: '',
-    warnings: [],
-    servers: [
+    groups: [
       {
-        name: 'alpha',
-        type: 'local',
-        scope: 'global',
-        source: '/synthetic/work/opencode.jsonc',
-        editable: true,
-        fields: { codemode: true },
+        key: 'local',
+        name: 'WSL',
+        label: 'Local',
+        isLocal: true,
+        error: '',
+        warnings: [],
+        servers: [
+          {
+            name: 'alpha',
+            type: 'local',
+            scope: 'global',
+            source: '/synthetic/work/opencode.jsonc',
+            editable: true,
+            fields: { codemode: true },
+          },
+          {
+            name: 'beta',
+            type: 'remote',
+            source: '/synthetic/work/opencode.json',
+            editable: true,
+            fields: { disabled: true },
+          },
+          {
+            name: 'gamma',
+            type: 'remote',
+            editable: false,
+            reason: 'No editable configuration file defines this server.',
+            fields: {},
+          },
+        ],
       },
       {
-        name: 'beta',
-        type: 'remote',
-        source: '/synthetic/work/opencode.json',
-        editable: true,
-        fields: { disabled: true },
-      },
-      {
-        name: 'gamma',
-        type: 'remote',
-        editable: false,
-        reason: 'No editable configuration file defines this server.',
-        fields: {},
+        key: 'ssh-ubuntu',
+        name: 'ubuntu',
+        label: 'SSH',
+        isLocal: false,
+        error: '',
+        warnings: [],
+        servers: [
+          {
+            name: 'alpha',
+            type: 'remote',
+            source: '/home/ubuntu/.config/opencode/opencode.json',
+            editable: true,
+            fields: { disabled: true },
+          },
+        ],
       },
     ],
   }
   const page = renderSettingsPage(view, runtime, ui)
-  const alphaRow = find(page, (node) => node.props.id === 'mcp-deck-native-alpha')!
-  const betaRow = find(page, (node) => node.props.id === 'mcp-deck-native-beta')!
-  const gammaRow = find(page, (node) => node.props.id === 'mcp-deck-native-gamma')!
+  const alphaRow = find(page, (node) => node.props.id === 'mcp-deck-native-local-alpha')!
+  const betaRow = find(page, (node) => node.props.id === 'mcp-deck-native-local-beta')!
+  const gammaRow = find(page, (node) => node.props.id === 'mcp-deck-native-local-gamma')!
+  const remoteRow = find(page, (node) => node.props.id === 'mcp-deck-native-ssh-ubuntu-alpha')!
 
+  expect(find(page, (node) => node.props.content === 'WSL')).toBeDefined()
+  expect(find(page, (node) => node.props.content === 'Local')).toBeDefined()
+  expect(find(page, (node) => node.props.content === 'ubuntu')).toBeDefined()
+  expect(find(page, (node) => node.props.content === 'SSH')).toBeDefined()
   expect(find(alphaRow, (node) => node.props.content === 'alpha')).toBeDefined()
   expect(find(alphaRow, (node) => node.props.content === '/synthetic/work/opencode.jsonc')).toBeDefined()
   expect(find(alphaRow, (node) => node.type === 'button')?.props.text).toBe('Edit')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.label).toBe('Edit alpha native MCP settings')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
   expect(find(betaRow, (node) => node.props.content === '/synthetic/work/opencode.json')).toBeDefined()
-  expect(find(betaRow, (node) => node.props.content === 'Disabled by default in config')).toBeDefined()
+  expect(find(betaRow, (node) => node.props.content === 'Off by default in config')).toBeDefined()
   expect(find(betaRow, (node) => node.props.key === 'disabled-badge')?.props).toMatchObject({
     border: 'border-weak',
     borderWidth: 1,
@@ -742,30 +775,22 @@ test('native MCP configuration lists editable servers directly in Settings', () 
     find(gammaRow, (node) => node.props.content === 'No editable configuration file defines this server.'),
   ).toBeDefined()
   expect(find(gammaRow, (node) => node.type === 'button')?.props.disabled).toBe(true)
-  expect(
-    find(
-      page,
-      (node) =>
-        node.props.description ===
-        'Edit native OpenCode MCP fields in the source JSON/JSONC files. Saving preserves comments, formatting and unrelated settings. MCP Deck connection states and remembered settings remain separate.',
-    ),
-  ).toBeUndefined()
+  expect(find(remoteRow, (node) => node.props.content === '/home/ubuntu/.config/opencode/opencode.json')).toBeDefined()
+  expect(find(remoteRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
 
   const home = baseRuntime()
 
   home.state.target = undefined
   home.state.nativeConfig = runtime.state.nativeConfig
   const homePage = renderSettingsPage(view, home, ui)
-  const homeAlpha = find(homePage, (node) => node.props.id === 'mcp-deck-native-alpha')!
 
-  expect(find(homeAlpha, (node) => node.props.content === 'alpha')).toBeDefined()
-  expect(find(homeAlpha, (node) => node.props.content === '/synthetic/work/opencode.jsonc')).toBeDefined()
-  expect(find(homeAlpha, (node) => node.type === 'button')?.props.disabled).toBe(false)
+  expect(find(homePage, (node) => node.props.id === 'mcp-deck-native-local-alpha')).toBeDefined()
+  expect(find(homePage, (node) => node.props.id === 'mcp-deck-native-ssh-ubuntu-alpha')).toBeDefined()
   expect(
     find(homePage, (node) => node.props.content === 'Open a session to edit native MCP configuration.'),
   ).toBeUndefined()
 
-  runtime.state.nativeConfig.warnings = ['A shared server is defined in multiple files.']
+  runtime.state.nativeConfig.groups[0].warnings = ['A shared server is defined in multiple files.']
   const warned = renderSettingsPage(view, runtime, ui)
 
   expect(find(warned, (node) => node.props.content === 'Configuration warnings')).toBeDefined()
@@ -778,22 +803,34 @@ test('native MCP configuration dialog shows all fields directly and applies chan
 
   runtime.state.nativeConfig = {
     loading: false,
-    loadedKey: 'loaded',
     error: '',
-    warnings: [],
-    servers: [
+    groups: [
       {
-        name: 'alpha',
-        type: 'local',
-        source: '/synthetic/work/opencode.jsonc',
-        editable: true,
-        fields: { codemode: true },
+        key: 'local',
+        name: 'WSL',
+        label: 'Local',
+        isLocal: true,
+        error: '',
+        warnings: [],
+        servers: [
+          {
+            name: 'alpha',
+            type: 'local',
+            source: '/synthetic/work/opencode.jsonc',
+            editable: true,
+            fields: { codemode: true },
+          },
+        ],
       },
     ],
   }
   runtime.state.dialog.nativeConfig = {
     mode: 'edit',
+    serverKey: 'local',
     server: 'alpha',
+    serverName: 'WSL',
+    serverLabel: 'Local',
+    serverIsLocal: true,
     source: '/synthetic/work/opencode.jsonc',
     scope: 'global',
     type: 'local',
@@ -823,6 +860,7 @@ test('native MCP configuration dialog shows all fields directly and applies chan
   ]
 
   expect(find(edit, (node) => node.type === 'dialogHeader')?.props.description).toBeUndefined()
+  expect(find(edit, (node) => node.props.content === 'WSL')).toBeDefined()
   expect(find(edit, (node) => node.props.content === 'Global config')).toBeDefined()
   expect(find(edit, (node) => node.props.content === 'Configuration file')).toBeUndefined()
   expect(find(edit, (node) => node.type === 'button' && node.props.key === 'toggle')).toBeUndefined()

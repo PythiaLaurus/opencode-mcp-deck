@@ -31,10 +31,24 @@ function targetKey(target) {
   return target ? JSON.stringify([target.sessionID, target.serverId, target.directory, target.scopeKey]) : 'none'
 }
 
+function nativeServerTarget(info) {
+  return {
+    sessionID: '',
+    serverId: info.key,
+    directory: '',
+    scopeKey: 'global',
+    isLocal: Boolean(info.isLocal),
+  }
+}
+
 function emptyNativeDialog() {
   return {
     mode: 'closed',
+    serverKey: '',
     server: '',
+    serverName: '',
+    serverLabel: '',
+    serverIsLocal: false,
     source: '',
     scope: '',
     type: '',
@@ -73,7 +87,6 @@ function createRuntime(ctx) {
   let nativeApplyPending
   let nativeTimeoutTimer
   let nativeSettingEditors = false
-  let nativeTargetKey = ''
   let scopeFolderKey = ''
   let initialized = false
   let localeRevision = 0
@@ -103,10 +116,8 @@ function createRuntime(ctx) {
     },
     nativeConfig: {
       loading: false,
-      loadedKey: '',
       error: '',
-      servers: [],
-      warnings: [],
+      groups: [],
     },
     dialog: {
       info: { name: '', status: '', error: '' },
@@ -123,27 +134,18 @@ function createRuntime(ctx) {
     return targetKey(state.target) === targetKey(target)
   }
 
-  function resolveNativeConfigTarget(sessionTarget = state.target) {
-    if (sessionTarget) return sessionTarget
+  function nativeTargetForServer(serverKey) {
+    const info = Servers.List().find((entry) => entry.key === serverKey)
 
-    const list = Servers.List()
-    const serverId = Servers.Current?.() ?? list.find((entry) => entry.current)?.key ?? list[0]?.key
-
-    if (!serverId) return
-
-    const info = list.find((entry) => entry.key === serverId)
-
-    return {
-      sessionID: '',
-      serverId,
-      directory: '',
-      scopeKey: 'global',
-      isLocal: info ? info.isLocal : serverId === 'local',
-    }
+    return info ? nativeServerTarget(info) : undefined
   }
 
   function sameNativeTarget(target) {
-    return targetKey(resolveNativeConfigTarget()) === targetKey(target)
+    if (!target) return false
+
+    const current = nativeTargetForServer(target.serverId)
+
+    return Boolean(current) && targetKey(current) === targetKey(target)
   }
 
   function hasFolderTarget(target = state.target) {
@@ -335,23 +337,58 @@ function createRuntime(ctx) {
     }
   }
 
-  async function loadNativeConfig(quiet = false) {
-    const target = resolveNativeConfigTarget()
+  async function loadNativeGroup(info, generation) {
+    const target = nativeServerTarget(info)
+    const base = {
+      key: info.key,
+      name: info.name || info.key,
+      label: info.label || '',
+      isLocal: Boolean(info.isLocal),
+    }
 
-    if (!target) {
-      nativeGeneration++
-      state.nativeConfig.loading = false
-      state.nativeConfig.loadedKey = ''
-      state.nativeConfig.error = ''
-      state.nativeConfig.servers = []
-      state.nativeConfig.warnings = []
+    try {
+      const entries = await requestNativeConfigEntries(Server, target)
+
+      if (generation !== nativeGeneration) return
+
+      const documents = extractNativeConfigEntries(entries)
+      const result = await nativeConfigCall(
+        Server,
+        target,
+        'state',
+        { sessionID: '', entries: JSON.stringify(documents) },
+        true,
+      )
+
+      if (generation !== nativeGeneration) return
+
+      if (!result || !Array.isArray(result.servers))
+        throw new Error(t('Native MCP configuration response was invalid.'))
+
+      return {
+        ...base,
+        error: '',
+        servers: result.servers,
+        warnings: Array.isArray(result.warnings) ? result.warnings.map(String) : [],
+      }
+    } catch (error) {
+      if (generation !== nativeGeneration) return
+
+      return { ...base, error: errorMessage(error), servers: [], warnings: [] }
+    }
+  }
+
+  async function loadNativeConfig(quiet = false) {
+    const generation = ++nativeGeneration
+    const infos = Servers.List()
+
+    if (infos.length === 0) {
+      state.nativeConfig = { loading: false, error: '', groups: [] }
 
       if (!quiet) notify()
 
       return false
     }
-
-    const generation = ++nativeGeneration
 
     state.nativeConfig.loading = true
     state.nativeConfig.error = ''
@@ -359,36 +396,21 @@ function createRuntime(ctx) {
     if (!quiet) notify()
 
     try {
-      const entries = await requestNativeConfigEntries(Server, target)
+      const groups = await Promise.all(infos.map((info) => loadNativeGroup(info, generation)))
 
-      if (generation !== nativeGeneration || !sameNativeTarget(target)) return false
+      if (generation !== nativeGeneration) return false
 
-      const documents = extractNativeConfigEntries(entries)
-      const result = await nativeConfigCall(
-        Server,
-        target,
-        'state',
-        { sessionID: target.sessionID, entries: JSON.stringify(documents) },
-        true,
-      )
-
-      if (generation !== nativeGeneration || !sameNativeTarget(target)) return false
-
-      if (!result || !Array.isArray(result.servers))
-        throw new Error(t('Native MCP configuration response was invalid.'))
-
-      state.nativeConfig.servers = result.servers
-      state.nativeConfig.warnings = Array.isArray(result.warnings) ? result.warnings.map(String) : []
-      state.nativeConfig.loadedKey = targetKey(target)
-      state.nativeConfig.error = ''
+      state.nativeConfig = { loading: false, error: '', groups: groups.filter(Boolean) }
 
       return true
     } catch (error) {
-      if (generation === nativeGeneration && sameNativeTarget(target)) state.nativeConfig.error = errorMessage(error)
+      if (generation === nativeGeneration) {
+        state.nativeConfig = { loading: false, error: errorMessage(error), groups: [] }
+      }
 
       return false
     } finally {
-      if (generation === nativeGeneration && sameNativeTarget(target)) {
+      if (generation === nativeGeneration) {
         state.nativeConfig.loading = false
         notify()
       }
@@ -438,7 +460,7 @@ function createRuntime(ctx) {
     }
   }
 
-  function queueNativeApply(dialog = state.dialog.nativeConfig, target = resolveNativeConfigTarget()) {
+  function queueNativeApply(dialog = state.dialog.nativeConfig, target = nativeTargetForServer(dialog.serverKey)) {
     if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
 
     nativeApplyPending = { dialog, target }
@@ -481,7 +503,7 @@ function createRuntime(ctx) {
     clearNativeTimeoutTimer()
 
     const dialog = state.dialog.nativeConfig
-    const target = resolveNativeConfigTarget()
+    const target = nativeTargetForServer(dialog.serverKey)
 
     if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
 
@@ -490,14 +512,12 @@ function createRuntime(ctx) {
     if (validation.errors.length === 0 && validation.changes.length > 0) queueNativeApply(dialog, target)
   }
 
-  function openNativeConfig(name) {
-    const target = resolveNativeConfigTarget()
+  function openNativeConfig(serverKey, name) {
+    const group = state.nativeConfig.groups.find((candidate) => candidate.key === serverKey)
+    const server = group?.servers.find((candidate) => candidate.name === name)
+    const target = nativeTargetForServer(serverKey)
 
-    if (!target) return
-
-    const server = state.nativeConfig.servers.find((candidate) => candidate.name === name)
-
-    if (!server?.editable || !canWrite()) return
+    if (!group || !server?.editable || !canWrite() || !target) return
 
     const timeout = nativeTimeoutText(server.fields)
     const wasOpen = Dialog.IsOpen('mcp-deck-native-config')
@@ -514,12 +534,16 @@ function createRuntime(ctx) {
     blurNativeTimeoutEditors()
     state.dialog.nativeConfig = {
       mode: 'edit',
+      serverKey,
       server: server.name,
-      source: server.source ?? '',
-      scope: server.scope ?? '',
+      serverName: group.name,
+      serverLabel: group.label,
+      serverIsLocal: group.isLocal,
+      source: server.source || '',
+      scope: server.scope || '',
       type: server.type,
-      original: structuredClone(server.fields ?? {}),
-      explicit: structuredClone(server.explicitFields ?? server.fields ?? {}),
+      original: structuredClone(server.fields || {}),
+      explicit: structuredClone(server.explicitFields || server.fields || {}),
       draft: buildNativeDraft(server.fields),
       error: '',
       targetKey: targetKey(target),
@@ -568,7 +592,7 @@ function createRuntime(ctx) {
     dialog.draft = { ...dialog.draft, [field]: value }
     dialog.error = ''
     notify()
-    queueNativeApply(dialog, resolveNativeConfigTarget())
+    queueNativeApply(dialog, nativeTargetForServer(dialog.serverKey))
   }
 
   function nativeConfigDialogState() {
@@ -581,12 +605,12 @@ function createRuntime(ctx) {
         validation: { patch: {}, changes: [], errors: [] },
       }
 
-    const target = resolveNativeConfigTarget()
+    const target = nativeTargetForServer(dialog.serverKey)
 
     if (!target || dialog.targetKey !== targetKey(target))
       return {
         dialog,
-        blocked: t('Session or server changed; reopen the configuration editor.'),
+        blocked: t('Server list changed; reopen the configuration editor.'),
         validation: { patch: {}, changes: [], errors: [] },
       }
 
@@ -598,6 +622,16 @@ function createRuntime(ctx) {
 
     dialog.error = error
     notify()
+  }
+
+  function freshNativeServer(dialog) {
+    const group = state.nativeConfig.groups?.find((candidate) => candidate.key === dialog.serverKey)
+
+    if (!group || group.error) return
+
+    const fresh = group.servers.find((server) => server.name === dialog.server)
+
+    return fresh ? { group, fresh } : undefined
   }
 
   async function verifyFreshNativeDialog(dialog, target) {
@@ -615,19 +649,20 @@ function createRuntime(ctx) {
       return
     }
 
-    const fresh = state.nativeConfig.servers.find((server) => server.name === dialog.server)
+    const current = freshNativeServer(dialog)
 
     if (
-      !fresh?.editable ||
-      fresh.source !== dialog.source ||
-      JSON.stringify(fresh.fields ?? {}) !== JSON.stringify(dialog.original ?? {})
+      !current ||
+      !current.fresh.editable ||
+      current.fresh.source !== dialog.source ||
+      JSON.stringify(current.fresh.fields || {}) !== JSON.stringify(dialog.original || {})
     ) {
       setNativeDialogError(dialog, target, t('Native MCP configuration changed. Close and reopen this editor.'))
 
       return
     }
 
-    return { fresh, signature: nativeConfigSignature(state.nativeConfig.servers) }
+    return { fresh: current.fresh, signature: nativeConfigSignature(current.group.servers) }
   }
 
   async function waitForSavedNativeServer(dialog, target, previousSignature) {
@@ -636,24 +671,24 @@ function createRuntime(ctx) {
 
       if (!sameNativeTarget(target)) return
 
-      if (state.nativeConfig.error) break
+      const current = freshNativeServer(dialog)
 
-      if (refreshed && nativeConfigSignature(state.nativeConfig.servers) !== previousSignature)
-        return state.nativeConfig.servers.find((server) => server.name === dialog.server)
+      if (refreshed && current && nativeConfigSignature(current.group.servers) !== previousSignature)
+        return current.fresh
 
       if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, 150))
     }
 
-    return state.nativeConfig.servers.find((server) => server.name === dialog.server)
+    return freshNativeServer(dialog)?.fresh
   }
 
   function applySavedNativeServer(dialog, target, fresh) {
     if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return
 
     if (fresh) {
-      dialog.original = structuredClone(fresh.fields ?? {})
-      dialog.explicit = structuredClone(fresh.explicitFields ?? fresh.fields ?? {})
-      dialog.type = fresh.type ?? dialog.type
+      dialog.original = structuredClone(fresh.fields || {})
+      dialog.explicit = structuredClone(fresh.explicitFields || fresh.fields || {})
+      dialog.type = fresh.type || dialog.type
     }
 
     dialog.error = ''
@@ -688,7 +723,7 @@ function createRuntime(ctx) {
       if (!checked) return false
 
       const preview = await nativeConfigCall(Server, target, 'preview', {
-        sessionID: target.sessionID,
+        sessionID: '',
         path: dialog.source,
         server: dialog.server,
         changes: JSON.stringify(validation.patch),
@@ -698,7 +733,7 @@ function createRuntime(ctx) {
         throw new Error(t('Native MCP configuration response was invalid.'))
 
       await nativeConfigCall(Server, target, 'save', {
-        sessionID: target.sessionID,
+        sessionID: '',
         token: preview.token,
       })
 
@@ -706,7 +741,8 @@ function createRuntime(ctx) {
 
       if (!sameNativeTarget(target)) return false
 
-      await loadMcpOnly(target, true)
+      if (state.target && state.target.serverId === target.serverId) await loadMcpOnly(state.target, true)
+
       applySavedNativeServer(dialog, target, freshServer)
 
       return true
@@ -846,13 +882,10 @@ function createRuntime(ctx) {
 
   function syncTarget(force = false) {
     const next = resolveTarget()
-    const nextNativeKey = targetKey(resolveNativeConfigTarget(next))
     const changedTarget = targetKey(next) !== targetKey(state.target)
-    const changedNative = nextNativeKey !== nativeTargetKey
 
-    if (!changedTarget && !changedNative && !force) return
+    if (!changedTarget && !force) return
 
-    nativeTargetKey = nextNativeKey
     state.target = next
 
     if (state.preferenceScope === 'worktree' && (!hasFolderTarget(next) || next.scopeKey !== scopeFolderKey)) {
@@ -862,7 +895,6 @@ function createRuntime(ctx) {
 
     if (changedTarget) {
       prefsGeneration++
-      nativeGeneration++
       state.prefs = undefined
       state.prefsError = ''
       state.mcp.items = []
@@ -877,46 +909,19 @@ function createRuntime(ctx) {
       state.mcp.retry = []
       state.settings.status = ''
       state.settings.statusError = false
-      state.nativeConfig = {
-        loading: Boolean(next),
-        loadedKey: '',
-        error: '',
-        servers: [],
-        warnings: [],
-      }
       filterEditor.SetText('')
       bulkGeneration++
-      clearNativeTimeoutTimer()
 
       state.dialog.preset = { mode: 'menu', name: '', error: '', busy: false, targetKey: '' }
-      state.dialog.nativeConfig = emptyNativeDialog()
 
       if (Dialog.IsOpen('mcp-deck-presets')) Dialog.Close()
 
       if (Dialog.IsOpen('mcp-deck-info')) Dialog.Close()
 
-      if (Dialog.IsOpen('mcp-deck-native-config')) Dialog.Close()
-
-      notify()
-    } else if (changedNative) {
-      nativeGeneration++
-      clearNativeTimeoutTimer()
-      state.nativeConfig = {
-        loading: Boolean(resolveNativeConfigTarget(next)),
-        loadedKey: '',
-        error: '',
-        servers: [],
-        warnings: [],
-      }
-      state.dialog.nativeConfig = emptyNativeDialog()
-
-      if (Dialog.IsOpen('mcp-deck-native-config')) Dialog.Close()
-
       notify()
     }
 
     void loadAll(next)
-    void loadNativeConfig(true)
   }
 
   async function toggleFavorite(name) {
@@ -1628,6 +1633,7 @@ function createRuntime(ctx) {
     Sessions.Changed.Connect(() => syncTarget())
     Tabs.Changed.Connect(() => syncTarget())
     Servers.Changed.Connect(() => syncTarget())
+    Servers.Changed.Connect(() => task.spawn(() => loadNativeConfig(true)))
     Server.Connected.Connect((connected) => {
       if (connected) task.spawn(() => refreshAll())
     })
@@ -1643,17 +1649,11 @@ function createRuntime(ctx) {
           await restoreDesired(loadGeneration, target, state.prefs, state.mcp.items, true)
         })
     })
-    Server.OnEvent('config.updated').Connect((event) => {
-      const target = resolveNativeConfigTarget()
-
-      if (
-        target &&
-        event?.serverId === target.serverId &&
-        (!event.directory || !target.directory || event.directory === target.directory)
-      )
-        task.spawn(() => loadNativeConfig(true))
+    Server.OnEvent('config.updated').Connect(() => {
+      task.spawn(() => loadNativeConfig(true))
     })
     syncTarget(true)
+    void loadNativeConfig(true)
   }
 
   return {

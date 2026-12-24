@@ -260,7 +260,9 @@ type FixtureNativeServer = {
   explicitFields?: Record<string, unknown>
 }
 
-type FixtureNativePreview = { server: string; path: string; changes: Record<string, unknown> }
+type FixtureNativePreview = { serverKey: string; server: string; path: string; changes: Record<string, unknown> }
+
+type FixtureNativeBucket = { entries?: unknown[]; servers?: FixtureNativeServer[]; warnings?: string[] }
 
 function applyNativeChanges(server: FixtureNativeServer, changes: Record<string, unknown>) {
   const fields = structuredClone(server.fields ?? {})
@@ -288,26 +290,63 @@ function applyNativeChanges(server: FixtureNativeServer, changes: Record<string,
   server.fields = fields
 }
 
+function nativeBucket(
+  state: {
+    defaultServerKey: string
+    nativeServers: FixtureNativeServer[]
+    nativeWarnings: string[]
+    nativeEntries: unknown[]
+    nativeByServer: Record<string, FixtureNativeBucket>
+  },
+  serverKey: string,
+) {
+  const configured = state.nativeByServer[serverKey]
+
+  if (configured) return configured
+
+  if (serverKey === state.defaultServerKey)
+    return { entries: state.nativeEntries, servers: state.nativeServers, warnings: state.nativeWarnings }
+
+  return { entries: [], servers: [], warnings: [] }
+}
+
 function handleNativeRpc(
-  state: { nativeServers: FixtureNativeServer[]; nativeWarnings: string[] },
+  state: {
+    defaultServerKey: string
+    nativeServers: FixtureNativeServer[]
+    nativeWarnings: string[]
+    nativeEntries: unknown[]
+    nativeByServer: Record<string, FixtureNativeBucket>
+  },
   previews: Map<string, FixtureNativePreview>,
   method: string,
   input: Record<string, unknown>,
+  serverKey = state.defaultServerKey,
 ) {
   if (method === 'state') {
+    const bucket = nativeBucket(state, serverKey)
+
     return {
       ok: true,
       json: {
         output: JSON.stringify({
-          servers: structuredClone(state.nativeServers),
-          warnings: structuredClone(state.nativeWarnings),
+          servers: structuredClone(bucket.servers ?? []),
+          warnings: structuredClone(bucket.warnings ?? []),
         }),
       },
     }
   }
 
   if (method === 'preview') {
-    previews.set(`native-${input.server}-${input.path}`, {
+    const token = [
+      'native',
+      ...(serverKey === state.defaultServerKey ? [] : [serverKey]),
+      String(input.server),
+      String(input.path),
+    ].join('-')
+
+    previews.set(token, {
+      serverKey,
       server: String(input.server),
       path: String(input.path),
       changes: JSON.parse(String(input.changes)) as Record<string, unknown>,
@@ -315,7 +354,7 @@ function handleNativeRpc(
 
     return {
       ok: true,
-      json: { output: { token: `native-${input.server}-${input.path}`, path: String(input.path) } },
+      json: { output: { token, path: String(input.path) } },
     }
   }
 
@@ -324,7 +363,8 @@ function handleNativeRpc(
 
     if (!preview) return { ok: false, status: 400, json: { message: 'Native MCP configuration preview expired.' } }
 
-    const targetServer = state.nativeServers.find((candidate) => candidate.name === preview.server)
+    const targetBucket = nativeBucket(state, preview.serverKey)
+    const targetServer = targetBucket.servers?.find((candidate) => candidate.name === preview.server)
 
     if (!targetServer) return { ok: false, status: 400, json: { message: 'MCP server was not found.' } }
 
@@ -346,10 +386,16 @@ function createFixture(
     preferencesFailures?: number
     nativeEntries?: unknown[]
     nativeServers?: FixtureNativeServer[]
+    nativeByServer?: Record<string, FixtureNativeBucket>
+    servers?: { key: string; name: string; label?: string; isLocal: boolean; current?: boolean }[]
   } = {},
 ) {
   const session = options.session ?? { id: 'ses_demo', serverId: 'local', directory: '/synthetic/work' }
+  const defaultServerKey = 'local'
   const state = {
+    defaultServerKey,
+    servers: options.servers ?? [{ key: 'local', name: 'Local', isLocal: true, current: true }],
+    nativeByServer: options.nativeByServer ?? {},
     routed: session as { id: string; serverId: string; directory: string } | undefined,
     sessions: [session],
     canWrite: true,
@@ -430,7 +476,11 @@ function createFixture(
     async RpcAsync(id: string, method: string, input: Record<string, unknown>, requestOptions: unknown) {
       calls.rpc.push({ id, method, input, options: requestOptions })
 
-      if (id === 'opencode-mcp-deck.native-config') return handleNativeRpc(state, nativePreviews, method, input)
+      if (id === 'opencode-mcp-deck.native-config') {
+        const serverKey = (requestOptions as { server?: string } | undefined)?.server ?? state.defaultServerKey
+
+        return handleNativeRpc(state, nativePreviews, method, input, serverKey)
+      }
 
       if (method === 'state') {
         if (preferencesFailures > 0) {
@@ -525,7 +575,9 @@ function createFixture(
       }
 
       if (method === 'GET' && path === '/api/config') {
-        return { ok: true, status: 200, json: structuredClone(state.nativeEntries) }
+        const serverKey = (requestOptions as { server?: string } | undefined)?.server ?? state.defaultServerKey
+
+        return { ok: true, status: 200, json: structuredClone(nativeBucket(state, serverKey).entries ?? []) }
       }
 
       if (method === 'POST') {
@@ -576,8 +628,8 @@ function createFixture(
     Changed: runtimeSignals.tabs,
   }
   const servers = {
-    List: () => [{ key: 'local', name: 'Local', isLocal: true, current: true }],
-    Current: () => state.routed?.serverId ?? 'local',
+    List: () => state.servers,
+    Current: () => state.routed?.serverId ?? state.servers.find((entry) => entry.current)?.key ?? state.servers[0]?.key,
     Changed: runtimeSignals.servers,
   }
   const layout = {
@@ -1156,25 +1208,105 @@ test('native MCP configuration loads and edits global servers without an open se
   await fixture.drain()
 
   expect(runtime.state.target).toBeUndefined()
-  expect(runtime.state.nativeConfig.servers).toMatchObject([{ name: 'alpha', fields: { disabled: true } }])
+  expect(runtime.state.nativeConfig.groups).toMatchObject([
+    { key: 'local', name: 'Local', isLocal: true, error: '', servers: [{ name: 'alpha', fields: { disabled: true } }] },
+  ])
 
   const configRequest = fixture.calls.requests.findLast((call) => call.method === 'GET' && call.path === '/api/config')
 
   expect(configRequest?.options).toEqual({ server: 'local' })
 
-  runtime.openNativeConfig('alpha')
+  runtime.openNativeConfig('local', 'alpha')
   expect(runtime.state.dialog.nativeConfig.mode).toBe('edit')
   runtime.updateNativeDraft('disabled', false)
   await fixture.drain()
 
   expect(fixture.state.nativeServers[0].fields.disabled).toBe(false)
-  expect(runtime.state.nativeConfig.servers[0].fields.disabled).toBe(false)
+  expect(runtime.state.nativeConfig.groups[0].servers[0].fields.disabled).toBe(false)
 
   const previewCall = fixture.calls.rpc.findLast((call) => call.method === 'preview')!
 
   expect(previewCall.input).toMatchObject({ sessionID: '', server: 'alpha' })
   expect(previewCall.options).toEqual({ server: 'local' })
   expect(runtime.state.dialog.nativeConfig.error).toBe('')
+})
+
+test('native MCP configuration groups all servers independently of the active session', async () => {
+  const source = '/synthetic/work/opencode.jsonc'
+  const entries = [
+    {
+      type: 'document',
+      path: source,
+      info: {
+        mcp: {
+          servers: {
+            alpha: { type: 'local', command: ['synthetic'], disabled: true },
+          },
+        },
+      },
+    },
+  ]
+  const fixture = createFixture({
+    servers: [
+      { key: 'local', name: 'WSL', label: 'Local', isLocal: true, current: true },
+      { key: 'ssh:ubuntu', name: 'ubuntu', label: 'SSH', isLocal: false },
+    ],
+    nativeByServer: {
+      local: {
+        entries,
+        servers: [{ name: 'alpha', type: 'local', source, editable: true, fields: { disabled: true } }],
+      },
+      'ssh:ubuntu': {
+        entries,
+        servers: [
+          {
+            name: 'alpha',
+            type: 'remote',
+            source: '/srv/opencode.json',
+            editable: true,
+            fields: {},
+          },
+        ],
+      },
+    },
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  fixture.setSession(undefined)
+  fixture.signals.routedChanged.Fire()
+  await fixture.drain()
+
+  expect(runtime.state.target).toBeUndefined()
+  expect(runtime.state.nativeConfig.groups).toMatchObject([
+    { key: 'local', name: 'WSL', label: 'Local', isLocal: true, servers: [{ name: 'alpha' }] },
+    { key: 'ssh:ubuntu', name: 'ubuntu', label: 'SSH', isLocal: false, servers: [{ name: 'alpha' }] },
+  ])
+  const configRequests = fixture.calls.requests.filter((call) => call.method === 'GET' && call.path === '/api/config')
+
+  expect(configRequests.map((call) => call.options)).toEqual(
+    expect.arrayContaining([{ server: 'local' }, { server: 'ssh:ubuntu' }]),
+  )
+
+  runtime.openNativeConfig('ssh:ubuntu', 'alpha')
+  expect(runtime.state.dialog.nativeConfig).toMatchObject({
+    mode: 'edit',
+    serverKey: 'ssh:ubuntu',
+    server: 'alpha',
+    serverName: 'ubuntu',
+    serverLabel: 'SSH',
+    serverIsLocal: false,
+  })
+  runtime.updateNativeDraft('disabled', true)
+  await fixture.drain()
+
+  expect(fixture.state.nativeByServer['ssh:ubuntu']?.servers?.[0].fields.disabled).toBe(true)
+  expect(fixture.state.nativeByServer.local?.servers?.[0].fields.disabled).toBe(true)
+  const previewCall = fixture.calls.rpc.findLast((call) => call.method === 'preview')!
+
+  expect(previewCall.input).toMatchObject({ sessionID: '', server: 'alpha' })
+  expect(previewCall.options).toEqual({ server: 'ssh:ubuntu' })
 })
 
 test('native MCP configuration loads safe entries and applies each change immediately', async () => {
@@ -1221,13 +1353,13 @@ test('native MCP configuration loads safe entries and applies each change immedi
 
   runtime.start()
   await fixture.drain()
-  expect(runtime.state.nativeConfig.servers).toEqual(nativeServers)
+  expect(runtime.state.nativeConfig.groups[0].servers).toEqual(nativeServers)
   expect(runtime.state.nativeConfig.error).toBe('')
   const stateCall = fixture.calls.rpc.find(
     (call) => call.id === 'opencode-mcp-deck.native-config' && call.method === 'state',
   )!
 
-  expect(stateCall.options).toEqual({ server: 'local', directory: '/synthetic/work' })
+  expect(stateCall.options).toEqual({ server: 'local' })
   expect(JSON.parse(String(stateCall.input.entries))).toEqual([
     {
       path: source,
@@ -1239,9 +1371,9 @@ test('native MCP configuration loads safe entries and applies each change immedi
   ])
   expect(String(stateCall.input.entries)).not.toContain('secret')
 
-  runtime.openNativeConfig('beta')
+  runtime.openNativeConfig('local', 'beta')
   expect(runtime.state.dialog.nativeConfig.mode).toBe('closed')
-  runtime.openNativeConfig('alpha')
+  runtime.openNativeConfig('local', 'alpha')
   expect(runtime.state.dialog.nativeConfig.mode).toBe('edit')
   expect(runtime.state.dialog.nativeConfig.draft).toEqual({
     disabled: false,
@@ -1273,9 +1405,9 @@ test('native MCP configuration loads safe entries and applies each change immedi
 
   expect(previewCalls).toHaveLength(3)
   expect(saveCalls).toHaveLength(3)
-  expect(previewCalls[0].options).toEqual({ server: 'local', directory: '/synthetic/work' })
+  expect(previewCalls[0].options).toEqual({ server: 'local' })
   expect(previewCalls[0].input).toMatchObject({
-    sessionID: 'ses_demo',
+    sessionID: '',
     path: source,
     server: 'alpha',
     changes: JSON.stringify({ disabled: true }),
@@ -1303,7 +1435,7 @@ test('native MCP configuration loads safe entries and applies each change immedi
     protocol: 'legacy',
     timeout: { startup: 1500 },
   })
-  expect(runtime.state.nativeConfig.servers.find((server) => server.name === 'alpha')?.fields).toEqual({
+  expect(runtime.state.nativeConfig.groups[0].servers.find((server) => server.name === 'alpha')?.fields).toEqual({
     disabled: true,
     codemode: false,
     protocol: 'legacy',
@@ -1332,10 +1464,10 @@ test('native MCP configuration applies changes immediately and closes without co
   runtime.start()
   await fixture.drain()
   expect(runtime.state.dialog.nativeConfig.mode).toBe('closed')
-  runtime.openNativeConfig('alpha')
+  runtime.openNativeConfig('local', 'alpha')
   expect(runtime.state.dialog.nativeConfig.mode).toBe('edit')
   expect(runtime.state.dialog.nativeConfig.scope).toBe('project')
-  expect(runtime.state.dialog.nativeConfig.targetKey).toContain('ses_demo')
+  expect(runtime.state.dialog.nativeConfig.targetKey).toContain('local')
 
   runtime.updateNativeDraft('codemode', 'default')
   await fixture.drain()
@@ -1360,7 +1492,7 @@ test('native MCP configuration applies changes immediately and closes without co
   expect(fixture.calls.confirms).toHaveLength(0)
 })
 
-test('native MCP configuration closes stale editors and refreshes on config.updated', async () => {
+test('native MCP configuration refreshes all groups on config.updated and stays open across session changes', async () => {
   const fixture = createFixture({
     nativeServers: [
       {
@@ -1376,20 +1508,21 @@ test('native MCP configuration closes stale editors and refreshes on config.upda
 
   runtime.start()
   await fixture.drain()
-  runtime.openNativeConfig('alpha')
+  runtime.openNativeConfig('local', 'alpha')
   expect(runtime.state.dialog.nativeConfig.mode).toBe('edit')
 
   fixture.state.nativeServers[0].fields = { pool: false }
-  fixture.signals.configEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  fixture.signals.configEvent.Fire({ serverId: 'other', directory: '/elsewhere' })
   await fixture.drain()
-  expect(runtime.state.nativeConfig.servers[0].fields).toEqual({ pool: false })
+  expect(runtime.state.nativeConfig.groups[0].servers[0].fields).toEqual({ pool: false })
 
-  runtime.openNativeConfig('alpha')
   const next = { id: 'ses_other', serverId: 'local', directory: '/synthetic/other' }
 
   fixture.setSession(next)
   fixture.signals.routedChanged.Fire()
   await fixture.drain()
-  expect(runtime.state.dialog.nativeConfig.mode).toBe('closed')
   expect(runtime.state.target?.sessionID).toBe('ses_other')
+  expect(runtime.state.dialog.nativeConfig.mode).toBe('edit')
+  expect(runtime.state.dialog.nativeConfig.serverKey).toBe('local')
+  expect(runtime.nativeConfigDialogState().blocked).toBe('')
 })
