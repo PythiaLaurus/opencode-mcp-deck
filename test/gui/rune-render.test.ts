@@ -727,14 +727,20 @@ test('native MCP configuration lists editable servers directly in Settings', () 
   const betaRow = find(page, (node) => node.props.id === 'mcp-deck-native-beta')!
   const gammaRow = find(page, (node) => node.props.id === 'mcp-deck-native-gamma')!
 
-  expect(alphaRow.props.title).toBe('alpha')
-  expect(alphaRow.props.description).toBe('opencode.jsonc')
+  expect(find(alphaRow, (node) => node.props.content === 'alpha')).toBeDefined()
+  expect(find(alphaRow, (node) => node.props.content === '/synthetic/work/opencode.jsonc')).toBeDefined()
   expect(find(alphaRow, (node) => node.type === 'button')?.props.text).toBe('Edit')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.label).toBe('Edit alpha native MCP settings')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
-  expect(betaRow.props.description).toBe('opencode.json')
-  expect(find(betaRow, (node) => node.props.content === 'Config disabled')).toBeDefined()
-  expect(gammaRow.props.description).toBe('No editable configuration file defines this server.')
+  expect(find(betaRow, (node) => node.props.content === '/synthetic/work/opencode.json')).toBeDefined()
+  expect(find(betaRow, (node) => node.props.content === 'Disabled by default in config')).toBeDefined()
+  expect(find(betaRow, (node) => node.props.key === 'disabled-badge')?.props).toMatchObject({
+    border: 'border-weak',
+    borderWidth: 1,
+  })
+  expect(
+    find(gammaRow, (node) => node.props.content === 'No editable configuration file defines this server.'),
+  ).toBeDefined()
   expect(find(gammaRow, (node) => node.type === 'button')?.props.disabled).toBe(true)
   expect(
     find(
@@ -752,7 +758,8 @@ test('native MCP configuration lists editable servers directly in Settings', () 
   const homePage = renderSettingsPage(view, home, ui)
   const homeAlpha = find(homePage, (node) => node.props.id === 'mcp-deck-native-alpha')!
 
-  expect(homeAlpha.props.title).toBe('alpha')
+  expect(find(homeAlpha, (node) => node.props.content === 'alpha')).toBeDefined()
+  expect(find(homeAlpha, (node) => node.props.content === '/synthetic/work/opencode.jsonc')).toBeDefined()
   expect(find(homeAlpha, (node) => node.type === 'button')?.props.disabled).toBe(false)
   expect(
     find(homePage, (node) => node.props.content === 'Open a session to edit native MCP configuration.'),

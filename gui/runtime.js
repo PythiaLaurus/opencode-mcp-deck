@@ -425,6 +425,19 @@ function createRuntime(ctx) {
     nativeTimeoutTimer = undefined
   }
 
+  function blurNativeTimeoutEditors() {
+    const previous = nativeSettingEditors
+
+    nativeSettingEditors = true
+    try {
+      nativeStartupEditor.Blur?.()
+      nativeCatalogEditor.Blur?.()
+      nativeExecutionEditor.Blur?.()
+    } finally {
+      nativeSettingEditors = previous
+    }
+  }
+
   function queueNativeApply(dialog = state.dialog.nativeConfig, target = resolveNativeConfigTarget()) {
     if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
 
@@ -498,6 +511,7 @@ function createRuntime(ctx) {
     } finally {
       nativeSettingEditors = false
     }
+    blurNativeTimeoutEditors()
     state.dialog.nativeConfig = {
       mode: 'edit',
       server: server.name,
@@ -512,7 +526,13 @@ function createRuntime(ctx) {
     }
     notify()
 
-    if (!wasOpen) Dialog.Open('mcp-deck-native-config')
+    if (!wasOpen) {
+      Dialog.Open('mcp-deck-native-config')
+      task.spawn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        blurNativeTimeoutEditors()
+      })
+    }
   }
 
   function resetNativeDialog() {

@@ -287,10 +287,66 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
   ])
 }
 
-function nativeSourceName(path) {
-  const parts = String(path ?? '').split(/[\\/]/u)
+function nativeDisabledBadge(ui, t, cjk) {
+  return ui.box(
+    {
+      key: 'disabled-badge',
+      px: 6,
+      py: 1,
+      border: 'border-weak',
+      borderWidth: 1,
+      radius: 5,
+      center: true,
+      shrink: false,
+    },
+    [
+      ui.text(t('Disabled by default in config'), {
+        key: 'text',
+        size: cjk ? 10 : 11,
+        color: 'text-weak',
+      }),
+    ],
+  )
+}
 
-  return parts.at(-1) || path || ''
+function renderNativeServerRow(view, ui, runtime, server) {
+  const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
+  const disabled = !server.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
+
+  return ui.row(
+    {
+      key: server.name,
+      id: `mcp-deck-native-${server.name}`,
+      w: 'full',
+      px: 16,
+      py: 12,
+      gap: 12,
+      align: 'center',
+    },
+    [
+      ui.col({ key: 'info', gap: 2, grow: 1, minW: 0 }, [
+        ui.row({ key: 'name-row', gap: 8, align: 'center', wrap: true }, [
+          ui.text(server.name, { key: 'name', size: cjk ? 12 : 13, color: 'text-strong' }),
+          server.fields?.disabled === true ? nativeDisabledBadge(ui, t, cjk) : null,
+        ]),
+        ui.text(server.editable ? server.source : t(server.reason || 'Read only'), {
+          key: 'description',
+          size: 11,
+          color: 'text-weak',
+          wrap: true,
+        }),
+      ]),
+      ui.button({
+        key: 'edit',
+        size: 'small',
+        text: t('Edit'),
+        label: t('Edit {{name}} native MCP settings', { name: server.name }),
+        disabled,
+        onPress: view.Handler(() => runtime.openNativeConfig(server.name)),
+      }),
+    ],
+  )
 }
 
 function renderNativeConfig(view, ui, runtime) {
@@ -334,30 +390,7 @@ function renderNativeConfig(view, ui, runtime) {
         title: t('No native MCP servers were found in OpenCode configuration files.'),
       }),
     ]
-  else
-    rows = servers.map((server) =>
-      ui.settingsRow(
-        {
-          key: server.name,
-          id: `mcp-deck-native-${server.name}`,
-          title: server.name,
-          description: server.editable ? nativeSourceName(server.source) : t(server.reason || 'Read only'),
-        },
-        ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end' }, [
-          server.fields?.disabled === true
-            ? ui.text(t('Config disabled'), { key: 'disabled', size: 11, color: 'text-weak' })
-            : null,
-          ui.button({
-            key: 'edit',
-            size: 'small',
-            text: t('Edit'),
-            label: t('Edit {{name}} native MCP settings', { name: server.name }),
-            disabled: !server.editable || !runtime.canWrite() || native.loading,
-            onPress: view.Handler(() => runtime.openNativeConfig(server.name)),
-          }),
-        ]),
-      ),
-    )
+  else rows = servers.map((server) => renderNativeServerRow(view, ui, runtime, server))
 
   const warnings = native.warnings ?? []
 
