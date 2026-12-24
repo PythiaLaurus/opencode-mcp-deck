@@ -1,6 +1,7 @@
 import type { Rpc } from '@opencode/schema/rpc'
 
 const text = { type: 'string', minLength: 1, maxLength: 1_000_000 } as const
+const sessionText = { type: 'string', maxLength: 1_000_000 } as const
 
 export const NativeMcpConfigRpc = {
   id: 'opencode-mcp-deck.native-config',
@@ -8,8 +9,8 @@ export const NativeMcpConfigRpc = {
     state: {
       input: {
         type: 'object',
-        properties: { sessionID: text, entries: text },
-        required: ['sessionID', 'entries'],
+        properties: { sessionID: sessionText, entries: text },
+        required: ['entries'],
         additionalProperties: false,
       },
       output: text,
@@ -17,8 +18,8 @@ export const NativeMcpConfigRpc = {
     preview: {
       input: {
         type: 'object',
-        properties: { sessionID: text, path: text, server: text, changes: text },
-        required: ['sessionID', 'path', 'server', 'changes'],
+        properties: { sessionID: sessionText, path: text, server: text, changes: text },
+        required: ['path', 'server', 'changes'],
         additionalProperties: false,
       },
       output: {
@@ -31,8 +32,8 @@ export const NativeMcpConfigRpc = {
     save: {
       input: {
         type: 'object',
-        properties: { sessionID: text, token: text },
-        required: ['sessionID', 'token'],
+        properties: { sessionID: sessionText, token: text },
+        required: ['token'],
         additionalProperties: false,
       },
       output: {

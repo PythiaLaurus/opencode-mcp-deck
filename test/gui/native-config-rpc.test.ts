@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { NativeMcpConfigRpc } from '../../src/features/native-mcp-config/rpc'
 import { setupNativeMcpConfigServer } from '../../src/features/native-mcp-config/server'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
@@ -233,6 +234,10 @@ test('native MCP RPC refuses duplicate and ambiguous source definitions', async 
 })
 
 test('native MCP RPC allows sessionless global reads and edits', async () => {
+  expect(NativeMcpConfigRpc.methods.state.input.required).toEqual(['entries'])
+  expect(NativeMcpConfigRpc.methods.preview.input.required).not.toContain('sessionID')
+  expect(NativeMcpConfigRpc.methods.save.input.required).not.toContain('sessionID')
+
   const root = await mkdtemp(join(tmpdir(), 'mcp-deck-native-config-sessionless-'))
   const file = join(root, 'opencode.json')
   const source = '{"mcp":{"servers":{"alpha":{"type":"local","disabled":true}}}}\n'
