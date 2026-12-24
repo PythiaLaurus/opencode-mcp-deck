@@ -105,8 +105,8 @@ function panelNodeDraggable(runtime) {
   return !at.prefsLoading && at.mcp.mutating === 0 && at.mcp.bulk?.status !== 'running'
 }
 
-function wrapPanelDragHeading(view, ui, runtime, node, heading) {
-  if (!node.custom || typeof ui.dragItem !== 'function') return heading
+function panelDragGrip(view, ui, runtime, node) {
+  if (!node.custom || typeof ui.dragItem !== 'function') return null
 
   return ui.dragItem(
     {
@@ -116,9 +116,34 @@ function wrapPanelDragHeading(view, ui, runtime, node, heading) {
       label: node.bucket?.name ?? node.path,
       disabled: !panelNodeDraggable(runtime),
       cursor: 'grab',
+      shrink: false,
     },
-    [heading],
+    [
+      ui.box({ key: 'handle', w: 18, h: 24, center: true, shrink: false, revealOnHover: true, cursor: 'grab' }, [
+        ui.text('⋮⋮', {
+          key: 'grip',
+          size: 11,
+          color: 'text-weak',
+        }),
+      ]),
+    ],
   )
+}
+
+function panelCollapseButton(view, ui, runtime, collapseKey, label) {
+  const t = runtime.t
+  const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
+  const text = t(collapsed ? 'Expand {{group}}' : 'Collapse {{group}}', { group: label })
+
+  return ui.iconButton({
+    key: 'collapse',
+    icon: collapsed ? 'chevron-right' : 'chevron-down',
+    label: text,
+    help: text,
+    size: 'small',
+    variant: 'ghost-muted',
+    onPress: view.Handler(() => runtime.toggleGroupCollapsed(collapseKey)),
+  })
 }
 
 function wrapPanelDropZone(view, ui, runtime, node, content) {
@@ -140,19 +165,25 @@ function wrapPanelDropZone(view, ui, runtime, node, content) {
 function renderGroupNode(view, ui, runtime, node, depth = 0) {
   if (!node.bucket) {
     const cjk = runtime.isCjk?.()
-    const heading = ui.row({ key: 'heading', gap: 6, align: 'center' }, [
-      ui.text(`${node.name} ${node.count}`, {
-        key: 'title',
-        size: cjk ? 11 : 12,
-        weight: 'semibold',
-        color: 'text-weak',
-        grow: 1,
-        minW: 0,
-      }),
-    ])
+    const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(node.path)
+    const heading = ui.row(
+      { key: 'heading', gap: 6, align: 'center', hoverGroup: true },
+      [
+        panelDragGrip(view, ui, runtime, node),
+        panelCollapseButton(view, ui, runtime, node.path, node.name),
+        ui.text(`${node.name} ${node.count}`, {
+          key: 'title',
+          size: cjk ? 11 : 12,
+          weight: 'semibold',
+          color: 'text-weak',
+          grow: 1,
+          minW: 0,
+        }),
+      ].filter(Boolean),
+    )
     const content = ui.col({ key: `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
-      wrapPanelDragHeading(view, ui, runtime, node, heading),
-      ...node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1)),
+      heading,
+      ...(collapsed ? [] : node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1))),
     ])
 
     return wrapPanelDropZone(view, ui, runtime, node, content)
@@ -173,33 +204,45 @@ function renderGroup(view, ui, runtime, node, depth = 0) {
   const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
   const checked = mcpGroupStatus(full, busy) === 'connected'
   const title = panelGroupTitle(group, depth, t)
-  const heading = ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
-    ui.text(`${title} ${full.length}`, {
-      key: 'title',
-      size: runtime.isCjk?.() ? 11 : 12,
-      weight: 'semibold',
-      color: 'text-strong',
-      grow: 1,
-      minW: 0,
-    }),
-    pendingSwitch(view, ui, {
-      key: 'switch',
-      label: t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
-      checked,
-      busy,
-      disabled: disabled || !action,
-      t,
-      onChange: () => void runtime.toggleGroup(group, full),
-    }),
-  ])
-  const content = ui.col({ key: group, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
-    wrapPanelDragHeading(view, ui, runtime, node, heading),
-    ui.col(
-      { key: 'rows', gap: 1, pl: 10 },
-      buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item)),
-    ),
-    ...node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1)),
-  ])
+  const collapseKey = node.custom ? node.path : ['bucket', group].join(':')
+  const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
+  const heading = ui.row(
+    { key: 'heading', gap: 6, align: 'center', justify: 'between', hoverGroup: true },
+    [
+      panelDragGrip(view, ui, runtime, node),
+      panelCollapseButton(view, ui, runtime, collapseKey, title),
+      ui.text(`${title} ${full.length}`, {
+        key: 'title',
+        size: runtime.isCjk?.() ? 11 : 12,
+        weight: 'semibold',
+        color: 'text-strong',
+        grow: 1,
+        minW: 0,
+      }),
+      pendingSwitch(view, ui, {
+        key: 'switch',
+        label: t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
+        checked,
+        busy,
+        disabled: disabled || !action,
+        t,
+        onChange: () => void runtime.toggleGroup(group, full),
+      }),
+    ].filter(Boolean),
+  )
+  const content = ui.col(
+    { key: group, gap: 2, ...(depth > 0 && { pl: 12 }) },
+    [
+      heading,
+      collapsed
+        ? null
+        : ui.col(
+            { key: 'rows', gap: 1, pl: 10 },
+            buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item)),
+          ),
+      ...(collapsed ? [] : node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1))),
+    ].filter(Boolean),
+  )
 
   return wrapPanelDropZone(view, ui, runtime, node, content)
 }

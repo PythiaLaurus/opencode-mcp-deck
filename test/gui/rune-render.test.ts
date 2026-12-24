@@ -146,6 +146,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       settings: { busy: false, status: '', statusError: false },
       groupFilter: undefined,
       hoveredGroup: '',
+      collapsedGroups: [] as string[],
       nativeConfig: {
         loading: false,
         error: '',
@@ -228,6 +229,12 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     setHoveredGroup: (value: string) => {
       runtime.state.hoveredGroup = value
     },
+    toggleGroupCollapsed: (key: string) => {
+      const current = runtime.state.collapsedGroups ?? []
+
+      runtime.state.collapsedGroups = current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
+    },
+    dropMcpIntoGroup: async () => true,
     promptNewGroup: async () => true,
     reorderGroup: async () => true,
     panelView: () => ({
@@ -423,6 +430,72 @@ test('panel renders nested group trees with folder headings and child groups', (
   expect(find(core, (node) => node.type === 'row' && node.props.key === 'beta')).toBeDefined()
 })
 
+test('panel group headings collapse their rows and nested children', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const coreBucket = {
+    name: 'Work/Core',
+    allItems: [{ name: 'beta', status: 'disabled' }],
+    visibleItems: [{ name: 'beta', status: 'disabled' }],
+  }
+
+  runtime.panelView = () => ({
+    showKey: 'show',
+    expanded: false,
+    buckets: [coreBucket],
+    groupTree: [
+      {
+        name: 'Work',
+        path: 'Work',
+        parentPath: '',
+        custom: true,
+        bucket: null,
+        count: 2,
+        children: [
+          {
+            name: 'Core',
+            path: 'Work/Core',
+            parentPath: 'Work',
+            custom: true,
+            bucket: coreBucket,
+            count: 2,
+            children: [
+              {
+                name: 'Deep',
+                path: 'Work/Core/Deep',
+                parentPath: 'Work/Core',
+                custom: true,
+                bucket: {
+                  name: 'Work/Core/Deep',
+                  allItems: [{ name: 'alpha', status: 'connected' }],
+                  visibleItems: [{ name: 'alpha', status: 'connected' }],
+                },
+                count: 1,
+                children: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+
+  runtime.state.collapsedGroups = ['Work/Core']
+  const tree = renderPanel(view, runtime, ui)
+  const core = find(tree, (node) => node.props.key === 'Work/Core')!
+  const collapse = find(core, (node) => node.type === 'iconButton' && node.props.key === 'collapse')!
+
+  expect(find(core, (node) => node.props.key === 'beta')).toBeUndefined()
+  expect(find(tree, (node) => node.props.key === 'Work/Core/Deep')).toBeUndefined()
+  expect(collapse.props.label).toBe('Expand Core')
+  collapse.props.onPress()
+  expect(runtime.state.collapsedGroups).toEqual([])
+  const expanded = renderPanel(view, runtime, ui)
+
+  expect(find(expanded, (node) => node.props.key === 'beta')).toBeDefined()
+  expect(find(expanded, (node) => node.props.key === 'Work/Core/Deep')).toBeDefined()
+})
+
 test('panel wraps custom group headings with drag and drop handlers', async () => {
   const ui = createUi()
   const runtime = baseRuntime()
@@ -503,17 +576,13 @@ test('settings pages expose groups, connection preferences, presets, scope and r
 
   const groupSelects = findAll(page, (node) => node.type === 'select' && String(node.props.key).startsWith('group-'))
 
-  expect(groupSelects.map((select) => select.props.key)).toEqual([
-    'group-local-alpha',
-    'group-local-beta',
-    'group-local-gamma',
-  ])
-  expect(find(page, (node) => node.type === 'select' && node.props.key === 'group-local-alpha')?.props.value).toBe(
-    'Core',
-  )
+  expect(groupSelects).toEqual([])
   expect(
-    find(page, (node) => node.type === 'select' && node.props.key === 'group-local-alpha')?.props.options,
-  ).toContainEqual({ value: '', label: 'Default (WSL)' })
+    findAll(page, (node) => node.type === 'dragItem' && node.props.group === 'mcp-rows').map((node) => node.props.data),
+  ).toEqual([JSON.stringify(['local', 'alpha']), JSON.stringify(['local', 'beta']), JSON.stringify(['local', 'gamma'])])
+  expect(
+    findAll(page, (node) => node.type === 'dropZone' && node.props.group === 'mcp-rows').length,
+  ).toBeGreaterThanOrEqual(2)
 
   const connectionSection = find(page, (node) => node.type === 'col' && node.props.key === 'Connection settings')!
   const scopeCard = find(page, (node) => node.props.key === 'scope-card')
@@ -718,15 +787,16 @@ test('server-scoped custom groups override server defaults and legacy groups rem
   const remoteRow = find(core, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-alpha')!
   const localRow = find(local, (node) => node.props.id === 'mcp-deck-group-local-alpha')!
 
-  expect(remote).toBeUndefined()
+  expect(remote).toBeDefined()
+  expect(find(remote, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-alpha')).toBeUndefined()
   expect(find(local, (node) => node.props.content === 'WSL')).toBeDefined()
   expect(find(remoteRow, (node) => node.props.content === 'alpha')).toBeDefined()
   expect(find(remoteRow, (node) => node.props.content === 'Off by default in config')).toBeDefined()
   expect(
     find(remoteRow, (node) => node.props.content === 'ubuntu · /home/ubuntu/.config/opencode/opencode.json'),
   ).toBeDefined()
-  expect(find(remoteRow, (node) => node.type === 'select')?.props.value).toBe('Core')
-  expect(find(localRow, (node) => node.type === 'select')?.props.value).toBe('')
+  expect(find(remoteRow, (node) => node.type === 'dragItem')?.props.data).toBe(JSON.stringify(['ssh-ubuntu', 'alpha']))
+  expect(find(localRow, (node) => node.type === 'dragItem')?.props.data).toBe(JSON.stringify(['local', 'alpha']))
   expect(
     find(page, (node) => node.type === 'text' && node.props.content === 'WSL' && node.props.key === 'name'),
   ).toBeDefined()
@@ -756,7 +826,7 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
   const core = find(page, (node) => node.props.key === 'group-block-Work/Core')!
   const deep = find(page, (node) => node.props.key === 'group-block-Work/Core/Deep')!
   const alphaRow = find(page, (node) => node.props.id === 'mcp-deck-group-local-alpha')!
-  const alphaSelect = find(alphaRow, (node) => node.type === 'select')!
+  const alphaDrag = find(alphaRow, (node) => node.type === 'dragItem')!
   const serverBlock = find(page, (node) => node.props.key === 'group-block-server-local')!
 
   expect(find(work, (node) => node.props.content === 'Work')).toBeDefined()
@@ -770,12 +840,15 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
   expect(find(deep, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
   expect(find(core, (node) => node.props.id === 'mcp-deck-group-local-beta')).toBeDefined()
   expect(find(serverBlock, (node) => node.props.id === 'mcp-deck-group-local-gamma')).toBeDefined()
-  expect(alphaSelect.props.value).toBe('Work/Core/Deep')
-  expect(alphaSelect.props.options).toContainEqual({ value: 'Work/Core', label: 'Work/Core' })
-  expect(alphaSelect.props.options).toContainEqual({ value: 'Work/Core/Deep', label: 'Work/Core/Deep' })
+  expect(alphaDrag.props).toMatchObject({
+    group: 'mcp-rows',
+    data: JSON.stringify(['local', 'alpha']),
+    label: 'alpha',
+  })
+  expect(find(alphaRow, (node) => node.type === 'select')).toBeUndefined()
 })
 
-test('MCP rows put Edit before the group selector and no longer create groups from the selector', () => {
+test('MCP rows expose a hover drag handle and no longer show a group selector', () => {
   const ui = createUi()
   const runtime = baseRuntime()
 
@@ -783,11 +856,21 @@ test('MCP rows put Edit before the group selector and no longer create groups fr
   const page = renderSettingsPage(view, runtime, ui)
   const row = find(page, (node) => node.props.id === 'mcp-deck-group-local-alpha')!
   const control = find(row, (node) => node.props.key === 'control')!
+  const drag = find(row, (node) => node.type === 'dragItem')!
 
-  expect(control.children.map((child) => (child.type === 'button' ? 'edit' : child.type))).toEqual(['edit', 'select'])
-  expect(
-    find(row, (node) => node.type === 'select')?.props.options.map((option: { value: string }) => option.value),
-  ).not.toContain('__new__')
+  expect(control.children.map((child) => (child.type === 'button' ? 'edit' : child.type))).toEqual(['edit'])
+  expect(find(row, (node) => node.type === 'select')).toBeUndefined()
+  expect(row.props.hoverGroup).toBe(true)
+  expect(drag.props).toMatchObject({
+    group: 'mcp-rows',
+    data: JSON.stringify(['local', 'alpha']),
+    label: 'alpha',
+  })
+
+  const handle = find(drag, (node) => node.props.key === 'handle')!
+
+  expect(handle.props.revealOnHover).toBe(true)
+  expect(find(handle, (node) => node.props.content === '⋮⋮')).toBeDefined()
 })
 
 test('MCP group plus buttons create groups at the section and hovered subgroup levels', async () => {
@@ -957,6 +1040,90 @@ test('server default groups also offer subgroup creation and merge matching cust
   expect(created).toEqual(['WSL'])
 })
 
+test('dropping an MCP row onto a group assigns it and server defaults clear overrides', async () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const calls: unknown[][] = []
+
+  runtime.dropMcpIntoGroup = async (...args: unknown[]) => {
+    calls.push(args)
+
+    return true
+  }
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: {
+      [JSON.stringify(['local', 'alpha'])]: 'Tools',
+      [JSON.stringify(['local', 'beta'])]: 'Core',
+    },
+  }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const payload = JSON.stringify(['local', 'alpha'])
+  const coreDrop = find(
+    page,
+    (node) =>
+      node.type === 'dropZone' &&
+      node.props.group === 'mcp-rows' &&
+      Boolean(find(node, (child) => child.props.key === 'group-block-Core')),
+  )!
+  const serverDrop = find(
+    page,
+    (node) =>
+      node.type === 'dropZone' &&
+      node.props.group === 'mcp-rows' &&
+      Boolean(find(node, (child) => child.props.key === 'group-block-server-local')),
+  )!
+
+  coreDrop.props.onDrop({ data: payload, placement: 'inside' })
+  serverDrop.props.onDrop({ data: payload })
+  expect(calls).toEqual([
+    [payload, '', 'Core'],
+    [payload, 'local', ''],
+  ])
+})
+
+test('groups collapse and expand their rows and nested children', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: {
+      [JSON.stringify(['local', 'alpha'])]: 'Work/Core/Deep',
+      [JSON.stringify(['local', 'beta'])]: 'Work/Core',
+    },
+  }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const core = find(page, (node) => node.props.key === 'group-block-Work/Core')!
+  const collapse = find(core, (node) => node.type === 'iconButton' && node.props.key === 'collapse')!
+
+  expect(collapse.props.label).toBe('Collapse Work/Core')
+  collapse.props.onPress()
+
+  const collapsed = renderSettingsPage(view, runtime, ui)
+  const collapsedCore = find(collapsed, (node) => node.props.key === 'group-block-Work/Core')!
+
+  expect(runtime.state.collapsedGroups).toEqual(['Work/Core'])
+  expect(find(collapsedCore, (node) => node.props.content === 'Core')).toBeDefined()
+  expect(find(collapsedCore, (node) => node.props.content === '2')).toBeDefined()
+  expect(find(collapsedCore, (node) => node.props.id === 'mcp-deck-group-local-beta')).toBeUndefined()
+  expect(find(collapsed, (node) => node.props.key === 'group-block-Work/Core/Deep')).toBeUndefined()
+  expect(find(collapsed, (node) => node.props.key === 'group-block-server-local')).toBeDefined()
+
+  const expand = find(collapsedCore, (node) => node.type === 'iconButton' && node.props.key === 'collapse')!
+
+  expect(expand.props.label).toBe('Expand Work/Core')
+  expand.props.onPress()
+
+  const expanded = renderSettingsPage(view, runtime, ui)
+
+  expect(runtime.state.collapsedGroups).toEqual([])
+  expect(find(expanded, (node) => node.props.key === 'group-block-Work/Core/Deep')).toBeDefined()
+  expect(find(expanded, (node) => node.props.id === 'mcp-deck-group-local-beta')).toBeDefined()
+})
+
 test('custom MCP groups expose drag and drop handlers wired to reordering', async () => {
   const ui = createUi()
   const runtime = baseRuntime()
@@ -985,13 +1152,13 @@ test('custom MCP groups expose drag and drop handlers wired to reordering', asyn
 
   expect(blockKeys).toEqual(['group-block-Tools', 'group-block-Core', 'group-block-server-local'])
 
-  const toolDrag = find(
-    page,
-    (node) => node.type === 'dragItem' && Boolean(find(node, (child) => child.props.key === 'heading')),
-  )!
+  const toolDrag = find(page, (node) => node.type === 'dragItem' && node.props.data === 'Tools')!
   const coreDrop = find(
     page,
-    (node) => node.type === 'dropZone' && Boolean(find(node, (child) => child.props.key === 'group-block-Core')),
+    (node) =>
+      node.type === 'dropZone' &&
+      node.props.group === 'mcp-groups' &&
+      Boolean(find(node, (child) => child.props.key === 'group-block-Core')),
   )!
 
   expect(toolDrag.props).toMatchObject({ group: 'mcp-groups', data: 'Tools', label: 'Tools' })
@@ -1256,10 +1423,8 @@ test('MCP settings list every server group once with paths, status, badges and e
   expect(find(alphaRow, (node) => node.type === 'button')?.props.text).toBe('Edit')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.label).toBe('Edit alpha native MCP settings')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
-  expect(find(alphaRow, (node) => node.type === 'select')?.props.options).toContainEqual({
-    value: '',
-    label: 'Default (WSL)',
-  })
+  expect(find(alphaRow, (node) => node.type === 'select')).toBeUndefined()
+  expect(find(alphaRow, (node) => node.type === 'dragItem')?.props.data).toBe(JSON.stringify(['local', 'alpha']))
   expect(find(betaRow, (node) => node.props.content === '/synthetic/work/opencode.json')).toBeDefined()
   expect(find(betaRow, (node) => node.props.content === 'Off by default in config')).toBeDefined()
   expect(find(betaRow, (node) => node.props.key === 'disabled-badge')?.props).toMatchObject({

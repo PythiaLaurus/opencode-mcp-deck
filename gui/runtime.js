@@ -128,6 +128,7 @@ function createRuntime(ctx) {
     },
     groupFilter: undefined,
     hoveredGroup: '',
+    collapsedGroups: [],
     dialog: {
       info: { name: '', status: '', error: '' },
       preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: '' },
@@ -1709,6 +1710,42 @@ function createRuntime(ctx) {
     notify()
   }
 
+  function toggleGroupCollapsed(key) {
+    const value = typeof key === 'string' ? key : ''
+
+    if (!value) return
+
+    const current = Array.isArray(state.collapsedGroups) ? state.collapsedGroups : []
+
+    state.collapsedGroups = current.includes(value) ? current.filter((item) => item !== value) : [...current, value]
+    notify()
+  }
+
+  async function dropMcpIntoGroup(data, targetServerKey, groupPath) {
+    let parsed
+
+    try {
+      parsed = JSON.parse(String(data ?? ''))
+    } catch {
+      return false
+    }
+
+    if (!Array.isArray(parsed) || parsed.length !== 2 || typeof parsed[0] !== 'string' || typeof parsed[1] !== 'string')
+      return false
+
+    const [serverKey, name] = parsed
+
+    if (!serverKey || !name) return false
+
+    if (targetServerKey && targetServerKey !== serverKey) return false
+
+    const value = normalizeMcpGroupPath(groupPath)
+
+    if (targetServerKey && !value) return setGroup(serverKey, name, '')
+
+    return setGroup(serverKey, name, value)
+  }
+
   async function reorderGroup(sourcePath, targetPath, placement = 'after') {
     const source = normalizeMcpGroupPath(sourcePath)
     const targetPathName = normalizeMcpGroupPath(targetPath)
@@ -1894,6 +1931,8 @@ function createRuntime(ctx) {
     groupFilter,
     setGroupFilter,
     setHoveredGroup,
+    toggleGroupCollapsed,
+    dropMcpIntoGroup,
     reorderGroup,
     panelView,
     openPanel,

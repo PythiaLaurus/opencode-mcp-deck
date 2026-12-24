@@ -47,20 +47,6 @@ function mcpGroupRowId(serverKey, name) {
   return ['mcp-deck-group', safeSegment(serverKey), safeSegment(name)].join('-')
 }
 
-function uniqueGroupNames(prefs) {
-  const paths = collectMcpGroupPaths(prefs?.mcpServerGroups, prefs?.mcpGroupPaths)
-  const order = prefs?.mcpGroupOrder ?? {}
-
-  return [...paths].sort((left, right) => {
-    const leftParent = left.includes('/') ? left.slice(0, left.lastIndexOf('/')) : ''
-    const rightParent = right.includes('/') ? right.slice(0, right.lastIndexOf('/')) : ''
-
-    if (leftParent !== rightParent) return left.localeCompare(right)
-
-    return compareGroupChildren(left.split('/').at(-1), right.split('/').at(-1), leftParent, order)
-  })
-}
-
 function nativeDisabledBadge(ui, t, cjk) {
   return ui.box(
     {
@@ -83,28 +69,43 @@ function nativeDisabledBadge(ui, t, cjk) {
   )
 }
 
-function groupSelect(view, ui, runtime, row, groups, disabled) {
-  const t = runtime.t
-  const current = row.override || ''
-  const options = [
-    { value: '', label: t('Default ({{server}})', { server: row.serverTitle }) },
-    ...groups.map((value) => ({ value, label: value })),
-    ...(current && !groups.includes(current) ? [{ value: current, label: current }] : []),
-  ]
+function dragHandle(view, ui, runtime, options) {
+  if (typeof ui.dragItem !== 'function') return null
 
-  return ui.select({
-    key: `group-${safeSegment(row.serverKey)}-${safeSegment(row.name)}`,
-    label: t('{{server}} group', { server: row.name }),
-    value: current,
-    options,
-    disabled,
-    onChange: view.Handler((event) => {
-      void runtime.selectGroup(row.serverKey, row.name, event?.value ?? '')
-    }),
-  })
+  return ui.dragItem(
+    {
+      key: options.key ?? 'drag',
+      group: options.group,
+      data: options.data,
+      label: options.label,
+      disabled: options.disabled,
+      cursor: 'grab',
+      shrink: false,
+    },
+    [
+      ui.box(
+        {
+          key: 'handle',
+          w: 18,
+          h: 24,
+          center: true,
+          shrink: false,
+          revealOnHover: true,
+          cursor: 'grab',
+        },
+        [
+          ui.text('⋮⋮', {
+            key: 'grip',
+            size: 11,
+            color: 'text-weak',
+          }),
+        ],
+      ),
+    ],
+  )
 }
 
-function renderGroupControl(view, ui, runtime, row, groups, showServer) {
+function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
@@ -119,10 +120,18 @@ function renderGroupControl(view, ui, runtime, row, groups, showServer) {
       w: 'full',
       px: 16,
       py: 12,
-      gap: 12,
+      gap: 10,
       align: 'center',
+      hoverGroup: true,
     },
     [
+      dragHandle(view, ui, runtime, {
+        key: 'drag',
+        group: 'mcp-rows',
+        data: JSON.stringify([row.serverKey, row.name]),
+        label: row.name,
+        disabled: busy(runtime),
+      }),
       ui.col({ key: 'info', gap: 2, grow: 1, minW: 0 }, [
         ui.row(
           { key: 'name-row', gap: 8, align: 'center', wrap: true },
@@ -154,9 +163,8 @@ function renderGroupControl(view, ui, runtime, row, groups, showServer) {
           disabled: disabledEdit,
           onPress: view.Handler(() => runtime.openNativeConfig(row.serverKey, row.name)),
         }),
-        groupSelect(view, ui, runtime, row, groups, busy(runtime)),
       ]),
-    ],
+    ].filter(Boolean),
   )
 }
 
@@ -432,6 +440,7 @@ function buildMcpGroups(runtime, prefs, options = {}) {
         title: entry.title,
         meta: entry.meta,
         error: entry.error,
+        empty: false,
         depth: 0,
         rows: [],
         children: [],
@@ -442,7 +451,7 @@ function buildMcpGroups(runtime, prefs, options = {}) {
 
     const rows = (defaults.get(entry.serverKey) ?? []).sort((left, right) => left.name.localeCompare(right.name))
 
-    if (rows.length > 0 || (!query && entry.empty))
+    if (!query || rows.length > 0)
       serverBlocks.push({
         key: ['group-block-server', entry.serverKey].join('-'),
         kind: 'server',
@@ -450,6 +459,7 @@ function buildMcpGroups(runtime, prefs, options = {}) {
         title: entry.title,
         meta: entry.meta,
         error: '',
+        empty: rows.length === 0 && entry.rows.length === 0,
         depth: 0,
         rows,
         children: [],
@@ -500,19 +510,22 @@ function groupHoverHandler(view, runtime, path, parentPath) {
   })
 }
 
-function groupDragHeading(view, ui, runtime, block, heading) {
-  if (block.kind !== 'custom' || !block.path || typeof ui.dragItem !== 'function') return heading
+function groupMcpDropWrapper(view, ui, runtime, block, node) {
+  if (typeof ui.dropZone !== 'function') return node
 
-  return ui.dragItem(
+  const targetServerKey = block.kind === 'server' ? block.serverKey : ''
+  const targetGroup = block.kind === 'server' ? '' : block.path || ''
+
+  return ui.dropZone(
     {
-      key: 'drag',
-      group: 'mcp-groups',
-      data: block.path,
-      label: block.title,
+      key: 'drop-mcp',
+      group: 'mcp-rows',
       disabled: busy(runtime),
-      cursor: 'grab',
+      onDrop: view.Handler((event) => {
+        void runtime.dropMcpIntoGroup(event?.data, targetServerKey, targetGroup)
+      }),
     },
-    [heading],
+    [node],
   )
 }
 
@@ -532,11 +545,14 @@ function groupDropWrapper(view, ui, runtime, block, node) {
   )
 }
 
-function renderGroupBlock(view, ui, runtime, block, groups, depth = block.depth ?? 0) {
+function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const hoverPath = block.kind === 'server' ? block.title : block.path
   const hoverVisible = hoverPath ? groupHoverVisible(runtime, hoverPath) : false
+  const collapseKey = block.kind === 'server' ? ['server', block.serverKey].join(':') : block.path
+  const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
+  const groupName = block.kind === 'server' ? block.title : block.path
   let rows = null
 
   if (block.error)
@@ -556,7 +572,7 @@ function renderGroupBlock(view, ui, runtime, block, groups, depth = block.depth 
         }),
       ),
     ]
-  else if (block.kind === 'server' && block.rows.length === 0)
+  else if (block.kind === 'server' && block.empty)
     rows = [
       ui.settingsRow({
         key: 'empty',
@@ -565,15 +581,35 @@ function renderGroupBlock(view, ui, runtime, block, groups, depth = block.depth 
       }),
     ]
   else if (block.rows.length > 0)
-    rows = block.rows.map((row) => renderGroupControl(view, ui, runtime, row, groups, block.kind === 'custom'))
+    rows = block.rows.map((row) => renderGroupControl(view, ui, runtime, row, block.kind === 'custom'))
 
-  const children = (block.children ?? []).map((child) =>
-    renderGroupBlock(view, ui, runtime, child, groups, child.depth ?? depth + 1),
-  )
+  const children = collapsed
+    ? []
+    : (block.children ?? []).map((child) => renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1))
   const count = block.kind === 'custom' ? block.count : block.rows.length
+  const grip =
+    block.kind === 'custom' && block.path
+      ? dragHandle(view, ui, runtime, {
+          key: 'drag',
+          group: 'mcp-groups',
+          data: block.path,
+          label: block.title,
+          disabled: busy(runtime),
+        })
+      : null
   const heading = ui.row(
-    { key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full', px: 2 },
+    { key: 'heading', gap: 6, align: 'center', justify: 'between', w: 'full', px: 2, hoverGroup: true },
     [
+      grip,
+      ui.iconButton({
+        key: 'collapse',
+        icon: collapsed ? 'chevron-right' : 'chevron-down',
+        label: t(collapsed ? 'Expand {{group}}' : 'Collapse {{group}}', { group: groupName }),
+        help: t(collapsed ? 'Expand {{group}}' : 'Collapse {{group}}', { group: groupName }),
+        size: 'small',
+        variant: 'ghost-muted',
+        onPress: view.Handler(() => runtime.toggleGroupCollapsed(collapseKey)),
+      }),
       ui.text(block.title, {
         key: 'name',
         size: cjk ? 12 : 13,
@@ -611,14 +647,12 @@ function renderGroupBlock(view, ui, runtime, block, groups, depth = block.depth 
         onHover: groupHoverHandler(view, runtime, hoverPath, block.parentPath || ''),
       }),
     },
-    [
-      groupDragHeading(view, ui, runtime, block, heading),
-      rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null,
-      ...children,
-    ].filter(Boolean),
+    [heading, !collapsed && rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null, ...children].filter(
+      Boolean,
+    ),
   )
 
-  return groupDropWrapper(view, ui, runtime, block, node)
+  return groupDropWrapper(view, ui, runtime, block, groupMcpDropWrapper(view, ui, runtime, block, node))
 }
 
 function renderGroups(view, ui, runtime, prefs) {
@@ -651,7 +685,6 @@ function renderGroups(view, ui, runtime, prefs) {
     serverFilter: filterValue === 'all' ? '' : filterValue,
     query,
   })
-  const groups = uniqueGroupNames(prefs)
   const heading = ui.row({ key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full' }, [
     ui.text(t('MCP groups'), {
       key: 'title',
@@ -736,7 +769,7 @@ function renderGroups(view, ui, runtime, prefs) {
         }),
       ]),
     ]
-  else content = built.blocks.map((block) => renderGroupBlock(view, ui, runtime, block, groups))
+  else content = built.blocks.map((block) => renderGroupBlock(view, ui, runtime, block))
 
   const warnings = built.warnings
 

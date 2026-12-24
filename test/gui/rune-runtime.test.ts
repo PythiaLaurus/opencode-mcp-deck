@@ -42,6 +42,7 @@ type Runtime = {
     settings: { status: string; statusError: boolean; busy: boolean }
     groupFilter?: string
     hoveredGroup: string
+    collapsedGroups: string[]
     nativeConfig: {
       loading: boolean
       loadedKey: string
@@ -119,6 +120,8 @@ type Runtime = {
   groupFilter: () => string
   setGroupFilter: (value: string) => void
   setHoveredGroup: (value: string) => void
+  toggleGroupCollapsed: (key: string) => void
+  dropMcpIntoGroup: (data: string, targetServerKey: string, groupPath: string) => Promise<boolean>
   reorderGroup: (source: string, target: string, placement?: string) => Promise<boolean>
   panelView: () => {
     filtered: { name: string }[]
@@ -1198,6 +1201,28 @@ test('MCP group filter follows the active session server by default and can be o
 
   runtime.state.groupFilter = undefined
   expect(runtime.groupFilter()).toBe('ssh:ubuntu')
+})
+
+test('dragging an MCP onto custom groups updates its group and server defaults clear it', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const payload = JSON.stringify(['local', 'alpha'])
+
+  runtime.start()
+  await fixture.drain()
+
+  expect(await runtime.dropMcpIntoGroup(payload, '', 'Core')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({ [alphaKey]: 'Core' })
+  expect(await runtime.dropMcpIntoGroup(payload, 'other', 'Other')).toBe(false)
+  expect(await runtime.dropMcpIntoGroup(payload, 'local', '')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({})
+  expect(await runtime.dropMcpIntoGroup('bad', '', 'Core')).toBe(false)
+
+  runtime.toggleGroupCollapsed('Work')
+  expect(runtime.state.collapsedGroups).toEqual(['Work'])
+  runtime.toggleGroupCollapsed('Work')
+  expect(runtime.state.collapsedGroups).toEqual([])
 })
 
 test('reordering custom MCP sibling groups saves the parent order through preferences', async () => {
