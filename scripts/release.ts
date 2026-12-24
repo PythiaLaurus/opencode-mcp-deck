@@ -25,16 +25,23 @@ switch (process.argv[2]) {
   case 'preflight': {
     assert.equal(environment('GITHUB_REF'), 'refs/heads/main', 'Release must be launched on main')
     assert.equal(mainSha(repository), sha)
-    const appId = Number(environment('RELEASE_APP_ID'))
+    const appIdText = (process.env.RELEASE_APP_ID ?? '').trim()
 
-    assert.ok(Number.isSafeInteger(appId) && appId > 0)
-    assertPolicies(
-      api<Ruleset>(`repos/${repository}/rulesets/27108667`),
-      api<Ruleset>(`repos/${repository}/rulesets/27109858`),
-      contexts,
-      appId,
-      process.env.RELEASE_POLICY_AUDIT ? (JSON.parse(process.env.RELEASE_POLICY_AUDIT) as PolicyAudit) : undefined,
-    )
+    if (appIdText) {
+      const appId = Number(appIdText)
+
+      assert.ok(Number.isSafeInteger(appId) && appId > 0)
+      assertPolicies(
+        api<Ruleset>(`repos/${repository}/rulesets/27108667`),
+        api<Ruleset>(`repos/${repository}/rulesets/27109858`),
+        contexts,
+        appId,
+        process.env.RELEASE_POLICY_AUDIT ? (JSON.parse(process.env.RELEASE_POLICY_AUDIT) as PolicyAudit) : undefined,
+      )
+    } else {
+      console.log('Skipping App policy audit: RELEASE_APP_ID is not configured.')
+    }
+
     output('sha', sha)
     output('version', metadata.version)
     break

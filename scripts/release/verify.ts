@@ -31,14 +31,18 @@ const npm = Bun.which('npm')
 
 assert.ok(npm)
 const run = await waitFor('npm Publish', () => {
-  const runs = api<{ workflow_runs: PublishRun[] }>(
+  const releaseRuns = api<{ workflow_runs: PublishRun[] }>(
     `repos/${repository}/actions/workflows/publish.yml/runs?event=release&head_sha=${sha}&per_page=100`,
-  ).workflow_runs.filter((candidate) => candidate.head_branch === tag)
+  ).workflow_runs
+  const dispatchRuns = api<{ workflow_runs: PublishRun[] }>(
+    `repos/${repository}/actions/workflows/publish.yml/runs?event=workflow_dispatch&head_sha=${sha}&per_page=100`,
+  ).workflow_runs
+  const runs = [...releaseRuns, ...dispatchRuns].filter((candidate) => candidate.head_branch === tag)
 
   return runs.find((candidate) => candidate.status === 'completed')
 })
 
-assertRun(run, sha, 'publish.yml', 'release')
+assertRun(run, sha, 'publish.yml', run.event === 'workflow_dispatch' ? 'workflow_dispatch' : 'release')
 // All propagation reads share one bounded budget after the successful Publish.
 const registryDeadline = Date.now() + 20 * 60_000
 const registryMinutes = () => Math.max(0, (registryDeadline - Date.now()) / 60_000)

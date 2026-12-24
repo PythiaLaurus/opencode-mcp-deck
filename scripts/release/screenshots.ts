@@ -43,19 +43,27 @@ export async function mergeScreenshots(repository: string, base: string, context
     body: `Synthetic screenshots verified by Release run ${environment('GITHUB_RUN_ID')}.`,
   })
 
-  // Labels do not need an additional issues permission on the App.
-  command('gh', ['pr', 'edit', String(pull.number), '--repo', repository, '--add-label', 'skip-changelog'])
-  command('gh', [
-    'pr',
-    'merge',
-    String(pull.number),
-    '--repo',
-    repository,
-    '--auto',
-    '--squash',
-    '--match-head-commit',
-    head,
-  ])
+  try {
+    // Labels do not need an additional issues permission on the App.
+    command('gh', ['pr', 'edit', String(pull.number), '--repo', repository, '--add-label', 'skip-changelog'])
+  } catch {
+    // A missing optional label must not block the verified screenshot merge.
+  }
+  try {
+    command('gh', [
+      'pr',
+      'merge',
+      String(pull.number),
+      '--repo',
+      repository,
+      '--auto',
+      '--squash',
+      '--match-head-commit',
+      head,
+    ])
+  } catch {
+    // Auto-merge may be disabled; merge natively after exact-head CI below.
+  }
   await runCI(repository, branch, head, contexts, 'screenshots')
   const route = `repos/${repository}/pulls/${pull.number}`
   const current = api<ScreenshotPull>(route)
