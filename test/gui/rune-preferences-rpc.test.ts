@@ -143,6 +143,29 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(deleted.mcpServerGroups).toEqual({ alpha: 'Work/Core' })
     await Promise.resolve(expect(call('deleteGroup', { ...scoped, group: 'Projects' })).rejects.toThrow())
 
+    await call('createGroup', { ...scoped, name: 'Team' })
+    await call('createGroup', { ...scoped, parent: 'Team', name: 'Core' })
+    await call('createGroup', { ...scoped, parent: 'Team/Core', name: 'Deep' })
+    await call('setGroup', { ...scoped, server: 'extra1', group: 'Team/Core' })
+    await call('setGroup', { ...scoped, server: 'extra2', group: 'Team/Core/Deep' })
+    await call('setGroupOrder', { ...scoped, parent: 'Team', order: JSON.stringify(['Core']) })
+    await call('setGroupOrder', { ...scoped, parent: 'Team/Core', order: JSON.stringify(['Deep']) })
+    const merged = await call('deleteGroup', { ...scoped, group: 'Team/Core' })
+
+    expect(merged.mcpGroupPaths).toEqual(['Team', 'Team/Deep'])
+    expect(merged.mcpServerGroups).toEqual({
+      alpha: 'Work/Core',
+      extra1: 'Team',
+      extra2: 'Team/Deep',
+    })
+    expect(merged.mcpGroupOrder).toEqual({ Team: ['Deep'] })
+
+    const parentRemoved = await call('deleteGroup', { ...scoped, group: 'Team' })
+
+    expect(parentRemoved.mcpGroupPaths).toEqual([])
+    expect(parentRemoved.mcpServerGroups).toEqual({ alpha: 'Work/Core' })
+    expect(parentRemoved.mcpGroupOrder).toEqual({})
+
     const persistent = await call('setPersistMcp', { ...scoped, value: false })
 
     expect(persistent.persistMcp).toBe(false)

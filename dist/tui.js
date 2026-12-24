@@ -1815,34 +1815,88 @@ order.push(name)
 }
 return order
 }
-function groupPathMatches(value,target){const path=normalizeMcpGroupPath(value).toLocaleLowerCase()
-return path===target||path.length>target.length&&path.slice(0,target.length)===target&&path.charAt(target.length)==="/"
+function deletedGroupReplacement(value,target,targetLower,parentPath){const normalized=normalizeMcpGroupPath(value)
+const lower=normalized.toLocaleLowerCase()
+if(lower===targetLower)
+return parentPath
+if(lower.length>targetLower.length&&lower.slice(0,targetLower.length)===targetLower&&lower.charAt(targetLower.length)==="/"){const suffix=normalized.slice(target.length + 1)
+return parentPath?[parentPath,suffix].join("/"):""
 }
-function removeDeletedGroup(groupPaths,assignments,order,path){const target=normalizeMcpGroupPath(path).toLocaleLowerCase()
+return
+}
+function uniqueOrderNames(names){const seen=new Set
+const result=[]
+for(const name of names){const lower=name.toLocaleLowerCase()
+if(seen.has(lower))
+continue
+seen.add(lower)
+result.push(name)
+}
+return result
+}
+function rewriteDeletedGroupOrder(order,target,targetLower,parentPath,parentLower,segment){const oldEntries=Object.entries(order)
+let parentKey=parentPath
+for(const [key] of oldEntries){if(normalizeMcpGroupPath(key).toLocaleLowerCase()===parentLower)
+parentKey=key
+}
+let deletedChildren=[]
+const nextOrder={}
+for(const [key,list] of oldEntries){const keyLower=normalizeMcpGroupPath(key).toLocaleLowerCase()
+if(keyLower===targetLower){deletedChildren=list
+continue
+}
+if(targetLower.length<keyLower.length&&keyLower.slice(0,targetLower.length)===targetLower&&keyLower.charAt(targetLower.length)==="/"){if(parentPath){const suffix=key.slice(target.length + 1)
+const nextKey=[parentPath,suffix].join("/")
+nextOrder[nextKey]=uniqueOrderNames([...nextOrder[nextKey]??[],...list])
+}
+continue
+}
+nextOrder[key]=list
+}
+const parentList=[...nextOrder[parentKey]??[]]
+const children=parentPath?deletedChildren.filter((name)=>name.toLocaleLowerCase()!==segment.toLocaleLowerCase()):[]
+const index=parentList.findIndex((name)=>name.toLocaleLowerCase()===segment.toLocaleLowerCase())
+if(index!==-1)
+parentList.splice(index,1,...children)
+else if(children.length>0)
+parentList.push(...children)
+const cleaned=uniqueOrderNames(parentList)
+if(cleaned.length>0)
+nextOrder[parentKey]=cleaned
+else
+delete nextOrder[parentKey]
+for(const key of Object.keys(order))
+delete order[key]
+for(const [key,list] of Object.entries(nextOrder))
+order[key]=list
+}
+function removeDeletedGroup(groupPaths,assignments,order,path){const target=normalizeMcpGroupPath(path)
 if(!target)
 return
-for(const value of groupPaths){if(groupPathMatches(value,target))
-groupPaths.delete(value)
-}
-for(const key of Object.keys(assignments)){if(groupPathMatches(assignments[key],target))
+const targetLower=target.toLocaleLowerCase()
+const slash=target.lastIndexOf("/")
+const parentPath=slash===-1?"":target.slice(0,slash)
+const parentLower=parentPath.toLocaleLowerCase()
+const segment=slash===-1?target:target.slice(slash + 1)
+for(const key of Object.keys(assignments)){const replacement=deletedGroupReplacement(assignments[key],target,targetLower,parentPath)
+if(replacement===undefined)
+continue
+if(replacement)
+assignments[key]=replacement
+else
 delete assignments[key]
 }
-for(const parent of Object.keys(order)){if(groupPathMatches(parent,target)){delete order[parent]
+for(const pathValue of groupPaths){const replacement=deletedGroupReplacement(pathValue,target,targetLower,parentPath)
+if(replacement===undefined)
 continue
+groupPaths.delete(pathValue)
+if(replacement)
+addMcpGroupPath(groupPaths,replacement)
 }
-const parentLower=normalizeMcpGroupPath(parent).toLocaleLowerCase()
-const prefix=parentLower?`${parentLower}/`:""
-if(!target.startsWith(prefix))
-continue
-const segment=target.slice(prefix.length).split("/",1)[0]
-if(!segment)
-continue
-const next=order[parent].filter((name)=>name.toLocaleLowerCase()!==segment)
-if(next.length>0)
-order[parent]=next
-else
-delete order[parent]
-}}
+if(parentPath)
+addMcpGroupPath(groupPaths,parentPath)
+rewriteDeletedGroupOrder(order,target,targetLower,parentPath,parentLower,segment)
+}
 function retargetProfileMcp(profiles,previous,next){for(const layout of Object.keys(profiles)){if(profiles[layout].toLocaleLowerCase()!==previous.toLocaleLowerCase())
 continue
 if(next)

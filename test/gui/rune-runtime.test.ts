@@ -401,40 +401,93 @@ function applyBackendDeleteGroup(
   },
   group: string,
 ) {
-  const target = group.trim().toLocaleLowerCase()
-  const matches = (value: string) => {
-    const normalized = value.trim().toLocaleLowerCase()
+  const targetPath = group.trim()
+  const target = targetPath.toLocaleLowerCase()
+  const slash = targetPath.lastIndexOf('/')
+  const parentPath = slash === -1 ? '' : targetPath.slice(0, slash)
+  const segment = slash === -1 ? targetPath : targetPath.slice(slash + 1)
+  const replacement = (value: string) => {
+    const normalized = value.trim()
+    const lower = normalized.toLocaleLowerCase()
 
-    return (
-      normalized === target ||
-      (normalized.length > target.length &&
-        normalized.slice(0, target.length) === target &&
-        normalized.charAt(target.length) === '/')
-    )
+    if (lower === target) return parentPath
+
+    if (
+      lower.length > target.length &&
+      lower.slice(0, target.length) === target &&
+      lower.charAt(target.length) === '/'
+    ) {
+      const suffix = normalized.slice(targetPath.length + 1)
+
+      return parentPath ? `${parentPath}/${suffix}` : ''
+    }
+
+    return null
   }
-
-  backend.mcpGroupPaths = backend.mcpGroupPaths.filter((path) => !matches(path))
 
   for (const key of Object.keys(backend.mcpServerGroups)) {
-    if (matches(backend.mcpServerGroups[key])) delete backend.mcpServerGroups[key]
+    const next = replacement(backend.mcpServerGroups[key])
+
+    if (next === null) continue
+
+    if (next) backend.mcpServerGroups[key] = next
+    else delete backend.mcpServerGroups[key]
   }
 
-  for (const key of Object.keys(backend.mcpGroupOrder)) {
-    if (matches(key)) {
-      delete backend.mcpGroupOrder[key]
+  const nextPaths = new Set<string>()
+
+  for (const path of backend.mcpGroupPaths) {
+    const next = replacement(path)
+
+    if (next === null) nextPaths.add(path)
+    else if (next) nextPaths.add(next)
+  }
+
+  if (parentPath) nextPaths.add(parentPath)
+
+  backend.mcpGroupPaths = [...nextPaths]
+
+  const oldEntries = Object.entries(backend.mcpGroupOrder)
+  let parentKey = parentPath
+
+  for (const [key] of oldEntries) {
+    if (key.toLocaleLowerCase() === parentPath.toLocaleLowerCase()) parentKey = key
+  }
+
+  let children: string[] = []
+  const nextOrder: Record<string, string[]> = {}
+
+  for (const [key, list] of oldEntries) {
+    const lower = key.toLocaleLowerCase()
+
+    if (lower === target) {
+      children = list
       continue
     }
 
-    const prefix = key ? `${key}/` : ''
+    if (lower.startsWith(`${target}/`)) {
+      if (!parentPath) continue
 
-    if (!target.startsWith(prefix)) continue
+      const nextKey = `${parentPath}/${key.slice(targetPath.length + 1)}`
 
-    const segment = target.slice(prefix.length).split('/', 1)[0]
-    const next = backend.mcpGroupOrder[key].filter((name) => name.toLocaleLowerCase() !== segment)
+      nextOrder[nextKey] = [...(nextOrder[nextKey] ?? []), ...list]
+      continue
+    }
 
-    if (next.length > 0) backend.mcpGroupOrder[key] = next
-    else delete backend.mcpGroupOrder[key]
+    nextOrder[key] = list
   }
+
+  const parentList = [...(nextOrder[parentKey] ?? [])]
+  const moved = parentPath ? children.filter((name) => name.toLocaleLowerCase() !== segment.toLocaleLowerCase()) : []
+  const index = parentList.findIndex((name) => name.toLocaleLowerCase() === segment.toLocaleLowerCase())
+
+  if (index === -1) parentList.push(...moved)
+  else parentList.splice(index, 1, ...moved)
+
+  if (parentList.length > 0) nextOrder[parentKey] = parentList
+  else delete nextOrder[parentKey]
+
+  backend.mcpGroupOrder = nextOrder
 }
 
 function createFixture(
@@ -1306,6 +1359,38 @@ test('deleting a custom group confirms and removes it with subgroups and assignm
   expect(fixture.backend.mcpGroupPaths).toEqual(['Other'])
   expect(fixture.backend.mcpServerGroups).toEqual({ [betaKey]: 'Other' })
   expect(fixture.backend.mcpGroupOrder).toEqual({ '': ['Other'] })
+})
+
+test('deleting a nested group merges its MCPs and subgroups into its parent', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const betaKey = JSON.stringify(['local', 'beta'])
+  const gammaKey = JSON.stringify(['local', 'gamma'])
+
+  fixture.backend.mcpServerGroups = {
+    [alphaKey]: 'Work/Core',
+    [betaKey]: 'Work/Core/Deep',
+    [gammaKey]: 'Other',
+  }
+  fixture.backend.mcpGroupPaths = ['Work', 'Work/Core', 'Work/Core/Deep', 'Work/Keep', 'Other']
+  fixture.backend.mcpGroupOrder = { '': ['Work', 'Other'], Work: ['Core', 'Keep'], 'Work/Core': ['Deep'] }
+  runtime.start()
+  await fixture.drain()
+
+  fixture.queueConfirm(true)
+  expect(await runtime.deleteGroup('Work/Core')).toBe(true)
+  expect(fixture.calls.confirms.at(-1)).toMatchObject({
+    title: 'Delete group Work/Core?',
+    body: 'This deletes Work/Core. Its MCPs and subgroups move to Work.',
+  })
+  expect(fixture.backend.mcpGroupPaths).toEqual(['Work', 'Work/Deep', 'Work/Keep', 'Other'])
+  expect(fixture.backend.mcpServerGroups).toEqual({
+    [alphaKey]: 'Work',
+    [betaKey]: 'Work/Deep',
+    [gammaKey]: 'Other',
+  })
+  expect(fixture.backend.mcpGroupOrder).toEqual({ '': ['Work', 'Other'], Work: ['Deep', 'Keep'] })
 })
 
 test('reordering custom MCP sibling groups saves the parent order through preferences', async () => {

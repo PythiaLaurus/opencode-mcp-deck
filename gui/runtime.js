@@ -1818,11 +1818,14 @@ function createRuntime(ctx) {
     if (!group) return false
 
     const target = state.target
+    const isTopLevel = !group.includes('/')
+    const parent = isTopLevel ? '' : group.slice(0, group.lastIndexOf('/'))
+    const body = isTopLevel
+      ? t('This deletes {{group}} and its subgroups. MCPs in them return to their server default group.', { group })
+      : t('This deletes {{group}}. Its MCPs and subgroups move to {{parent}}.', { group, parent })
     const confirmed = await Dialog.ConfirmAsync({
       title: t('Delete group {{group}}?', { group }),
-      body: t('This deletes {{group}} and its subgroups. MCPs in them return to their server default group.', {
-        group,
-      }),
+      body,
       confirmLabel: t('Delete group'),
       destructive: true,
     })

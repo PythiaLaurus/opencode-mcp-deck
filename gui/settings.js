@@ -69,6 +69,23 @@ function nativeDisabledBadge(ui, t, cjk) {
   )
 }
 
+function gripDots(ui) {
+  const dot = (key) =>
+    ui.box({
+      key,
+      w: 2,
+      h: 2,
+      radius: 1,
+      fill: 'text-weak',
+    })
+
+  return ui.col({ key: 'grip', gap: 2, align: 'center' }, [
+    ui.row({ key: 'row-0', gap: 2, align: 'center' }, [dot('a'), dot('b')]),
+    ui.row({ key: 'row-1', gap: 2, align: 'center' }, [dot('c'), dot('d')]),
+    ui.row({ key: 'row-2', gap: 2, align: 'center' }, [dot('e'), dot('f')]),
+  ])
+}
+
 function dragHandle(view, ui, runtime, options) {
   if (typeof ui.dragItem !== 'function') return null
 
@@ -96,13 +113,7 @@ function dragHandle(view, ui, runtime, options) {
           revealOnHover: true,
           cursor: 'grab',
         },
-        [
-          ui.text('⋮⋮', {
-            key: 'grip',
-            size: 11,
-            color: 'text-weak',
-          }),
-        ],
+        [gripDots(ui)],
       ),
     ],
   )

@@ -265,6 +265,7 @@
   "This configuration source is not an editable JSON/JSONC file.": "此配置来源不是可编辑的 JSON/JSONC 文件。",
   "This deletes the shared preset and cannot be undone. Current connections will not change.": "这会删除共享预设且无法撤销，不会改变当前连接。",
   "This deletes {{group}} and its subgroups. MCPs in them return to their server default group.": "这会删除 {{group}} 及其子分组。其中的 MCP 将回到各自的服务器默认分组。",
+  "This deletes {{group}}. Its MCPs and subgroups move to {{parent}}.": "这会删除 {{group}}。其中的 MCP 和子分组将合并到 {{parent}}。",
   "This folder has its own remembered settings.": "此文件夹有单独的记忆设置。",
   "This folder — {{name}}": "此文件夹 — {{name}}",
   "This server does not support this action.": "此服务器不支持该操作。",

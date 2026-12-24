@@ -265,6 +265,7 @@
   "This configuration source is not an editable JSON/JSONC file.": "This configuration source is not an editable JSON/JSONC file.",
   "This deletes the shared preset and cannot be undone. Current connections will not change.": "This deletes the shared preset and cannot be undone. Current connections will not change.",
   "This deletes {{group}} and its subgroups. MCPs in them return to their server default group.": "This deletes {{group}} and its subgroups. MCPs in them return to their server default group.",
+  "This deletes {{group}}. Its MCPs and subgroups move to {{parent}}.": "This deletes {{group}}. Its MCPs and subgroups move to {{parent}}.",
   "This folder has its own remembered settings.": "This folder has its own remembered settings.",
   "This folder — {{name}}": "This folder — {{name}}",
   "This server does not support this action.": "This server does not support this action.",

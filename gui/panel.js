@@ -105,6 +105,23 @@ function panelNodeDraggable(runtime) {
   return !at.prefsLoading && at.mcp.mutating === 0 && at.mcp.bulk?.status !== 'running'
 }
 
+function panelGripDots(ui) {
+  const dot = (key) =>
+    ui.box({
+      key,
+      w: 2,
+      h: 2,
+      radius: 1,
+      fill: 'text-weak',
+    })
+
+  return ui.col({ key: 'grip', gap: 2, align: 'center' }, [
+    ui.row({ key: 'row-0', gap: 2, align: 'center' }, [dot('a'), dot('b')]),
+    ui.row({ key: 'row-1', gap: 2, align: 'center' }, [dot('c'), dot('d')]),
+    ui.row({ key: 'row-2', gap: 2, align: 'center' }, [dot('e'), dot('f')]),
+  ])
+}
+
 function panelDragGrip(view, ui, runtime, node) {
   if (!node.custom || typeof ui.dragItem !== 'function') return null
 
@@ -123,11 +140,7 @@ function panelDragGrip(view, ui, runtime, node) {
     },
     [
       ui.box({ key: 'handle', w: 18, h: 24, center: true, shrink: false, revealOnHover: true, cursor: 'grab' }, [
-        ui.text('⋮⋮', {
-          key: 'grip',
-          size: 11,
-          color: 'text-weak',
-        }),
+        panelGripDots(ui),
       ]),
     ],
   )

@@ -6,7 +6,7 @@
 - Apply native MCP configuration changes immediately and let OpenCode reload configuration automatically.
 - Allow viewing and editing global native MCP configuration without an open session, while keeping project-level configuration scoped to the active session.
 - Merge native MCP configuration editing into MCP groups: all connected servers appear in one session-independent list, rows show status, full source paths, and Edit actions, and server-scoped custom groups override the default group named after the OpenCode server.
-- Add nested MCP groups with hover-revealed **+** buttons on **MCP groups** and each group (including ancestor groups), collapsible group sections, overlay hover drag handles for moving MCP rows between groups (replacing the row group selector without shifting content), subtler group grip handles for reordering sibling groups in Settings and the side panel, confirmed deletion of custom groups and their subgroups, and settings search plus a server filter that defaults to the active session's server with a **current** marker.
+- Add nested MCP groups with hover-revealed **+** buttons on **MCP groups** and each group (including ancestor groups), collapsible group sections, overlay hover drag handles for moving MCP rows between groups (replacing the row group selector without shifting content), subtler group grip handles for reordering sibling groups in Settings and the side panel, confirmed deletion of custom groups (top-level deletion returns the subtree to server defaults; nested deletion merges MCPs and subgroups into the parent), and settings search plus a server filter that defaults to the active session's server with a **current** marker.
 
 ## [1.0.1] - 2026-12-22
 

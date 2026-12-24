@@ -876,7 +876,8 @@ test('MCP rows expose a hover drag handle and no longer show a group selector', 
   const handle = find(drag, (node) => node.props.key === 'handle')!
 
   expect(handle.props.revealOnHover).toBe(true)
-  expect(find(handle, (node) => node.props.content === '⋮⋮')).toBeDefined()
+  expect(find(handle, (node) => node.props.key === 'grip')).toBeDefined()
+  expect(findAll(handle, (node) => node.type === 'box' && node.props.radius === 1)).toHaveLength(6)
 })
 
 test('MCP group plus buttons create groups at the section and hovered subgroup levels', async () => {
