@@ -348,7 +348,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
   return ui.col({ key: 'native-edit', gap: 0, w: 'full', minH: 0, shrink: true }, [
     ui.dialogHeader({
       key: 'header',
-      title: t('Native MCP · {{name}}', { name: dialog.server }),
+      title: t('Configure {{name}}', { name: dialog.server }),
     }),
     ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 10 : 8, minH: 0, shrink: true, w: 'full' }, [
       nativeSourceRow(ui, dialog, t, dialog.source),
@@ -456,7 +456,7 @@ function renderNativeConfigDialog(view, runtime, ui) {
 
     if (info.dialog.mode === 'closed')
       return ui.col({ key: 'native-closed', gap: 12, w: 'full' }, [
-        noticeBox(ui, 'notice', t('Native MCP configuration'), info.blocked, {
+        noticeBox(ui, 'notice', t('MCP settings'), info.blocked, {
           cjk: Boolean(runtime.isCjk?.()),
         }),
       ])

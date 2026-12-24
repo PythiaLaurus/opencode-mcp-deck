@@ -93,19 +93,50 @@ function renderRow(view, ui, runtime, item) {
   ])
 }
 
-function renderGroup(view, ui, runtime, group, buckets) {
+function panelGroupTitle(group, depth, t) {
+  if (depth > 0 && group.includes('/')) return group.split('/').at(-1) ?? group
+
+  return mcpBucketLabel(group, t)
+}
+
+function renderGroupNode(view, ui, runtime, node, depth = 0) {
+  if (!node.bucket) {
+    const cjk = runtime.isCjk?.()
+
+    return ui.col({ key: `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
+      ui.row({ key: 'heading', gap: 6, align: 'center' }, [
+        ui.text(`${node.name} ${node.count}`, {
+          key: 'title',
+          size: cjk ? 11 : 12,
+          weight: 'semibold',
+          color: 'text-weak',
+          grow: 1,
+          minW: 0,
+        }),
+      ]),
+      ...node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1)),
+    ])
+  }
+
+  return renderGroup(view, ui, runtime, node, depth)
+}
+
+function renderGroup(view, ui, runtime, node, depth = 0) {
   const at = runtime.state
   const t = runtime.t
+  const group = node.bucket.name
+  const buckets = node.bucket
   const full = buckets.allItems
   const action = mcpGroupToggleAction(full)
   const bulkBusy = at.mcp.bulk?.status === 'running' && at.mcp.bulk.group === group
   const busy = bulkBusy || full.some((item) => at.mcp.pending.has(item.name))
   const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
   const checked = mcpGroupStatus(full, busy) === 'connected'
+  const title = panelGroupTitle(group, depth, t)
 
-  return ui.col({ key: group, gap: 2 }, [
+  return ui.col({ key: group, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
     ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
-      ui.text(`${mcpBucketLabel(group, t)} ${full.length}`, {
+      ui.text(`${title} ${full.length}`, {
         key: 'title',
         size: runtime.isCjk?.() ? 11 : 12,
         weight: 'semibold',
@@ -127,6 +158,7 @@ function renderGroup(view, ui, runtime, group, buckets) {
       { key: 'rows', gap: 1, pl: 10 },
       buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item)),
     ),
+    ...node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1)),
   ])
 }
 
@@ -162,6 +194,15 @@ function renderBody(view, ui, runtime) {
   const mcp = at.mcp
   const panel = runtime.panelView()
   const hasFilter = runtime.editors.filter.Text().trim().length > 0
+  const groupNodes =
+    panel.groupTree ??
+    panel.buckets.map((bucket) => ({
+      name: bucket.name,
+      path: bucket.name,
+      bucket,
+      children: [],
+      count: bucket.allItems.length,
+    }))
 
   return ui.col({ key: 'body', gap: runtime.isCjk?.() ? 14 : 12, w: 'full' }, [
     runtime.canWrite()
@@ -213,7 +254,7 @@ function renderBody(view, ui, runtime) {
         ])
       : ui.col(
           { key: 'groups', gap: runtime.isCjk?.() ? 16 : 14 },
-          panel.buckets.map((group) => renderGroup(view, ui, runtime, group.name, group)),
+          groupNodes.map((node) => renderGroupNode(view, ui, runtime, node)),
         ),
   ])
 }

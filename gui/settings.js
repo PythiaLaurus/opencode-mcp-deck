@@ -1,4 +1,5 @@
 const version = require('./version')
+const { mcpStatusLabel, normalizeMcpGroupPath, resolveMcpGroup } = require('./mcp-logic')
 const { nativeErrorMessage } = require('./native-config')
 
 function section(ui, t, titleKey, rows, description, cjk = false) {
@@ -32,98 +33,488 @@ function withNote(description, note) {
   return note ? `${description} ${note}` : description
 }
 
-function groupSelect(view, ui, runtime, server, groups, current, disabled) {
+function safeSegment(value) {
+  return String(value || 'server').replaceAll(/[^a-zA-Z0-9_-]+/gu, '-')
+}
+
+function mcpGroupRowId(serverKey, name) {
+  return ['mcp-deck-group', safeSegment(serverKey), safeSegment(name)].join('-')
+}
+
+function uniqueGroupNames(assignments) {
+  const paths = Object.values(assignments || {})
+    .map((value) => (typeof value === 'string' ? normalizeMcpGroupPath(value) : ''))
+    .filter(Boolean)
+
+  return [...new Set(paths)].sort((a, b) => a.localeCompare(b))
+}
+
+function nativeDisabledBadge(ui, t, cjk) {
+  return ui.box(
+    {
+      key: 'disabled-badge',
+      px: 6,
+      py: 1,
+      border: 'border-weak',
+      borderWidth: 1,
+      radius: 5,
+      center: true,
+      shrink: false,
+    },
+    [
+      ui.text(t('Off by default in config'), {
+        key: 'text',
+        size: cjk ? 10 : 11,
+        color: 'text-weak',
+      }),
+    ],
+  )
+}
+
+function groupSelect(view, ui, runtime, row, groups, disabled) {
   const t = runtime.t
+  const current = row.override || ''
+  const options = [
+    { value: '', label: t('Default ({{server}})', { server: row.serverTitle }) },
+    ...groups.map((value) => ({ value, label: value })),
+    ...(current && !groups.includes(current) ? [{ value: current, label: current }] : []),
+    { value: '__new__', label: t('New group…') },
+  ]
 
   return ui.select({
-    key: `group-${server}`,
-    label: t('{{server}} group', { server }),
-    value: groups.includes(current) ? current : '',
-    options: [
-      { value: '', label: t('Ungrouped') },
-      ...groups.map((value) => ({ value, label: value })),
-      { value: '__new__', label: t('New group…') },
-    ],
+    key: `group-${safeSegment(row.serverKey)}-${safeSegment(row.name)}`,
+    label: t('{{server}} group', { server: row.name }),
+    value: current,
+    options,
     disabled,
     onChange: view.Handler((event) => {
-      void runtime.selectGroup(server, event?.value ?? '')
+      void runtime.selectGroup(row.serverKey, row.name, event?.value ?? '')
     }),
   })
 }
 
-function renderGroupControl(view, ui, runtime, server, prefs, groups) {
-  const current = prefs.mcpServerGroups?.[server] ?? ''
+function renderGroupControl(view, ui, runtime, row, groups, showServer) {
+  const t = runtime.t
+  const cjk = Boolean(runtime.isCjk?.())
+  const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
+  const source = row.editable && row.source ? row.source : t(row.reason || 'Read only')
+  const description = showServer ? `${row.serverTitle} · ${source}` : source
+  const status = row.runtime?.status ? mcpStatusLabel(row.runtime.status, t) : ''
 
-  return ui.settingsRow(
-    { key: server, id: `mcp-deck-group-${server}`, title: server },
-    ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end' }, [
-      groupSelect(view, ui, runtime, server, groups, current, busy(runtime)),
-    ]),
+  return ui.row(
+    {
+      key: `${row.serverKey}:${row.name}`,
+      id: mcpGroupRowId(row.serverKey, row.name),
+      w: 'full',
+      px: 16,
+      py: 12,
+      gap: 12,
+      align: 'center',
+    },
+    [
+      ui.col({ key: 'info', gap: 2, grow: 1, minW: 0 }, [
+        ui.row(
+          { key: 'name-row', gap: 8, align: 'center', wrap: true },
+          [
+            ui.text(row.name, { key: 'name', size: cjk ? 12 : 13, color: 'text-strong' }),
+            row.fields?.disabled === true ? nativeDisabledBadge(ui, t, cjk) : null,
+            status
+              ? ui.text(status, {
+                  key: 'connection-status',
+                  size: 11,
+                  color: 'text-weak',
+                })
+              : null,
+          ].filter(Boolean),
+        ),
+        ui.text(description, {
+          key: 'description',
+          size: 11,
+          color: 'text-weak',
+          wrap: true,
+        }),
+      ]),
+      ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end', wrap: true }, [
+        groupSelect(view, ui, runtime, row, groups, busy(runtime)),
+        ui.button({
+          key: 'edit',
+          size: 'small',
+          text: t('Edit'),
+          label: t('Edit {{name}} native MCP settings', { name: row.name }),
+          disabled: disabledEdit,
+          onPress: view.Handler(() => runtime.openNativeConfig(row.serverKey, row.name)),
+        }),
+      ]),
+    ],
   )
 }
 
-function renderGroupBlock(view, ui, runtime, prefs, group, servers, groups) {
+function createGroupRow(options) {
+  return {
+    kind: 'server',
+    serverKey: options.serverKey,
+    serverTitle: options.serverTitle,
+    serverMeta: options.serverMeta,
+    name: options.name,
+    editable: Boolean(options.editable),
+    source: options.source || '',
+    scope: options.scope || '',
+    type: options.type || 'unknown',
+    reason: options.reason || '',
+    fields: options.fields ?? {},
+    runtime: options.runtime,
+    override: resolveMcpGroup(options.assignments, options.serverKey, options.name),
+  }
+}
+
+function runtimeOnlyRows(rows, activeItems, base) {
+  const names = new Set(rows.map((row) => row.name))
+
+  return activeItems
+    .filter((item) => !names.has(item.name))
+    .map((item) =>
+      createGroupRow({
+        ...base,
+        name: item.name,
+        editable: false,
+        reason: 'No editable configuration file defines this server.',
+        fields: {},
+        runtime: item,
+      }),
+    )
+}
+
+function buildServerEntry(group, context) {
+  const groupWarnings = Array.isArray(group.warnings) ? group.warnings : []
+
+  for (const warning of groupWarnings) context.warnings.add(String(warning))
+
+  const serverKey = String(group.key || group.name || '')
+
+  if (!serverKey) return
+
+  const title = String(group.name || group.key)
+  const meta = String(group.label || '').trim() || context.t(group.isLocal ? 'Local' : 'Remote')
+  const base = {
+    serverKey,
+    serverTitle: title,
+    serverMeta: meta,
+    assignments: context.assignments,
+  }
+  const configured = Array.isArray(group.servers) ? group.servers : []
+  const rows = configured.map((server) =>
+    createGroupRow({
+      ...base,
+      name: server.name,
+      editable: server.editable,
+      source: server.source,
+      scope: server.scope,
+      type: server.type,
+      reason: server.reason,
+      fields: server.fields,
+      runtime: server.runtime ?? undefined,
+    }),
+  )
+  const activeForServer = context.activeTarget?.serverId === serverKey ? context.activeItems : []
+  const activeByName = new Map(activeForServer.map((item) => [item.name, item]))
+  const hydratedRows = rows.map((row) => ({
+    ...row,
+    runtime: row.runtime ?? activeByName.get(row.name),
+  }))
+  const allRows = [...hydratedRows, ...runtimeOnlyRows(hydratedRows, activeForServer, base)].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  )
+
+  return {
+    serverKey,
+    title,
+    meta,
+    error: group.error ? String(group.error) : '',
+    empty: allRows.length === 0 && !group.error,
+    rows: allRows,
+  }
+}
+
+function buildFallbackEntry(activeTarget, activeItems, assignments, t) {
+  const serverKey = String(activeTarget.serverId || '')
+  const base = {
+    serverKey,
+    serverTitle: activeTarget.isLocal ? t('Local') : serverKey,
+    serverMeta: t(activeTarget.isLocal ? 'Local' : 'Remote'),
+    assignments,
+  }
+  const rows = [...activeItems]
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map((item) =>
+      createGroupRow({
+        ...base,
+        name: item.name,
+        editable: false,
+        reason: 'No editable configuration file defines this server.',
+        fields: {},
+        runtime: item,
+      }),
+    )
+
+  return { serverKey, title: base.serverTitle, meta: base.serverMeta, error: '', empty: rows.length === 0, rows }
+}
+
+function addCustomGroupRow(root, path, row) {
+  const segments = path.split('/').filter(Boolean)
+  let node = root
+  let currentPath = ''
+
+  for (const segment of segments) {
+    currentPath = [currentPath, segment].filter(Boolean).join('/')
+
+    let child = node.children.get(segment)
+
+    if (!child) {
+      child = { name: segment, path: currentPath, rows: [], children: new Map() }
+      node.children.set(segment, child)
+    }
+
+    node = child
+  }
+
+  node.rows.push(row)
+}
+
+function customGroupBlocks(node, depth) {
+  const children = [...node.children.values()].sort((left, right) => left.name.localeCompare(right.name))
+
+  return children.map((child) => {
+    const nested = customGroupBlocks(child, depth + 1)
+    const rows = child.rows.sort(
+      (left, right) => left.serverTitle.localeCompare(right.serverTitle) || left.name.localeCompare(right.name),
+    )
+    const count = rows.length + nested.reduce((sum, item) => sum + item.count, 0)
+
+    return {
+      key: ['group-block', child.path].join('-'),
+      kind: 'custom',
+      path: child.path,
+      title: child.name,
+      meta: '',
+      depth,
+      rows,
+      children: nested,
+      count,
+    }
+  })
+}
+
+function buildMcpGroups(runtime, prefs) {
+  const assignments = prefs?.mcpServerGroups ?? {}
+  const native = runtime.state.nativeConfig ?? { loading: false, error: '', groups: [] }
+  const nativeGroups = Array.isArray(native.groups) ? native.groups : []
+  const activeTarget = runtime.state.target
+  const activeItems = Array.isArray(runtime.state.mcp?.items) ? runtime.state.mcp.items : []
+  const warnings = new Set()
+  const context = { activeTarget, activeItems, assignments, t: runtime.t, warnings }
+  const serverEntries = []
+  const seenServers = new Set()
+
+  for (const group of nativeGroups) {
+    const entry = buildServerEntry(group, context)
+
+    if (entry) {
+      seenServers.add(entry.serverKey)
+      serverEntries.push(entry)
+    }
+  }
+
+  if (activeTarget && activeItems.length > 0 && !seenServers.has(activeTarget.serverId))
+    serverEntries.push(buildFallbackEntry(activeTarget, activeItems, assignments, runtime.t))
+
+  const customRoot = { rows: [], children: new Map() }
+  const defaults = new Map()
+
+  for (const entry of serverEntries) {
+    for (const row of entry.rows) {
+      if (row.override) {
+        addCustomGroupRow(customRoot, row.override, row)
+      } else {
+        const list = defaults.get(entry.serverKey) ?? []
+
+        list.push(row)
+        defaults.set(entry.serverKey, list)
+      }
+    }
+  }
+
+  const blocks = customGroupBlocks(customRoot, 0)
+
+  for (const entry of serverEntries) {
+    if (entry.error) {
+      blocks.push({
+        key: ['group-block-server', entry.serverKey].join('-'),
+        kind: 'server',
+        serverKey: entry.serverKey,
+        title: entry.title,
+        meta: entry.meta,
+        error: entry.error,
+        depth: 0,
+        rows: [],
+        children: [],
+        count: 0,
+      })
+      continue
+    }
+
+    const rows = (defaults.get(entry.serverKey) ?? []).sort((left, right) => left.name.localeCompare(right.name))
+
+    if (rows.length > 0 || entry.empty)
+      blocks.push({
+        key: ['group-block-server', entry.serverKey].join('-'),
+        kind: 'server',
+        serverKey: entry.serverKey,
+        title: entry.title,
+        meta: entry.meta,
+        error: '',
+        depth: 0,
+        rows,
+        children: [],
+        count: rows.length,
+      })
+  }
+
+  return { blocks, warnings: [...warnings] }
+}
+
+function renderGroupBlock(view, ui, runtime, block, groups, depth = block.depth ?? 0) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
+  let rows = null
 
-  return ui.col({ key: `group-block-${group}`, gap: cjk ? 6 : 4, w: 'full' }, [
-    ui.row({ key: 'heading', gap: 6, align: 'center', px: 2 }, [
-      ui.text(group === 'Ungrouped' ? t('Ungrouped') : group, {
-        size: cjk ? 11 : 12,
-        weight: 'semibold',
-        color: 'text-strong',
+  if (block.error)
+    rows = [
+      ui.settingsRow(
+        {
+          key: 'error',
+          id: mcpGroupRowId(block.serverKey, 'error'),
+          title: t('Could not load MCP configuration'),
+          description: nativeErrorMessage(block.error, t),
+        },
+        ui.button({
+          key: 'retry',
+          size: 'small',
+          text: t('Retry'),
+          onPress: view.Handler(() => void runtime.refreshNativeConfig()),
+        }),
+      ),
+    ]
+  else if (block.kind === 'server' && block.rows.length === 0)
+    rows = [
+      ui.settingsRow({
+        key: 'empty',
+        id: mcpGroupRowId(block.serverKey, 'empty'),
+        title: t('No MCP servers'),
       }),
-      ui.text(String(servers.length), { size: 11, color: 'text-weak' }),
-    ]),
-    ui.settingsList(
-      { key: `list-${group}`, w: 'full' },
-      servers.map((server) => renderGroupControl(view, ui, runtime, server, prefs, groups)),
-    ),
-  ])
+    ]
+  else if (block.rows.length > 0)
+    rows = block.rows.map((row) => renderGroupControl(view, ui, runtime, row, groups, block.kind === 'custom'))
+
+  const children = (block.children ?? []).map((child) =>
+    renderGroupBlock(view, ui, runtime, child, groups, child.depth ?? depth + 1),
+  )
+  const count = block.kind === 'custom' ? block.count : block.rows.length
+
+  return ui.col(
+    { key: block.key, gap: cjk ? 8 : 6, w: 'full', ...(depth > 0 && { pl: 16 }) },
+    [
+      ui.row({ key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full', px: 2 }, [
+        ui.text(block.title, {
+          key: 'name',
+          size: cjk ? 12 : 13,
+          weight: 'semibold',
+          color: 'text-strong',
+          wrap: true,
+          grow: 1,
+        }),
+        block.kind === 'server'
+          ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' })
+          : ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
+      ]),
+      rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null,
+      ...children,
+    ].filter(Boolean),
+  )
 }
 
 function renderGroups(view, ui, runtime, prefs) {
-  const assignments = prefs.mcpServerGroups ?? {}
-  const servers = [...new Set([...runtime.state.mcp.items.map((item) => item.name), ...Object.keys(assignments)])].sort(
-    (a, b) => a.localeCompare(b),
-  )
-  const groups = [...new Set(Object.values(assignments))].sort((a, b) => a.localeCompare(b))
-  const grouped = new Map()
-
-  for (const server of servers) {
-    const group = assignments[server] || 'Ungrouped'
-    const list = grouped.get(group) ?? []
-
-    list.push(server)
-    grouped.set(group, list)
-  }
-
-  const ordered = [...grouped.keys()].sort((left, right) => {
-    if (left === right) return 0
-
-    if (left === 'Ungrouped') return 1
-
-    if (right === 'Ungrouped') return -1
-
-    return left.localeCompare(right)
-  })
-
+  const at = runtime.state
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
-
-  return ui.col({ key: 'MCP groups', gap: cjk ? 12 : 10, w: 'full' }, [
-    ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
-      ui.text(t('MCP groups'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
-    ]),
-    servers.length > 0
-      ? ui.col(
-          { key: 'group-blocks', gap: cjk ? 14 : 12, w: 'full' },
-          ordered.map((group) => renderGroupBlock(view, ui, runtime, prefs, group, grouped.get(group) ?? [], groups)),
-        )
-      : ui.settingsList({ key: 'empty-list', w: 'full' }, [
-          ui.settingsRow({ key: 'empty', id: 'mcp-deck-groups-empty', title: t('No MCP servers') }),
-        ]),
+  const native = at.nativeConfig ?? { loading: false, error: '', groups: [] }
+  const built = buildMcpGroups(runtime, prefs)
+  const groups = uniqueGroupNames(prefs.mcpServerGroups)
+  const heading = ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
+    ui.text(t('MCP groups'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
   ])
+  let content
+
+  if (native.error)
+    content = [
+      ui.settingsList({ key: 'groups-error-list', w: 'full' }, [
+        ui.settingsRow(
+          {
+            key: 'groups-error',
+            id: 'mcp-deck-groups-error',
+            title: t('Could not load MCP configuration'),
+            description: nativeErrorMessage(native.error, t),
+          },
+          ui.button({
+            key: 'retry',
+            size: 'small',
+            text: t('Retry'),
+            onPress: view.Handler(() => void runtime.refreshNativeConfig()),
+          }),
+        ),
+      ]),
+    ]
+  else if (native.loading && built.blocks.length === 0)
+    content = [
+      ui.settingsList({ key: 'groups-loading-list', w: 'full' }, [
+        ui.settingsRow({
+          key: 'groups-loading',
+          id: 'mcp-deck-groups-loading',
+          title: t('Loading MCP configuration…'),
+        }),
+      ]),
+    ]
+  else if (built.blocks.length === 0)
+    content = [
+      ui.settingsList({ key: 'groups-empty-list', w: 'full' }, [
+        ui.settingsRow({ key: 'groups-empty', id: 'mcp-deck-groups-empty', title: t('No MCP servers') }),
+      ]),
+    ]
+  else content = built.blocks.map((block) => renderGroupBlock(view, ui, runtime, block, groups))
+
+  const warnings = built.warnings
+
+  return ui.col(
+    { key: 'MCP groups', gap: cjk ? 12 : 10, w: 'full' },
+    [
+      heading,
+      ...content,
+      warnings.length > 0
+        ? ui.col({ key: 'configuration-warnings', gap: cjk ? 4 : 2, w: 'full' }, [
+            ui.text(t('Configuration warnings'), {
+              size: cjk ? 11 : 12,
+              weight: 'semibold',
+              color: 'text-strong',
+            }),
+            ui.text(warnings.join(' '), {
+              size: 11,
+              color: 'text-weak',
+              wrap: true,
+              ...(cjk && { lineHeight: 16 }),
+            }),
+          ])
+        : null,
+    ].filter(Boolean),
+  )
 }
 
 function renderScopeCard(view, ui, runtime, prefs) {
@@ -287,210 +678,6 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
   ])
 }
 
-function nativeDisabledBadge(ui, t, cjk) {
-  return ui.box(
-    {
-      key: 'disabled-badge',
-      px: 6,
-      py: 1,
-      border: 'border-weak',
-      borderWidth: 1,
-      radius: 5,
-      center: true,
-      shrink: false,
-    },
-    [
-      ui.text(t('Off by default in config'), {
-        key: 'text',
-        size: cjk ? 10 : 11,
-        color: 'text-weak',
-      }),
-    ],
-  )
-}
-
-function nativeRowId(serverKey, name) {
-  const safeKey = String(serverKey || 'server').replaceAll(/[^a-zA-Z0-9_-]+/gu, '-')
-  const safeName = String(name || 'server').replaceAll(/[^a-zA-Z0-9_-]+/gu, '-')
-
-  return ['mcp-deck-native', safeKey, safeName].join('-')
-}
-
-function nativeServerMeta(group, t) {
-  const label = String(group.label || '').trim()
-
-  if (label) return label
-
-  return t(group.isLocal ? 'Local' : 'Remote')
-}
-
-function renderNativeServerRow(view, ui, runtime, group, server) {
-  const t = runtime.t
-  const cjk = Boolean(runtime.isCjk?.())
-  const disabled = !server.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
-
-  return ui.row(
-    {
-      key: server.name,
-      id: nativeRowId(group.key, server.name),
-      w: 'full',
-      px: 16,
-      py: 12,
-      gap: 12,
-      align: 'center',
-    },
-    [
-      ui.col({ key: 'info', gap: 2, grow: 1, minW: 0 }, [
-        ui.row({ key: 'name-row', gap: 8, align: 'center', wrap: true }, [
-          ui.text(server.name, { key: 'name', size: cjk ? 12 : 13, color: 'text-strong' }),
-          server.fields?.disabled === true ? nativeDisabledBadge(ui, t, cjk) : null,
-        ]),
-        ui.text(server.editable ? server.source : t(server.reason || 'Read only'), {
-          key: 'description',
-          size: 11,
-          color: 'text-weak',
-          wrap: true,
-        }),
-      ]),
-      ui.button({
-        key: 'edit',
-        size: 'small',
-        text: t('Edit'),
-        label: t('Edit {{name}} native MCP settings', { name: server.name }),
-        disabled,
-        onPress: view.Handler(() => runtime.openNativeConfig(group.key, server.name)),
-      }),
-    ],
-  )
-}
-
-function renderNativeGroup(view, ui, runtime, group) {
-  const t = runtime.t
-  const cjk = Boolean(runtime.isCjk?.())
-  let rows
-
-  if (group.error)
-    rows = [
-      ui.settingsRow(
-        {
-          key: 'native-error',
-          id: nativeRowId(group.key, 'error'),
-          title: t('Could not load native MCP configuration'),
-          description: nativeErrorMessage(group.error, t),
-        },
-        ui.button({
-          key: 'retry',
-          size: 'small',
-          text: t('Retry'),
-          onPress: view.Handler(() => void runtime.refreshNativeConfig()),
-        }),
-      ),
-    ]
-  else if (group.servers.length === 0)
-    rows = [
-      ui.settingsRow({
-        key: 'native-empty',
-        id: nativeRowId(group.key, 'empty'),
-        title: t('No native MCP servers'),
-      }),
-    ]
-  else rows = group.servers.map((server) => renderNativeServerRow(view, ui, runtime, group, server))
-
-  const warnings = group.warnings || []
-
-  return ui.col(
-    { key: `native-group-${group.key}`, gap: cjk ? 8 : 6, w: 'full' },
-    [
-      ui.row({ key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full', px: 2 }, [
-        ui.text(group.name, {
-          key: 'name',
-          size: cjk ? 12 : 13,
-          weight: 'semibold',
-          color: 'text-strong',
-          wrap: true,
-          grow: 1,
-        }),
-        ui.text(nativeServerMeta(group, t), { key: 'meta', size: 11, color: 'text-weak' }),
-      ]),
-      ui.settingsList({ key: 'list', w: 'full' }, rows),
-      warnings.length > 0
-        ? ui.col({ key: 'native-warnings', gap: cjk ? 4 : 2, w: 'full' }, [
-            ui.text(t('Configuration warnings'), {
-              size: cjk ? 11 : 12,
-              weight: 'semibold',
-              color: 'text-strong',
-            }),
-            ui.text(warnings.join(' '), {
-              size: 11,
-              color: 'text-weak',
-              wrap: true,
-              ...(cjk && { lineHeight: 16 }),
-            }),
-          ])
-        : null,
-    ].filter(Boolean),
-  )
-}
-
-function renderNativeConfig(view, ui, runtime) {
-  const at = runtime.state
-  const t = runtime.t
-  const cjk = Boolean(runtime.isCjk?.())
-  const native = at.nativeConfig
-  const groups = native.groups ?? []
-  const heading = ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
-    ui.text(t('Native MCP configuration'), {
-      size: cjk ? 12 : 13,
-      weight: 'semibold',
-      color: 'text-strong',
-    }),
-  ])
-  let content
-
-  if (native.error)
-    content = [
-      ui.settingsList({ key: 'native-error-list', w: 'full' }, [
-        ui.settingsRow(
-          {
-            key: 'native-error',
-            id: 'mcp-deck-native-error',
-            title: t('Could not load native MCP configuration'),
-            description: nativeErrorMessage(native.error, t),
-          },
-          ui.button({
-            key: 'retry',
-            size: 'small',
-            text: t('Retry'),
-            onPress: view.Handler(() => void runtime.refreshNativeConfig()),
-          }),
-        ),
-      ]),
-    ]
-  else if (native.loading && groups.length === 0)
-    content = [
-      ui.settingsList({ key: 'native-loading-list', w: 'full' }, [
-        ui.settingsRow({
-          key: 'native-loading',
-          id: 'mcp-deck-native-loading',
-          title: t('Loading native MCP configuration…'),
-        }),
-      ]),
-    ]
-  else if (groups.length === 0)
-    content = [
-      ui.settingsList({ key: 'native-empty-list', w: 'full' }, [
-        ui.settingsRow({
-          key: 'native-empty',
-          id: 'mcp-deck-native-empty',
-          title: t('No native MCP servers were found in OpenCode configuration files.'),
-        }),
-      ]),
-    ]
-  else content = groups.map((group) => renderNativeGroup(view, ui, runtime, group))
-
-  return ui.col({ key: 'native-config-section', gap: cjk ? 16 : 14, w: 'full' }, [heading, ...content])
-}
-
 function renderPresets(view, ui, runtime, prefs) {
   const at = runtime.state
   const t = runtime.t
@@ -632,7 +819,6 @@ function renderSettingsPage(view, runtime, ui) {
       renderStatus(ui, at),
       renderGroups(view, ui, runtime, prefs),
       renderConnectionPreferences(view, ui, runtime, prefs),
-      renderNativeConfig(view, ui, runtime),
       renderPresets(view, ui, runtime, prefs),
       section(
         ui,

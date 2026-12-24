@@ -107,6 +107,11 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       expect(call('setGroup', { ...scoped, server: 'alpha', group: 'x'.repeat(65) })).rejects.toThrow(),
     )
     expect((await call('setGroup', { ...scoped, server: 'alpha' })).mcpServerGroups).toEqual({})
+    expect((await call('setGroup', { ...scoped, server: 'alpha', group: ' Work / Core ' })).mcpServerGroups).toEqual({
+      alpha: 'Work/Core',
+    })
+    await Promise.resolve(expect(call('setGroup', { ...scoped, server: 'alpha', group: ' / ' })).rejects.toThrow())
+    expect((await call('state', scoped)).mcpServerGroups).toEqual({ alpha: 'Work/Core' })
 
     const persistent = await call('setPersistMcp', { ...scoped, value: false })
 

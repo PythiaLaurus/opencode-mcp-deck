@@ -1318,6 +1318,21 @@ return{toggleKey:typeof options?.toggle_key==="string"&&options.toggle_key.trim(
 function builtInPreferences(defaults){return{behavior:{toggleKey:defaults.toggleKey,focusKey:defaults.focusKey,searchKey:defaults.searchKey,persistMcp:defaults.persistMcp,limitsRefreshMinutes:defaults.limitsRefreshMinutes,startInChat:defaults.startInChat,showSessionTitle:defaults.showSessionTitle,showSessionDate:defaults.showSessionDate,cornerFont:defaults.cornerFont,lspIconStyle:defaults.lspIconStyle,rowDensity:defaults.rowDensity,toolbarOverflow:defaults.toolbarOverflow,codeModePlacement:defaults.codeModePlacement,sectionItemLimits:defaults.sectionItemLimits,quickActionOrder:defaults.quickActionOrder,quickActionVisibility:defaults.quickActionVisibility
 },layout:{sections:defaults.sections,expanded:DEFAULT_SECTION_EXPANSION,order:defaults.sectionOrder??[...SIDEBAR_SECTIONS]
 },desiredMcpStates:{}}}
+function normalizeMcpGroupPath(value){return String(value??"").split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
+}
+function assignGroup(groups,key,value){const next={...groups}
+if(!key)
+return next
+const group=value?.trim().slice(0,64)
+if(!group){delete next[key]
+return next
+}
+const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===group.toLocaleLowerCase())
+next[key]=canonical??group
+return next
+}
+function assignMcpGroup(groups,key,value){return assignGroup(groups,key,normalizeMcpGroupPath(value))
+}
 function normalizePresetName(value){const name=value.trim()
 if(!name)
 throw new Error("Enter a preset name")
@@ -1506,14 +1521,22 @@ return []
 const selected=new Set(value.filter((item)=>QUICK_ACTION_IDS.includes(item)))
 return QUICK_ACTION_IDS.filter((id)=>selected.has(id))
 }
+function normalizeMcpGroupPath2(value){return value.split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
+}
 function parseMcpServerGroups(value){const input=record(value)
+if(!input)
+return{}
+return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeMcpGroupPath2(rawGroup).slice(0,64):""
+return server.trim()&&group?[[server,group]]:[]
+}))
+}
+function parseSkillGroups(value){const input=record(value)
 if(!input)
 return{}
 return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?rawGroup.trim().slice(0,64):""
 return server.trim()&&group?[[server,group]]:[]
 }))
 }
-var parseSkillGroups=parseMcpServerGroups
 function parsePendingResetAttempt(value){const input=record(value)
 if(!input||typeof input.providerID!=="string"||typeof input.modelID!=="string"||typeof input.accountID!=="string"||typeof input.idempotencyKey!=="string"||!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(input.idempotencyKey)||typeof input.createdAt!=="number"||!Number.isFinite(input.createdAt)||input.creditID!==undefined&&typeof input.creditID!=="string"||input.connectionID!==undefined&&(typeof input.connectionID!=="string"||!input.connectionID))
 return
@@ -1671,17 +1694,6 @@ var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previ
 import {randomUUID as randomUUID3} from "crypto"
 import {link,mkdir as mkdir2,readFile as readFile3,readdir,rename as rename2,rm,unlink as unlink2,writeFile as writeFile3} from "fs/promises"
 import {join as join3} from "path"
-function assignGroup(groups,key,value){const next={...groups}
-if(!key)
-return next
-const group=value?.trim().slice(0,64)
-if(!group){delete next[key]
-return next
-}
-const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===group.toLocaleLowerCase())
-next[key]=canonical??group
-return next
-}
 function parseSkillConfirmations(value){if(!Array.isArray(value))
 return []
 return [...new Set(value.filter((item)=>typeof item==="string"&&item.length>0))].sort()
@@ -1810,7 +1822,7 @@ favoriteQuickActions.delete(quickActionFavorite.id)
 }
 const recentSkills=parseRecentSkills([...update.user?.recentSkill?[update.user.recentSkill]:[],...current.user.recentSkills??[]])
 const recentQuickActions=parseRecentQuickActions([...update.user?.recentQuickAction?[update.user.recentQuickAction]:[],...current.user.recentQuickActions??[]])
-const mcpServerGroups=assignGroup(current.user.mcpServerGroups,update.user?.mcpServerGroup?.name,update.user?.mcpServerGroup?.group)
+const mcpServerGroups=assignMcpGroup(current.user.mcpServerGroups,update.user?.mcpServerGroup?.name,update.user?.mcpServerGroup?.group)
 const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
 const binding=update.user?.codexAccountBinding
 const legacyBindingKey=binding?.providerID&&binding.modelID?JSON.stringify([binding.providerID,binding.modelID]):undefined
@@ -2132,8 +2144,9 @@ return apply(host,input,(state)=>{const next=!(state.document.user.favoriteMcpSe
 return{user:{favoriteMcpServer:{name:server,favorite:next}}}})
 }
 async function setGroupRequest(host,input){const server=requireText(input.server,"MCP server")
-const group=typeof input.group==="string"?input.group:undefined
-if(group!==undefined&&group.trim().length===0)
+const rawGroup=typeof input.group==="string"?input.group:undefined
+const group=rawGroup===undefined?undefined:normalizeMcpGroupPath(rawGroup)
+if(rawGroup!==undefined&&!group)
 throw new Error("Group name is required")
 if(group!==undefined&&group.length>64)
 throw new Error("Group names can contain at most 64 characters")

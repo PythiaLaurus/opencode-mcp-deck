@@ -1,10 +1,12 @@
 const {
   buildPanelView,
   captureMcpPreset,
+  mcpGroupPreferenceKey,
   mcpGroupToggleAction,
   mcpPresetPreview,
   mcpRestoreAction,
   mcpToggleAction,
+  normalizeMcpGroupPath,
   normalizeMcpItems,
 } = require('./mcp-logic')
 const {
@@ -347,11 +349,16 @@ function createRuntime(ctx) {
     }
 
     try {
-      const entries = await requestNativeConfigEntries(Server, target)
+      const [entriesResult, itemsResult] = await Promise.allSettled([
+        requestNativeConfigEntries(Server, target),
+        mcpList(Server, target),
+      ])
 
       if (generation !== nativeGeneration) return
 
-      const documents = extractNativeConfigEntries(entries)
+      if (entriesResult.status === 'rejected') throw entriesResult.reason
+
+      const documents = extractNativeConfigEntries(entriesResult.value)
       const result = await nativeConfigCall(
         Server,
         target,
@@ -365,10 +372,33 @@ function createRuntime(ctx) {
       if (!result || !Array.isArray(result.servers))
         throw new Error(t('Native MCP configuration response was invalid.'))
 
+      const runtimeItems = itemsResult.status === 'fulfilled' ? normalizeMcpItems(itemsResult.value) : []
+      const runtimeByName = new Map(runtimeItems.map((item) => [item.name, item]))
+      const servers = result.servers.map((server) => ({
+        ...server,
+        ...(runtimeByName.has(server.name) && { runtime: runtimeByName.get(server.name) }),
+      }))
+      const known = new Set(servers.map((server) => server.name))
+
+      for (const item of runtimeItems) {
+        if (known.has(item.name)) continue
+
+        servers.push({
+          name: item.name,
+          type: 'unknown',
+          editable: false,
+          reason: 'No editable configuration file defines this server.',
+          fields: {},
+          runtime: item,
+        })
+      }
+
+      servers.sort((left, right) => left.name.localeCompare(right.name))
+
       return {
         ...base,
         error: '',
-        servers: result.servers,
+        servers,
         warnings: Array.isArray(result.warnings) ? result.warnings.map(String) : [],
       }
     } catch (error) {
@@ -1488,8 +1518,18 @@ function createRuntime(ctx) {
     })
   }
 
-  async function setGroup(server, value) {
-    const group = value.trim()
+  async function setGroup(serverKey, name, value) {
+    const group = normalizeMcpGroupPath(value)
+
+    if (String(value ?? '').trim() && !group) {
+      Toast.Show({
+        title: t('MCP groups'),
+        description: t('Enter a group name.'),
+        variant: 'error',
+      })
+
+      return false
+    }
 
     if (group.length > 64) {
       Toast.Show({
@@ -1502,15 +1542,25 @@ function createRuntime(ctx) {
     }
 
     const target = state.target
+    const key = mcpGroupPreferenceKey(serverKey, name)
 
     try {
-      const prefs = await preferencesCall(Server, target, 'setGroup', {
+      let prefs = await preferencesCall(Server, target, 'setGroup', {
         ...contextFor(target),
-        server,
+        server: key,
         ...(group && { group }),
       })
 
       if (!sameTarget(target)) return false
+
+      if (!group && prefs?.mcpServerGroups && Object.hasOwn(prefs.mcpServerGroups, name)) {
+        prefs = await preferencesCall(Server, target, 'setGroup', {
+          ...contextFor(target),
+          server: name,
+        })
+
+        if (!sameTarget(target)) return false
+      }
 
       state.prefs = prefs
       notify()
@@ -1523,7 +1573,7 @@ function createRuntime(ctx) {
     }
   }
 
-  async function promptNewGroup(server) {
+  async function promptNewGroup(serverKey, name) {
     if (state.settings.busy) return false
 
     const target = state.target
@@ -1532,8 +1582,8 @@ function createRuntime(ctx) {
 
     for (;;) {
       const raw = await Dialog.PromptAsync({
-        title: t('New group for {{server}}', { server }),
-        body: error || t('Group names are shared across all folders. Up to 64 characters.'),
+        title: t('New group for {{server}}', { server: name }),
+        body: error || t('Group paths are shared across all folders. Use / to nest groups. Up to 64 characters.'),
         initial,
         placeholder: t('Group name'),
         confirmLabel: t('Save'),
@@ -1541,7 +1591,7 @@ function createRuntime(ctx) {
 
       if (raw === null || raw === undefined) return false
 
-      const group = raw.trim()
+      const group = normalizeMcpGroupPath(raw)
 
       if (!group) {
         error = t('Enter a group name.')
@@ -1568,7 +1618,7 @@ function createRuntime(ctx) {
       try {
         const prefs = await preferencesCall(Server, target, 'setGroup', {
           ...contextFor(target),
-          server,
+          server: mcpGroupPreferenceKey(serverKey, name),
           group,
         })
 
@@ -1586,18 +1636,31 @@ function createRuntime(ctx) {
     }
   }
 
-  async function selectGroup(server, value) {
-    return value === '__new__' ? promptNewGroup(server) : setGroup(server, value)
+  async function selectGroup(serverKey, name, value) {
+    return value === '__new__' ? promptNewGroup(serverKey, name) : setGroup(serverKey, name, value)
   }
 
   function panelView() {
     const prefs = state.prefs
+    const target = state.target
+    const serverKey = target?.serverId ?? ''
+    let defaultGroup = t('Ungrouped')
+
+    if (target) {
+      const info = Servers.List().find((entry) => entry.key === serverKey)
+
+      if (info?.name) defaultGroup = info.name
+      else if (info?.isLocal ?? target.isLocal) defaultGroup = t('Local')
+      else defaultGroup = target.serverId
+    }
 
     return buildPanelView({
       items: state.mcp.items,
       favorites: prefs?.favoriteMcpServers ?? [],
       groups: prefs?.mcpServerGroups ?? {},
       query: filterEditor.Text(),
+      serverKey,
+      defaultGroup,
     })
   }
 
@@ -1639,6 +1702,8 @@ function createRuntime(ctx) {
     })
     Server.OnEvent('mcp.status.changed').Connect((event) => {
       const target = state.target
+
+      task.spawn(() => loadNativeConfig(true))
 
       if (target && event?.serverId === target.serverId && (!event.directory || event.directory === target.directory))
         task.spawn(async () => {

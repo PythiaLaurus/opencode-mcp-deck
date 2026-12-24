@@ -1,5 +1,5 @@
 import { changeCodexBinding } from './codex-account-bindings'
-import { assignGroup } from './group-assignments'
+import { assignGroup, assignMcpGroup } from './group-assignments'
 import {
   type McpServerGroups,
   type PreferencesDocument,
@@ -243,7 +243,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     ...(update.user?.recentQuickAction ? [update.user.recentQuickAction] : []),
     ...(current.user.recentQuickActions ?? []),
   ])
-  const mcpServerGroups: McpServerGroups = assignGroup(
+  const mcpServerGroups: McpServerGroups = assignMcpGroup(
     current.user.mcpServerGroups,
     update.user?.mcpServerGroup?.name,
     update.user?.mcpServerGroup?.group,

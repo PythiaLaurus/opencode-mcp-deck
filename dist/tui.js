@@ -1316,6 +1316,8 @@ else
 delete next[key]
 return next
 }
+function normalizeMcpGroupPath(value){return String(value??"").split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
+}
 function assignGroup(groups,key,value){const next={...groups}
 if(!key)
 return next
@@ -1326,6 +1328,8 @@ return next
 const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===group.toLocaleLowerCase())
 next[key]=canonical??group
 return next
+}
+function assignMcpGroup(groups,key,value){return assignGroup(groups,key,normalizeMcpGroupPath(value))
 }
 var PORTABLE_SETTINGS_FORMAT="opencode-mcp-deck/settings"
 function object(value,path){if(!value||typeof value!=="object"||Array.isArray(value))
@@ -1651,14 +1655,22 @@ return []
 const selected=new Set(value.filter((item)=>QUICK_ACTION_IDS.includes(item)))
 return QUICK_ACTION_IDS.filter((id)=>selected.has(id))
 }
+function normalizeMcpGroupPath2(value){return value.split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
+}
 function parseMcpServerGroups(value){const input=record(value)
+if(!input)
+return{}
+return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeMcpGroupPath2(rawGroup).slice(0,64):""
+return server.trim()&&group?[[server,group]]:[]
+}))
+}
+function parseSkillGroups(value){const input=record(value)
 if(!input)
 return{}
 return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?rawGroup.trim().slice(0,64):""
 return server.trim()&&group?[[server,group]]:[]
 }))
 }
-var parseSkillGroups=parseMcpServerGroups
 function parsePendingResetAttempt(value){const input=record(value)
 if(!input||typeof input.providerID!=="string"||typeof input.modelID!=="string"||typeof input.accountID!=="string"||typeof input.idempotencyKey!=="string"||!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(input.idempotencyKey)||typeof input.createdAt!=="number"||!Number.isFinite(input.createdAt)||input.creditID!==undefined&&typeof input.creditID!=="string"||input.connectionID!==undefined&&(typeof input.connectionID!=="string"||!input.connectionID))
 return
@@ -1856,7 +1868,7 @@ favoriteQuickActions.delete(quickActionFavorite.id)
 }
 const recentSkills=parseRecentSkills([...update.user?.recentSkill?[update.user.recentSkill]:[],...current.user.recentSkills??[]])
 const recentQuickActions=parseRecentQuickActions([...update.user?.recentQuickAction?[update.user.recentQuickAction]:[],...current.user.recentQuickActions??[]])
-const mcpServerGroups=assignGroup(current.user.mcpServerGroups,update.user?.mcpServerGroup?.name,update.user?.mcpServerGroup?.group)
+const mcpServerGroups=assignMcpGroup(current.user.mcpServerGroups,update.user?.mcpServerGroup?.name,update.user?.mcpServerGroup?.group)
 const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
 const binding=update.user?.codexAccountBinding
 const legacyBindingKey=binding?.providerID&&binding.modelID?JSON.stringify([binding.providerID,binding.modelID]):undefined
@@ -2209,7 +2221,7 @@ throw new Error("Layout preset no longer exists")
 if(mcp&&!mcpPresets()[mcp])
 throw new Error("MCP preset no longer exists")
 update({user:{workspaceProfile:{layout,mcp}}})
-},favoriteSkills,favoriteMcpServers,favoriteQuickActions,toggleFavoriteMcpServer,toggleFavoriteQuickAction,recentSkills,recentQuickActions,mcpServerGroups,setMcpServerGroup(name,value){setMcpServerGroups(assignGroup(mcpServerGroups(),name,value))
+},favoriteSkills,favoriteMcpServers,favoriteQuickActions,toggleFavoriteMcpServer,toggleFavoriteQuickAction,recentSkills,recentQuickActions,mcpServerGroups,setMcpServerGroup(name,value){setMcpServerGroups(assignMcpGroup(mcpServerGroups(),name,value))
 update({user:{mcpServerGroup:{name,group:value}}})
 },skillGroups,setSkillGroup:changeSkillGroup,autoApprovePermissions,setAutoApprovePermissions:changeAutoApprovePermissions,codexAccountForModel:(providerID,modelID)=>codexBindingAccount(codexAccountBindings(),{providerID},modelID),setCodexAccountBinding:(providerID,_modelID,accountID)=>changeCodexConnectionBinding(providerID,undefined,accountID),codexAccountForConnection:(providerID,connectionID,modelID)=>codexBindingAccount(codexAccountBindings(),{providerID,connectionID},modelID),setCodexConnectionBinding:changeCodexConnectionBinding,async saveCodexConnectionBinding(providerID,connectionID,accountID){requireHydration()
 if(!providerID||!accountID)
@@ -2940,9 +2952,14 @@ function McpGroupAssignmentDialog(props){return _$createComponent(GroupAssignmen
 },assigned:()=>props.preferences.mcpServerGroups?.()[props.server],groups:()=>[...new Set(Object.values(props.preferences.mcpServerGroups?.()??{}))].sort((a,b)=>a.localeCompare(b)),onAssign:(group)=>props.preferences.setMcpServerGroup?.(props.server,group)
 })
 }
+function isScopedGroupKey(key){try{const value=JSON.parse(key)
+return Array.isArray(value)&&value.length===2&&value.every((entry)=>typeof entry==="string")
+} catch{return false
+}}
 function McpGroupsDialog(props){const dialogs=useDialogs(props.api)
 const options=()=>{const live=new Set(props.mcp.list(props.mcp.target()).map((item)=>item.name))
-return [...new Set([...live,...Object.keys(props.preferences.mcpServerGroups?.()??{})])].sort((a,b)=>a.localeCompare(b)).map((name)=>({title:name,value:name,description:[props.preferences.mcpServerGroups?.()[name]??"Ungrouped",!live.has(name)&&"not in this folder"].filter(Boolean).join(" \xB7 ")
+const assigned=Object.keys(props.preferences.mcpServerGroups?.()??{}).filter((key)=>!isScopedGroupKey(key))
+return [...new Set([...live,...assigned])].sort((a,b)=>a.localeCompare(b)).map((name)=>({title:name,value:name,description:[props.preferences.mcpServerGroups?.()[name]??"Ungrouped",!live.has(name)&&"not in this folder"].filter(Boolean).join(" \xB7 ")
 }))
 }
 return _$createComponent(SelectionMenu,{get api(){return props.api

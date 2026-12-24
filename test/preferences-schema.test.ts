@@ -175,12 +175,18 @@ describe('preferences schema', () => {
     ).toEqual(['session.export', 'session.rename'])
   })
 
-  test('sanitizes MCP group assignments while preserving exact server names', () => {
+  test('sanitizes MCP group assignments while preserving exact server names and nested paths', () => {
     expect(
       parsePreferencesDocument({
-        user: { mcpServerGroups: { 'review server': ' Review ', 'review-server': 'x'.repeat(100) } },
+        user: {
+          mcpServerGroups: {
+            'review server': ' Review / Core ',
+            'review-server': 'x'.repeat(100),
+            invalid: ' / ',
+          },
+        },
       }).user.mcpServerGroups,
-    ).toEqual({ 'review server': 'Review', 'review-server': 'x'.repeat(64) })
+    ).toEqual({ 'review server': 'Review/Core', 'review-server': 'x'.repeat(64) })
   })
 
   test('keeps Skill group assignments private to exact source locations', () => {

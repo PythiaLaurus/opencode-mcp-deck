@@ -5,6 +5,8 @@
 - Add Desktop native MCP configuration editing for existing OpenCode MCP server fields (enabled state, Code Mode, connection pool, protocol, and timeouts) directly in source JSON/JSONC files, preserving comments, formatting, and credentials.
 - Apply native MCP configuration changes immediately and let OpenCode reload configuration automatically.
 - Allow viewing and editing global native MCP configuration without an open session, while keeping project-level configuration scoped to the active session.
+- Merge native MCP configuration editing into MCP groups: all connected servers appear in one session-independent list, rows show status, full source paths, and Edit actions, and server-scoped custom groups override the default group named after the OpenCode server.
+- Support nested filesystem-like MCP group paths using `/` (for example `Work/Core/Deep`), rendered as nested group trees in Settings and the side panel without extra group entities.
 
 ## [1.0.1] - 2026-12-22
 

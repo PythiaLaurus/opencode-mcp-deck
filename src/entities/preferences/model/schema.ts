@@ -249,7 +249,29 @@ export function parseFavoriteQuickActions(value: unknown): QuickActionId[] {
   return QUICK_ACTION_IDS.filter((id) => selected.has(id))
 }
 
+function normalizeMcpGroupPath(value: string) {
+  return value
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .join('/')
+}
+
 export function parseMcpServerGroups(value: unknown): McpServerGroups {
+  const input = record(value)
+
+  if (!input) return {}
+
+  return Object.fromEntries(
+    Object.entries(input).flatMap(([server, rawGroup]) => {
+      const group = typeof rawGroup === 'string' ? normalizeMcpGroupPath(rawGroup).slice(0, 64) : ''
+
+      return server.trim() && group ? [[server, group]] : []
+    }),
+  )
+}
+
+export function parseSkillGroups(value: unknown): SkillGroups {
   const input = record(value)
 
   if (!input) return {}
@@ -262,8 +284,6 @@ export function parseMcpServerGroups(value: unknown): McpServerGroups {
     }),
   )
 }
-
-export const parseSkillGroups = parseMcpServerGroups
 
 export { migrateCodexAccountBindings as parseCodexAccountBindings } from './codex-account-bindings'
 

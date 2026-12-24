@@ -151,10 +151,12 @@ presets[name]=states
 }}
 return presets
 }
+function normalizeMcpGroupPath(value){return value.split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
+}
 function parseMcpServerGroups(value){const input=record(value)
 if(!input)
 return{}
-return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?rawGroup.trim().slice(0,64):""
+return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeMcpGroupPath(rawGroup).slice(0,64):""
 return server.trim()&&group?[[server,group]]:[]
 }))
 }

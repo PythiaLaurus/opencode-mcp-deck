@@ -7,6 +7,7 @@ import {
   type PreferencesUpdate,
   builtInPreferences,
   createPreferencesStore,
+  normalizeMcpGroupPath,
   normalizePresetName,
   parseDesiredMcpStates,
   resolvePreferences,
@@ -182,9 +183,10 @@ async function toggleFavoriteRequest(host: Context, input: PreferenceInput & { s
 
 async function setGroupRequest(host: Context, input: PreferenceInput & { server?: string; group?: string }) {
   const server = requireText(input.server, 'MCP server')
-  const group = typeof input.group === 'string' ? input.group : undefined
+  const rawGroup = typeof input.group === 'string' ? input.group : undefined
+  const group = rawGroup === undefined ? undefined : normalizeMcpGroupPath(rawGroup)
 
-  if (group !== undefined && group.trim().length === 0) throw new Error('Group name is required')
+  if (rawGroup !== undefined && !group) throw new Error('Group name is required')
 
   if (group !== undefined && group.length > 64) throw new Error('Group names can contain at most 64 characters')
 

@@ -11,12 +11,12 @@ See the [changelog](CHANGELOG.md) for release notes.
 - Search MCP servers and groups from the sidebar or Desktop side panel.
 - Connect or disconnect individual MCP servers and whole groups with native switches and in-place progress feedback.
 - Bookmark frequently used MCP servers to keep favorites first.
-- Organize servers into shared MCP groups, with assignments retained for servers that are not present in the current workspace.
+- Organize servers into shared MCP groups, including nested filesystem-like group paths such as `Work/Core/Deep`, with assignments retained for servers that are not present in the current workspace.
 - Save shared MCP presets, preview their changes, and apply them to the current connection states.
 - Remember MCP server states globally or per folder, with automatic reconnection and disconnection on future sessions.
 - Clear remembered states without changing the current connections.
-- Use the Desktop settings page for MCP groups, organized connection settings, native MCP configuration, presets, reload, and version information.
-- Review and edit existing servers' native OpenCode MCP fields from Desktop settings while preserving JSON/JSONC comments and unrelated settings.
+- Use the Desktop settings page for MCP groups with per-MCP configuration, organized connection settings, presets, reload, and version information.
+- Review and edit each MCP server's native OpenCode fields from its MCP group row while preserving JSON/JSONC comments and unrelated settings.
 - English and Simplified Chinese Desktop translations, with English fallback for other interface languages.
 
 ## Installation
@@ -98,7 +98,7 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 - Group headings show the server count and a group-wide connection switch. Group switches act on all servers in the group, including servers hidden by a search filter.
 - MCP presets list the planned connection changes before you confirm **Apply**. Applying a preset changes the current connection states immediately; if **Remember MCP states** is enabled, the preset also updates the remembered states for the selected scope.
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
-- **Native MCP configuration** lists existing MCP servers from every connected OpenCode server, grouped by server. Choose **Edit** to change a server's native fields: enabled state, Code Mode, connection pool, protocol, and startup, catalog, and execution timeouts. Changes apply immediately, preserving comments, formatting, credentials, and unrelated settings in the source file; OpenCode reloads configuration automatically.
+- **MCP groups** lists existing MCP servers from every connected OpenCode server in one place, independent of the active session. By default each server's MCPs are grouped under that OpenCode server's name; a custom group assignment overrides the server default. Use `/` in a group path (for example `Work/Core`) to create nested groups; they render as a filesystem-like tree in Settings and the side panel. Each row shows the server status, the full source configuration path, and an **Edit** action for that MCP's native fields: enabled state, Code Mode, connection pool, protocol, and startup, catalog, and execution timeouts. Changes apply immediately, preserving comments, formatting, credentials, and unrelated settings in the source file; OpenCode reloads configuration automatically.
 
 ### Remembered MCP states
 
@@ -113,9 +113,9 @@ From the home screen, the scope selector is limited to **All folders**. Open MCP
 
 MCP groups and MCP presets are shared across all folders and are not limited to the selected remembered-settings scope.
 
-### Native MCP configuration
+### MCP groups and native configuration
 
-**Native MCP configuration** in Desktop settings edits the source OpenCode configuration files, such as `opencode.jsonc`, on every connected OpenCode server. It is independent of the active session: servers are grouped by OpenCode server, and each group lists the MCP entries found in that server's OpenCode configuration files.
+**MCP groups** in Desktop settings is the single list of MCP servers from every connected OpenCode server, independent of the active session. Server-scoped custom group assignments are saved per OpenCode server and override the default group; MCPs without a custom assignment are grouped under their OpenCode server's name. Custom groups are filesystem-like paths: use `/` in the group name (for example `Work/Core/Deep`) to nest groups, and intermediate groups are created automatically. Rows in a custom group still show which server they come from.
 
 - Only existing MCP server entries are edited. Adding, replacing, and deleting servers is not part of this editor.
 - Only the changed native fields are written to the server's highest-precedence source entry in that file. JSONC comments, formatting, credentials, environment variables, headers, and other servers are preserved.

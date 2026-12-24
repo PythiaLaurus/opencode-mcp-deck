@@ -1,6 +1,31 @@
 const { translate } = require('./i18n')
 
-const BUCKET_RANK = { Favorites: 0, Ungrouped: 2 }
+function mcpGroupPreferenceKey(serverKey, name) {
+  return JSON.stringify([String(serverKey || ''), String(name || '')])
+}
+
+function normalizeMcpGroupPath(value) {
+  return String(value ?? '')
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .join('/')
+}
+
+function resolveMcpGroup(assignments, serverKey, name) {
+  const map = assignments || {}
+  const scoped = serverKey ? map[mcpGroupPreferenceKey(serverKey, name)] : undefined
+
+  if (typeof scoped === 'string' && scoped) return normalizeMcpGroupPath(scoped)
+
+  return typeof map[name] === 'string' ? normalizeMcpGroupPath(map[name]) : ''
+}
+
+function mcpBucketRank(bucket, defaultGroup) {
+  if (bucket === 'Favorites') return 0
+
+  return bucket === defaultGroup ? 2 : 1
+}
 
 const STATUS_LABELS = {
   connected: 'Connected',
@@ -109,25 +134,78 @@ function matchesFilter(query, ...values) {
   )
 }
 
-function buildMcpGroupedView(items, favorites, assignments) {
+function buildMcpGroupedView(items, favorites, assignments, options = {}) {
+  const defaultGroup = options.defaultGroup || 'Ungrouped'
+  const serverKey = options.serverKey || ''
+
   return items
-    .map((item) => ({
-      ...item,
-      assignedGroup: assignments?.[item.name],
-      bucket: favorites.has(item.name) ? 'Favorites' : (assignments?.[item.name] ?? 'Ungrouped'),
-    }))
+    .map((item) => {
+      const assigned = resolveMcpGroup(assignments, serverKey, item.name) || undefined
+
+      return {
+        ...item,
+        assignedGroup: assigned,
+        bucket: favorites.has(item.name) ? 'Favorites' : (assigned ?? defaultGroup),
+      }
+    })
     .sort((left, right) => {
-      const leftRank = BUCKET_RANK[left.bucket] ?? 1
-      const rightRank = BUCKET_RANK[right.bucket] ?? 1
+      const leftRank = mcpBucketRank(left.bucket, defaultGroup)
+      const rightRank = mcpBucketRank(right.bucket, defaultGroup)
 
       return leftRank - rightRank || left.bucket.localeCompare(right.bucket) || left.name.localeCompare(right.name)
     })
 }
 
+function panelTreeNodes(node) {
+  return [...node.children.values()].map((child) => {
+    const children = panelTreeNodes(child)
+    const count = (child.bucket?.allItems?.length ?? 0) + children.reduce((sum, item) => sum + item.count, 0)
+
+    return { name: child.name, path: child.path, bucket: child.bucket, children, count }
+  })
+}
+
+function buildPanelGroupTree(buckets, defaultGroup) {
+  const root = { children: new Map() }
+
+  for (const bucket of buckets) {
+    if (bucket.name === 'Favorites' || bucket.name === defaultGroup) {
+      root.children.set(bucket.name, {
+        name: bucket.name,
+        path: bucket.name,
+        bucket,
+        children: new Map(),
+      })
+      continue
+    }
+
+    const segments = String(bucket.name).split('/').filter(Boolean)
+    let node = root
+    let path = ''
+
+    for (const segment of segments) {
+      path = [path, segment].filter(Boolean).join('/')
+
+      let child = node.children.get(segment)
+
+      if (!child) {
+        child = { name: segment, path, bucket: null, children: new Map() }
+        node.children.set(segment, child)
+      }
+
+      node = child
+    }
+
+    node.bucket = bucket
+  }
+
+  return panelTreeNodes(root)
+}
+
 function buildPanelView(options) {
-  const { items = [], favorites = [], groups = {}, query = '' } = options
-  const all = buildMcpGroupedView(items, new Set(favorites), groups)
-  const filtered = all.filter((item) => matchesFilter(query, item.name, item.title, item.assignedGroup))
+  const { items = [], favorites = [], groups = {}, query = '', serverKey = '', defaultGroup = 'Ungrouped' } = options
+  const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup })
+  const filtered = all.filter((item) => matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket))
   const buckets = [...new Set(filtered.map((item) => item.bucket))].map((name) => {
     const bucketItems = all.filter((item) => item.bucket === name)
 
@@ -143,6 +221,7 @@ function buildPanelView(options) {
     filtered,
     visible: filtered,
     buckets,
+    groupTree: buildPanelGroupTree(buckets, defaultGroup),
   }
 }
 
@@ -201,6 +280,7 @@ module.exports = {
   matchesFilter,
   matchingMcpPreset,
   mcpBucketLabel,
+  mcpGroupPreferenceKey,
   mcpGroupStatus,
   mcpGroupToggleAction,
   mcpPresetPreview,
@@ -208,5 +288,7 @@ module.exports = {
   mcpStatusHint,
   mcpStatusLabel,
   mcpToggleAction,
+  normalizeMcpGroupPath,
   normalizeMcpItems,
+  resolveMcpGroup,
 }

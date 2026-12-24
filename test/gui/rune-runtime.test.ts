@@ -109,7 +109,7 @@ type Runtime = {
   renamePreset: (name: string) => Promise<void>
   updatePreset: (name: string) => Promise<void>
   deletePreset: (name: string) => Promise<void>
-  selectGroup: (server: string, value: string) => Promise<boolean>
+  selectGroup: (serverKey: string, name: string, value: string) => Promise<boolean>
   panelView: () => {
     filtered: { name: string }[]
     visible: { name: string }[]
@@ -865,7 +865,7 @@ test('startup scopes MCP to the routed location, toggles favorites and swaps the
     path: '/api/mcp',
     options: { server: 'local', directory: '/synthetic/work' },
   })
-  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toEqual(['Favorites', 'Ungrouped'])
+  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toEqual(['Favorites', 'Local'])
 
   await runtime.toggleFavorite('beta')
   expect(runtime.state.prefs?.favoriteMcpServers).toEqual(['alpha', 'beta'])
@@ -1053,27 +1053,30 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
 
   const beforeGroup = Number(runtime.version().split(':', 1)[0])
 
-  expect(await runtime.selectGroup('alpha', 'Core')).toBe(true)
-  expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Core' })
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const betaKey = JSON.stringify(['local', 'beta'])
+
+  expect(await runtime.selectGroup('local', 'alpha', 'Core')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({ [alphaKey]: 'Core' })
   expect(runtime.state.settings.status).toBe('')
   expect(runtime.state.settings.statusError).toBe(false)
   expect(Number(runtime.version().split(':', 1)[0]) - beforeGroup).toBe(1)
   expect(fixture.calls.rpc.at(-1)).toMatchObject({
     method: 'setGroup',
-    input: { sessionID: 'ses_demo', server: 'alpha', group: 'Core' },
+    input: { sessionID: 'ses_demo', server: alphaKey, group: 'Core' },
   })
 
-  expect(await runtime.selectGroup('alpha', '')).toBe(true)
+  expect(await runtime.selectGroup('local', 'alpha', '')).toBe(true)
   expect(fixture.backend.mcpServerGroups).toEqual({})
 
   fixture.queuePrompt('Tools')
-  expect(await runtime.selectGroup('beta', '__new__')).toBe(true)
-  expect(fixture.backend.mcpServerGroups).toEqual({ beta: 'Tools' })
+  expect(await runtime.selectGroup('local', 'beta', '__new__')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({ [betaKey]: 'Tools' })
   expect(runtime.state.settings.status).toBe('')
   expect(runtime.state.settings.statusError).toBe(false)
   expect(fixture.calls.prompts.at(-1)).toMatchObject({
     title: 'New group for beta',
-    body: 'Group names are shared across all folders. Up to 64 characters.',
+    body: 'Group paths are shared across all folders. Use / to nest groups. Up to 64 characters.',
     placeholder: 'Group name',
     confirmLabel: 'Save',
   })
@@ -1081,22 +1084,126 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
   const beforeCancel = fixture.calls.rpc.length
 
   fixture.queuePrompt(null)
-  expect(await runtime.selectGroup('beta', '__new__')).toBe(false)
+  expect(await runtime.selectGroup('local', 'beta', '__new__')).toBe(false)
   expect(fixture.calls.rpc).toHaveLength(beforeCancel)
 
   fixture.queuePrompt(' '.repeat(3))
   fixture.queuePrompt('Tools')
-  expect(await runtime.selectGroup('beta', '__new__')).toBe(true)
+  expect(await runtime.selectGroup('local', 'beta', '__new__')).toBe(true)
   expect(fixture.calls.prompts.at(-1)).toMatchObject({
     title: 'New group for beta',
     body: 'Enter a group name.',
     initial: ' '.repeat(3),
   })
-  expect(fixture.backend.mcpServerGroups).toEqual({ beta: 'Tools' })
+  expect(fixture.backend.mcpServerGroups).toEqual({ [betaKey]: 'Tools' })
 
   await runtime.reloadFromFile()
   expect(runtime.state.settings.status).toBe('')
   expect(runtime.state.settings.statusError).toBe(false)
+})
+
+test('panel uses the server name as its default group and resolves server-scoped overrides', async () => {
+  const fixture = createFixture({
+    servers: [{ key: 'local', name: 'WSL', label: 'Local', isLocal: true, current: true }],
+  })
+  const { runtime } = fixture
+
+  fixture.backend.favoriteMcpServers = []
+  fixture.backend.mcpServerGroups = { [JSON.stringify(['local', 'beta'])]: 'Tools' }
+  runtime.start()
+  await fixture.drain()
+
+  const panel = runtime.panelView()
+
+  expect(panel.buckets.map((bucket) => bucket.name)).toEqual(['Tools', 'WSL'])
+  expect(panel.buckets.find((bucket) => bucket.name === 'Tools')?.allItems.map((item) => item.name)).toEqual(['beta'])
+  expect(panel.buckets.find((bucket) => bucket.name === 'WSL')?.allItems.map((item) => item.name)).toEqual(['alpha'])
+  runtime.editors.filter.SetText('WSL')
+  expect(runtime.panelView().filtered.map((item) => item.name)).toEqual(['alpha'])
+})
+
+test('nested MCP group paths are normalized and saved as group hierarchies', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const betaKey = JSON.stringify(['local', 'beta'])
+
+  fixture.queuePrompt(' Work / Core ')
+  expect(await runtime.selectGroup('local', 'alpha', '__new__')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({ [alphaKey]: 'Work/Core' })
+
+  expect(await runtime.selectGroup('local', 'beta', 'Work/Core/Review')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({
+    [alphaKey]: 'Work/Core',
+    [betaKey]: 'Work/Core/Review',
+  })
+
+  const before = fixture.calls.rpc.length
+
+  expect(await runtime.selectGroup('local', 'alpha', ' / ')).toBe(false)
+  expect(fixture.calls.rpc).toHaveLength(before)
+  expect(fixture.calls.toasts.at(-1)).toMatchObject({ description: 'Enter a group name.', variant: 'error' })
+})
+
+test('panel exposes nested group paths as a tree with virtual parent folders', async () => {
+  const fixture = createFixture({
+    items: [
+      { name: 'alpha', status: 'connected' },
+      { name: 'beta', status: 'disabled' },
+      { name: 'gamma', status: 'connected' },
+    ],
+  })
+  const { runtime } = fixture
+
+  fixture.backend.favoriteMcpServers = []
+  fixture.backend.mcpServerGroups = {
+    [JSON.stringify(['local', 'alpha'])]: 'Work/Core',
+    [JSON.stringify(['local', 'gamma'])]: 'Work/Core/Deep',
+  }
+  runtime.start()
+  await fixture.drain()
+
+  const tree = runtime.panelView().groupTree
+  const work = tree[0]!
+  const core = work.children.at(0)!
+  const deep = core.children.at(0)!
+
+  expect(tree.map((node) => node.name)).toEqual(['Work', 'Local'])
+  expect(work).toMatchObject({ name: 'Work', path: 'Work', bucket: null, count: 2 })
+  expect(core).toMatchObject({
+    name: 'Core',
+    path: 'Work/Core',
+    count: 2,
+    bucket: { name: 'Work/Core' },
+  })
+  expect(deep).toMatchObject({
+    name: 'Deep',
+    path: 'Work/Core/Deep',
+    count: 1,
+    bucket: { name: 'Work/Core/Deep' },
+  })
+  expect(core.bucket.allItems.map((item) => item.name)).toEqual(['alpha'])
+  expect(deep.bucket.allItems.map((item) => item.name)).toEqual(['gamma'])
+  expect(tree[1].bucket.allItems.map((item) => item.name)).toEqual(['beta'])
+})
+
+test('clearing a custom group removes both the server override and its legacy fallback', async () => {
+  const fixture = createFixture()
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+
+  fixture.backend.mcpServerGroups = { alpha: 'Legacy', [alphaKey]: 'Core' }
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(await fixture.runtime.selectGroup('local', 'alpha', '')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({})
+
+  const calls = fixture.calls.rpc.filter((call) => call.method === 'setGroup')
+
+  expect(calls.map((call) => call.input.server)).toEqual([alphaKey, 'alpha'])
 })
 
 test('home settings stay global and folder scope resets when the routed folder changes', async () => {
@@ -1208,9 +1315,16 @@ test('native MCP configuration loads and edits global servers without an open se
   await fixture.drain()
 
   expect(runtime.state.target).toBeUndefined()
-  expect(runtime.state.nativeConfig.groups).toMatchObject([
-    { key: 'local', name: 'Local', isLocal: true, error: '', servers: [{ name: 'alpha', fields: { disabled: true } }] },
-  ])
+  const loadedGroup = runtime.state.nativeConfig.groups.find((group) => group.key === 'local')
+
+  expect(loadedGroup).toMatchObject({ key: 'local', name: 'Local', isLocal: true, error: '' })
+  expect(loadedGroup?.servers.find((server) => server.name === 'alpha')).toMatchObject({
+    name: 'alpha',
+    editable: true,
+    source,
+    fields: { disabled: true },
+    runtime: { name: 'alpha', status: 'connected' },
+  })
 
   const configRequest = fixture.calls.requests.findLast((call) => call.method === 'GET' && call.path === '/api/config')
 
@@ -1279,10 +1393,19 @@ test('native MCP configuration groups all servers independently of the active se
   await fixture.drain()
 
   expect(runtime.state.target).toBeUndefined()
-  expect(runtime.state.nativeConfig.groups).toMatchObject([
-    { key: 'local', name: 'WSL', label: 'Local', isLocal: true, servers: [{ name: 'alpha' }] },
-    { key: 'ssh:ubuntu', name: 'ubuntu', label: 'SSH', isLocal: false, servers: [{ name: 'alpha' }] },
-  ])
+  const localGroup = runtime.state.nativeConfig.groups.find((group) => group.key === 'local')
+  const remoteGroup = runtime.state.nativeConfig.groups.find((group) => group.key === 'ssh:ubuntu')
+
+  expect(localGroup).toMatchObject({ key: 'local', name: 'WSL', label: 'Local', isLocal: true })
+  expect(localGroup?.servers.find((server) => server.name === 'alpha')).toMatchObject({
+    name: 'alpha',
+    source: '/synthetic/work/opencode.jsonc',
+  })
+  expect(remoteGroup).toMatchObject({ key: 'ssh:ubuntu', name: 'ubuntu', label: 'SSH', isLocal: false })
+  expect(remoteGroup?.servers.find((server) => server.name === 'alpha')).toMatchObject({
+    name: 'alpha',
+    source: '/srv/opencode.json',
+  })
   const configRequests = fixture.calls.requests.filter((call) => call.method === 'GET' && call.path === '/api/config')
 
   expect(configRequests.map((call) => call.options)).toEqual(
@@ -1353,8 +1476,12 @@ test('native MCP configuration loads safe entries and applies each change immedi
 
   runtime.start()
   await fixture.drain()
-  expect(runtime.state.nativeConfig.groups[0].servers).toEqual(nativeServers)
   expect(runtime.state.nativeConfig.error).toBe('')
+  for (const expected of nativeServers) {
+    expect(runtime.state.nativeConfig.groups[0].servers.find((server) => server.name === expected.name)).toMatchObject(
+      expected,
+    )
+  }
   const stateCall = fixture.calls.rpc.find(
     (call) => call.id === 'opencode-mcp-deck.native-config' && call.method === 'state',
   )!

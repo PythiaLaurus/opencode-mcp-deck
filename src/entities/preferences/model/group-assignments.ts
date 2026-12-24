@@ -1,3 +1,11 @@
+export function normalizeMcpGroupPath(value?: string) {
+  return String(value ?? '')
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .join('/')
+}
+
 export function assignGroup(groups: Readonly<Record<string, string>> | undefined, key?: string, value?: string) {
   const next = { ...groups }
 
@@ -16,4 +24,8 @@ export function assignGroup(groups: Readonly<Record<string, string>> | undefined
   next[key] = canonical ?? group
 
   return next
+}
+
+export function assignMcpGroup(groups: Readonly<Record<string, string>> | undefined, key?: string, value?: string) {
+  return assignGroup(groups, key, normalizeMcpGroupPath(value))
 }

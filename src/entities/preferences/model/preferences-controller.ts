@@ -11,7 +11,7 @@ import { reorderItems } from '../../../shared/lib/reorder'
 
 import { builtInPreferences } from './built-ins'
 import { changeCodexBinding, codexBindingAccount } from './codex-account-bindings'
-import { assignGroup } from './group-assignments'
+import { assignGroup, assignMcpGroup } from './group-assignments'
 import { type PortableSettings, parsePortableSettings, serializePortableSettings } from './portable-settings'
 import { createPreferencePresetActions } from './preset-actions'
 import { applyPreferencesUpdate } from './reducer'
@@ -707,7 +707,7 @@ export function createPreferencesModel(
     recentQuickActions,
     mcpServerGroups,
     setMcpServerGroup(name: string, value?: string) {
-      setMcpServerGroups(assignGroup(mcpServerGroups(), name, value))
+      setMcpServerGroups(assignMcpGroup(mcpServerGroups(), name, value))
       update({ user: { mcpServerGroup: { name, group: value } } })
     },
     skillGroups,
