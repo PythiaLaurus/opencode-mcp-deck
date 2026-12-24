@@ -12,9 +12,10 @@ const zh = require('../../gui/locales/zh.json') as Record<string, string>
 const { renderPanel } = require('../../gui/panel.js') as {
   renderPanel: (view: unknown, runtime: unknown, ui: unknown) => Node
 }
-const { renderPresetDialog, renderInfoDialog } = require('../../gui/dialogs.js') as {
+const { renderPresetDialog, renderInfoDialog, renderNativeConfigDialog } = require('../../gui/dialogs.js') as {
   renderPresetDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
   renderInfoDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
+  renderNativeConfigDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
 }
 const { renderSettingsActions, renderSettingsPage } = require('../../gui/settings.js') as {
   renderSettingsActions: (view: unknown, runtime: unknown, ui: unknown) => Node
@@ -131,15 +132,37 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
         retry: [],
       },
       settings: { busy: false, status: '', statusError: false },
+      nativeConfig: {
+        loading: false,
+        loadedKey: 'loaded',
+        error: '',
+        servers: [],
+        warnings: [],
+      },
       dialog: {
         info: { name: 'beta', status: 'disabled', error: 'transport failed' },
         preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: 'target' },
+        nativeConfig: {
+          mode: 'closed',
+          server: '',
+          source: '',
+          type: '',
+          original: undefined,
+          draft: undefined,
+          preview: undefined,
+          error: '',
+          busy: false,
+          targetKey: '',
+        },
       },
     },
     editors: {
       filter: { Text: () => '', Version: () => 0 },
       presetName: { Text: () => '', Version: () => 0 },
       presetFilter: { Text: () => '', Version: () => 0 },
+      nativeStartup: { Text: () => '', Version: () => 0 },
+      nativeCatalog: { Text: () => '', Version: () => 0 },
+      nativeExecution: { Text: () => '', Version: () => 0 },
     },
     version: () => 'v1',
     folderPath: () => runtime.state.target?.directory ?? '',
@@ -181,6 +204,11 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
         changes: [{ name: 'alpha', action: 'connect' }],
       },
       preset: { alpha: 'enabled' },
+    }),
+    nativeConfigDialogState: () => ({
+      dialog: runtime.state.dialog.nativeConfig,
+      blocked: '',
+      validation: { patch: {}, changes: [], errors: [] },
     }),
     ...overrides,
   }
@@ -660,4 +688,99 @@ test('info and preset dialogs present full errors, changes, skipped rows and exp
         node.type === 'text' && node.props.content === 'Authenticate this MCP server in OpenCode before connecting.',
     ),
   ).toBeDefined()
+})
+
+test('native MCP configuration section lists editable sources and opens the editor', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+
+  runtime.state.nativeConfig = {
+    loading: false,
+    loadedKey: 'loaded',
+    error: '',
+    warnings: ['Configuration warnings'],
+    servers: [
+      {
+        name: 'alpha',
+        type: 'local',
+        source: '/synthetic/work/opencode.jsonc',
+        editable: true,
+        fields: { codemode: true },
+      },
+      {
+        name: 'beta',
+        type: 'remote',
+        source: '/synthetic/work/opencode.json',
+        editable: false,
+        reason: 'No editable configuration file defines this server.',
+        fields: {},
+      },
+    ],
+  }
+  const page = renderSettingsPage(view, runtime, ui)
+  const section = find(page, (node) => node.type === 'col' && node.props.key === 'Native MCP configuration')!
+  const alphaRow = find(section, (node) => node.props.id === 'mcp-deck-native-alpha')!
+  const betaRow = find(section, (node) => node.props.id === 'mcp-deck-native-beta')!
+
+  expect(find(section, (node) => node.props.content === 'Native MCP configuration')).toBeDefined()
+  expect(alphaRow.props.description).toBe('Local server · /synthetic/work/opencode.jsonc')
+  expect(betaRow.props.description).toBe('Remote server · No editable configuration file defines this server.')
+  expect(find(alphaRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
+  expect(find(betaRow, (node) => node.type === 'button')?.props.disabled).toBe(true)
+  expect(find(section, (node) => node.props.content === 'Configuration warnings')).toBeDefined()
+
+  runtime.state.dialog.nativeConfig = {
+    mode: 'edit',
+    server: 'alpha',
+    source: '/synthetic/work/opencode.jsonc',
+    type: 'local',
+    original: { disabled: false, codemode: true },
+    draft: { disabled: false, codemode: 'on', pool: 'default', protocol: 'legacy' },
+    preview: undefined,
+    error: '',
+    busy: false,
+    targetKey: 'target',
+  }
+  runtime.nativeConfigDialogState = () => ({
+    dialog: runtime.state.dialog.nativeConfig,
+    blocked: '',
+    validation: {
+      patch: { protocol: 'auto' },
+      changes: [{ field: 'protocol', before: 'legacy', after: 'auto' }],
+      errors: [],
+    },
+  })
+  const edit = renderNativeConfigDialog(view, runtime, ui)
+
+  expect(find(edit, (node) => node.props.title === 'Native MCP · alpha')).toBeDefined()
+  expect(find(edit, (node) => node.props.id === 'mcp-deck-native-disabled')).toBeDefined()
+  expect(find(edit, (node) => node.props.id === 'mcp-deck-native-codemode')).toBeDefined()
+  expect(find(edit, (node) => node.props.id === 'mcp-deck-native-pool')).toBeDefined()
+  expect(find(edit, (node) => node.props.id === 'mcp-deck-native-protocol')).toBeDefined()
+  expect(find(edit, (node) => node.props.id === 'mcp-deck-native-timeout-startup')).toBeDefined()
+  expect(find(edit, (node) => node.props.id === 'mcp-deck-native-timeout-catalog')).toBeDefined()
+  expect(find(edit, (node) => node.props.id === 'mcp-deck-native-timeout-execution')).toBeDefined()
+  expect(find(edit, (node) => node.type === 'button' && node.props.key === 'review')?.props.disabled).toBe(false)
+  expect(find(edit, (node) => node.props.content === '/synthetic/work/opencode.jsonc')).toBeDefined()
+
+  runtime.state.dialog.nativeConfig = {
+    ...runtime.state.dialog.nativeConfig,
+    mode: 'preview',
+    preview: {
+      token: 'preview-token',
+      path: '/synthetic/work/opencode.jsonc',
+      changes: [
+        { field: 'disabled', before: false, after: true },
+        { field: 'codemode', before: null, after: false },
+        { field: 'timeout.startup', before: null, after: 1500 },
+      ],
+    },
+  }
+  const preview = renderNativeConfigDialog(view, runtime, ui)
+
+  expect(find(preview, (node) => node.props.title === 'Review native MCP change · alpha')).toBeDefined()
+  expect(find(preview, (node) => node.props.content === 'Enabled → Disabled')).toBeDefined()
+  expect(find(preview, (node) => node.props.content === 'Default (inherit) → Off')).toBeDefined()
+  expect(find(preview, (node) => node.props.content === 'Default (inherit) → 1500 ms')).toBeDefined()
+  expect(find(preview, (node) => node.type === 'button' && node.props.key === 'save')?.props.disabled).toBe(false)
 })

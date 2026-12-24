@@ -1,7 +1,7 @@
 const plugin = require('@opencode/plugin')
 const ui = require('@opencode/ui')
 const version = require('./version')
-const { renderInfoDialog, renderPresetDialog } = require('./dialogs')
+const { renderInfoDialog, renderNativeConfigDialog, renderPresetDialog } = require('./dialogs')
 const { renderPanel } = require('./panel')
 const { createRuntime } = require('./runtime')
 const { renderSettingsActions, renderSettingsPage } = require('./settings')
@@ -62,5 +62,12 @@ module.exports = plugin.defineWindow((ctx) => {
     title: t('MCP presets'),
     size: 'tall',
     render: (view) => renderPresetDialog(view, runtime, ui),
+  })
+
+  ctx.AddDialog({
+    id: 'mcp-deck-native-config',
+    title: t('Native MCP configuration'),
+    size: 'tall',
+    render: (view) => renderNativeConfigDialog(view, runtime, ui),
   })
 })

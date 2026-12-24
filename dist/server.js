@@ -1,4 +1,1224 @@
 import {Plugin} from "@opencode/plugin"
+import {randomUUID} from "crypto"
+import {readFile,writeFile} from "fs/promises"
+import {isAbsolute} from "path"
+function createScanner(text,ignoreTrivia=false){const len=text.length
+let pos=0,value="",tokenOffset=0,token=16,lineNumber=0,lineStartOffset=0,tokenLineStartOffset=0,prevTokenLineStartOffset=0,scanError=0
+function scanHexDigits(count,exact){let digits=0
+let value=0
+while(digits<count||!exact){let ch=text.charCodeAt(pos)
+if(ch>=48&&ch<=57){value=value*16 + ch-48
+} else if(ch>=65&&ch<=70){value=value*16 + ch-65 + 10
+} else if(ch>=97&&ch<=102){value=value*16 + ch-97 + 10
+} else{break
+}
+pos++
+digits++
+}
+if(digits<count){value=-1
+}
+return value
+}
+function setPosition(newPosition){pos=newPosition
+value=""
+tokenOffset=0
+token=16
+scanError=0
+}
+function scanNumber(){let start=pos
+if(text.charCodeAt(pos)===48){pos++
+} else{pos++
+while(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
+}}
+if(pos<text.length&&text.charCodeAt(pos)===46){pos++
+if(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
+while(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
+}} else{scanError=3
+return text.substring(start,pos)
+}}
+let end=pos
+if(pos<text.length&&(text.charCodeAt(pos)===69||text.charCodeAt(pos)===101)){pos++
+if(pos<text.length&&text.charCodeAt(pos)===43||text.charCodeAt(pos)===45){pos++
+}
+if(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
+while(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
+}
+end=pos
+} else{scanError=3
+}}
+return text.substring(start,end)
+}
+function scanString(){let result="",start=pos
+while(true){if(pos>=len){result += text.substring(start,pos)
+scanError=2
+break
+}
+const ch=text.charCodeAt(pos)
+if(ch===34){result += text.substring(start,pos)
+pos++
+break
+}
+if(ch===92){result += text.substring(start,pos)
+pos++
+if(pos>=len){scanError=2
+break
+}
+const ch2=text.charCodeAt(pos++)
+switch(ch2){case 34:result += '"'
+break
+case 92:result += "\\"
+break
+case 47:result += "/"
+break
+case 98:result += "\b"
+break
+case 102:result += "\f"
+break
+case 110:result += `
+`
+break
+case 114:result += "\r"
+break
+case 116:result += "\t"
+break
+case 117:const ch3=scanHexDigits(4,true)
+if(ch3>=0){result += String.fromCharCode(ch3)
+} else{scanError=4
+}
+break
+default:scanError=5
+}
+start=pos
+continue
+}
+if(ch>=0&&ch<=31){if(isLineBreak(ch)){result += text.substring(start,pos)
+scanError=2
+break
+} else{scanError=6
+}}
+pos++
+}
+return result
+}
+function scanNext(){value=""
+scanError=0
+tokenOffset=pos
+lineStartOffset=lineNumber
+prevTokenLineStartOffset=tokenLineStartOffset
+if(pos>=len){tokenOffset=len
+return token=17
+}
+let code=text.charCodeAt(pos)
+if(isWhiteSpace(code)){do{pos++
+value += String.fromCharCode(code)
+code=text.charCodeAt(pos)
+} while(isWhiteSpace(code))
+return token=15
+}
+if(isLineBreak(code)){pos++
+value += String.fromCharCode(code)
+if(code===13&&text.charCodeAt(pos)===10){pos++
+value += `
+`
+}
+lineNumber++
+tokenLineStartOffset=pos
+return token=14
+}
+switch(code){case 123:pos++
+return token=1
+case 125:pos++
+return token=2
+case 91:pos++
+return token=3
+case 93:pos++
+return token=4
+case 58:pos++
+return token=6
+case 44:pos++
+return token=5
+case 34:pos++
+value=scanString()
+return token=10
+case 47:const start=pos-1
+if(text.charCodeAt(pos + 1)===47){pos += 2
+while(pos<len){if(isLineBreak(text.charCodeAt(pos))){break
+}
+pos++
+}
+value=text.substring(start,pos)
+return token=12
+}
+if(text.charCodeAt(pos + 1)===42){pos += 2
+const safeLength=len-1
+let commentClosed=false
+while(pos<safeLength){const ch=text.charCodeAt(pos)
+if(ch===42&&text.charCodeAt(pos + 1)===47){pos += 2
+commentClosed=true
+break
+}
+pos++
+if(isLineBreak(ch)){if(ch===13&&text.charCodeAt(pos)===10){pos++
+}
+lineNumber++
+tokenLineStartOffset=pos
+}}
+if(!commentClosed){pos++
+scanError=1
+}
+value=text.substring(start,pos)
+return token=13
+}
+value += String.fromCharCode(code)
+pos++
+return token=16
+case 45:value += String.fromCharCode(code)
+pos++
+if(pos===len||!isDigit(text.charCodeAt(pos))){return token=16
+}
+case 48:case 49:case 50:case 51:case 52:case 53:case 54:case 55:case 56:case 57:value += scanNumber()
+return token=11
+default:while(pos<len&&isUnknownContentCharacter(code)){pos++
+code=text.charCodeAt(pos)
+}
+if(tokenOffset!==pos){value=text.substring(tokenOffset,pos)
+switch(value){case "true":return token=8
+case "false":return token=9
+case "null":return token=7
+}
+return token=16
+}
+value += String.fromCharCode(code)
+pos++
+return token=16
+}}
+function isUnknownContentCharacter(code){if(isWhiteSpace(code)||isLineBreak(code)){return false
+}
+switch(code){case 125:case 93:case 123:case 91:case 34:case 58:case 44:case 47:return false
+}
+return true
+}
+function scanNextNonTrivia(){let result
+do{result=scanNext()
+} while(result>=12&&result<=15)
+return result
+}
+return{setPosition,getPosition:()=>pos,scan:ignoreTrivia?scanNextNonTrivia:scanNext,getToken:()=>token,getTokenValue:()=>value,getTokenOffset:()=>tokenOffset,getTokenLength:()=>pos-tokenOffset,getTokenStartLine:()=>lineStartOffset,getTokenStartCharacter:()=>tokenOffset-prevTokenLineStartOffset,getTokenError:()=>scanError
+}}
+function isWhiteSpace(ch){return ch===32||ch===9
+}
+function isLineBreak(ch){return ch===10||ch===13
+}
+function isDigit(ch){return ch>=48&&ch<=57
+}
+var CharacterCodes;
+(function(CharacterCodes){CharacterCodes[CharacterCodes["lineFeed"]=10]="lineFeed"
+CharacterCodes[CharacterCodes["carriageReturn"]=13]="carriageReturn"
+CharacterCodes[CharacterCodes["space"]=32]="space"
+CharacterCodes[CharacterCodes["_0"]=48]="_0"
+CharacterCodes[CharacterCodes["_1"]=49]="_1"
+CharacterCodes[CharacterCodes["_2"]=50]="_2"
+CharacterCodes[CharacterCodes["_3"]=51]="_3"
+CharacterCodes[CharacterCodes["_4"]=52]="_4"
+CharacterCodes[CharacterCodes["_5"]=53]="_5"
+CharacterCodes[CharacterCodes["_6"]=54]="_6"
+CharacterCodes[CharacterCodes["_7"]=55]="_7"
+CharacterCodes[CharacterCodes["_8"]=56]="_8"
+CharacterCodes[CharacterCodes["_9"]=57]="_9"
+CharacterCodes[CharacterCodes["a"]=97]="a"
+CharacterCodes[CharacterCodes["b"]=98]="b"
+CharacterCodes[CharacterCodes["c"]=99]="c"
+CharacterCodes[CharacterCodes["d"]=100]="d"
+CharacterCodes[CharacterCodes["e"]=101]="e"
+CharacterCodes[CharacterCodes["f"]=102]="f"
+CharacterCodes[CharacterCodes["g"]=103]="g"
+CharacterCodes[CharacterCodes["h"]=104]="h"
+CharacterCodes[CharacterCodes["i"]=105]="i"
+CharacterCodes[CharacterCodes["j"]=106]="j"
+CharacterCodes[CharacterCodes["k"]=107]="k"
+CharacterCodes[CharacterCodes["l"]=108]="l"
+CharacterCodes[CharacterCodes["m"]=109]="m"
+CharacterCodes[CharacterCodes["n"]=110]="n"
+CharacterCodes[CharacterCodes["o"]=111]="o"
+CharacterCodes[CharacterCodes["p"]=112]="p"
+CharacterCodes[CharacterCodes["q"]=113]="q"
+CharacterCodes[CharacterCodes["r"]=114]="r"
+CharacterCodes[CharacterCodes["s"]=115]="s"
+CharacterCodes[CharacterCodes["t"]=116]="t"
+CharacterCodes[CharacterCodes["u"]=117]="u"
+CharacterCodes[CharacterCodes["v"]=118]="v"
+CharacterCodes[CharacterCodes["w"]=119]="w"
+CharacterCodes[CharacterCodes["x"]=120]="x"
+CharacterCodes[CharacterCodes["y"]=121]="y"
+CharacterCodes[CharacterCodes["z"]=122]="z"
+CharacterCodes[CharacterCodes["A"]=65]="A"
+CharacterCodes[CharacterCodes["B"]=66]="B"
+CharacterCodes[CharacterCodes["C"]=67]="C"
+CharacterCodes[CharacterCodes["D"]=68]="D"
+CharacterCodes[CharacterCodes["E"]=69]="E"
+CharacterCodes[CharacterCodes["F"]=70]="F"
+CharacterCodes[CharacterCodes["G"]=71]="G"
+CharacterCodes[CharacterCodes["H"]=72]="H"
+CharacterCodes[CharacterCodes["I"]=73]="I"
+CharacterCodes[CharacterCodes["J"]=74]="J"
+CharacterCodes[CharacterCodes["K"]=75]="K"
+CharacterCodes[CharacterCodes["L"]=76]="L"
+CharacterCodes[CharacterCodes["M"]=77]="M"
+CharacterCodes[CharacterCodes["N"]=78]="N"
+CharacterCodes[CharacterCodes["O"]=79]="O"
+CharacterCodes[CharacterCodes["P"]=80]="P"
+CharacterCodes[CharacterCodes["Q"]=81]="Q"
+CharacterCodes[CharacterCodes["R"]=82]="R"
+CharacterCodes[CharacterCodes["S"]=83]="S"
+CharacterCodes[CharacterCodes["T"]=84]="T"
+CharacterCodes[CharacterCodes["U"]=85]="U"
+CharacterCodes[CharacterCodes["V"]=86]="V"
+CharacterCodes[CharacterCodes["W"]=87]="W"
+CharacterCodes[CharacterCodes["X"]=88]="X"
+CharacterCodes[CharacterCodes["Y"]=89]="Y"
+CharacterCodes[CharacterCodes["Z"]=90]="Z"
+CharacterCodes[CharacterCodes["asterisk"]=42]="asterisk"
+CharacterCodes[CharacterCodes["backslash"]=92]="backslash"
+CharacterCodes[CharacterCodes["closeBrace"]=125]="closeBrace"
+CharacterCodes[CharacterCodes["closeBracket"]=93]="closeBracket"
+CharacterCodes[CharacterCodes["colon"]=58]="colon"
+CharacterCodes[CharacterCodes["comma"]=44]="comma"
+CharacterCodes[CharacterCodes["dot"]=46]="dot"
+CharacterCodes[CharacterCodes["doubleQuote"]=34]="doubleQuote"
+CharacterCodes[CharacterCodes["minus"]=45]="minus"
+CharacterCodes[CharacterCodes["openBrace"]=123]="openBrace"
+CharacterCodes[CharacterCodes["openBracket"]=91]="openBracket"
+CharacterCodes[CharacterCodes["plus"]=43]="plus"
+CharacterCodes[CharacterCodes["slash"]=47]="slash"
+CharacterCodes[CharacterCodes["formFeed"]=12]="formFeed"
+CharacterCodes[CharacterCodes["tab"]=9]="tab"
+})(CharacterCodes||(CharacterCodes={}));
+var cachedSpaces=new Array(20).fill(0).map((_,index)=>{return " ".repeat(index)
+})
+var maxCachedValues=200
+var cachedBreakLinesWithSpaces={" ":{"\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `
+` + " ".repeat(index)
+}),"\r":new Array(maxCachedValues).fill(0).map((_,index)=>{return "\r" + " ".repeat(index)
+}),"\r\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `\r
+` + " ".repeat(index)
+})
+},"\t":{"\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `
+` + "\t".repeat(index)
+}),"\r":new Array(maxCachedValues).fill(0).map((_,index)=>{return "\r" + "\t".repeat(index)
+}),"\r\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `\r
+` + "\t".repeat(index)
+})
+}}
+var supportedEols=[`
+`,"\r",`\r
+`];
+function format(documentText,range,options){let initialIndentLevel
+let formatText
+let formatTextStart
+let rangeStart
+let rangeEnd
+if(range){rangeStart=range.offset
+rangeEnd=rangeStart + range.length
+formatTextStart=rangeStart
+while(formatTextStart>0&&!isEOL(documentText,formatTextStart-1)){formatTextStart--
+}
+let endOffset=rangeEnd
+while(endOffset<documentText.length&&!isEOL(documentText,endOffset)){endOffset++
+}
+formatText=documentText.substring(formatTextStart,endOffset)
+initialIndentLevel=computeIndentLevel(formatText,options)
+} else{formatText=documentText
+initialIndentLevel=0
+formatTextStart=0
+rangeStart=0
+rangeEnd=documentText.length
+}
+const eol=getEOL(options,documentText)
+const eolFastPathSupported=supportedEols.includes(eol)
+let numberLineBreaks=0
+let indentLevel=0
+let indentValue
+if(options.insertSpaces){indentValue=cachedSpaces[options.tabSize||4]??repeat(cachedSpaces[1],options.tabSize||4)
+} else{indentValue="\t"
+}
+const indentType=indentValue==="\t"?"\t":" "
+let scanner=createScanner(formatText,false)
+let hasError=false
+function newLinesAndIndent(){if(numberLineBreaks>1){return repeat(eol,numberLineBreaks) + repeat(indentValue,initialIndentLevel + indentLevel)
+}
+const amountOfSpaces=indentValue.length*(initialIndentLevel + indentLevel)
+if(!eolFastPathSupported||amountOfSpaces>cachedBreakLinesWithSpaces[indentType][eol].length){return eol + repeat(indentValue,initialIndentLevel + indentLevel)
+}
+if(amountOfSpaces<=0){return eol
+}
+return cachedBreakLinesWithSpaces[indentType][eol][amountOfSpaces]
+}
+function scanNext(){let token=scanner.scan()
+numberLineBreaks=0
+while(token===15||token===14){if(token===14&&options.keepLines){numberLineBreaks += 1
+} else if(token===14){numberLineBreaks=1
+}
+token=scanner.scan()
+}
+hasError=token===16||scanner.getTokenError()!==0
+return token
+}
+const editOperations=[]
+function addEdit(text,startOffset,endOffset){if(!hasError&&(!range||startOffset<rangeEnd&&endOffset>rangeStart)&&documentText.substring(startOffset,endOffset)!==text){editOperations.push({offset:startOffset,length:endOffset-startOffset,content:text})
+}}
+let firstToken=scanNext()
+if(options.keepLines&&numberLineBreaks>0){addEdit(repeat(eol,numberLineBreaks),0,0)
+}
+if(firstToken!==17){let firstTokenStart=scanner.getTokenOffset() + formatTextStart
+let initialIndent=indentValue.length*initialIndentLevel<20&&options.insertSpaces?cachedSpaces[indentValue.length*initialIndentLevel]:repeat(indentValue,initialIndentLevel)
+addEdit(initialIndent,formatTextStart,firstTokenStart)
+}
+while(firstToken!==17){let firstTokenEnd=scanner.getTokenOffset() + scanner.getTokenLength() + formatTextStart
+let secondToken=scanNext()
+let replaceContent=""
+let needsLineBreak=false
+while(numberLineBreaks===0&&(secondToken===12||secondToken===13)){let commentTokenStart=scanner.getTokenOffset() + formatTextStart
+addEdit(cachedSpaces[1],firstTokenEnd,commentTokenStart)
+firstTokenEnd=scanner.getTokenOffset() + scanner.getTokenLength() + formatTextStart
+needsLineBreak=secondToken===12
+replaceContent=needsLineBreak?newLinesAndIndent():""
+secondToken=scanNext()
+}
+if(secondToken===2){if(firstToken!==1){indentLevel--
+}
+if(options.keepLines&&numberLineBreaks>0||!options.keepLines&&firstToken!==1){replaceContent=newLinesAndIndent()
+} else if(options.keepLines){replaceContent=cachedSpaces[1]
+}} else if(secondToken===4){if(firstToken!==3){indentLevel--
+}
+if(options.keepLines&&numberLineBreaks>0||!options.keepLines&&firstToken!==3){replaceContent=newLinesAndIndent()
+} else if(options.keepLines){replaceContent=cachedSpaces[1]
+}} else{switch(firstToken){case 3:case 1:indentLevel++
+if(options.keepLines&&numberLineBreaks>0||!options.keepLines){replaceContent=newLinesAndIndent()
+} else{replaceContent=cachedSpaces[1]
+}
+break
+case 5:if(options.keepLines&&numberLineBreaks>0||!options.keepLines){replaceContent=newLinesAndIndent()
+} else{replaceContent=cachedSpaces[1]
+}
+break
+case 12:replaceContent=newLinesAndIndent()
+break
+case 13:if(numberLineBreaks>0){replaceContent=newLinesAndIndent()
+} else if(!needsLineBreak){replaceContent=cachedSpaces[1]
+}
+break
+case 6:if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
+} else if(!needsLineBreak){replaceContent=cachedSpaces[1]
+}
+break
+case 10:if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
+} else if(secondToken===6&&!needsLineBreak){replaceContent=""
+}
+break
+case 7:case 8:case 9:case 11:case 2:case 4:if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
+} else{if((secondToken===12||secondToken===13)&&!needsLineBreak){replaceContent=cachedSpaces[1]
+} else if(secondToken!==5&&secondToken!==17){hasError=true
+}}
+break
+case 16:hasError=true
+break
+}
+if(numberLineBreaks>0&&(secondToken===12||secondToken===13)){replaceContent=newLinesAndIndent()
+}}
+if(secondToken===17){if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
+} else{replaceContent=options.insertFinalNewline?eol:""
+}}
+const secondTokenStart=scanner.getTokenOffset() + formatTextStart
+addEdit(replaceContent,firstTokenEnd,secondTokenStart)
+firstToken=secondToken
+}
+return editOperations
+}
+function repeat(s,count){let result=""
+for(let i=0;i<count; i++){result += s
+}
+return result
+}
+function computeIndentLevel(content,options){let i=0
+let nChars=0
+const tabSize=options.tabSize||4
+while(i<content.length){let ch=content.charAt(i)
+if(ch===cachedSpaces[1]){nChars++
+} else if(ch==="\t"){nChars += tabSize
+} else{break
+}
+i++
+}
+return Math.floor(nChars / tabSize)
+}
+function getEOL(options,text){for(let i=0;i<text.length; i++){const ch=text.charAt(i)
+if(ch==="\r"){if(i + 1<text.length&&text.charAt(i + 1)===`
+`){return `\r
+`
+}
+return "\r"
+} else if(ch===`
+`){return `
+`
+}}
+return options&&options.eol||`
+`
+}
+function isEOL(text,offset){return `\r
+`.indexOf(text.charAt(offset))!==-1
+}
+var ParseOptions;
+(function(ParseOptions){ParseOptions.DEFAULT={allowTrailingComma:false
+}})(ParseOptions||(ParseOptions={}))
+function parseTree(text,errors=[],options=ParseOptions.DEFAULT){let currentParent={type:"array",offset:-1,length:-1,children:[],parent:undefined}
+function ensurePropertyComplete(endOffset){if(currentParent.type==="property"){currentParent.length=endOffset-currentParent.offset
+currentParent=currentParent.parent
+}}
+function onValue(valueNode){currentParent.children.push(valueNode)
+return valueNode
+}
+const visitor={onObjectBegin:(offset)=>{currentParent=onValue({type:"object",offset,length:-1,parent:currentParent,children:[]})
+},onObjectProperty:(name,offset,length)=>{currentParent=onValue({type:"property",offset,length:-1,parent:currentParent,children:[]})
+currentParent.children.push({type:"string",value:name,offset,length,parent:currentParent})
+},onObjectEnd:(offset,length)=>{ensurePropertyComplete(offset + length)
+currentParent.length=offset + length-currentParent.offset
+currentParent=currentParent.parent
+ensurePropertyComplete(offset + length)
+},onArrayBegin:(offset,length)=>{currentParent=onValue({type:"array",offset,length:-1,parent:currentParent,children:[]})
+},onArrayEnd:(offset,length)=>{currentParent.length=offset + length-currentParent.offset
+currentParent=currentParent.parent
+ensurePropertyComplete(offset + length)
+},onLiteralValue:(value,offset,length)=>{onValue({type:getNodeType(value),offset,length,parent:currentParent,value})
+ensurePropertyComplete(offset + length)
+},onSeparator:(sep,offset,length)=>{if(currentParent.type==="property"){if(sep===":"){currentParent.colonOffset=offset
+} else if(sep===","){ensurePropertyComplete(offset)
+}}},onError:(error,offset,length)=>{errors.push({error,offset,length})
+}}
+visit(text,visitor,options)
+const result=currentParent.children[0]
+if(result){delete result.parent
+}
+return result
+}
+function findNodeAtLocation(root,path){if(!root){return
+}
+let node=root
+for(let segment of path){if(typeof segment==="string"){if(node.type!=="object"||!Array.isArray(node.children)){return
+}
+let found=false
+for(const propertyNode of node.children){if(Array.isArray(propertyNode.children)&&propertyNode.children[0].value===segment&&propertyNode.children.length===2){node=propertyNode.children[1]
+found=true
+break
+}}
+if(!found){return
+}} else{const index=segment
+if(node.type!=="array"||index<0||!Array.isArray(node.children)||index>=node.children.length){return
+}
+node=node.children[index]
+}}
+return node
+}
+function getNodeValue(node){switch(node.type){case "array":return node.children.map(getNodeValue)
+case "object":const obj=Object.create(null)
+for(let prop of node.children){const valueNode=prop.children[1]
+if(valueNode){obj[prop.children[0].value]=getNodeValue(valueNode)
+}}
+return obj
+case "null":case "string":case "number":case "boolean":return node.value
+default:return
+}}
+function visit(text,visitor,options=ParseOptions.DEFAULT){const _scanner=createScanner(text,false)
+const _jsonPath=[]
+let suppressedCallbacks=0
+function toNoArgVisit(visitFunction){return visitFunction?()=>suppressedCallbacks===0&&visitFunction(_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter()):()=>true
+}
+function toOneArgVisit(visitFunction){return visitFunction?(arg)=>suppressedCallbacks===0&&visitFunction(arg,_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter()):()=>true
+}
+function toOneArgVisitWithPath(visitFunction){return visitFunction?(arg)=>suppressedCallbacks===0&&visitFunction(arg,_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter(),()=>_jsonPath.slice()):()=>true
+}
+function toBeginVisit(visitFunction){return visitFunction?()=>{if(suppressedCallbacks>0){suppressedCallbacks++
+} else{let cbReturn=visitFunction(_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter(),()=>_jsonPath.slice())
+if(cbReturn===false){suppressedCallbacks=1
+}}}:()=>true
+}
+function toEndVisit(visitFunction){return visitFunction?()=>{if(suppressedCallbacks>0){suppressedCallbacks--
+}
+if(suppressedCallbacks===0){visitFunction(_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter())
+}}:()=>true
+}
+const onObjectBegin=toBeginVisit(visitor.onObjectBegin),onObjectProperty=toOneArgVisitWithPath(visitor.onObjectProperty),onObjectEnd=toEndVisit(visitor.onObjectEnd),onArrayBegin=toBeginVisit(visitor.onArrayBegin),onArrayEnd=toEndVisit(visitor.onArrayEnd),onLiteralValue=toOneArgVisitWithPath(visitor.onLiteralValue),onSeparator=toOneArgVisit(visitor.onSeparator),onComment=toNoArgVisit(visitor.onComment),onError=toOneArgVisit(visitor.onError)
+const disallowComments=options&&options.disallowComments
+const allowTrailingComma=options&&options.allowTrailingComma
+function scanNext(){while(true){const token=_scanner.scan()
+switch(_scanner.getTokenError()){case 4:handleError(14)
+break
+case 5:handleError(15)
+break
+case 3:handleError(13)
+break
+case 1:if(!disallowComments){handleError(11)
+}
+break
+case 2:handleError(12)
+break
+case 6:handleError(16)
+break
+}
+switch(token){case 12:case 13:if(disallowComments){handleError(10)
+} else{onComment()
+}
+break
+case 16:handleError(1)
+break
+case 15:case 14:break
+default:return token
+}}}
+function handleError(error,skipUntilAfter=[],skipUntil=[]){onError(error)
+if(skipUntilAfter.length + skipUntil.length>0){let token=_scanner.getToken()
+while(token!==17){if(skipUntilAfter.indexOf(token)!==-1){scanNext()
+break
+} else if(skipUntil.indexOf(token)!==-1){break
+}
+token=scanNext()
+}}}
+function parseString(isValue){const value=_scanner.getTokenValue()
+if(isValue){onLiteralValue(value)
+} else{onObjectProperty(value)
+_jsonPath.push(value)
+}
+scanNext()
+return true
+}
+function parseLiteral(){switch(_scanner.getToken()){case 11:const tokenValue=_scanner.getTokenValue()
+let value=Number(tokenValue)
+if(isNaN(value)){handleError(2)
+value=0
+}
+onLiteralValue(value)
+break
+case 7:onLiteralValue(null)
+break
+case 8:onLiteralValue(true)
+break
+case 9:onLiteralValue(false)
+break
+default:return false
+}
+scanNext()
+return true
+}
+function parseProperty(){if(_scanner.getToken()!==10){handleError(3,[],[2,5])
+return false
+}
+parseString(false)
+if(_scanner.getToken()===6){onSeparator(":")
+scanNext()
+if(!parseValue()){handleError(4,[],[2,5])
+}} else{handleError(5,[],[2,5])
+}
+_jsonPath.pop()
+return true
+}
+function parseObject(){onObjectBegin()
+scanNext()
+let needsComma=false
+while(_scanner.getToken()!==2&&_scanner.getToken()!==17){if(_scanner.getToken()===5){if(!needsComma){handleError(4,[],[])
+}
+onSeparator(",")
+scanNext()
+if(_scanner.getToken()===2&&allowTrailingComma){break
+}} else if(needsComma){handleError(6,[],[])
+}
+if(!parseProperty()){handleError(4,[],[2,5])
+}
+needsComma=true
+}
+onObjectEnd()
+if(_scanner.getToken()!==2){handleError(7,[2],[])
+} else{scanNext()
+}
+return true
+}
+function parseArray(){onArrayBegin()
+scanNext()
+let isFirstElement=true
+let needsComma=false
+while(_scanner.getToken()!==4&&_scanner.getToken()!==17){if(_scanner.getToken()===5){if(!needsComma){handleError(4,[],[])
+}
+onSeparator(",")
+scanNext()
+if(_scanner.getToken()===4&&allowTrailingComma){break
+}} else if(needsComma){handleError(6,[],[])
+}
+if(isFirstElement){_jsonPath.push(0)
+isFirstElement=false
+} else{_jsonPath[_jsonPath.length-1]++
+}
+if(!parseValue()){handleError(4,[],[4,5])
+}
+needsComma=true
+}
+onArrayEnd()
+if(!isFirstElement){_jsonPath.pop()
+}
+if(_scanner.getToken()!==4){handleError(8,[4],[])
+} else{scanNext()
+}
+return true
+}
+function parseValue(){switch(_scanner.getToken()){case 3:return parseArray()
+case 1:return parseObject()
+case 10:return parseString(true)
+default:return parseLiteral()
+}}
+scanNext()
+if(_scanner.getToken()===17){if(options.allowEmptyContent){return true
+}
+handleError(4,[],[])
+return false
+}
+if(!parseValue()){handleError(4,[],[])
+return false
+}
+if(_scanner.getToken()!==17){handleError(9,[],[])
+}
+return true
+}
+function getNodeType(value){switch(typeof value){case "boolean":return "boolean"
+case "number":return "number"
+case "string":return "string"
+case "object":{if(!value){return "null"
+} else if(Array.isArray(value)){return "array"
+}
+return "object"
+}
+default:return "null"
+}}
+function setProperty(text,originalPath,value,options){const path=originalPath.slice()
+const errors=[]
+const root=parseTree(text,errors)
+let parent=undefined
+let lastSegment=undefined
+while(path.length>0){lastSegment=path.pop()
+parent=findNodeAtLocation(root,path)
+if(parent===undefined&&value!==undefined){if(typeof lastSegment==="string"){value={[lastSegment]:value}} else{value=[value]
+}} else{break
+}}
+if(!parent){if(value===undefined){throw new Error("Can not delete in empty document")
+}
+return withFormatting(text,{offset:root?root.offset:0,length:root?root.length:0,content:JSON.stringify(value)},options)
+} else if(parent.type==="object"&&typeof lastSegment==="string"&&Array.isArray(parent.children)){const existing=findNodeAtLocation(parent,[lastSegment])
+if(existing!==undefined){if(value===undefined){if(!existing.parent){throw new Error("Malformed AST")
+}
+const propertyIndex=parent.children.indexOf(existing.parent)
+let removeBegin
+let removeEnd=existing.parent.offset + existing.parent.length
+if(propertyIndex>0){let previous=parent.children[propertyIndex-1]
+removeBegin=previous.offset + previous.length
+} else{removeBegin=parent.offset + 1
+if(parent.children.length>1){let next=parent.children[1]
+removeEnd=next.offset
+}}
+return withFormatting(text,{offset:removeBegin,length:removeEnd-removeBegin,content:""},options)
+} else{return withFormatting(text,{offset:existing.offset,length:existing.length,content:JSON.stringify(value)},options)
+}} else{if(value===undefined){return []
+}
+const newProperty=`${JSON.stringify(lastSegment)}: ${JSON.stringify(value)}`
+const index=options.getInsertionIndex?options.getInsertionIndex(parent.children.map((p)=>p.children[0].value)):parent.children.length
+let edit
+if(index>0){let previous=parent.children[index-1]
+edit={offset:previous.offset + previous.length,length:0,content:"," + newProperty}} else if(parent.children.length===0){edit={offset:parent.offset + 1,length:0,content:newProperty}} else{edit={offset:parent.offset + 1,length:0,content:newProperty + ","}}
+return withFormatting(text,edit,options)
+}} else if(parent.type==="array"&&typeof lastSegment==="number"&&Array.isArray(parent.children)){const insertIndex=lastSegment
+if(insertIndex===-1){const newProperty=`${JSON.stringify(value)}`
+let edit
+if(parent.children.length===0){edit={offset:parent.offset + 1,length:0,content:newProperty}} else{const previous=parent.children[parent.children.length-1]
+edit={offset:previous.offset + previous.length,length:0,content:"," + newProperty}}
+return withFormatting(text,edit,options)
+} else if(value===undefined&&parent.children.length>=0){const removalIndex=lastSegment
+const toRemove=parent.children[removalIndex]
+let edit
+if(parent.children.length===1){edit={offset:parent.offset + 1,length:parent.length-2,content:""}} else if(parent.children.length-1===removalIndex){let previous=parent.children[removalIndex-1]
+let offset=previous.offset + previous.length
+let parentEndOffset=parent.offset + parent.length
+edit={offset,length:parentEndOffset-2-offset,content:""}} else{edit={offset:toRemove.offset,length:parent.children[removalIndex + 1].offset-toRemove.offset,content:""}}
+return withFormatting(text,edit,options)
+} else if(value!==undefined){let edit
+const newProperty=`${JSON.stringify(value)}`
+if(!options.isArrayInsertion&&parent.children.length>lastSegment){const toModify=parent.children[lastSegment]
+edit={offset:toModify.offset,length:toModify.length,content:newProperty}} else if(parent.children.length===0||lastSegment===0){edit={offset:parent.offset + 1,length:0,content:parent.children.length===0?newProperty:newProperty + ","}} else{const index=lastSegment>parent.children.length?parent.children.length:lastSegment
+const previous=parent.children[index-1]
+edit={offset:previous.offset + previous.length,length:0,content:"," + newProperty}}
+return withFormatting(text,edit,options)
+} else{throw new Error(`Can not ${value === undefined ? "remove" : options.isArrayInsertion ? "insert" : "modify"} Array index ${insertIndex} as length is not sufficient`)
+}} else{throw new Error(`Can not add ${typeof lastSegment !== "number" ? "index" : "property"} to parent of type ${parent.type}`)
+}}
+function withFormatting(text,edit,options){if(!options.formattingOptions){return [edit]
+}
+let newText=applyEdit(text,edit)
+let begin=edit.offset
+let end=edit.offset + edit.content.length
+if(edit.length===0||edit.content.length===0){while(begin>0&&!isEOL(newText,begin-1)){begin--
+}
+while(end<newText.length&&!isEOL(newText,end)){end++
+}}
+const edits=format(newText,{offset:begin,length:end-begin},{...options.formattingOptions,keepLines:false})
+for(let i=edits.length-1;i>=0; i--){const edit=edits[i]
+newText=applyEdit(newText,edit)
+begin=Math.min(begin,edit.offset)
+end=Math.max(end,edit.offset + edit.length)
+end += edit.content.length-edit.length
+}
+const editLength=text.length-(newText.length-end)-begin
+return [{offset:begin,length:editLength,content:newText.substring(begin,end)}]
+}
+function applyEdit(text,edit){return text.substring(0,edit.offset) + edit.content + text.substring(edit.offset + edit.length)
+}
+var ScanError;
+(function(ScanError){ScanError[ScanError["None"]=0]="None"
+ScanError[ScanError["UnexpectedEndOfComment"]=1]="UnexpectedEndOfComment"
+ScanError[ScanError["UnexpectedEndOfString"]=2]="UnexpectedEndOfString"
+ScanError[ScanError["UnexpectedEndOfNumber"]=3]="UnexpectedEndOfNumber"
+ScanError[ScanError["InvalidUnicode"]=4]="InvalidUnicode"
+ScanError[ScanError["InvalidEscapeCharacter"]=5]="InvalidEscapeCharacter"
+ScanError[ScanError["InvalidCharacter"]=6]="InvalidCharacter"
+})(ScanError||(ScanError={}))
+var SyntaxKind;
+(function(SyntaxKind){SyntaxKind[SyntaxKind["OpenBraceToken"]=1]="OpenBraceToken"
+SyntaxKind[SyntaxKind["CloseBraceToken"]=2]="CloseBraceToken"
+SyntaxKind[SyntaxKind["OpenBracketToken"]=3]="OpenBracketToken"
+SyntaxKind[SyntaxKind["CloseBracketToken"]=4]="CloseBracketToken"
+SyntaxKind[SyntaxKind["CommaToken"]=5]="CommaToken"
+SyntaxKind[SyntaxKind["ColonToken"]=6]="ColonToken"
+SyntaxKind[SyntaxKind["NullKeyword"]=7]="NullKeyword"
+SyntaxKind[SyntaxKind["TrueKeyword"]=8]="TrueKeyword"
+SyntaxKind[SyntaxKind["FalseKeyword"]=9]="FalseKeyword"
+SyntaxKind[SyntaxKind["StringLiteral"]=10]="StringLiteral"
+SyntaxKind[SyntaxKind["NumericLiteral"]=11]="NumericLiteral"
+SyntaxKind[SyntaxKind["LineCommentTrivia"]=12]="LineCommentTrivia"
+SyntaxKind[SyntaxKind["BlockCommentTrivia"]=13]="BlockCommentTrivia"
+SyntaxKind[SyntaxKind["LineBreakTrivia"]=14]="LineBreakTrivia"
+SyntaxKind[SyntaxKind["Trivia"]=15]="Trivia"
+SyntaxKind[SyntaxKind["Unknown"]=16]="Unknown"
+SyntaxKind[SyntaxKind["EOF"]=17]="EOF"
+})(SyntaxKind||(SyntaxKind={}))
+var parseTree2=parseTree
+var findNodeAtLocation2=findNodeAtLocation
+var getNodeValue2=getNodeValue
+var ParseErrorCode;
+(function(ParseErrorCode){ParseErrorCode[ParseErrorCode["InvalidSymbol"]=1]="InvalidSymbol"
+ParseErrorCode[ParseErrorCode["InvalidNumberFormat"]=2]="InvalidNumberFormat"
+ParseErrorCode[ParseErrorCode["PropertyNameExpected"]=3]="PropertyNameExpected"
+ParseErrorCode[ParseErrorCode["ValueExpected"]=4]="ValueExpected"
+ParseErrorCode[ParseErrorCode["ColonExpected"]=5]="ColonExpected"
+ParseErrorCode[ParseErrorCode["CommaExpected"]=6]="CommaExpected"
+ParseErrorCode[ParseErrorCode["CloseBraceExpected"]=7]="CloseBraceExpected"
+ParseErrorCode[ParseErrorCode["CloseBracketExpected"]=8]="CloseBracketExpected"
+ParseErrorCode[ParseErrorCode["EndOfFileExpected"]=9]="EndOfFileExpected"
+ParseErrorCode[ParseErrorCode["InvalidCommentToken"]=10]="InvalidCommentToken"
+ParseErrorCode[ParseErrorCode["UnexpectedEndOfComment"]=11]="UnexpectedEndOfComment"
+ParseErrorCode[ParseErrorCode["UnexpectedEndOfString"]=12]="UnexpectedEndOfString"
+ParseErrorCode[ParseErrorCode["UnexpectedEndOfNumber"]=13]="UnexpectedEndOfNumber"
+ParseErrorCode[ParseErrorCode["InvalidUnicode"]=14]="InvalidUnicode"
+ParseErrorCode[ParseErrorCode["InvalidEscapeCharacter"]=15]="InvalidEscapeCharacter"
+ParseErrorCode[ParseErrorCode["InvalidCharacter"]=16]="InvalidCharacter"
+})(ParseErrorCode||(ParseErrorCode={}))
+function modify(text,path,value,options){return setProperty(text,path,value,options)
+}
+function applyEdits(text,edits){let sortedEdits=edits.slice(0).sort((a,b)=>{const diff=a.offset-b.offset
+if(diff===0){return a.length-b.length
+}
+return diff
+})
+let lastModifiedOffset=text.length
+for(let i=sortedEdits.length-1;i>=0; i--){let e=sortedEdits[i]
+if(e.offset + e.length<=lastModifiedOffset){text=applyEdit(text,e)
+} else{throw new Error("Overlapping edit")
+}
+lastModifiedOffset=e.offset
+}
+return text
+}
+var NATIVE_MCP_PROTOCOLS=["auto","legacy","2026-07-28"]
+var NATIVE_MCP_TIMEOUT_FIELDS=["startup","catalog","execution"]
+function isPlainObject(value){return Boolean(value&&typeof value==="object"&&!Array.isArray(value))
+}
+function isProtocol(value){return typeof value==="string"&&NATIVE_MCP_PROTOCOLS.includes(value)
+}
+function isPositiveInteger(value){return typeof value==="number"&&Number.isSafeInteger(value)&&value>0
+}
+function sanitizeNativeMcpFields(value){if(!isPlainObject(value))
+return{}
+const fields={}
+for(const key of ["disabled","codemode","pool"]){if(typeof value[key]==="boolean")
+fields[key]=value[key]
+}
+if(isProtocol(value.protocol))
+fields.protocol=value.protocol
+if(isPlainObject(value.timeout)){const timeout={}
+for(const key of NATIVE_MCP_TIMEOUT_FIELDS){if(isPositiveInteger(value.timeout[key]))
+timeout[key]=value.timeout[key]
+}
+if(Object.keys(timeout).length>0)
+fields.timeout=timeout
+}
+return fields
+}
+function parseBooleanPatchValue(key,candidate){if(candidate!==null&&typeof candidate!=="boolean")
+throw new Error(`${key} must be a boolean or null.`)
+return candidate
+}
+function parseProtocolPatchValue(candidate){if(candidate!==null&&!isProtocol(candidate))
+throw new Error("protocol must be auto, legacy, 2026-07-28 or null.")
+return candidate
+}
+function parseTimeoutPatch(candidate){if(!isPlainObject(candidate)||Object.keys(candidate).length===0)
+throw new Error("timeout changes must be a non-empty object.")
+const timeout={}
+for(const [field,amount] of Object.entries(candidate)){if(!NATIVE_MCP_TIMEOUT_FIELDS.includes(field))
+throw new Error(`Unknown timeout field: ${field}.`)
+if(amount!==null&&!isPositiveInteger(amount))
+throw new Error(`timeout.${field} must be a positive integer or null.`)
+timeout[field]=amount
+}
+return timeout
+}
+function applyPatchField(key,candidate,patch){if(key==="disabled"||key==="codemode"||key==="pool"){patch[key]=parseBooleanPatchValue(key,candidate)
+return
+}
+if(key==="protocol"){patch.protocol=parseProtocolPatchValue(candidate)
+return
+}
+if(key==="timeout"){patch.timeout=parseTimeoutPatch(candidate)
+return
+}
+throw new Error(`Unknown MCP configuration field: ${key}.`)
+}
+function parseNativeMcpPatch(value){if(!isPlainObject(value))
+throw new Error("The MCP configuration changes are invalid.")
+const keys=Object.keys(value)
+if(keys.length===0)
+throw new Error("Choose at least one setting to change.")
+const patch={}
+for(const key of keys)
+applyPatchField(key,value[key],patch)
+return patch
+}
+function uniqueChild(node,key){if(node.type!=="object")
+return
+const matches=node.children?.filter((child)=>child.children?.[0]?.value===key)??[]
+if(matches.length>1)
+throw new Error("Duplicate configuration keys require manual review. No changes were made.")
+}
+function findUniquePath(root,path){let node=root
+for(const key of path){if(node.type!=="object")
+return
+uniqueChild(node,key)
+const property=node.children?.find((child)=>child.children?.[0]?.value===key)
+const next=property?.children?.[1]
+if(!next)
+return
+node=next
+}
+return node
+}
+function parseRoot(text){const errors=[]
+const root=parseTree2(text,errors,{allowTrailingComma:true})
+if(!root||errors.length>0||root.type!=="object")
+throw new Error("The configuration is not valid JSONC. No changes were made.")
+return root
+}
+function assertUniqueServerFields(node){for(const key of ["disabled","codemode","pool","protocol","timeout"])
+uniqueChild(node,key)
+const timeout=node.children?.find((child)=>child.children?.[0]?.value==="timeout")?.children?.[1]
+if(timeout?.type!=="object")
+return
+for(const key of NATIVE_MCP_TIMEOUT_FIELDS)
+uniqueChild(timeout,key)
+}
+function locateServer(root,server){if(!server)
+throw new Error("An MCP server name is required.")
+const paths=[["mcp","servers",server],["mcp",server]]
+const matches=[]
+for(const path of paths){const node=findUniquePath(root,path)
+if(!node)
+continue
+if(node.type!=="object")
+throw new Error("This MCP server definition cannot be edited safely. Review the file manually.")
+const value=getNodeValue2(node)
+if(!isPlainObject(value))
+throw new Error("This MCP server definition cannot be edited safely. Review the file manually.")
+if(value.type!==undefined&&value.type!=="local"&&value.type!=="remote")
+throw new Error("This MCP server definition cannot be edited safely. Review the file manually.")
+assertUniqueServerFields(node)
+matches.push({path,node,value})
+}
+if(matches.length>1)
+throw new Error("The server definition is ambiguous. Review the source file manually.")
+if(matches.length===0)
+throw new Error(`MCP server "${server}" is not defined in this file. Refresh and try again.`)
+return matches[0]
+}
+function inspectNativeMcpServer(source,server){if(source.length>1e6)
+throw new Error("The configuration is too large to edit safely.")
+const text=source.startsWith("\uFEFF")?source.slice(1):source
+const root=parseRoot(text)
+const match=locateServer(root,server)
+const timeout=match.node.children?.find((child)=>child.children?.[0]?.value==="timeout")?.children?.[1]
+return{type:typeof match.value.type==="string"?match.value.type:undefined,timeoutNode:timeout
+}}
+function setOrRemove(text,path,value){const options={formattingOptions:{insertSpaces:!/^\t/mu.test(text),tabSize:2,eol:text.includes(`\r
+`)?`\r
+`:`
+`
+}}
+const edits=modify(text,path,value===null?undefined:value,options)
+return applyEdits(text,edits)
+}
+function sameLeaf(current,next){if(next===null)
+return current===undefined
+return current===next
+}
+function applyLeafChange(text,path,current,next,label){if(next===null&&current===undefined)
+throw new Error(`Cannot clear ${label} because it is not set in this source file.`)
+if(sameLeaf(current,next))
+return text
+return setOrRemove(text,path,next)
+}
+function applySimpleFields(text,located,patch){let nextText=text
+for(const key of ["disabled","codemode","pool","protocol"]){if(!Object.hasOwn(patch,key))
+continue
+const next=patch[key]
+if(next===undefined)
+continue
+const current=Object.hasOwn(located.value,key)?located.value[key]:undefined
+nextText=applyLeafChange(nextText,[...located.path,key],current,next,key)
+}
+return nextText
+}
+function applyTimeoutChanges(text,located,timeoutPatch){if(!timeoutPatch)
+return text
+const originalTimeout=isPlainObject(located.value.timeout)?located.value.timeout:{}
+let nextText=text
+let changed=false
+for(const field of NATIVE_MCP_TIMEOUT_FIELDS){if(!Object.hasOwn(timeoutPatch,field))
+continue
+const next=timeoutPatch[field]
+if(next===undefined)
+continue
+const current=Object.hasOwn(originalTimeout,field)?originalTimeout[field]:undefined
+if(next===null&&current===undefined)
+throw new Error(`Cannot clear timeout.${field} because it is not set in this source file.`)
+if(sameLeaf(current,next))
+continue
+nextText=setOrRemove(nextText,[...located.path,"timeout",field],next)
+changed=true
+}
+if(!changed)
+return nextText
+const nextRoot=parseRoot(nextText)
+const nextTimeout=findUniquePath(nextRoot,[...located.path,"timeout"])
+if(nextTimeout?.type==="object"&&(nextTimeout.children?.length??0)===0)
+return setOrRemove(nextText,[...located.path,"timeout"],null)
+return nextText
+}
+function patchNativeMcpConfig(source,server,changes){if(source.length>1e6)
+throw new Error("The configuration is too large to edit safely.")
+const patch=parseNativeMcpPatch(changes)
+const prefix=source.startsWith("\uFEFF")?"\uFEFF":""
+const originalText=source.slice(prefix.length)
+const root=parseRoot(originalText)
+const located=locateServer(root,server)
+const timeoutNode=findNodeAtLocation2(root,[...located.path,"timeout"])
+if(patch.timeout&&timeoutNode&&timeoutNode.type!=="object")
+throw new Error("timeout must be an object before its fields can be edited.")
+let text=applySimpleFields(originalText,located,patch)
+text=applyTimeoutChanges(text,located,patch.timeout)
+return prefix + text
+}
+var text={type:"string",minLength:1,maxLength:1e6}
+var NativeMcpConfigRpc={id:"opencode-mcp-deck.native-config",methods:{state:{input:{type:"object",properties:{sessionID:text,entries:text},required:["sessionID","entries"],additionalProperties:false
+},output:text
+},preview:{input:{type:"object",properties:{sessionID:text,path:text,server:text,changes:text},required:["sessionID","path","server","changes"],additionalProperties:false
+},output:{type:"object",properties:{token:text,path:text},required:["token","path"],additionalProperties:false
+}},save:{input:{type:"object",properties:{sessionID:text,token:text},required:["sessionID","token"],additionalProperties:false
+},output:{type:"object",properties:{file:text},required:["file"],additionalProperties:false
+}}},events:{}};
+var MAX_CONFIG_BYTES=1e6
+var MAX_ENTRIES=256
+var MAX_SERVERS=500
+var MAX_PATH_LENGTH=4096
+var MAX_SERVER_LENGTH=512
+var PREVIEW_LIFETIME=300000
+var MAX_PREVIEWS=20
+function isPlainObject2(value){return Boolean(value&&typeof value==="object"&&!Array.isArray(value))
+}
+function isConfigPath(path){return path.length<=MAX_PATH_LENGTH&&isAbsolute(path)&&/\.jsonc?$/iu.test(path)
+}
+function requireSessionID(value){if(typeof value!=="string"||!value)
+throw new Error("A session is required to edit native MCP configuration.")
+return value
+}
+function parseEntries(source){let value
+try{value=JSON.parse(source)
+} catch(error){throw new Error("The discovered OpenCode configuration is invalid.",{cause:error})
+}
+if(!Array.isArray(value)||value.length>MAX_ENTRIES)
+throw new Error("The discovered OpenCode configuration is invalid.")
+const entries=[]
+for(const raw of value){if(!isPlainObject2(raw))
+throw new Error("The discovered OpenCode configuration is invalid.")
+const entry={servers:new Map}
+if(raw.path!==undefined){if(typeof raw.path!=="string"||raw.path.length===0||raw.path.length>MAX_PATH_LENGTH)
+throw new Error("The discovered OpenCode configuration path is invalid.")
+entry.path=raw.path
+}
+if(raw.servers!==undefined){if(!isPlainObject2(raw.servers))
+throw new Error("The discovered OpenCode MCP configuration is invalid.")
+const pairs=Object.entries(raw.servers)
+if(pairs.length>MAX_SERVERS)
+throw new Error("Too many MCP servers in the OpenCode configuration.")
+for(const [name,rawServer] of pairs){if(!name||name.length>MAX_SERVER_LENGTH||!isPlainObject2(rawServer))
+throw new Error("The discovered OpenCode MCP configuration is invalid.")
+const type=rawServer.type==="local"||rawServer.type==="remote"?rawServer.type:undefined
+entry.servers.set(name,{...type&&{type},fields:sanitizeNativeMcpFields(rawServer)
+})
+}}
+entries.push(entry)
+}
+return entries
+}
+function mergeTimeout(base,next){if(!base&&!next)
+return
+return{...base,...next}}
+function listServers(entries){const merged=new Map
+for(const entry of entries){for(const [name,definition] of entry.servers){const current=merged.get(name)??{fields:{}}
+const fields={...current.fields,...definition.fields}
+if(definition.fields.timeout)
+fields.timeout=mergeTimeout(current.fields.timeout,definition.fields.timeout)
+if(definition.type)
+current.type=definition.type
+current.fields=fields
+current.source=entry.path
+merged.set(name,current)
+}}
+return [...merged].map(([name,value])=>({name,...value})).sort((left,right)=>left.name.localeCompare(right.name))
+}
+async function readSource(path){const source=await readFile(path,"utf8")
+if(source.length>MAX_CONFIG_BYTES)
+throw new Error("The configuration is too large to edit safely.")
+return source
+}
+async function setupNativeMcpConfigServer(host){const previews=new Map
+async function verifySession(sessionID,signal){signal.throwIfAborted()
+if(host.location.workspaceID)
+throw new Error("Native MCP configuration edits require a server-owned filesystem, not a workspace-placed filesystem.")
+const session=await host.session.get({sessionID})
+signal.throwIfAborted()
+if(session.location.directory!==host.location.directory)
+throw new Error("Configuration session location changed. Refresh native MCP configuration.")
+}
+async function stateRequest(input,signal){const sessionID=requireSessionID(input.sessionID)
+await verifySession(sessionID,signal)
+const entries=parseEntries(input.entries??"[]")
+const sources=new Map
+for(const entry of entries){if(!entry.path||sources.has(entry.path))
+continue
+if(!isConfigPath(entry.path)){sources.set(entry.path,{error:"This configuration source is not an editable JSON/JSONC file."})
+continue
+}
+try{sources.set(entry.path,{text:await readSource(entry.path)})
+} catch{sources.set(entry.path,{error:"This configuration file could not be read."})
+}}
+const warnings=[]
+const servers=[]
+for(const server of listServers(entries)){const base={name:server.name,type:server.type??"unknown",editable:false,fields:server.fields
+}
+if(server.source)
+base.source=server.source
+if(!server.source){base.reason="No editable configuration file defines this server."
+servers.push(base)
+continue
+}
+const file=sources.get(server.source)
+if(!file?.text){base.reason=file?.error??"This configuration file could not be read."
+if(base.reason&&!warnings.includes(base.reason))
+warnings.push(base.reason)
+servers.push(base)
+continue
+}
+try{inspectNativeMcpServer(file.text,server.name)
+if(base.type==="unknown")
+throw new Error("The server type is unknown.")
+base.editable=true
+} catch(error){base.reason=error instanceof Error?error.message:"This configuration source cannot be edited safely."
+}
+servers.push(base)
+}
+signal.throwIfAborted()
+return JSON.stringify({servers,warnings})
+}
+async function previewRequest(input,signal){const sessionID=requireSessionID(input.sessionID)
+await verifySession(sessionID,signal)
+const path=input.path
+if(typeof path!=="string"||!isConfigPath(path))
+throw new Error("The configuration path is not an editable JSON/JSONC file.")
+const server=input.server
+if(typeof server!=="string"||!server||server.length>MAX_SERVER_LENGTH)
+throw new Error("An MCP server name is required.")
+let rawChanges
+try{rawChanges=JSON.parse(input.changes??"")
+} catch(error){throw new Error("The MCP configuration changes are invalid.",{cause:error})
+}
+const changes=parseNativeMcpPatch(rawChanges)
+let original
+try{original=await readSource(path)
+} catch(error){if(error&&typeof error==="object"&&"code" in error&&error.code==="ENOENT")
+throw new Error("The configuration file no longer exists. Refresh and try again.",{cause:error})
+throw error
+}
+signal.throwIfAborted()
+const updated=patchNativeMcpConfig(original,server,changes)
+if(updated===original)
+throw new Error("These settings already match the configuration file.")
+const token=randomUUID()
+previews.set(token,{sessionID,path,server,original,updated,created:Date.now()})
+if(previews.size>MAX_PREVIEWS)
+previews.delete(previews.keys().next().value)
+return{token,path}}
+async function saveRequest(input,signal){const sessionID=requireSessionID(input.sessionID)
+await verifySession(sessionID,signal)
+const token=input.token
+if(typeof token!=="string"||!token)
+throw new Error("The configuration preview is invalid.")
+const preview=previews.get(token)
+if(!preview||preview.sessionID!==sessionID||Date.now()-preview.created>PREVIEW_LIFETIME)
+throw new Error("Native MCP configuration preview expired. Review the file again.")
+previews.delete(token)
+let current
+try{current=await readSource(preview.path)
+} catch(error){if(error&&typeof error==="object"&&"code" in error&&error.code==="ENOENT")
+throw new Error("The configuration file no longer exists. Review it again.",{cause:error})
+throw error
+}
+signal.throwIfAborted()
+if(current!==preview.original)
+throw new Error("The configuration file changed. Review the preview again.")
+await writeFile(preview.path,preview.updated,"utf8")
+signal.throwIfAborted()
+try{if(await readSource(preview.path)!==preview.updated)
+throw new Error("Could not verify the saved configuration. Inspect the file before trying again.")
+} catch(error){if(error instanceof Error&&error.message.startsWith("Could not verify"))
+throw error
+throw new Error("Could not verify the saved configuration. Inspect the file before trying again.",{cause:error
+})
+}
+return{file:preview.path}}
+const rpc=await host.rpc.register(NativeMcpConfigRpc,{state:(input,context)=>stateRequest(input,context.signal),preview:(input,context)=>previewRequest(input,context.signal),save:(input,context)=>saveRequest(input,context.signal)
+})
+return async ()=>{previews.clear()
+await rpc.dispose()
+}}
 var SIDEBAR_SECTIONS=["limits","todo","subagents","skills","quick_actions","lsp","mcp","code_mode"]
 var QUICK_ACTION_IDS=["session.rename","session.timeline","session.copy","session.export","session.compact","session.list","session.new","session.fork","messages.copy","session.first","session.last","session.messages_last_user","session.message.next","session.message.previous","permission.mode"]
 var DEFAULT_SECTION_EXPANSION={limits:true,todo:true,subagents:false,skills:false,quick_actions:false,lsp:false,mcp:false,code_mode:true
@@ -346,8 +1566,8 @@ order=[...layer.layout.order]
 Object.assign(desiredMcpStates,layer.desiredMcpStates)
 }
 return{behavior,layout:{sections,expanded,order},desiredMcpStates}}
-import {randomUUID} from "crypto"
-import {lstat,mkdir,readFile,rename,rmdir,unlink,writeFile} from "fs/promises"
+import {randomUUID as randomUUID2} from "crypto"
+import {lstat,mkdir,readFile as readFile2,rename,rmdir,unlink,writeFile as writeFile2} from "fs/promises"
 import {dirname,join} from "path"
 function errno(error,code){return error instanceof Error&&"code" in error&&error.code===code
 }
@@ -367,11 +1587,11 @@ if(!info)
 return
 if(info.isSymbolicLink()||!info.isFile())
 throw new Error(`Legacy settings must be a regular file: ${legacy}`)
-const source=await readFile(legacy,"utf8")
+const source=await readFile2(legacy,"utf8")
 const directory=dirname(target)
 await mkdir(directory,{recursive:true,mode:448})
-const temporary=`${target}.${process.pid}.${randomUUID()}.tmp`
-try{await writeFile(temporary,source,{flag:"wx",mode:384})
+const temporary=`${target}.${process.pid}.${randomUUID2()}.tmp`
+try{await writeFile2(temporary,source,{flag:"wx",mode:384})
 await rename(temporary,target)
 } finally{await unlink(temporary).catch((error)=>{if(!errno(error,"ENOENT"))
 throw error
@@ -431,8 +1651,8 @@ return{behavior,layout:{sections,expanded:{},...sectionOrder&&{order:sectionOrde
 function configuredDefaultsFromPluginOptions(options){return mergeConfiguredDefaults(legacyDefaults(pluginConfig(options)),parseConfiguredDefaults(options??{}))
 }
 var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previous,"favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastMcpDeckVersion","previousMcpDeckVersion","worktrees","user"]);
-import {randomUUID as randomUUID2} from "crypto"
-import {link,mkdir as mkdir2,readFile as readFile2,readdir,rename as rename2,rm,unlink as unlink2,writeFile as writeFile2} from "fs/promises"
+import {randomUUID as randomUUID3} from "crypto"
+import {link,mkdir as mkdir2,readFile as readFile3,readdir,rename as rename2,rm,unlink as unlink2,writeFile as writeFile3} from "fs/promises"
 import {join as join2} from "path"
 function assignGroup(groups,key,value){const next={...groups}
 if(!key)
@@ -614,7 +1834,7 @@ function createPreferencesStore(stateDirectory){const directory=join2(stateDirec
 const file=join2(directory,"preferences.json")
 const lock=join2(directory,"preferences.lock")
 let writes=Promise.resolve()
-async function readLockOwner(){const source=await readFile2(lock,"utf8").catch((error)=>{if(errno2(error,"ENOENT"))
+async function readLockOwner(){const source=await readFile3(lock,"utf8").catch((error)=>{if(errno2(error,"ENOENT"))
 return
 throw error
 })
@@ -629,7 +1849,7 @@ function processIsAlive(pid){try{process.kill(pid,0)
 return true
 } catch(error){return !errno2(error,"ESRCH")
 }}
-async function moveLockToTombstone(suffix){const tombstone=`${lock}.${suffix}.${randomUUID2()}`
+async function moveLockToTombstone(suffix){const tombstone=`${lock}.${suffix}.${randomUUID3()}`
 try{await rename2(lock,tombstone)
 } catch(error){if(errno2(error,"ENOENT"))
 return false
@@ -643,7 +1863,7 @@ const markers=[]
 for(const entry of entries){if(!entry.startsWith(prefix)||entry.endsWith(".candidate"))
 continue
 const path=join2(directory,entry)
-const markerOwner=await readFile2(path,"utf8").then((source)=>JSON.parse(source)).catch(()=>{})
+const markerOwner=await readFile3(path,"utf8").then((source)=>JSON.parse(source)).catch(()=>{})
 if(typeof markerOwner?.pid==="number"&&processIsAlive(markerOwner.pid))
 markers.push(path)
 else
@@ -655,12 +1875,12 @@ return markers.sort()
 }
 async function reapStaleLock(owner){const token=Buffer.from(owner.token).toString("base64url")
 const prefix=`preferences.lock.recover.${token}.`
-const recovery=join2(directory,`${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID2()}`)
+const recovery=join2(directory,`${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID3()}`)
 const markers=await liveRecoveryMarkers(prefix)
 if(markers.length>0)
 return false
 const candidate=`${recovery}.candidate`
-await writeFile2(candidate,JSON.stringify({token:owner.token,pid:process.pid}),{flag:"wx",mode:384})
+await writeFile3(candidate,JSON.stringify({token:owner.token,pid:process.pid}),{flag:"wx",mode:384})
 try{await rename2(candidate,recovery)
 await delay(10)
 const liveMarkers=await liveRecoveryMarkers(prefix)
@@ -677,11 +1897,11 @@ await unlink2(recovery).catch((error)=>{if(!errno2(error,"ENOENT"))
 throw error
 })
 }}
-async function tryAcquireLock(deadline){const token=randomUUID2()
+async function tryAcquireLock(deadline){const token=randomUUID3()
 const candidate=`${lock}.${token}.candidate`
 let acquired=false
 let handedOff=false
-await writeFile2(candidate,JSON.stringify({token,pid:process.pid}),{flag:"wx",mode:384})
+await writeFile3(candidate,JSON.stringify({token,pid:process.pid}),{flag:"wx",mode:384})
 try{try{await link(candidate,lock)
 acquired=true
 } catch(error){if(!errno2(error,"EEXIST"))
@@ -728,7 +1948,7 @@ async function withLock(operation){const release=await acquireLock()
 try{return await operation()
 } finally{await release()
 }}
-async function readSource(path){return readFile2(path,"utf8").catch((error)=>{if(errno2(error,"ENOENT"))
+async function readSource(path){return readFile3(path,"utf8").catch((error)=>{if(errno2(error,"ENOENT"))
 return
 throw error
 })
@@ -759,8 +1979,8 @@ if(source===undefined||!source.includes(LEGACY_VERSION_FIELDS.last)&&!source.inc
 return
 await write(parseSource(source,file))
 }
-async function write(value){const temporary=`${file}.${process.pid}.${randomUUID2()}.tmp`
-try{await writeFile2(temporary,`${JSON.stringify(value)}
+async function write(value){const temporary=`${file}.${process.pid}.${randomUUID3()}.tmp`
+try{await writeFile3(temporary,`${JSON.stringify(value)}
 `,{mode:384})
 await rename2(temporary,file)
 } finally{await unlink2(temporary).catch((error)=>{if(!errno2(error,"ENOENT"))
@@ -781,27 +2001,27 @@ await write(applyPreferencesUpdate(current,update))
 }))
 },async flush(){await writes
 }}}
-var text={type:"string",minLength:1,maxLength:1e6}
-var McpDeckProfilesRpc={id:"opencode-mcp-deck.profiles",methods:{defaults:{input:{type:"object",properties:{sessionID:text},additionalProperties:false},output:{type:"string",maxLength:1e6}},preview:{input:{type:"object",properties:{sessionID:text,name:text,source:text,replace:{type:"boolean"}},required:["sessionID","name","source"],additionalProperties:false
-},output:{type:"object",properties:{token:text,after:text,file:text},required:["token","after","file"],additionalProperties:false
-}},save:{input:{type:"object",properties:{sessionID:text,token:text},required:["sessionID","token"],additionalProperties:false
-},output:{type:"object",properties:{file:text},required:["file"],additionalProperties:false}}},events:{}}
+var text2={type:"string",minLength:1,maxLength:1e6}
+var McpDeckProfilesRpc={id:"opencode-mcp-deck.profiles",methods:{defaults:{input:{type:"object",properties:{sessionID:text2},additionalProperties:false},output:{type:"string",maxLength:1e6}},preview:{input:{type:"object",properties:{sessionID:text2,name:text2,source:text2,replace:{type:"boolean"}},required:["sessionID","name","source"],additionalProperties:false
+},output:{type:"object",properties:{token:text2,after:text2,file:text2},required:["token","after","file"],additionalProperties:false
+}},save:{input:{type:"object",properties:{sessionID:text2,token:text2},required:["sessionID","token"],additionalProperties:false
+},output:{type:"object",properties:{file:text2},required:["file"],additionalProperties:false}}},events:{}}
 var McpDeckDefaultsRpc={id:McpDeckProfilesRpc.id,methods:{defaults:McpDeckProfilesRpc.methods.defaults},events:{}}
 var preferenceScope={type:"string",enum:["global","worktree"]}
-var preferenceContext={sessionID:text,scopeKey:{type:"string",minLength:1,maxLength:4096},preferenceScope
+var preferenceContext={sessionID:text2,scopeKey:{type:"string",minLength:1,maxLength:4096},preferenceScope
 }
 var preferencesInput=(properties={})=>({type:"object",properties:{...preferenceContext,...properties},additionalProperties:false
 })
 var preferencesOutput={type:"string",maxLength:1e6}
-var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},toggleFavorite:{input:preferencesInput({server:text}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text,group:{type:"string",minLength:1,maxLength:64}}),output:preferencesOutput
-},setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},savePreset:{input:preferencesInput({name:text,states:text}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text,states:text}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text,next:text}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text,server:text,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
-},setDesiredMcpStates:{input:preferencesInput({scope:text,states:text}),output:preferencesOutput
+var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,group:{type:"string",minLength:1,maxLength:64}}),output:preferencesOutput
+},setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},savePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text2,next:text2}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text2}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text2,server:text2,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
+},setDesiredMcpStates:{input:preferencesInput({scope:text2,states:text2}),output:preferencesOutput
 }},events:{}};
-import {readFile as readFile3} from "fs/promises"
+import {readFile as readFile4} from "fs/promises"
 import {homedir} from "os"
 import {join as join3} from "path"
 async function readServerConfiguredDefaults(host,project){const warnings=[]
-async function read(path,label){try{const source=await readFile3(path,"utf8")
+async function read(path,label){try{const source=await readFile4(path,"utf8")
 if(source.length>1e6)
 throw new Error("Configuration is too large")
 return parseConfiguredDefaults(JSON.parse(source))
@@ -949,8 +2169,8 @@ async function setupMcpDeckPreferencesServer(host){const rpc=await host.rpc.regi
 })
 return()=>rpc.dispose()
 }
-var server_plugin_default=Plugin.define({id:"opencode-mcp-deck.todo-server",async setup(host){const [defaults,preferences]=await Promise.all([setupMcpDefaultsServer(host),setupMcpDeckPreferencesServer(host)])
-return async ()=>{await Promise.allSettled([defaults(),preferences()])
+var server_plugin_default=Plugin.define({id:"opencode-mcp-deck.todo-server",async setup(host){const [defaults,preferences,nativeConfig]=await Promise.all([setupMcpDefaultsServer(host),setupMcpDeckPreferencesServer(host),setupNativeMcpConfigServer(host)])
+return async ()=>{await Promise.allSettled([defaults(),preferences(),nativeConfig()])
 }}})
 export{server_plugin_default as default
 }

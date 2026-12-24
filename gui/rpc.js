@@ -1,6 +1,7 @@
 const { translate: t } = require('./i18n')
 
 const PREFERENCES_RPC = 'opencode-mcp-deck.preferences'
+const NATIVE_CONFIG_RPC = 'opencode-mcp-deck.native-config'
 
 function errorMessage(response) {
   if (response instanceof Error && response.message) return response.message
@@ -36,6 +37,40 @@ async function preferencesCall(Server, target, method, input) {
   return JSON.parse(output)
 }
 
+async function nativeConfigCall(Server, target, method, input, parseJson = false) {
+  const response = await Server.RpcAsync(NATIVE_CONFIG_RPC, method, input, targetOptions(target))
+
+  if (!response?.ok) throw new Error(errorMessage(response))
+
+  const output = response.json?.output ?? response.json
+
+  if (parseJson) {
+    if (typeof output !== 'string') throw new Error(t('Native MCP configuration response was invalid.'))
+
+    return JSON.parse(output)
+  }
+
+  return output
+}
+
+async function nativeConfigEntries(Server, target) {
+  const response = await Server.RequestAsync('GET', '/api/config', undefined, targetOptions(target))
+
+  if (!response?.ok) throw new Error(errorMessage(response))
+
+  if (Array.isArray(response.json)) return response.json
+
+  try {
+    const parsed = JSON.parse(response.text ?? '')
+
+    if (Array.isArray(parsed)) return parsed
+  } catch {
+    // Report the invalid response below.
+  }
+
+  throw new Error(t('OpenCode configuration response was invalid.'))
+}
+
 async function mcpList(Server, target) {
   const response = await Server.RequestAsync('GET', '/api/mcp', undefined, targetOptions(target))
 
@@ -55,5 +90,7 @@ module.exports = {
   errorMessage,
   mcpChange,
   mcpList,
+  nativeConfigCall,
+  nativeConfigEntries,
   preferencesCall,
 }

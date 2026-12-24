@@ -89,10 +89,16 @@ test('the MCP-only server restores read-only defaults without Todo, quota or wri
     const cleanup = await server.setup(host)
     const context = { signal: new AbortController().signal }
 
-    expect([...registrations.keys()].sort()).toEqual(['opencode-mcp-deck.preferences', 'opencode-mcp-deck.profiles'])
+    expect([...registrations.keys()].sort()).toEqual([
+      'opencode-mcp-deck.native-config',
+      'opencode-mcp-deck.preferences',
+      'opencode-mcp-deck.profiles',
+    ])
     const defaults = registrations.get('opencode-mcp-deck.profiles')!
     const preferences = registrations.get('opencode-mcp-deck.preferences')!
+    const nativeConfig = registrations.get('opencode-mcp-deck.native-config')!
 
+    expect(Object.keys(nativeConfig).sort()).toEqual(['preview', 'save', 'state'])
     expect(Object.keys(defaults)).toEqual(['defaults'])
     expect(Object.keys(preferences).sort()).toEqual([
       'clearMcpStates',
@@ -117,8 +123,10 @@ test('the MCP-only server restores read-only defaults without Todo, quota or wri
     )
     await cleanup?.()
     expect(calls.sort()).toEqual([
+      'dispose:opencode-mcp-deck.native-config',
       'dispose:opencode-mcp-deck.preferences',
       'dispose:opencode-mcp-deck.profiles',
+      'register:opencode-mcp-deck.native-config',
       'register:opencode-mcp-deck.preferences',
       'register:opencode-mcp-deck.profiles',
     ])
