@@ -1664,6 +1664,51 @@ return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{co
 return server.trim()&&group?[[server,group]]:[]
 }))
 }
+function parseMcpGroupPaths(value){if(!Array.isArray(value))
+return []
+const seen=new Set
+const paths=[]
+for(const raw of value){if(typeof raw!=="string")
+continue
+const path=normalizeMcpGroupPath2(raw).slice(0,64)
+const key=path.toLocaleLowerCase()
+if(!path||seen.has(key))
+continue
+seen.add(key)
+paths.push(path)
+}
+return paths.slice(0,500)
+}
+function parseGroupOrderNames(value){if(!Array.isArray(value))
+return []
+const seen=new Set
+const order=[]
+for(const raw of value){if(typeof raw!=="string")
+continue
+const name=raw.trim()
+const key=name.toLocaleLowerCase()
+if(!name||name.length>64||name.includes("/")||seen.has(key))
+continue
+seen.add(key)
+order.push(name)
+}
+return order
+}
+function parseMcpGroupOrder(value){const input=record(value)
+if(!input)
+return{}
+const result={}
+for(const [rawParent,rawOrder] of Object.entries(input)){if(!Array.isArray(rawOrder))
+continue
+const parent=normalizeMcpGroupPath2(rawParent)
+if(rawParent.trim()&&!parent)
+continue
+const order=parseGroupOrderNames(rawOrder)
+if(order.length>0)
+result[parent]=order
+}
+return result
+}
 function parseSkillGroups(value){const input=record(value)
 if(!input)
 return{}
@@ -1681,14 +1726,7 @@ return layoutName&&mcpName?[[layoutName,mcpName]]:[]
 }).slice(0,50))
 }
 function emptyPreferencesDocument(){return{global:{},worktrees:{},user:{}}}
-function parsePreferencesDocument(value){const input=record(value)
-if(!input)
-throw new Error("Invalid preferences document")
-const globalInput=record(input.global)
-const behavior=parsePluginSettings(globalInput?.behavior)
-const layout=parseSectionLayout(globalInput?.layout)
-const globalMcp=parseDesiredMcpStates(globalInput?.mcp)
-const worktreesInput=record(input.worktrees)
+function parseWorktrees(value){const worktreesInput=record(value)
 const worktrees={}
 const entries=Object.entries(worktreesInput??{}).sort(([left],[right])=>left.localeCompare(right))
 for(const [scope,candidate] of entries){if(!scope)
@@ -1698,6 +1736,16 @@ const scopedBehavior=parsePluginSettings(candidateInput?.behavior)
 const scopedLayout=parseSectionLayout(candidateInput?.layout)
 const mcp=parseDesiredMcpStates(candidateInput?.mcp)
 if(Object.keys(scopedBehavior).length>0||scopedLayout||Object.keys(mcp).length>0){worktrees[scope]={...Object.keys(scopedBehavior).length>0&&{behavior:scopedBehavior},...scopedLayout&&{layout:scopedLayout},...Object.keys(mcp).length>0&&{mcp}}}}
+return worktrees
+}
+function parsePreferencesDocument(value){const input=record(value)
+if(!input)
+throw new Error("Invalid preferences document")
+const globalInput=record(input.global)
+const behavior=parsePluginSettings(globalInput?.behavior)
+const layout=parseSectionLayout(globalInput?.layout)
+const globalMcp=parseDesiredMcpStates(globalInput?.mcp)
+const worktrees=parseWorktrees(input.worktrees)
 const userInput=record(input.user)
 const lastMcpDeckVersion=versionField(userInput,"lastMcpDeckVersion",LEGACY_VERSION_FIELDS.last)
 const previousMcpDeckVersion=versionField(userInput,"previousMcpDeckVersion",LEGACY_VERSION_FIELDS.previous)
@@ -1710,12 +1758,14 @@ const favoriteQuickActions=parseFavoriteQuickActions(userInput?.favoriteQuickAct
 const recentSkills=parseRecentSkills(userInput?.recentSkills)
 const recentQuickActions=parseRecentQuickActions(userInput?.recentQuickActions)
 const mcpServerGroups=parseMcpServerGroups(userInput?.mcpServerGroups)
+const mcpServerGroupPaths=parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
+const mcpServerGroupOrder=parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
 const skillGroups=parseSkillGroups(userInput?.skillGroups)
 const codexAccountBindings=migrateCodexAccountBindings(userInput?.codexAccountBindings)
 const pendingResetAttempt=parsePendingResetAttempt(userInput?.pendingResetAttempt)
 const workspaceProfiles=parseWorkspaceProfiles(userInput?.workspaceProfiles)
 return{global:{...Object.keys(behavior).length>0&&{behavior},...layout&&{layout},...Object.keys(globalMcp).length>0&&{mcp:globalMcp}},worktrees,user:{...skippedSkillConfirmations&&{skippedSkillConfirmations},...typeof userInput?.onboardingCompleted==="boolean"&&{onboardingCompleted:userInput.onboardingCompleted
-},...lastMcpDeckVersion!==undefined&&{lastMcpDeckVersion},...previousMcpDeckVersion!==undefined&&{previousMcpDeckVersion},...Object.keys(layoutPresets).length>0&&{layoutPresets},...Object.keys(mcpPresets).length>0&&{mcpPresets},...favoriteSkills&&{favoriteSkills},...favoriteMcpServers?.length&&{favoriteMcpServers},...favoriteQuickActions.length>0&&{favoriteQuickActions},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups},...Object.keys(skillGroups).length>0&&{skillGroups},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings},...pendingResetAttempt&&{pendingResetAttempt},...typeof userInput?.autoApprovePermissions==="boolean"&&{autoApprovePermissions:userInput.autoApprovePermissions
+},...lastMcpDeckVersion!==undefined&&{lastMcpDeckVersion},...previousMcpDeckVersion!==undefined&&{previousMcpDeckVersion},...Object.keys(layoutPresets).length>0&&{layoutPresets},...Object.keys(mcpPresets).length>0&&{mcpPresets},...favoriteSkills&&{favoriteSkills},...favoriteMcpServers?.length&&{favoriteMcpServers},...favoriteQuickActions.length>0&&{favoriteQuickActions},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups},...mcpServerGroupPaths.length>0&&{mcpServerGroupPaths},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder},...Object.keys(skillGroups).length>0&&{skillGroups},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings},...pendingResetAttempt&&{pendingResetAttempt},...typeof userInput?.autoApprovePermissions==="boolean"&&{autoApprovePermissions:userInput.autoApprovePermissions
 },...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles},...parseToolbarPins(userInput?.toolbarPins).length>0&&{toolbarPins:parseToolbarPins(userInput?.toolbarPins)
 }}}}
 function parseValues(value){if(!value)
@@ -1746,6 +1796,24 @@ return [...new Set(value.filter((item)=>typeof item==="string"&&item.length>0))]
 }
 function targetPreferences(document,target){return target.kind==="global"?document.global:document.worktrees[target.key]??{}}
 function isEmptyScope(value){return !value.behavior&&!value.layout&&!value.mcp
+}
+function addMcpGroupPath(paths,path){if(!path)
+return
+paths.add(path)
+const segments=path.split("/")
+for(let index=1;index<segments.length; index += 1)
+paths.add(segments.slice(0,index).join("/"))
+}
+function parseGroupSegmentOrder(value){const seen=new Set
+const order=[]
+for(const raw of value){const name=typeof raw==="string"?raw.trim():""
+const key=name.toLocaleLowerCase()
+if(!name||name.length>64||name.includes("/")||seen.has(key))
+continue
+seen.add(key)
+order.push(name)
+}
+return order
 }
 function retargetProfileMcp(profiles,previous,next){for(const layout of Object.keys(profiles)){if(profiles[layout].toLocaleLowerCase()!==previous.toLocaleLowerCase())
 continue
@@ -1869,6 +1937,22 @@ favoriteQuickActions.delete(quickActionFavorite.id)
 const recentSkills=parseRecentSkills([...update.user?.recentSkill?[update.user.recentSkill]:[],...current.user.recentSkills??[]])
 const recentQuickActions=parseRecentQuickActions([...update.user?.recentQuickAction?[update.user.recentQuickAction]:[],...current.user.recentQuickActions??[]])
 const mcpServerGroups=assignMcpGroup(current.user.mcpServerGroups,update.user?.mcpServerGroup?.name,update.user?.mcpServerGroup?.group)
+const groupPaths=new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths))
+const groupCreate=update.user?.mcpServerGroupCreate
+if(groupCreate?.name){const parent=normalizeMcpGroupPath(groupCreate.parent)
+const name=groupCreate.name.trim()
+if(name&&name.length<=64&&!name.includes("/")){addMcpGroupPath(groupPaths,parent?`${parent}/${name}`:name)
+}}
+const mcpServerGroupOrder={...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
+}
+const groupOrderUpdate=update.user?.mcpServerGroupOrder
+if(groupOrderUpdate){const parent=normalizeMcpGroupPath(groupOrderUpdate.parent)
+const order=parseGroupSegmentOrder(groupOrderUpdate.order)
+if(order.length>0)
+mcpServerGroupOrder[parent]=order
+else
+delete mcpServerGroupOrder[parent]
+}
 const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
 const binding=update.user?.codexAccountBinding
 const legacyBindingKey=binding?.providerID&&binding.modelID?JSON.stringify([binding.providerID,binding.modelID]):undefined
@@ -1896,7 +1980,8 @@ return{global:globalScope,worktrees,user:{...skippedSkillConfirmations.size>0&&{
 },...(update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion)&&{previousMcpDeckVersion:update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion
 },...Object.keys(parsedLayoutPresets).length>0&&{layoutPresets:parsedLayoutPresets},...Object.keys(parsedMcpPresets).length>0&&{mcpPresets:parsedMcpPresets},...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles:parseWorkspaceProfiles(workspaceProfiles)
 },...favoriteSkills.length>0&&{favoriteSkills},...favoriteMcpServers.size>0&&{favoriteMcpServers:[...favoriteMcpServers].sort()},...favoriteQuickActions.size>0&&{favoriteQuickActions:parseFavoriteQuickActions([...favoriteQuickActions])
-},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups:parseMcpServerGroups(mcpServerGroups)},...Object.keys(skillGroups).length>0&&{skillGroups:parseSkillGroups(skillGroups)},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings:migrateCodexAccountBindings(codexAccountBindings)
+},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups:parseMcpServerGroups(mcpServerGroups)},...groupPaths.size>0&&{mcpServerGroupPaths:parseMcpGroupPaths([...groupPaths])},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder:parseMcpGroupOrder(mcpServerGroupOrder)
+},...Object.keys(skillGroups).length>0&&{skillGroups:parseSkillGroups(skillGroups)},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings:migrateCodexAccountBindings(codexAccountBindings)
 },...pendingResetAttempt&&{pendingResetAttempt},...typeof (update.user?.autoApprovePermissions??current.user.autoApprovePermissions)==="boolean"&&{autoApprovePermissions:update.user?.autoApprovePermissions??current.user.autoApprovePermissions
 }}}}
 function targetForLegacyScope(scope){return scope==="global"?{kind:"global"}:{kind:"worktree",key:scope}}

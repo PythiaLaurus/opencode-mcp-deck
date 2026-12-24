@@ -67,12 +67,14 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     expect(Object.keys(handlers).sort()).toEqual([
       'clearMcpStates',
+      'createGroup',
       'deletePreset',
       'renamePreset',
       'savePreset',
       'setDesiredMcpState',
       'setDesiredMcpStates',
       'setGroup',
+      'setGroupOrder',
       'setPersistMcp',
       'state',
       'toggleFavorite',
@@ -112,6 +114,26 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     })
     await Promise.resolve(expect(call('setGroup', { ...scoped, server: 'alpha', group: ' / ' })).rejects.toThrow())
     expect((await call('state', scoped)).mcpServerGroups).toEqual({ alpha: 'Work/Core' })
+
+    const created = await call('createGroup', { ...scoped, name: 'Projects' })
+
+    expect(created.mcpGroupPaths).toEqual(['Projects'])
+
+    const nested = await call('createGroup', { ...scoped, parent: 'Projects', name: 'Core' })
+
+    expect(nested.mcpGroupPaths).toEqual(['Projects', 'Projects/Core'])
+    await Promise.resolve(
+      expect(call('createGroup', { ...scoped, parent: 'Projects', name: 'Core' })).rejects.toThrow(),
+    )
+    await Promise.resolve(expect(call('createGroup', { ...scoped, name: 'Bad/Name' })).rejects.toThrow())
+    expect(
+      (await call('setGroupOrder', { ...scoped, parent: 'Projects', order: JSON.stringify(['Core']) })).mcpGroupOrder,
+    ).toEqual({ Projects: ['Core'] })
+    await Promise.resolve(
+      expect(
+        call('setGroupOrder', { ...scoped, parent: 'Projects', order: JSON.stringify(['Bad/Name']) }),
+      ).rejects.toThrow(),
+    )
 
     const persistent = await call('setPersistMcp', { ...scoped, value: false })
 

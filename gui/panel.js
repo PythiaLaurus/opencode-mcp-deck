@@ -99,23 +99,63 @@ function panelGroupTitle(group, depth, t) {
   return mcpBucketLabel(group, t)
 }
 
+function panelNodeDraggable(runtime) {
+  const at = runtime.state
+
+  return !at.prefsLoading && at.mcp.mutating === 0 && at.mcp.bulk?.status !== 'running'
+}
+
+function wrapPanelDragHeading(view, ui, runtime, node, heading) {
+  if (!node.custom || typeof ui.dragItem !== 'function') return heading
+
+  return ui.dragItem(
+    {
+      key: 'drag',
+      group: 'mcp-groups',
+      data: node.path,
+      label: node.bucket?.name ?? node.path,
+      disabled: !panelNodeDraggable(runtime),
+      cursor: 'grab',
+    },
+    [heading],
+  )
+}
+
+function wrapPanelDropZone(view, ui, runtime, node, content) {
+  if (!node.custom || typeof ui.dropZone !== 'function') return content
+
+  return ui.dropZone(
+    {
+      key: 'drop',
+      group: 'mcp-groups',
+      disabled: !panelNodeDraggable(runtime),
+      onDrop: view.Handler((event) => {
+        void runtime.reorderGroup(event?.data, node.path, event?.placement ?? 'after')
+      }),
+    },
+    [content],
+  )
+}
+
 function renderGroupNode(view, ui, runtime, node, depth = 0) {
   if (!node.bucket) {
     const cjk = runtime.isCjk?.()
-
-    return ui.col({ key: `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
-      ui.row({ key: 'heading', gap: 6, align: 'center' }, [
-        ui.text(`${node.name} ${node.count}`, {
-          key: 'title',
-          size: cjk ? 11 : 12,
-          weight: 'semibold',
-          color: 'text-weak',
-          grow: 1,
-          minW: 0,
-        }),
-      ]),
+    const heading = ui.row({ key: 'heading', gap: 6, align: 'center' }, [
+      ui.text(`${node.name} ${node.count}`, {
+        key: 'title',
+        size: cjk ? 11 : 12,
+        weight: 'semibold',
+        color: 'text-weak',
+        grow: 1,
+        minW: 0,
+      }),
+    ])
+    const content = ui.col({ key: `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
+      wrapPanelDragHeading(view, ui, runtime, node, heading),
       ...node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1)),
     ])
+
+    return wrapPanelDropZone(view, ui, runtime, node, content)
   }
 
   return renderGroup(view, ui, runtime, node, depth)
@@ -133,33 +173,35 @@ function renderGroup(view, ui, runtime, node, depth = 0) {
   const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
   const checked = mcpGroupStatus(full, busy) === 'connected'
   const title = panelGroupTitle(group, depth, t)
-
-  return ui.col({ key: group, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
-    ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
-      ui.text(`${title} ${full.length}`, {
-        key: 'title',
-        size: runtime.isCjk?.() ? 11 : 12,
-        weight: 'semibold',
-        color: 'text-strong',
-        grow: 1,
-        minW: 0,
-      }),
-      pendingSwitch(view, ui, {
-        key: 'switch',
-        label: t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
-        checked,
-        busy,
-        disabled: disabled || !action,
-        t,
-        onChange: () => void runtime.toggleGroup(group, full),
-      }),
-    ]),
+  const heading = ui.row({ key: 'heading', gap: 6, align: 'center', justify: 'between' }, [
+    ui.text(`${title} ${full.length}`, {
+      key: 'title',
+      size: runtime.isCjk?.() ? 11 : 12,
+      weight: 'semibold',
+      color: 'text-strong',
+      grow: 1,
+      minW: 0,
+    }),
+    pendingSwitch(view, ui, {
+      key: 'switch',
+      label: t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
+      checked,
+      busy,
+      disabled: disabled || !action,
+      t,
+      onChange: () => void runtime.toggleGroup(group, full),
+    }),
+  ])
+  const content = ui.col({ key: group, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
+    wrapPanelDragHeading(view, ui, runtime, node, heading),
     ui.col(
       { key: 'rows', gap: 1, pl: 10 },
       buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item)),
     ),
     ...node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1)),
   ])
+
+  return wrapPanelDropZone(view, ui, runtime, node, content)
 }
 
 function errorNotice(view, ui, key, message, label, onAction) {
@@ -202,6 +244,8 @@ function renderBody(view, ui, runtime) {
       bucket,
       children: [],
       count: bucket.allItems.length,
+      custom: false,
+      parentPath: '',
     }))
 
   return ui.col({ key: 'body', gap: runtime.isCjk?.() ? 14 : 12, w: 'full' }, [

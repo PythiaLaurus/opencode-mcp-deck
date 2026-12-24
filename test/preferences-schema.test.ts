@@ -175,6 +175,25 @@ describe('preferences schema', () => {
     ).toEqual(['session.export', 'session.rename'])
   })
 
+  test('sanitizes explicit MCP group paths and sibling order maps', () => {
+    expect(
+      parsePreferencesDocument({
+        user: {
+          mcpServerGroupPaths: [' Work ', 'Work/Core', 'work', ' / ', 'Bad//', 42],
+          mcpServerGroupOrder: {
+            '': ['Tools', 'Core', 'Bad/Name', 'tools', 42],
+            Work: [' Core ', 'core'],
+            '/': ['Ignored'],
+            Missing: [],
+          },
+        },
+      }).user,
+    ).toMatchObject({
+      mcpServerGroupPaths: ['Work', 'Work/Core', 'Bad'],
+      mcpServerGroupOrder: { '': ['Tools', 'Core'], Work: ['Core'] },
+    })
+  })
+
   test('sanitizes MCP group assignments while preserving exact server names and nested paths', () => {
     expect(
       parsePreferencesDocument({

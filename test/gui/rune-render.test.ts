@@ -59,6 +59,16 @@ function createUi() {
       props,
       children: control ? [control] : [],
     }),
+    dragItem: (props: Record<string, unknown>, children: unknown[] = []) => ({
+      type: 'dragItem',
+      props,
+      children: children.filter((child): child is Node => Boolean(child && typeof child === 'object')),
+    }),
+    dropZone: (props: Record<string, unknown>, children: unknown[] = []) => ({
+      type: 'dropZone',
+      props,
+      children: children.filter((child): child is Node => Boolean(child && typeof child === 'object')),
+    }),
     dialogHeader: (props: Record<string, unknown>) => ({ type: 'dialogHeader', props, children: [] }),
   }
 }
@@ -93,6 +103,8 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     canUseWorktreeScope: true,
     favoriteMcpServers: ['alpha'],
     mcpServerGroups: { alpha: 'Core' },
+    mcpGroupPaths: [] as string[],
+    mcpGroupOrder: {} as Record<string, string[]>,
     mcpPresets: { Daily: { alpha: 'enabled' } },
     persistMcp: true,
     selectedPersistMcp: true,
@@ -132,6 +144,8 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
         retry: [],
       },
       settings: { busy: false, status: '', statusError: false },
+      groupFilter: undefined,
+      hoveredGroup: '',
       nativeConfig: {
         loading: false,
         error: '',
@@ -194,6 +208,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     },
     editors: {
       filter: { Text: () => '', Version: () => 0 },
+      groupSearch: { Text: () => '', Version: () => 0 },
       presetName: { Text: () => '', Version: () => 0 },
       presetFilter: { Text: () => '', Version: () => 0 },
       nativeStartup: { Text: () => '', Version: () => 0 },
@@ -206,6 +221,15 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     scopeLabel: (scope: string = runtime.state.preferenceScope) =>
       scope === 'worktree' && runtime.state.target ? `This folder — ${runtime.folderName()}` : 'All folders',
     canWrite: () => true,
+    groupFilter: () => runtime.state.groupFilter ?? runtime.state.target?.serverId ?? 'all',
+    setGroupFilter: (value: string) => {
+      runtime.state.groupFilter = value
+    },
+    setHoveredGroup: (value: string) => {
+      runtime.state.hoveredGroup = value
+    },
+    promptNewGroup: async () => true,
+    reorderGroup: async () => true,
     panelView: () => ({
       showKey: 'show',
       expanded: false,
@@ -397,6 +421,52 @@ test('panel renders nested group trees with folder headings and child groups', (
   expect(core.props.pl).toBe(12)
   expect(find(core, (node) => node.props.content === 'Core 1')).toBeDefined()
   expect(find(core, (node) => node.type === 'row' && node.props.key === 'beta')).toBeDefined()
+})
+
+test('panel wraps custom group headings with drag and drop handlers', async () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const calls: unknown[][] = []
+  const bucket = {
+    name: 'Work/Core',
+    allItems: [{ name: 'beta', status: 'disabled' }],
+    visibleItems: [{ name: 'beta', status: 'disabled' }],
+  }
+
+  runtime.reorderGroup = async (...args: unknown[]) => {
+    calls.push(args)
+
+    return true
+  }
+  runtime.panelView = () => ({
+    showKey: 'show',
+    expanded: false,
+    buckets: [bucket],
+    groupTree: [
+      {
+        name: 'Work',
+        path: 'Work',
+        parentPath: '',
+        custom: true,
+        bucket: null,
+        count: 1,
+        children: [
+          { name: 'Core', path: 'Work/Core', parentPath: 'Work', custom: true, bucket, count: 1, children: [] },
+        ],
+      },
+    ],
+  })
+
+  const tree = renderPanel(view, runtime, ui)
+  const drag = find(tree, (node) => node.type === 'dragItem' && node.props.data === 'Work')!
+  const drop = find(
+    tree,
+    (node) => node.type === 'dropZone' && Boolean(find(node, (child) => child.props.key === 'group-folder-Work')),
+  )!
+
+  expect(drag.props).toMatchObject({ group: 'mcp-groups', data: 'Work' })
+  drop.props.onDrop({ data: 'Work/Core', placement: 'before' })
+  expect(calls).toEqual([['Work/Core', 'Work', 'before']])
 })
 
 test('settings pages expose groups, connection preferences, presets, scope and reload actions', () => {
@@ -639,6 +709,7 @@ test('server-scoped custom groups override server defaults and legacy groups rem
     ],
   }
   runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: { [scoped]: 'Core' } }
+  runtime.groupFilter = () => 'all'
 
   const page = renderSettingsPage(view, runtime, ui)
   const core = find(page, (node) => node.props.key === 'group-block-Core')!
@@ -702,6 +773,231 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
   expect(alphaSelect.props.value).toBe('Work/Core/Deep')
   expect(alphaSelect.props.options).toContainEqual({ value: 'Work/Core', label: 'Work/Core' })
   expect(alphaSelect.props.options).toContainEqual({ value: 'Work/Core/Deep', label: 'Work/Core/Deep' })
+})
+
+test('MCP rows put Edit before the group selector and no longer create groups from the selector', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+
+  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {} }
+  const page = renderSettingsPage(view, runtime, ui)
+  const row = find(page, (node) => node.props.id === 'mcp-deck-group-local-alpha')!
+  const control = find(row, (node) => node.props.key === 'control')!
+
+  expect(control.children.map((child) => (child.type === 'button' ? 'edit' : child.type))).toEqual(['edit', 'select'])
+  expect(
+    find(row, (node) => node.type === 'select')?.props.options.map((option: { value: string }) => option.value),
+  ).not.toContain('__new__')
+})
+
+test('MCP group plus buttons create groups at the section and hovered subgroup levels', async () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const created: string[] = []
+
+  runtime.promptNewGroup = async (parent: string) => {
+    created.push(parent)
+
+    return true
+  }
+
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: { [JSON.stringify(['local', 'alpha'])]: 'Work/Core' },
+  }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const sectionAdd = find(page, (node) => node.type === 'iconButton' && node.props.label === 'New MCP group')!
+
+  expect(sectionAdd).toBeDefined()
+  await sectionAdd.props.onPress()
+  expect(created).toEqual([''])
+
+  const hiddenAdd = find(page, (node) => node.type === 'iconButton' && node.props.label === 'New group in Work')!
+
+  expect(hiddenAdd.props.disabled).toBe(true)
+  expect(find(page, (node) => node.props.key === 'add-slot')?.props.opacity).toBe(0)
+
+  runtime.state.hoveredGroup = 'Work/Core'
+  const hovered = renderSettingsPage(view, runtime, ui)
+  const workAdd = find(hovered, (node) => node.type === 'iconButton' && node.props.label === 'New group in Work')!
+  const coreAdd = find(hovered, (node) => node.type === 'iconButton' && node.props.label === 'New group in Work/Core')!
+
+  expect(workAdd.props.disabled).toBe(false)
+  expect(coreAdd.props.disabled).toBe(false)
+  expect(find(hovered, (node) => node.props.key === 'add-slot')?.props.opacity).toBeUndefined()
+  await coreAdd.props.onPress()
+  expect(created).toEqual(['', 'Work/Core'])
+})
+
+test('MCP groups filter by server with current-session annotation and search rows', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const localSource = '/synthetic/work/opencode.jsonc'
+  const remoteSource = '/home/ubuntu/.config/opencode/opencode.json'
+
+  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {} }
+  runtime.state.nativeConfig = {
+    loading: false,
+    error: '',
+    groups: [
+      {
+        key: 'local',
+        name: 'WSL',
+        label: 'Local',
+        isLocal: true,
+        error: '',
+        warnings: [],
+        servers: [
+          {
+            name: 'alpha',
+            type: 'local',
+            source: localSource,
+            editable: true,
+            fields: {},
+            runtime: { name: 'alpha', status: 'connected' },
+          },
+        ],
+      },
+      {
+        key: 'ssh-ubuntu',
+        name: 'ubuntu',
+        label: 'SSH',
+        isLocal: false,
+        error: '',
+        warnings: [],
+        servers: [
+          {
+            name: 'beta',
+            type: 'remote',
+            source: remoteSource,
+            editable: true,
+            fields: {},
+            runtime: { name: 'beta', status: 'connected' },
+          },
+        ],
+      },
+    ],
+  }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const filter = find(page, (node) => node.type === 'select' && node.props.key === 'mcp-group-server-filter')!
+
+  expect(filter.props.value).toBe('local')
+  expect(filter.props.options).toEqual([
+    { value: 'all', label: 'All servers' },
+    { value: 'local', label: 'WSL (current)' },
+    { value: 'ssh-ubuntu', label: 'ubuntu' },
+  ])
+  expect(find(page, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
+  expect(find(page, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-beta')).toBeUndefined()
+
+  filter.props.onChange({ value: 'all' })
+  const allPage = renderSettingsPage(view, runtime, ui)
+
+  expect(
+    find(allPage, (node) => node.type === 'select' && node.props.key === 'mcp-group-server-filter')?.props.value,
+  ).toBe('all')
+  expect(find(allPage, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
+  expect(find(allPage, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-beta')).toBeDefined()
+
+  runtime.editors.groupSearch = { Text: () => 'ubuntu', Version: () => 0 }
+  const searched = renderSettingsPage(view, runtime, ui)
+
+  expect(find(searched, (node) => node.props.key === 'mcp-group-search')).toBeDefined()
+  expect(find(searched, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-beta')).toBeDefined()
+  expect(find(searched, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeUndefined()
+
+  runtime.editors.groupSearch = { Text: () => 'no-such-mcp', Version: () => 0 }
+  const empty = renderSettingsPage(view, runtime, ui)
+
+  expect(
+    find(empty, (node) => node.type === 'settingsRow' && node.props.title === 'No matching MCP servers.'),
+  ).toBeDefined()
+
+  const home = baseRuntime()
+
+  home.state.target = undefined
+  home.state.prefs = { ...home.state.prefs, mcpServerGroups: {} }
+  home.state.nativeConfig = runtime.state.nativeConfig
+  const homePage = renderSettingsPage(view, home, ui)
+  const homeFilter = find(homePage, (node) => node.type === 'select' && node.props.key === 'mcp-group-server-filter')!
+
+  expect(homeFilter.props.value).toBe('all')
+  expect(homeFilter.props.options).toContainEqual({ value: 'local', label: 'WSL' })
+})
+
+test('server default groups also offer subgroup creation and merge matching custom subtrees', async () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const created: string[] = []
+
+  runtime.promptNewGroup = async (parent: string) => {
+    created.push(parent)
+
+    return true
+  }
+  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {}, mcpGroupPaths: ['WSL/Tools'] }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const serverBlock = find(page, (node) => node.props.key === 'group-block-server-local')!
+  const nested = find(page, (node) => node.props.key === 'group-block-WSL/Tools')!
+
+  expect(find(page, (node) => node.props.key === 'group-block-WSL')).toBeUndefined()
+  expect(nested).toBeDefined()
+  expect(find(nested, (node) => node.props.content === 'Tools')).toBeDefined()
+  expect(find(serverBlock, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
+
+  runtime.state.hoveredGroup = 'WSL'
+  const hovered = renderSettingsPage(view, runtime, ui)
+  const add = find(hovered, (node) => node.type === 'iconButton' && node.props.label === 'New group in WSL')!
+
+  expect(add.props.disabled).toBe(false)
+  await add.props.onPress()
+  expect(created).toEqual(['WSL'])
+})
+
+test('custom MCP groups expose drag and drop handlers wired to reordering', async () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const calls: unknown[][] = []
+
+  runtime.reorderGroup = async (...args: unknown[]) => {
+    calls.push(args)
+
+    return true
+  }
+
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: {
+      [JSON.stringify(['local', 'alpha'])]: 'Tools',
+      [JSON.stringify(['local', 'beta'])]: 'Core',
+    },
+    mcpGroupOrder: { '': ['Tools', 'Core'] },
+  }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const blockKeys = findAll(
+    page,
+    (node) => node.type === 'col' && String(node.props.key).startsWith('group-block-'),
+  ).map((node) => node.props.key)
+
+  expect(blockKeys).toEqual(['group-block-Tools', 'group-block-Core', 'group-block-server-local'])
+
+  const toolDrag = find(
+    page,
+    (node) => node.type === 'dragItem' && Boolean(find(node, (child) => child.props.key === 'heading')),
+  )!
+  const coreDrop = find(
+    page,
+    (node) => node.type === 'dropZone' && Boolean(find(node, (child) => child.props.key === 'group-block-Core')),
+  )!
+
+  expect(toolDrag.props).toMatchObject({ group: 'mcp-groups', data: 'Tools', label: 'Tools' })
+  coreDrop.props.onDrop({ data: 'Tools', placement: 'after' })
+  expect(calls).toEqual([['Tools', 'Core', 'after']])
+  expect(find(page, (node) => node.props.content === 'Work')).toBeUndefined()
 })
 
 test('Chinese locale translates settings, panel scope hints and dialogs', () => {
@@ -885,6 +1181,7 @@ test('MCP settings list every server group once with paths, status, badges and e
   const runtime = baseRuntime()
 
   runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {} }
+  runtime.groupFilter = () => 'all'
   runtime.state.nativeConfig = {
     loading: false,
     error: '',

@@ -72,6 +72,8 @@ export type PreferencesDocument = {
     recentSkills?: string[]
     recentQuickActions?: QuickActionId[]
     mcpServerGroups?: McpServerGroups
+    mcpServerGroupPaths?: string[]
+    mcpServerGroupOrder?: Record<string, string[]>
     skillGroups?: SkillGroups
     autoApprovePermissions?: boolean
     toolbarPins?: ToolbarPin[]
@@ -271,6 +273,70 @@ export function parseMcpServerGroups(value: unknown): McpServerGroups {
   )
 }
 
+export function parseMcpGroupPaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+
+  const seen = new Set<string>()
+  const paths: string[] = []
+
+  for (const raw of value) {
+    if (typeof raw !== 'string') continue
+
+    const path = normalizeMcpGroupPath(raw).slice(0, 64)
+    const key = path.toLocaleLowerCase()
+
+    if (!path || seen.has(key)) continue
+
+    seen.add(key)
+    paths.push(path)
+  }
+
+  return paths.slice(0, 500)
+}
+
+function parseGroupOrderNames(value: unknown) {
+  if (!Array.isArray(value)) return []
+
+  const seen = new Set<string>()
+  const order: string[] = []
+
+  for (const raw of value) {
+    if (typeof raw !== 'string') continue
+
+    const name = raw.trim()
+    const key = name.toLocaleLowerCase()
+
+    if (!name || name.length > 64 || name.includes('/') || seen.has(key)) continue
+
+    seen.add(key)
+    order.push(name)
+  }
+
+  return order
+}
+
+export function parseMcpGroupOrder(value: unknown): Record<string, string[]> {
+  const input = record(value)
+
+  if (!input) return {}
+
+  const result: Record<string, string[]> = {}
+
+  for (const [rawParent, rawOrder] of Object.entries(input)) {
+    if (!Array.isArray(rawOrder)) continue
+
+    const parent = normalizeMcpGroupPath(rawParent)
+
+    if (rawParent.trim() && !parent) continue
+
+    const order = parseGroupOrderNames(rawOrder)
+
+    if (order.length > 0) result[parent] = order
+  }
+
+  return result
+}
+
 export function parseSkillGroups(value: unknown): SkillGroups {
   const input = record(value)
 
@@ -336,16 +402,8 @@ export function emptyPreferencesDocument(): PreferencesDocument {
   }
 }
 
-export function parsePreferencesDocument(value: unknown): PreferencesDocument {
-  const input = record(value)
-
-  if (!input) throw new Error('Invalid preferences document')
-
-  const globalInput = record(input.global)
-  const behavior = parsePluginSettings(globalInput?.behavior)
-  const layout = parseSectionLayout(globalInput?.layout)
-  const globalMcp = parseDesiredMcpStates(globalInput?.mcp)
-  const worktreesInput = record(input.worktrees)
+function parseWorktrees(value: unknown) {
+  const worktreesInput = record(value)
   const worktrees: PreferencesDocument['worktrees'] = {}
   const entries = Object.entries(worktreesInput ?? {}).sort(([left], [right]) => left.localeCompare(right))
 
@@ -365,6 +423,20 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
       }
     }
   }
+
+  return worktrees
+}
+
+export function parsePreferencesDocument(value: unknown): PreferencesDocument {
+  const input = record(value)
+
+  if (!input) throw new Error('Invalid preferences document')
+
+  const globalInput = record(input.global)
+  const behavior = parsePluginSettings(globalInput?.behavior)
+  const layout = parseSectionLayout(globalInput?.layout)
+  const globalMcp = parseDesiredMcpStates(globalInput?.mcp)
+  const worktrees = parseWorktrees(input.worktrees)
   const userInput = record(input.user)
   const lastMcpDeckVersion = versionField(userInput, 'lastMcpDeckVersion', LEGACY_VERSION_FIELDS.last)
   const previousMcpDeckVersion = versionField(userInput, 'previousMcpDeckVersion', LEGACY_VERSION_FIELDS.previous)
@@ -377,6 +449,8 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
   const recentSkills = parseRecentSkills(userInput?.recentSkills)
   const recentQuickActions = parseRecentQuickActions(userInput?.recentQuickActions)
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups)
+  const mcpServerGroupPaths = parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
+  const mcpServerGroupOrder = parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
   const skillGroups = parseSkillGroups(userInput?.skillGroups)
   const codexAccountBindings = parseCodexAccountBindings(userInput?.codexAccountBindings)
   const pendingResetAttempt = parsePendingResetAttempt(userInput?.pendingResetAttempt)
@@ -404,6 +478,8 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
       ...(recentSkills.length > 0 && { recentSkills }),
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups }),
+      ...(mcpServerGroupPaths.length > 0 && { mcpServerGroupPaths }),
+      ...(Object.keys(mcpServerGroupOrder).length > 0 && { mcpServerGroupOrder }),
       ...(Object.keys(skillGroups).length > 0 && { skillGroups }),
       ...(Object.keys(codexAccountBindings).length > 0 && { codexAccountBindings }),
       ...(pendingResetAttempt && { pendingResetAttempt }),

@@ -40,6 +40,8 @@ export type PreferencesUpdate = {
     recentSkill?: string
     recentQuickAction?: QuickActionId
     mcpServerGroup?: { name: string; group?: string }
+    mcpServerGroupCreate?: { parent?: string; name: string }
+    mcpServerGroupOrder?: { parent?: string; order: string[] }
     skillGroup?: { location: string; group?: string }
     autoApprovePermissions?: boolean
     toolbarPin?: ToolbarPinUpdate

@@ -102,12 +102,14 @@ test('the MCP-only server restores read-only defaults without Todo, quota or wri
     expect(Object.keys(defaults)).toEqual(['defaults'])
     expect(Object.keys(preferences).sort()).toEqual([
       'clearMcpStates',
+      'createGroup',
       'deletePreset',
       'renamePreset',
       'savePreset',
       'setDesiredMcpState',
       'setDesiredMcpStates',
       'setGroup',
+      'setGroupOrder',
       'setPersistMcp',
       'state',
       'toggleFavorite',

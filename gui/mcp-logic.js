@@ -21,6 +21,71 @@ function resolveMcpGroup(assignments, serverKey, name) {
   return typeof map[name] === 'string' ? normalizeMcpGroupPath(map[name]) : ''
 }
 
+function mcpGroupParent(path) {
+  const normalized = normalizeMcpGroupPath(path)
+  const index = normalized.lastIndexOf('/')
+
+  return index === -1 ? '' : normalized.slice(0, index)
+}
+
+function mcpGroupSegment(path) {
+  const normalized = normalizeMcpGroupPath(path)
+  const index = normalized.lastIndexOf('/')
+
+  return index === -1 ? normalized : normalized.slice(index + 1)
+}
+
+function collectMcpGroupPaths(assignments, explicitPaths = []) {
+  const paths = new Set()
+  const add = (raw) => {
+    if (typeof raw !== 'string') return
+
+    const path = normalizeMcpGroupPath(raw)
+
+    if (!path) return
+
+    const segments = path.split('/')
+
+    for (let index = 1; index <= segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
+  }
+
+  const groups = Object.values(assignments || {})
+  const savedPaths = explicitPaths || []
+
+  for (const group of groups) add(group)
+  for (const path of savedPaths) add(path)
+
+  return paths
+}
+
+function compareGroupChildren(left, right, parentPath, orderMap = {}) {
+  const order = Array.isArray(orderMap?.[parentPath]) ? orderMap[parentPath] : []
+  const leftKey = left.toLocaleLowerCase()
+  const rightKey = right.toLocaleLowerCase()
+  const leftIndex = order.findIndex((item) => item.toLocaleLowerCase() === leftKey)
+  const rightIndex = order.findIndex((item) => item.toLocaleLowerCase() === rightKey)
+
+  if (leftIndex !== -1 || rightIndex !== -1) {
+    if (leftIndex === -1) return 1
+
+    if (rightIndex === -1) return -1
+
+    return leftIndex - rightIndex
+  }
+
+  return left.localeCompare(right)
+}
+
+function sortedChildSegments(paths, parentPath, orderMap = {}) {
+  const children = new Set()
+
+  for (const path of paths) {
+    if (mcpGroupParent(path) === parentPath) children.add(mcpGroupSegment(path))
+  }
+
+  return [...children].sort((left, right) => compareGroupChildren(left, right, parentPath, orderMap))
+}
+
 function mcpBucketRank(bucket, defaultGroup) {
   if (bucket === 'Favorites') return 0
 
@@ -156,16 +221,42 @@ function buildMcpGroupedView(items, favorites, assignments, options = {}) {
     })
 }
 
-function panelTreeNodes(node) {
-  return [...node.children.values()].map((child) => {
-    const children = panelTreeNodes(child)
-    const count = (child.bucket?.allItems?.length ?? 0) + children.reduce((sum, item) => sum + item.count, 0)
+function panelNodeRank(node) {
+  if (node.special === 'favorites') return 0
 
-    return { name: child.name, path: child.path, bucket: child.bucket, children, count }
+  if (node.special === 'default') return 2
+
+  return 1
+}
+
+function panelTreeNodes(node, parentPath, orderMap) {
+  const children = [...node.children.values()].sort((left, right) => {
+    if (parentPath === '') {
+      const rank = panelNodeRank(left) - panelNodeRank(right)
+
+      if (rank !== 0) return rank
+    }
+
+    return compareGroupChildren(left.name, right.name, parentPath, orderMap)
+  })
+
+  return children.map((child) => {
+    const nested = panelTreeNodes(child, child.path, orderMap)
+    const count = (child.bucket?.allItems?.length ?? 0) + nested.reduce((sum, item) => sum + item.count, 0)
+
+    return {
+      name: child.name,
+      path: child.path,
+      bucket: child.bucket,
+      children: nested,
+      count,
+      custom: child.custom,
+      parentPath: child.parentPath,
+    }
   })
 }
 
-function buildPanelGroupTree(buckets, defaultGroup) {
+function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}) {
   const root = { children: new Map() }
 
   for (const bucket of buckets) {
@@ -175,6 +266,9 @@ function buildPanelGroupTree(buckets, defaultGroup) {
         path: bucket.name,
         bucket,
         children: new Map(),
+        custom: false,
+        parentPath: '',
+        special: bucket.name === 'Favorites' ? 'favorites' : 'default',
       })
       continue
     }
@@ -184,12 +278,21 @@ function buildPanelGroupTree(buckets, defaultGroup) {
     let path = ''
 
     for (const segment of segments) {
+      const parentPath = node.path ?? ''
+
       path = [path, segment].filter(Boolean).join('/')
 
       let child = node.children.get(segment)
 
       if (!child) {
-        child = { name: segment, path, bucket: null, children: new Map() }
+        child = {
+          name: segment,
+          path,
+          bucket: null,
+          children: new Map(),
+          custom: true,
+          parentPath,
+        }
         node.children.set(segment, child)
       }
 
@@ -199,11 +302,19 @@ function buildPanelGroupTree(buckets, defaultGroup) {
     node.bucket = bucket
   }
 
-  return panelTreeNodes(root)
+  return panelTreeNodes(root, '', orderMap)
 }
 
 function buildPanelView(options) {
-  const { items = [], favorites = [], groups = {}, query = '', serverKey = '', defaultGroup = 'Ungrouped' } = options
+  const {
+    items = [],
+    favorites = [],
+    groups = {},
+    query = '',
+    serverKey = '',
+    defaultGroup = 'Ungrouped',
+    groupOrder = {},
+  } = options
   const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup })
   const filtered = all.filter((item) => matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket))
   const buckets = [...new Set(filtered.map((item) => item.bucket))].map((name) => {
@@ -221,7 +332,7 @@ function buildPanelView(options) {
     filtered,
     visible: filtered,
     buckets,
-    groupTree: buildPanelGroupTree(buckets, defaultGroup),
+    groupTree: buildPanelGroupTree(buckets, defaultGroup, groupOrder),
   }
 }
 
@@ -279,8 +390,12 @@ module.exports = {
   captureMcpPreset,
   matchesFilter,
   matchingMcpPreset,
+  collectMcpGroupPaths,
+  compareGroupChildren,
   mcpBucketLabel,
+  mcpGroupParent,
   mcpGroupPreferenceKey,
+  mcpGroupSegment,
   mcpGroupStatus,
   mcpGroupToggleAction,
   mcpPresetPreview,
@@ -291,4 +406,5 @@ module.exports = {
   normalizeMcpGroupPath,
   normalizeMcpItems,
   resolveMcpGroup,
+  sortedChildSegments,
 }

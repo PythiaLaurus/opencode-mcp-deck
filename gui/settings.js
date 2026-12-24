@@ -1,5 +1,11 @@
 const version = require('./version')
-const { mcpStatusLabel, normalizeMcpGroupPath, resolveMcpGroup } = require('./mcp-logic')
+const {
+  collectMcpGroupPaths,
+  compareGroupChildren,
+  matchesFilter,
+  mcpStatusLabel,
+  resolveMcpGroup,
+} = require('./mcp-logic')
 const { nativeErrorMessage } = require('./native-config')
 
 function section(ui, t, titleKey, rows, description, cjk = false) {
@@ -41,12 +47,18 @@ function mcpGroupRowId(serverKey, name) {
   return ['mcp-deck-group', safeSegment(serverKey), safeSegment(name)].join('-')
 }
 
-function uniqueGroupNames(assignments) {
-  const paths = Object.values(assignments || {})
-    .map((value) => (typeof value === 'string' ? normalizeMcpGroupPath(value) : ''))
-    .filter(Boolean)
+function uniqueGroupNames(prefs) {
+  const paths = collectMcpGroupPaths(prefs?.mcpServerGroups, prefs?.mcpGroupPaths)
+  const order = prefs?.mcpGroupOrder ?? {}
 
-  return [...new Set(paths)].sort((a, b) => a.localeCompare(b))
+  return [...paths].sort((left, right) => {
+    const leftParent = left.includes('/') ? left.slice(0, left.lastIndexOf('/')) : ''
+    const rightParent = right.includes('/') ? right.slice(0, right.lastIndexOf('/')) : ''
+
+    if (leftParent !== rightParent) return left.localeCompare(right)
+
+    return compareGroupChildren(left.split('/').at(-1), right.split('/').at(-1), leftParent, order)
+  })
 }
 
 function nativeDisabledBadge(ui, t, cjk) {
@@ -78,7 +90,6 @@ function groupSelect(view, ui, runtime, row, groups, disabled) {
     { value: '', label: t('Default ({{server}})', { server: row.serverTitle }) },
     ...groups.map((value) => ({ value, label: value })),
     ...(current && !groups.includes(current) ? [{ value: current, label: current }] : []),
-    { value: '__new__', label: t('New group…') },
   ]
 
   return ui.select({
@@ -135,7 +146,6 @@ function renderGroupControl(view, ui, runtime, row, groups, showServer) {
         }),
       ]),
       ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end', wrap: true }, [
-        groupSelect(view, ui, runtime, row, groups, busy(runtime)),
         ui.button({
           key: 'edit',
           size: 'small',
@@ -144,6 +154,7 @@ function renderGroupControl(view, ui, runtime, row, groups, showServer) {
           disabled: disabledEdit,
           onPress: view.Handler(() => runtime.openNativeConfig(row.serverKey, row.name)),
         }),
+        groupSelect(view, ui, runtime, row, groups, busy(runtime)),
       ]),
     ],
   )
@@ -259,7 +270,7 @@ function buildFallbackEntry(activeTarget, activeItems, assignments, t) {
   return { serverKey, title: base.serverTitle, meta: base.serverMeta, error: '', empty: rows.length === 0, rows }
 }
 
-function addCustomGroupRow(root, path, row) {
+function ensureCustomGroupNode(root, path, explicit = false) {
   const segments = path.split('/').filter(Boolean)
   let node = root
   let currentPath = ''
@@ -270,64 +281,130 @@ function addCustomGroupRow(root, path, row) {
     let child = node.children.get(segment)
 
     if (!child) {
-      child = { name: segment, path: currentPath, rows: [], children: new Map() }
+      child = { name: segment, path: currentPath, rows: [], children: new Map(), explicit: false }
       node.children.set(segment, child)
     }
 
     node = child
   }
 
-  node.rows.push(row)
+  if (explicit) node.explicit = true
+
+  return node
 }
 
-function customGroupBlocks(node, depth) {
-  const children = [...node.children.values()].sort((left, right) => left.name.localeCompare(right.name))
+function addCustomGroupRow(root, path, row) {
+  ensureCustomGroupNode(root, path).rows.push(row)
+}
 
-  return children.map((child) => {
-    const nested = customGroupBlocks(child, depth + 1)
+function customGroupBlocks(node, depth, parentPath, orderMap, query) {
+  const children = [...node.children.values()].sort((left, right) =>
+    compareGroupChildren(left.name, right.name, parentPath, orderMap),
+  )
+
+  return children.flatMap((child) => {
+    const nested = customGroupBlocks(child, depth + 1, child.path, orderMap, query)
     const rows = child.rows.sort(
       (left, right) => left.serverTitle.localeCompare(right.serverTitle) || left.name.localeCompare(right.name),
     )
+    const pathMatches = !query || child.path.toLocaleLowerCase().includes(query)
+
+    if (rows.length === 0 && nested.length === 0 && !(child.explicit && pathMatches)) return []
+
     const count = rows.length + nested.reduce((sum, item) => sum + item.count, 0)
 
-    return {
-      key: ['group-block', child.path].join('-'),
-      kind: 'custom',
-      path: child.path,
-      title: child.name,
-      meta: '',
-      depth,
-      rows,
-      children: nested,
-      count,
-    }
+    return [
+      {
+        key: ['group-block', child.path].join('-'),
+        kind: 'custom',
+        path: child.path,
+        parentPath,
+        title: child.name,
+        meta: '',
+        depth,
+        rows,
+        children: nested,
+        count,
+      },
+    ]
   })
 }
 
-function buildMcpGroups(runtime, prefs) {
-  const assignments = prefs?.mcpServerGroups ?? {}
+function rowMatchesQuery(row, query, t) {
+  if (!query) return true
+
+  const status = row.runtime?.status ? mcpStatusLabel(row.runtime.status, t) : ''
+
+  return matchesFilter(query, row.name, row.serverTitle, row.source, row.reason, row.override, status)
+}
+
+function filteredServerEntries(runtime, prefs, options, context) {
   const native = runtime.state.nativeConfig ?? { loading: false, error: '', groups: [] }
   const nativeGroups = Array.isArray(native.groups) ? native.groups : []
-  const activeTarget = runtime.state.target
-  const activeItems = Array.isArray(runtime.state.mcp?.items) ? runtime.state.mcp.items : []
-  const warnings = new Set()
-  const context = { activeTarget, activeItems, assignments, t: runtime.t, warnings }
+  const query = String(options.query ?? '')
+    .trim()
+    .toLocaleLowerCase()
+  const serverFilter = String(options.serverFilter ?? '')
   const serverEntries = []
   const seenServers = new Set()
 
   for (const group of nativeGroups) {
+    if (serverFilter && group.key !== serverFilter) continue
+
     const entry = buildServerEntry(group, context)
 
-    if (entry) {
-      seenServers.add(entry.serverKey)
-      serverEntries.push(entry)
+    if (!entry) continue
+
+    seenServers.add(entry.serverKey)
+
+    if (entry.error) {
+      if (!query || matchesFilter(query, entry.title, entry.meta)) serverEntries.push(entry)
+
+      continue
     }
+
+    if (query && entry.rows.length === 0 && !matchesFilter(query, entry.title, entry.meta)) continue
+
+    const rows = entry.rows.filter((row) => rowMatchesQuery(row, query, runtime.t))
+
+    serverEntries.push({ ...entry, rows, empty: rows.length === 0 })
   }
 
-  if (activeTarget && activeItems.length > 0 && !seenServers.has(activeTarget.serverId))
-    serverEntries.push(buildFallbackEntry(activeTarget, activeItems, assignments, runtime.t))
+  const activeTarget = context.activeTarget
+  const activeItems = context.activeItems
 
+  if (
+    activeTarget &&
+    activeItems.length > 0 &&
+    !seenServers.has(activeTarget.serverId) &&
+    (!serverFilter || activeTarget.serverId === serverFilter)
+  ) {
+    const entry = buildFallbackEntry(activeTarget, activeItems, context.assignments, runtime.t)
+    const rows = entry.rows.filter((row) => rowMatchesQuery(row, query, runtime.t))
+
+    if (!query || rows.length > 0 || matchesFilter(query, entry.title, entry.meta))
+      serverEntries.push({ ...entry, rows, empty: rows.length === 0 })
+  }
+
+  return serverEntries
+}
+
+function buildMcpGroups(runtime, prefs, options = {}) {
+  const assignments = prefs?.mcpServerGroups ?? {}
+  const orderMap = prefs?.mcpGroupOrder ?? {}
+  const query = String(options.query ?? '')
+    .trim()
+    .toLocaleLowerCase()
+  const activeItems = Array.isArray(runtime.state.mcp?.items) ? runtime.state.mcp.items : []
+  const warnings = new Set()
+  const context = { activeTarget: runtime.state.target, activeItems, assignments, t: runtime.t, warnings }
+  const serverEntries = filteredServerEntries(runtime, prefs, options, context)
   const customRoot = { rows: [], children: new Map() }
+
+  const explicitPaths = collectMcpGroupPaths(undefined, prefs?.mcpGroupPaths)
+
+  for (const path of explicitPaths) ensureCustomGroupNode(customRoot, path, true)
+
   const defaults = new Map()
 
   for (const entry of serverEntries) {
@@ -343,11 +420,12 @@ function buildMcpGroups(runtime, prefs) {
     }
   }
 
-  const blocks = customGroupBlocks(customRoot, 0)
+  const customBlocks = customGroupBlocks(customRoot, 0, '', orderMap, query)
+  const serverBlocks = []
 
   for (const entry of serverEntries) {
     if (entry.error) {
-      blocks.push({
+      serverBlocks.push({
         key: ['group-block-server', entry.serverKey].join('-'),
         kind: 'server',
         serverKey: entry.serverKey,
@@ -364,8 +442,8 @@ function buildMcpGroups(runtime, prefs) {
 
     const rows = (defaults.get(entry.serverKey) ?? []).sort((left, right) => left.name.localeCompare(right.name))
 
-    if (rows.length > 0 || entry.empty)
-      blocks.push({
+    if (rows.length > 0 || (!query && entry.empty))
+      serverBlocks.push({
         key: ['group-block-server', entry.serverKey].join('-'),
         kind: 'server',
         serverKey: entry.serverKey,
@@ -379,12 +457,86 @@ function buildMcpGroups(runtime, prefs) {
       })
   }
 
-  return { blocks, warnings: [...warnings] }
+  const serverByTitle = new Map(serverBlocks.map((block) => [block.title.toLocaleLowerCase(), block]))
+  const mergedCustom = []
+
+  for (const block of customBlocks) {
+    const match = serverByTitle.get(block.title.toLocaleLowerCase())
+
+    if (!match) {
+      mergedCustom.push(block)
+      continue
+    }
+
+    match.rows = [...match.rows, ...block.rows].sort((left, right) => left.name.localeCompare(right.name))
+    match.children = [...(match.children ?? []), ...(block.children ?? [])].sort((left, right) =>
+      compareGroupChildren(left.title, right.title, block.path, orderMap),
+    )
+    match.count = match.rows.length + match.children.reduce((sum, child) => sum + child.count, 0)
+  }
+
+  return { blocks: [...mergedCustom, ...serverBlocks], warnings: [...warnings] }
+}
+
+function groupHoverVisible(runtime, path) {
+  const hovered = runtime.state.hoveredGroup || ''
+
+  if (!path || !hovered) return false
+
+  if (hovered === path) return true
+
+  return hovered.startsWith(path) && hovered.charAt(path.length) === '/'
+}
+
+function groupHoverHandler(view, runtime, path, parentPath) {
+  return view.Handler((event) => {
+    if (event?.entered) {
+      runtime.setHoveredGroup(path)
+
+      return
+    }
+
+    if ((runtime.state.hoveredGroup || '') === path) runtime.setHoveredGroup(parentPath || '')
+  })
+}
+
+function groupDragHeading(view, ui, runtime, block, heading) {
+  if (block.kind !== 'custom' || !block.path || typeof ui.dragItem !== 'function') return heading
+
+  return ui.dragItem(
+    {
+      key: 'drag',
+      group: 'mcp-groups',
+      data: block.path,
+      label: block.title,
+      disabled: busy(runtime),
+      cursor: 'grab',
+    },
+    [heading],
+  )
+}
+
+function groupDropWrapper(view, ui, runtime, block, node) {
+  if (block.kind !== 'custom' || !block.path || typeof ui.dropZone !== 'function') return node
+
+  return ui.dropZone(
+    {
+      key: 'drop',
+      group: 'mcp-groups',
+      disabled: busy(runtime),
+      onDrop: view.Handler((event) => {
+        void runtime.reorderGroup(event?.data, block.path, event?.placement ?? 'after')
+      }),
+    },
+    [node],
+  )
 }
 
 function renderGroupBlock(view, ui, runtime, block, groups, depth = block.depth ?? 0) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
+  const hoverPath = block.kind === 'server' ? block.title : block.path
+  const hoverVisible = hoverPath ? groupHoverVisible(runtime, hoverPath) : false
   let rows = null
 
   if (block.error)
@@ -419,27 +571,54 @@ function renderGroupBlock(view, ui, runtime, block, groups, depth = block.depth 
     renderGroupBlock(view, ui, runtime, child, groups, child.depth ?? depth + 1),
   )
   const count = block.kind === 'custom' ? block.count : block.rows.length
-
-  return ui.col(
-    { key: block.key, gap: cjk ? 8 : 6, w: 'full', ...(depth > 0 && { pl: 16 }) },
+  const heading = ui.row(
+    { key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full', px: 2 },
     [
-      ui.row({ key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full', px: 2 }, [
-        ui.text(block.title, {
-          key: 'name',
-          size: cjk ? 12 : 13,
-          weight: 'semibold',
-          color: 'text-strong',
-          wrap: true,
-          grow: 1,
-        }),
-        block.kind === 'server'
-          ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' })
-          : ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
-      ]),
+      ui.text(block.title, {
+        key: 'name',
+        size: cjk ? 12 : 13,
+        weight: 'semibold',
+        color: 'text-strong',
+        wrap: true,
+        grow: 1,
+      }),
+      block.kind === 'server'
+        ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' })
+        : ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
+      hoverPath
+        ? ui.box({ key: 'add-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) }, [
+            ui.iconButton({
+              key: 'add-group',
+              icon: 'plus',
+              label: t('New group in {{group}}', { group: hoverPath }),
+              help: t('New group in {{group}}', { group: hoverPath }),
+              size: 'small',
+              variant: 'ghost-muted',
+              disabled: !hoverVisible || busy(runtime),
+              onPress: view.Handler(() => void runtime.promptNewGroup(hoverPath)),
+            }),
+          ])
+        : null,
+    ].filter(Boolean),
+  )
+  const node = ui.col(
+    {
+      key: block.key,
+      gap: cjk ? 8 : 6,
+      w: 'full',
+      ...(depth > 0 && { pl: 16 }),
+      ...(hoverPath && {
+        onHover: groupHoverHandler(view, runtime, hoverPath, block.parentPath || ''),
+      }),
+    },
+    [
+      groupDragHeading(view, ui, runtime, block, heading),
       rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null,
       ...children,
     ].filter(Boolean),
   )
+
+  return groupDropWrapper(view, ui, runtime, block, node)
 }
 
 function renderGroups(view, ui, runtime, prefs) {
@@ -447,10 +626,73 @@ function renderGroups(view, ui, runtime, prefs) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const native = at.nativeConfig ?? { loading: false, error: '', groups: [] }
-  const built = buildMcpGroups(runtime, prefs)
-  const groups = uniqueGroupNames(prefs.mcpServerGroups)
-  const heading = ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
-    ui.text(t('MCP groups'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
+  const nativeGroups = Array.isArray(native.groups) ? native.groups : []
+  const query = runtime.editors.groupSearch?.Text?.() ?? ''
+  const activeServerKey = at.target?.serverId ?? ''
+  const filterValue = runtime.groupFilter ? runtime.groupFilter() : (at.groupFilter ?? activeServerKey) || 'all'
+  const serverOptions = [
+    { value: 'all', label: t('All servers') },
+    ...nativeGroups.map((group) => ({
+      value: group.key,
+      label: group.key === activeServerKey ? t('{{server}} (current)', { server: group.name }) : group.name,
+    })),
+  ]
+
+  const hasActiveServer = serverOptions.some((option) => option.value === activeServerKey)
+
+  if (activeServerKey && !hasActiveServer) {
+    serverOptions.push({
+      value: activeServerKey,
+      label: t('{{server}} (current)', { server: activeServerKey }),
+    })
+  }
+
+  const built = buildMcpGroups(runtime, prefs, {
+    serverFilter: filterValue === 'all' ? '' : filterValue,
+    query,
+  })
+  const groups = uniqueGroupNames(prefs)
+  const heading = ui.row({ key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full' }, [
+    ui.text(t('MCP groups'), {
+      key: 'title',
+      size: cjk ? 12 : 13,
+      weight: 'semibold',
+      color: 'text-strong',
+      grow: 1,
+    }),
+    ui.iconButton({
+      key: 'add-group',
+      icon: 'plus',
+      label: t('New MCP group'),
+      help: t('New MCP group'),
+      size: 'small',
+      variant: 'ghost-muted',
+      disabled: busy(runtime),
+      onPress: view.Handler(() => void runtime.promptNewGroup('')),
+    }),
+  ])
+  const controls = ui.row({ key: 'controls', gap: 8, align: 'center', w: 'full' }, [
+    ui.field({
+      key: 'mcp-group-search',
+      editor: runtime.editors.groupSearch,
+      label: t('Search MCP'),
+      placeholder: t('Search MCP servers or groups'),
+      size: 'small',
+      icon: 'magnifying-glass',
+      clearable: query.length > 0,
+      grow: 1,
+      minW: 0,
+    }),
+    ui.select({
+      key: 'mcp-group-server-filter',
+      label: t('Server filter'),
+      value: filterValue,
+      options: serverOptions,
+      disabled: busy(runtime),
+      w: 180,
+      shrink: false,
+      onChange: view.Handler((event) => runtime.setGroupFilter(event?.value ?? 'all')),
+    }),
   ])
   let content
 
@@ -486,7 +728,11 @@ function renderGroups(view, ui, runtime, prefs) {
   else if (built.blocks.length === 0)
     content = [
       ui.settingsList({ key: 'groups-empty-list', w: 'full' }, [
-        ui.settingsRow({ key: 'groups-empty', id: 'mcp-deck-groups-empty', title: t('No MCP servers') }),
+        ui.settingsRow({
+          key: 'groups-empty',
+          id: 'mcp-deck-groups-empty',
+          title: t(query.trim() ? 'No matching MCP servers.' : 'No MCP servers'),
+        }),
       ]),
     ]
   else content = built.blocks.map((block) => renderGroupBlock(view, ui, runtime, block, groups))
@@ -497,6 +743,7 @@ function renderGroups(view, ui, runtime, prefs) {
     { key: 'MCP groups', gap: cjk ? 12 : 10, w: 'full' },
     [
       heading,
+      controls,
       ...content,
       warnings.length > 0
         ? ui.col({ key: 'configuration-warnings', gap: cjk ? 4 : 2, w: 'full' }, [

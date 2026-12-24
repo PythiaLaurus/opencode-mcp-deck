@@ -1,13 +1,17 @@
 const {
   buildPanelView,
   captureMcpPreset,
+  collectMcpGroupPaths,
+  mcpGroupParent,
   mcpGroupPreferenceKey,
+  mcpGroupSegment,
   mcpGroupToggleAction,
   mcpPresetPreview,
   mcpRestoreAction,
   mcpToggleAction,
   normalizeMcpGroupPath,
   normalizeMcpItems,
+  sortedChildSegments,
 } = require('./mcp-logic')
 const {
   buildNativeDraft,
@@ -75,6 +79,7 @@ function createRuntime(ctx) {
   const t = createTranslator(I18n)
   const changed = ctx.CreateSignal()
   const filterEditor = ctx.CreateEditor('')
+  const groupSearchEditor = ctx.CreateEditor('')
   const presetNameEditor = ctx.CreateEditor('')
   const presetFilterEditor = ctx.CreateEditor('')
   const nativeStartupEditor = ctx.CreateEditor('')
@@ -121,6 +126,8 @@ function createRuntime(ctx) {
       error: '',
       groups: [],
     },
+    groupFilter: undefined,
+    hoveredGroup: '',
     dialog: {
       info: { name: '', status: '', error: '' },
       preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: '' },
@@ -130,7 +137,7 @@ function createRuntime(ctx) {
 
   const notify = () => changed.Fire()
   const version = () =>
-    `${changed.Version()}:${filterEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${nativeStartupEditor.Version()}:${nativeCatalogEditor.Version()}:${nativeExecutionEditor.Version()}:${localeRevision}:${I18n.Locale?.().id ?? 'en'}:${Theme.IsDark() ? 1 : 0}`
+    `${changed.Version()}:${filterEditor.Version()}:${groupSearchEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${nativeStartupEditor.Version()}:${nativeCatalogEditor.Version()}:${nativeExecutionEditor.Version()}:${localeRevision}:${I18n.Locale?.().id ?? 'en'}:${Theme.IsDark() ? 1 : 0}`
 
   function sameTarget(target) {
     return targetKey(state.target) === targetKey(target)
@@ -939,6 +946,7 @@ function createRuntime(ctx) {
       state.mcp.retry = []
       state.settings.status = ''
       state.settings.statusError = false
+      state.hoveredGroup = ''
       filterEditor.SetText('')
       bulkGeneration++
 
@@ -1573,17 +1581,20 @@ function createRuntime(ctx) {
     }
   }
 
-  async function promptNewGroup(serverKey, name) {
+  async function promptNewGroup(parentPath = '') {
     if (state.settings.busy) return false
 
     const target = state.target
+    const parent = normalizeMcpGroupPath(parentPath)
+    const parentName = parent ? (parent.split('/').at(-1) ?? parent) : ''
+    const title = parent ? t('New group in {{group}}', { group: parentName }) : t('New MCP group')
     let initial = ''
     let error = ''
 
     for (;;) {
       const raw = await Dialog.PromptAsync({
-        title: t('New group for {{server}}', { server: name }),
-        body: error || t('Group paths are shared across all folders. Use / to nest groups. Up to 64 characters.'),
+        title,
+        body: error || t('Group names are shared across all folders. Up to 64 characters.'),
         initial,
         placeholder: t('Group name'),
         confirmLabel: t('Save'),
@@ -1591,16 +1602,54 @@ function createRuntime(ctx) {
 
       if (raw === null || raw === undefined) return false
 
-      const group = normalizeMcpGroupPath(raw)
+      const name = raw.trim()
 
-      if (!group) {
+      if (!name) {
         error = t('Enter a group name.')
         initial = raw
         continue
       }
 
-      if (group.length > 64) {
+      if (name.includes('/')) {
+        error = t('Group names cannot contain /.')
+        initial = raw
+        continue
+      }
+
+      if (name.length > 64) {
         error = t('Group names can contain at most 64 characters.')
+        initial = raw
+        continue
+      }
+
+      const fullPath = parent ? `${parent}/${name}` : name
+
+      if (fullPath.length > 64) {
+        error = t('Group names can contain at most 64 characters.')
+        initial = raw
+        continue
+      }
+
+      const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
+      const existing = [...paths].find((path) => path.toLocaleLowerCase() === fullPath.toLocaleLowerCase())
+
+      if (existing) {
+        error = t('A group with this name already exists.')
+        initial = raw
+        continue
+      }
+
+      const serverGroups = state.nativeConfig?.groups ?? []
+      const parentExists =
+        [...paths].some((path) => path.toLocaleLowerCase() === parent.toLocaleLowerCase()) ||
+        serverGroups.some((group) => {
+          const groupName = String(group.name || group.key || '')
+
+          return groupName.toLocaleLowerCase() === parent.toLocaleLowerCase()
+        })
+
+      if (parent && !parentExists) {
+        error = t('Parent group no longer exists. Refresh and try again.')
         initial = raw
         continue
       }
@@ -1616,28 +1665,107 @@ function createRuntime(ctx) {
       }
 
       try {
-        const prefs = await preferencesCall(Server, target, 'setGroup', {
+        const prefs = await preferencesCall(Server, target, 'createGroup', {
           ...contextFor(target),
-          server: mcpGroupPreferenceKey(serverKey, name),
-          group,
+          ...(parent && { parent }),
+          name,
         })
 
         if (!sameTarget(target)) return false
 
         state.prefs = prefs
+        state.hoveredGroup = parent
         notify()
 
         return true
       } catch (error_) {
-        Toast.Show({ title: t('MCP groups'), description: errorMessage(error_), variant: 'error' })
-
-        return false
+        error = errorMessage(error_)
+        initial = raw
       }
     }
   }
 
+  function groupFilter() {
+    if (state.groupFilter !== undefined) return state.groupFilter
+
+    return state.target?.serverId ?? 'all'
+  }
+
+  function setGroupFilter(value) {
+    const next = typeof value === 'string' && value ? value : 'all'
+
+    if (state.groupFilter === next) return
+
+    state.groupFilter = next
+    notify()
+  }
+
+  function setHoveredGroup(path) {
+    const next = typeof path === 'string' ? path : ''
+
+    if (state.hoveredGroup === next) return
+
+    state.hoveredGroup = next
+    notify()
+  }
+
+  async function reorderGroup(sourcePath, targetPath, placement = 'after') {
+    const source = normalizeMcpGroupPath(sourcePath)
+    const targetPathName = normalizeMcpGroupPath(targetPath)
+
+    if (!source || !targetPathName || source === targetPathName) return false
+
+    const parentPath = mcpGroupParent(source)
+
+    if (parentPath !== mcpGroupParent(targetPathName)) return false
+
+    const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
+    const siblings = sortedChildSegments(paths, parentPath, state.prefs?.mcpGroupOrder ?? {})
+    const sourceSegment = mcpGroupSegment(source)
+    const targetSegment = mcpGroupSegment(targetPathName)
+
+    if (!siblings.includes(sourceSegment) || !siblings.includes(targetSegment)) return false
+
+    const next = [...siblings]
+    const sourceIndex = next.indexOf(sourceSegment)
+
+    if (sourceIndex === -1) return false
+
+    next.splice(sourceIndex, 1)
+    const targetIndex = next.indexOf(targetSegment)
+
+    if (targetIndex === -1) return false
+
+    const insertIndex = placement === 'before' ? targetIndex : targetIndex + 1
+
+    next.splice(insertIndex, 0, sourceSegment)
+
+    if (next.join('\u{0}') === siblings.join('\u{0}')) return false
+
+    const target = state.target
+
+    try {
+      const prefs = await preferencesCall(Server, target, 'setGroupOrder', {
+        ...contextFor(target),
+        parent: parentPath,
+        order: JSON.stringify(next),
+      })
+
+      if (!sameTarget(target)) return false
+
+      state.prefs = prefs
+      notify()
+
+      return true
+    } catch (error) {
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
+
+      return false
+    }
+  }
+
   async function selectGroup(serverKey, name, value) {
-    return value === '__new__' ? promptNewGroup(serverKey, name) : setGroup(serverKey, name, value)
+    return setGroup(serverKey, name, value)
   }
 
   function panelView() {
@@ -1658,6 +1786,7 @@ function createRuntime(ctx) {
       items: state.mcp.items,
       favorites: prefs?.favoriteMcpServers ?? [],
       groups: prefs?.mcpServerGroups ?? {},
+      groupOrder: prefs?.mcpGroupOrder ?? {},
       query: filterEditor.Text(),
       serverKey,
       defaultGroup,
@@ -1727,6 +1856,7 @@ function createRuntime(ctx) {
     isCjk,
     editors: {
       filter: filterEditor,
+      groupSearch: groupSearchEditor,
       presetName: presetNameEditor,
       presetFilter: presetFilterEditor,
       nativeStartup: nativeStartupEditor,
@@ -1760,6 +1890,11 @@ function createRuntime(ctx) {
     updatePreset,
     deletePreset,
     selectGroup,
+    promptNewGroup,
+    groupFilter,
+    setGroupFilter,
+    setHoveredGroup,
+    reorderGroup,
     panelView,
     openPanel,
     openSettings,

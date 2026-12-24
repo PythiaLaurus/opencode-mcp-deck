@@ -1,5 +1,5 @@
 import { changeCodexBinding } from './codex-account-bindings'
-import { assignGroup, assignMcpGroup } from './group-assignments'
+import { assignGroup, assignMcpGroup, normalizeMcpGroupPath } from './group-assignments'
 import {
   type McpServerGroups,
   type PreferencesDocument,
@@ -9,6 +9,8 @@ import {
   parseDesiredMcpStates,
   parseFavoriteQuickActions,
   parseLayoutPresets,
+  parseMcpGroupOrder,
+  parseMcpGroupPaths,
   parseMcpPresets,
   parseMcpServerGroups,
   parsePluginSettings,
@@ -34,6 +36,33 @@ function targetPreferences(document: PreferencesDocument, target: PreferenceTarg
 
 function isEmptyScope(value: PreferencesDocument['global']) {
   return !value.behavior && !value.layout && !value.mcp
+}
+
+function addMcpGroupPath(paths: Set<string>, path: string) {
+  if (!path) return
+
+  paths.add(path)
+
+  const segments = path.split('/')
+
+  for (let index = 1; index < segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
+}
+
+function parseGroupSegmentOrder(value: readonly string[]) {
+  const seen = new Set<string>()
+  const order: string[] = []
+
+  for (const raw of value) {
+    const name = typeof raw === 'string' ? raw.trim() : ''
+    const key = name.toLocaleLowerCase()
+
+    if (!name || name.length > 64 || name.includes('/') || seen.has(key)) continue
+
+    seen.add(key)
+    order.push(name)
+  }
+
+  return order
 }
 
 function retargetProfileMcp(profiles: WorkspaceProfiles, previous: string, next?: string) {
@@ -248,6 +277,31 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     update.user?.mcpServerGroup?.name,
     update.user?.mcpServerGroup?.group,
   )
+  const groupPaths = new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths))
+  const groupCreate = update.user?.mcpServerGroupCreate
+
+  if (groupCreate?.name) {
+    const parent = normalizeMcpGroupPath(groupCreate.parent)
+    const name = groupCreate.name.trim()
+
+    if (name && name.length <= 64 && !name.includes('/')) {
+      addMcpGroupPath(groupPaths, parent ? `${parent}/${name}` : name)
+    }
+  }
+
+  const mcpServerGroupOrder: Record<string, string[]> = {
+    ...parseMcpGroupOrder(current.user.mcpServerGroupOrder),
+  }
+  const groupOrderUpdate = update.user?.mcpServerGroupOrder
+
+  if (groupOrderUpdate) {
+    const parent = normalizeMcpGroupPath(groupOrderUpdate.parent)
+    const order = parseGroupSegmentOrder(groupOrderUpdate.order)
+
+    if (order.length > 0) mcpServerGroupOrder[parent] = order
+    else delete mcpServerGroupOrder[parent]
+  }
+
   const skillGroups: SkillGroups = assignGroup(
     current.user.skillGroups,
     update.user?.skillGroup?.location,
@@ -327,6 +381,10 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
       ...(recentSkills.length > 0 && { recentSkills }),
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) }),
+      ...(groupPaths.size > 0 && { mcpServerGroupPaths: parseMcpGroupPaths([...groupPaths]) }),
+      ...(Object.keys(mcpServerGroupOrder).length > 0 && {
+        mcpServerGroupOrder: parseMcpGroupOrder(mcpServerGroupOrder),
+      }),
       ...(Object.keys(skillGroups).length > 0 && { skillGroups: parseSkillGroups(skillGroups) }),
       ...(Object.keys(codexAccountBindings).length > 0 && {
         codexAccountBindings: parseCodexAccountBindings(codexAccountBindings),

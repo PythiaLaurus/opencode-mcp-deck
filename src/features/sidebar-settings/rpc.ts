@@ -71,6 +71,14 @@ export const McpDeckPreferencesRpc = {
       }),
       output: preferencesOutput,
     },
+    createGroup: {
+      input: preferencesInput({ parent: { type: 'string', maxLength: 64 }, name: text }),
+      output: preferencesOutput,
+    },
+    setGroupOrder: {
+      input: preferencesInput({ parent: { type: 'string', maxLength: 64 }, order: text }),
+      output: preferencesOutput,
+    },
     setPersistMcp: { input: preferencesInput({ value: { type: 'boolean' } }), output: preferencesOutput },
     savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
     updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },

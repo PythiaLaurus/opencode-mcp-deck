@@ -114,6 +114,8 @@ function serializeState(host: Context, state: PreferenceState) {
     canUseWorktreeScope: Boolean(state.scopeKey),
     favoriteMcpServers: state.document.user.favoriteMcpServers ?? [],
     mcpServerGroups: state.mcpServerGroups,
+    mcpGroupPaths: state.document.user.mcpServerGroupPaths ?? [],
+    mcpGroupOrder: state.document.user.mcpServerGroupOrder ?? {},
     mcpPresets: state.mcpPresets,
     persistMcp: active.behavior.persistMcp,
     selectedPersistMcp: selected.behavior.persistMcp,
@@ -191,6 +193,93 @@ async function setGroupRequest(host: Context, input: PreferenceInput & { server?
   if (group !== undefined && group.length > 64) throw new Error('Group names can contain at most 64 characters')
 
   return apply(host, input, () => ({ user: { mcpServerGroup: { name: server, group } } }))
+}
+
+function knownGroupPaths(state: PreferenceState) {
+  const paths = new Set<string>()
+  const add = (raw: unknown) => {
+    if (typeof raw !== 'string') return
+
+    const path = normalizeMcpGroupPath(raw)
+
+    if (!path) return
+
+    const segments = path.split('/')
+
+    for (let index = 1; index <= segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
+  }
+
+  const savedPaths = state.document.user.mcpServerGroupPaths ?? []
+  const assignedGroups = Object.values(state.mcpServerGroups)
+
+  for (const path of savedPaths) add(path)
+  for (const group of assignedGroups) add(group)
+
+  return paths
+}
+
+async function createGroupRequest(host: Context, input: PreferenceInput & { parent?: string; name?: string }) {
+  const rawName = requireText(input.name, 'Group name').trim()
+
+  if (rawName.includes('/')) throw new Error('Group names cannot contain /.')
+
+  const initialParent = normalizeMcpGroupPath(typeof input.parent === 'string' ? input.parent : '')
+
+  return apply(host, input, (state) => {
+    const existing = knownGroupPaths(state)
+    let parent = initialParent
+
+    if (parent) {
+      const match = [...existing].find((path) => path.toLocaleLowerCase() === parent.toLocaleLowerCase())
+
+      parent = match ?? parent
+    }
+
+    const fullPath = [parent, rawName].filter(Boolean).join('/')
+
+    if (fullPath.length > 64) throw new Error('Group names can contain at most 64 characters')
+
+    if ([...existing].some((path) => path.toLocaleLowerCase() === fullPath.toLocaleLowerCase()))
+      throw new Error('A group with this name already exists.')
+
+    return { user: { mcpServerGroupCreate: { parent, name: rawName } } }
+  })
+}
+
+async function setGroupOrderRequest(host: Context, input: PreferenceInput & { parent?: string; order?: string }) {
+  const parent = normalizeMcpGroupPath(typeof input.parent === 'string' ? input.parent : '')
+
+  if (typeof input.order !== 'string') throw new Error('Group order is required')
+
+  let raw: unknown
+
+  try {
+    raw = JSON.parse(input.order)
+  } catch {
+    throw new Error('Group order is invalid')
+  }
+
+  if (!Array.isArray(raw) || raw.length > 500) throw new Error('Group order is invalid')
+
+  const seen = new Set<string>()
+  const order: string[] = []
+
+  for (const item of raw) {
+    if (typeof item !== 'string') throw new Error('Group order is invalid')
+
+    const name = item.trim()
+
+    if (!name || name.length > 64 || name.includes('/')) throw new Error('Group order is invalid')
+
+    const key = name.toLocaleLowerCase()
+
+    if (seen.has(key)) continue
+
+    seen.add(key)
+    order.push(name)
+  }
+
+  return apply(host, input, () => ({ user: { mcpServerGroupOrder: { parent, order } } }))
 }
 
 async function setPersistMcpRequest(host: Context, input: PreferenceInput & { value?: boolean }) {
@@ -292,6 +381,9 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
     state: (input) => stateRequest(host, input as PreferenceInput),
     toggleFavorite: (input) => toggleFavoriteRequest(host, input as PreferenceInput & { server?: string }),
     setGroup: (input) => setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string }),
+    createGroup: (input) => createGroupRequest(host, input as PreferenceInput & { parent?: string; name?: string }),
+    setGroupOrder: (input) =>
+      setGroupOrderRequest(host, input as PreferenceInput & { parent?: string; order?: string }),
     setPersistMcp: (input) => setPersistMcpRequest(host, input as PreferenceInput & { value?: boolean }),
     savePreset: (input) => savePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
     updatePreset: (input) => updatePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),

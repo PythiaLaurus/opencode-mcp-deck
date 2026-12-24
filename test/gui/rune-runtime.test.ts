@@ -20,6 +20,8 @@ type Runtime = {
       favoriteMcpServers: string[]
       mcpPresets: Record<string, Record<string, string>>
       mcpServerGroups: Record<string, string>
+      mcpGroupPaths: string[]
+      mcpGroupOrder: Record<string, string[]>
       persistMcp: boolean
       selectedPersistMcp: boolean
       folderOverrides?: { persistMcp: boolean }
@@ -38,6 +40,8 @@ type Runtime = {
       bulk?: { status: string; completed: number; total: number; failed: string[]; action?: string }
     }
     settings: { status: string; statusError: boolean; busy: boolean }
+    groupFilter?: string
+    hoveredGroup: string
     nativeConfig: {
       loading: boolean
       loadedKey: string
@@ -72,6 +76,7 @@ type Runtime = {
   }
   editors: {
     filter: Editor
+    groupSearch: Editor
     presetName: Editor
     presetFilter: Editor
     nativeStartup: Editor
@@ -110,6 +115,11 @@ type Runtime = {
   updatePreset: (name: string) => Promise<void>
   deletePreset: (name: string) => Promise<void>
   selectGroup: (serverKey: string, name: string, value: string) => Promise<boolean>
+  promptNewGroup: (parentPath?: string) => Promise<boolean>
+  groupFilter: () => string
+  setGroupFilter: (value: string) => void
+  setHoveredGroup: (value: string) => void
+  reorderGroup: (source: string, target: string, placement?: string) => Promise<boolean>
   panelView: () => {
     filtered: { name: string }[]
     visible: { name: string }[]
@@ -412,6 +422,8 @@ function createFixture(
       canUseWorktreeScope: true,
       favoriteMcpServers: ['alpha'] as string[],
       mcpServerGroups: {} as Record<string, string>,
+      mcpGroupPaths: [] as string[],
+      mcpGroupOrder: {} as Record<string, string[]>,
       mcpPresets: options.presets ?? {},
       persistMcp: options.persistMcp ?? true,
       selectedPersistMcp: options.persistMcp ?? true,
@@ -508,6 +520,29 @@ function createFixture(
 
           if (typeof input.group === 'string' && input.group.trim()) backend.mcpServerGroups[name] = input.group
           else delete backend.mcpServerGroups[name]
+
+          break
+        }
+
+        case 'createGroup': {
+          const parent = String(input.parent ?? '').trim()
+          const name = String(input.name).trim()
+          const path = parent ? `${parent}/${name}` : name
+          const paths = new Set([...backend.mcpGroupPaths, path])
+          const segments = path.split('/')
+
+          for (let index = 1; index <= segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
+
+          backend.mcpGroupPaths = [...paths]
+
+          break
+        }
+
+        case 'setGroupOrder': {
+          backend.mcpGroupOrder = {
+            ...backend.mcpGroupOrder,
+            [String(input.parent ?? '')]: JSON.parse(String(input.order)) as string[],
+          }
 
           break
         }
@@ -1068,33 +1103,7 @@ test('settings actions scope, prompt, confirm, preserve stale guards and update 
 
   expect(await runtime.selectGroup('local', 'alpha', '')).toBe(true)
   expect(fixture.backend.mcpServerGroups).toEqual({})
-
-  fixture.queuePrompt('Tools')
-  expect(await runtime.selectGroup('local', 'beta', '__new__')).toBe(true)
-  expect(fixture.backend.mcpServerGroups).toEqual({ [betaKey]: 'Tools' })
-  expect(runtime.state.settings.status).toBe('')
-  expect(runtime.state.settings.statusError).toBe(false)
-  expect(fixture.calls.prompts.at(-1)).toMatchObject({
-    title: 'New group for beta',
-    body: 'Group paths are shared across all folders. Use / to nest groups. Up to 64 characters.',
-    placeholder: 'Group name',
-    confirmLabel: 'Save',
-  })
-
-  const beforeCancel = fixture.calls.rpc.length
-
-  fixture.queuePrompt(null)
-  expect(await runtime.selectGroup('local', 'beta', '__new__')).toBe(false)
-  expect(fixture.calls.rpc).toHaveLength(beforeCancel)
-
-  fixture.queuePrompt(' '.repeat(3))
-  fixture.queuePrompt('Tools')
-  expect(await runtime.selectGroup('local', 'beta', '__new__')).toBe(true)
-  expect(fixture.calls.prompts.at(-1)).toMatchObject({
-    title: 'New group for beta',
-    body: 'Enter a group name.',
-    initial: ' '.repeat(3),
-  })
+  expect(await runtime.selectGroup('local', 'beta', 'Tools')).toBe(true)
   expect(fixture.backend.mcpServerGroups).toEqual({ [betaKey]: 'Tools' })
 
   await runtime.reloadFromFile()
@@ -1122,31 +1131,108 @@ test('panel uses the server name as its default group and resolves server-scoped
   expect(runtime.panelView().filtered.map((item) => item.name)).toEqual(['alpha'])
 })
 
-test('nested MCP group paths are normalized and saved as group hierarchies', async () => {
+test('new MCP groups are created from section or parent group dimensions without slash names', async () => {
   const fixture = createFixture()
   const { runtime } = fixture
 
   runtime.start()
   await fixture.drain()
 
-  const alphaKey = JSON.stringify(['local', 'alpha'])
-  const betaKey = JSON.stringify(['local', 'beta'])
-
-  fixture.queuePrompt(' Work / Core ')
-  expect(await runtime.selectGroup('local', 'alpha', '__new__')).toBe(true)
-  expect(fixture.backend.mcpServerGroups).toEqual({ [alphaKey]: 'Work/Core' })
-
-  expect(await runtime.selectGroup('local', 'beta', 'Work/Core/Review')).toBe(true)
-  expect(fixture.backend.mcpServerGroups).toEqual({
-    [alphaKey]: 'Work/Core',
-    [betaKey]: 'Work/Core/Review',
+  fixture.queuePrompt('Work')
+  expect(await runtime.promptNewGroup('')).toBe(true)
+  expect(fixture.backend.mcpGroupPaths).toEqual(['Work'])
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({
+    title: 'New MCP group',
+    body: 'Group names are shared across all folders. Up to 64 characters.',
+    placeholder: 'Group name',
+    confirmLabel: 'Save',
   })
 
-  const before = fixture.calls.rpc.length
+  fixture.queuePrompt('Core')
+  expect(await runtime.promptNewGroup('Work')).toBe(true)
+  expect(fixture.backend.mcpGroupPaths).toEqual(['Work', 'Work/Core'])
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({ title: 'New group in Work' })
 
-  expect(await runtime.selectGroup('local', 'alpha', ' / ')).toBe(false)
-  expect(fixture.calls.rpc).toHaveLength(before)
-  expect(fixture.calls.toasts.at(-1)).toMatchObject({ description: 'Enter a group name.', variant: 'error' })
+  fixture.queuePrompt('Work')
+  fixture.queuePrompt('Other')
+  expect(await runtime.promptNewGroup('')).toBe(true)
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({
+    title: 'New MCP group',
+    body: 'A group with this name already exists.',
+  })
+  expect(fixture.backend.mcpGroupPaths).toEqual(['Work', 'Work/Core', 'Other'])
+
+  fixture.queuePrompt('Bad/Name')
+  fixture.queuePrompt('Good')
+  expect(await runtime.promptNewGroup('')).toBe(true)
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({ body: 'Group names cannot contain /.' })
+  expect(fixture.backend.mcpGroupPaths).toEqual(['Work', 'Work/Core', 'Other', 'Good'])
+
+  const beforeCancel = fixture.calls.rpc.length
+
+  fixture.queuePrompt(null)
+  expect(await runtime.promptNewGroup('')).toBe(false)
+  expect(fixture.calls.rpc).toHaveLength(beforeCancel)
+})
+
+test('MCP group filter follows the active session server by default and can be overridden', async () => {
+  const fixture = createFixture({
+    servers: [
+      { key: 'local', name: 'WSL', isLocal: true, current: true },
+      { key: 'ssh:ubuntu', name: 'ubuntu', label: 'SSH', isLocal: false },
+    ],
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('local')
+
+  runtime.setGroupFilter('all')
+  expect(runtime.groupFilter()).toBe('all')
+
+  fixture.setSession({ id: 'ses_other', serverId: 'ssh:ubuntu', directory: '/srv/work' })
+  fixture.signals.routedChanged.Fire()
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('all')
+
+  runtime.state.groupFilter = undefined
+  expect(runtime.groupFilter()).toBe('ssh:ubuntu')
+})
+
+test('reordering custom MCP sibling groups saves the parent order through preferences', async () => {
+  const fixture = createFixture({
+    items: [
+      { name: 'alpha', status: 'connected' },
+      { name: 'beta', status: 'disabled' },
+      { name: 'gamma', status: 'connected' },
+    ],
+  })
+  const { runtime } = fixture
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const betaKey = JSON.stringify(['local', 'beta'])
+  const gammaKey = JSON.stringify(['local', 'gamma'])
+
+  fixture.backend.favoriteMcpServers = []
+  fixture.backend.mcpServerGroups = {
+    [alphaKey]: 'Work',
+    [betaKey]: 'Work/Core',
+    [gammaKey]: 'Work/Tools',
+  }
+  fixture.backend.mcpGroupPaths = ['Work', 'Work/Core', 'Work/Tools']
+  fixture.backend.mcpGroupOrder = { '': ['Work'], Work: ['Core', 'Tools'] }
+  runtime.start()
+  await fixture.drain()
+
+  expect(runtime.panelView().groupTree[0]?.children.map((child) => child.name)).toEqual(['Core', 'Tools'])
+  expect(await runtime.reorderGroup('Work/Core', 'Work', 'before')).toBe(false)
+  expect(await runtime.reorderGroup('Work/Tools', 'Work/Core', 'before')).toBe(true)
+  expect(fixture.backend.mcpGroupOrder.Work).toEqual(['Tools', 'Core'])
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'setGroupOrder',
+    input: { parent: 'Work', order: JSON.stringify(['Tools', 'Core']) },
+  })
+  expect(runtime.panelView().groupTree[0]?.children.map((child) => child.name)).toEqual(['Tools', 'Core'])
 })
 
 test('panel exposes nested group paths as a tree with virtual parent folders', async () => {
