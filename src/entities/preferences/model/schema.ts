@@ -22,6 +22,7 @@ import {
 } from '../../../shared/config'
 
 import { migrateCodexAccountBindings as parseCodexAccountBindings } from './codex-account-bindings'
+import { groupPathKey, normalizeGroupStorageValue } from './group-assignments'
 import { type ToolbarPin, parseToolbarPins } from './toolbar-pins'
 
 export type {
@@ -251,14 +252,6 @@ export function parseFavoriteQuickActions(value: unknown): QuickActionId[] {
   return QUICK_ACTION_IDS.filter((id) => selected.has(id))
 }
 
-function normalizeMcpGroupPath(value: string) {
-  return value
-    .split('/')
-    .map((segment) => segment.trim())
-    .filter(Boolean)
-    .join('/')
-}
-
 export function parseMcpServerGroups(value: unknown): McpServerGroups {
   const input = record(value)
 
@@ -266,7 +259,7 @@ export function parseMcpServerGroups(value: unknown): McpServerGroups {
 
   return Object.fromEntries(
     Object.entries(input).flatMap(([server, rawGroup]) => {
-      const group = typeof rawGroup === 'string' ? normalizeMcpGroupPath(rawGroup).slice(0, 64) : ''
+      const group = typeof rawGroup === 'string' ? normalizeGroupStorageValue(rawGroup) : ''
 
       return server.trim() && group ? [[server, group]] : []
     }),
@@ -282,8 +275,8 @@ export function parseMcpGroupPaths(value: unknown): string[] {
   for (const raw of value) {
     if (typeof raw !== 'string') continue
 
-    const path = normalizeMcpGroupPath(raw).slice(0, 64)
-    const key = path.toLocaleLowerCase()
+    const path = normalizeGroupStorageValue(raw)
+    const key = groupPathKey(path)
 
     if (!path || seen.has(key)) continue
 
@@ -325,7 +318,7 @@ export function parseMcpGroupOrder(value: unknown): Record<string, string[]> {
   for (const [rawParent, rawOrder] of Object.entries(input)) {
     if (!Array.isArray(rawOrder)) continue
 
-    const parent = normalizeMcpGroupPath(rawParent)
+    const parent = normalizeGroupStorageValue(rawParent, true)
 
     if (rawParent.trim() && !parent) continue
 

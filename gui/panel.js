@@ -105,6 +105,28 @@ function panelNodeDraggable(runtime) {
   return !at.prefsLoading && at.mcp.mutating === 0 && at.mcp.bulk?.status !== 'running'
 }
 
+function panelServerBadge(ui, t, cjk) {
+  return ui.box(
+    {
+      key: 'server-badge',
+      px: 5,
+      py: 1,
+      border: 'border-weak',
+      borderWidth: 1,
+      radius: 5,
+      center: true,
+      shrink: false,
+    },
+    [
+      ui.text(t('Server'), {
+        key: 'text',
+        size: cjk ? 9 : 10,
+        color: 'text-weak',
+      }),
+    ],
+  )
+}
+
 function panelGripDots(ui) {
   const dot = (key) =>
     ui.box({
@@ -178,23 +200,39 @@ function wrapPanelDropZone(view, ui, runtime, node, content) {
   )
 }
 
+function panelCollapseKey(node, group) {
+  if (node.kind === 'server') return ['server', node.path].join(':')
+
+  if (node.custom) return node.path
+
+  return ['bucket', group].join(':')
+}
+
 function renderGroupNode(view, ui, runtime, node, depth = 0) {
   if (!node.bucket) {
     const cjk = runtime.isCjk?.()
-    const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(node.path)
+    const t = runtime.t
+    const collapseKey = panelCollapseKey(node, node.name)
+    const collapsed =
+      Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
     const heading = ui.row(
       { key: 'heading', gap: 6, align: 'center', hoverGroup: true },
       [
         panelDragGrip(view, ui, runtime, node),
-        panelCollapseButton(view, ui, runtime, node.path, node.name),
-        ui.text(`${node.name} ${node.count}`, {
-          key: 'title',
-          size: cjk ? 11 : 12,
-          weight: 'semibold',
-          color: 'text-weak',
-          grow: 1,
-          minW: 0,
-        }),
+        panelCollapseButton(view, ui, runtime, collapseKey, node.name),
+        ui.row(
+          { key: 'title-row', gap: 6, align: 'center', grow: 1, minW: 0 },
+          [
+            ui.text(`${node.name} ${node.count}`, {
+              key: 'title',
+              size: cjk ? 11 : 12,
+              weight: 'semibold',
+              color: 'text-weak',
+              minW: 0,
+            }),
+            node.kind === 'server' ? panelServerBadge(ui, t, cjk) : null,
+          ].filter(Boolean),
+        ),
       ].filter(Boolean),
     )
     const content = ui.col({ key: `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
@@ -220,21 +258,26 @@ function renderGroup(view, ui, runtime, node, depth = 0) {
   const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
   const checked = mcpGroupStatus(full, busy) === 'connected'
   const title = panelGroupTitle(group, depth, t)
-  const collapseKey = node.custom ? node.path : ['bucket', group].join(':')
+  const collapseKey = panelCollapseKey(node, group)
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
   const heading = ui.row(
     { key: 'heading', gap: 6, align: 'center', justify: 'between', hoverGroup: true },
     [
       panelDragGrip(view, ui, runtime, node),
       panelCollapseButton(view, ui, runtime, collapseKey, title),
-      ui.text(`${title} ${full.length}`, {
-        key: 'title',
-        size: runtime.isCjk?.() ? 11 : 12,
-        weight: 'semibold',
-        color: 'text-strong',
-        grow: 1,
-        minW: 0,
-      }),
+      ui.row(
+        { key: 'title-row', gap: 6, align: 'center', grow: 1, minW: 0 },
+        [
+          ui.text(`${title} ${full.length}`, {
+            key: 'title',
+            size: runtime.isCjk?.() ? 11 : 12,
+            weight: 'semibold',
+            color: 'text-strong',
+            minW: 0,
+          }),
+          node.kind === 'server' ? panelServerBadge(ui, t, runtime.isCjk?.()) : null,
+        ].filter(Boolean),
+      ),
       pendingSwitch(view, ui, {
         key: 'switch',
         label: t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
@@ -299,11 +342,12 @@ function renderBody(view, ui, runtime) {
     panel.groupTree ??
     panel.buckets.map((bucket) => ({
       name: bucket.name,
-      path: bucket.name,
+      path: bucket.path ?? bucket.name,
       bucket,
       children: [],
       count: bucket.allItems.length,
-      custom: false,
+      custom: bucket.kind === 'custom',
+      kind: bucket.kind,
       parentPath: '',
     }))
 

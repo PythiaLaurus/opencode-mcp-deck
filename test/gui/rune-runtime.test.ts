@@ -393,61 +393,73 @@ function handleNativeRpc(
   throw new Error(`Unexpected native MCP method ${method}`)
 }
 
-function applyBackendDeleteGroup(
-  backend: {
-    mcpServerGroups: Record<string, string>
-    mcpGroupPaths: string[]
-    mcpGroupOrder: Record<string, string[]>
-  },
-  group: string,
-) {
-  const targetPath = group.trim()
-  const target = targetPath.toLocaleLowerCase()
-  const slash = targetPath.lastIndexOf('/')
-  const parentPath = slash === -1 ? '' : targetPath.slice(0, slash)
-  const segment = slash === -1 ? targetPath : targetPath.slice(slash + 1)
-  const replacement = (value: string) => {
-    const normalized = value.trim()
-    const lower = normalized.toLocaleLowerCase()
+function fixtureServerScope(path: string) {
+  if (!path.startsWith('@server/')) return
 
-    if (lower === target) return parentPath
+  const segments = path.split('/').filter(Boolean)
 
-    if (
-      lower.length > target.length &&
-      lower.slice(0, target.length) === target &&
-      lower.charAt(target.length) === '/'
-    ) {
-      const suffix = normalized.slice(targetPath.length + 1)
+  if (segments.length < 2) return
 
-      return parentPath ? `${parentPath}/${suffix}` : ''
+  let serverKey: string
+
+  try {
+    serverKey = decodeURIComponent(segments[1])
+  } catch {
+    return
+  }
+
+  return { root: `@server/${segments[1]}`, serverKey, relative: segments.slice(2).join('/') }
+}
+
+function fixtureAddGroupPaths(paths: Set<string>, path: string) {
+  const scope = fixtureServerScope(path)
+
+  if (scope) {
+    const segments = path.split('/').filter(Boolean).slice(2)
+
+    for (let index = 1; index <= segments.length; index += 1) {
+      paths.add([scope.root, ...segments.slice(0, index)].join('/'))
     }
 
-    return null
+    return
   }
 
-  for (const key of Object.keys(backend.mcpServerGroups)) {
-    const next = replacement(backend.mcpServerGroups[key])
+  const segments = path.split('/').filter(Boolean)
 
-    if (next === null) continue
+  for (let index = 1; index <= segments.length; index += 1) {
+    paths.add(segments.slice(0, index).join('/'))
+  }
+}
 
-    if (next) backend.mcpServerGroups[key] = next
-    else delete backend.mcpServerGroups[key]
+function fixtureGroupReplacement(
+  value: string,
+  target: string,
+  targetPath: string,
+  parentPath: string,
+  directReplacement: string,
+) {
+  const normalized = value.trim()
+  const lower = normalized.toLocaleLowerCase()
+
+  if (lower === target) return directReplacement
+
+  if (lower.length > target.length && lower.slice(0, target.length) === target && lower.charAt(target.length) === '/') {
+    const suffix = normalized.slice(targetPath.length + 1)
+
+    return parentPath ? `${parentPath}/${suffix}` : ''
   }
 
-  const nextPaths = new Set<string>()
+  return null
+}
 
-  for (const path of backend.mcpGroupPaths) {
-    const next = replacement(path)
-
-    if (next === null) nextPaths.add(path)
-    else if (next) nextPaths.add(next)
-  }
-
-  if (parentPath) nextPaths.add(parentPath)
-
-  backend.mcpGroupPaths = [...nextPaths]
-
-  const oldEntries = Object.entries(backend.mcpGroupOrder)
+function fixtureRewriteGroupOrder(
+  order: Record<string, string[]>,
+  target: string,
+  targetPath: string,
+  parentPath: string,
+  segment: string,
+) {
+  const oldEntries = Object.entries(order)
   let parentKey = parentPath
 
   for (const [key] of oldEntries) {
@@ -487,7 +499,49 @@ function applyBackendDeleteGroup(
   if (parentList.length > 0) nextOrder[parentKey] = parentList
   else delete nextOrder[parentKey]
 
-  backend.mcpGroupOrder = nextOrder
+  return nextOrder
+}
+
+function applyBackendDeleteGroup(
+  backend: {
+    mcpServerGroups: Record<string, string>
+    mcpGroupPaths: string[]
+    mcpGroupOrder: Record<string, string[]>
+  },
+  group: string,
+) {
+  const targetPath = group.trim()
+  const target = targetPath.toLocaleLowerCase()
+  const slash = targetPath.lastIndexOf('/')
+  const parentPath = slash === -1 ? '' : targetPath.slice(0, slash)
+  const parentScope = fixtureServerScope(parentPath)
+  const parentIsScopeRoot = Boolean(parentScope && !parentScope.relative)
+  const directReplacement = parentIsScopeRoot ? '' : parentPath
+  const segment = slash === -1 ? targetPath : targetPath.slice(slash + 1)
+  const replace = (value: string) => fixtureGroupReplacement(value, target, targetPath, parentPath, directReplacement)
+
+  for (const key of Object.keys(backend.mcpServerGroups)) {
+    const next = replace(backend.mcpServerGroups[key])
+
+    if (next === null) continue
+
+    if (next) backend.mcpServerGroups[key] = next
+    else delete backend.mcpServerGroups[key]
+  }
+
+  const nextPaths = new Set<string>()
+
+  for (const path of backend.mcpGroupPaths) {
+    const next = replace(path)
+
+    if (next === null) nextPaths.add(path)
+    else if (next) fixtureAddGroupPaths(nextPaths, next)
+  }
+
+  if (parentPath && !parentIsScopeRoot) fixtureAddGroupPaths(nextPaths, parentPath)
+
+  backend.mcpGroupPaths = [...nextPaths]
+  backend.mcpGroupOrder = fixtureRewriteGroupOrder(backend.mcpGroupOrder, target, targetPath, parentPath, segment)
 }
 
 function createFixture(
@@ -631,20 +685,24 @@ function createFixture(
           const parent = String(input.parent ?? '').trim()
           const name = String(input.name).trim()
           const path = parent ? `${parent}/${name}` : name
-          const paths = new Set([...backend.mcpGroupPaths, path])
-          const segments = path.split('/')
+          const paths = new Set(backend.mcpGroupPaths)
 
-          for (let index = 1; index <= segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
-
+          fixtureAddGroupPaths(paths, path)
           backend.mcpGroupPaths = [...paths]
 
           break
         }
 
         case 'setGroupOrder': {
-          backend.mcpGroupOrder = {
-            ...backend.mcpGroupOrder,
-            [String(input.parent ?? '')]: JSON.parse(String(input.order)) as string[],
+          const parent = String(input.parent ?? '')
+          const order = JSON.parse(String(input.order)) as string[]
+
+          if (order.length > 0) backend.mcpGroupOrder = { ...backend.mcpGroupOrder, [parent]: order }
+          else {
+            const next = { ...backend.mcpGroupOrder }
+
+            delete next[parent]
+            backend.mcpGroupOrder = next
           }
 
           break
@@ -1393,6 +1451,144 @@ test('deleting a nested group merges its MCPs and subgroups into its parent', as
   expect(fixture.backend.mcpGroupOrder).toEqual({ '': ['Work', 'Other'], Work: ['Deep', 'Keep'] })
 })
 
+test('creating groups under a server uses its unique key and checks duplicate names per parent', async () => {
+  const fixture = createFixture({
+    servers: [
+      { key: 'local', name: 'Same', isLocal: true, current: true },
+      { key: 'ssh:other', name: 'Same', label: 'SSH', isLocal: false },
+    ],
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+
+  fixture.queuePrompt('Core')
+  expect(await runtime.promptNewGroup('@server/local')).toBe(true)
+  expect(fixture.backend.mcpGroupPaths).toEqual(['@server/local/Core'])
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({ title: 'New group in Same' })
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'createGroup',
+    input: { parent: '@server/local', name: 'Core' },
+  })
+
+  fixture.queuePrompt('Core')
+  expect(await runtime.promptNewGroup('@server/ssh%3Aother')).toBe(true)
+  expect(fixture.backend.mcpGroupPaths).toEqual(['@server/local/Core', '@server/ssh%3Aother/Core'])
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'createGroup',
+    input: { parent: '@server/ssh%3Aother', name: 'Core' },
+  })
+
+  fixture.queuePrompt('core')
+  fixture.queuePrompt('Other')
+  expect(await runtime.promptNewGroup('@server/local')).toBe(true)
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({ body: 'A group with this name already exists.' })
+  expect(fixture.backend.mcpGroupPaths).toEqual([
+    '@server/local/Core',
+    '@server/ssh%3Aother/Core',
+    '@server/local/Other',
+  ])
+
+  fixture.queuePrompt('@server')
+  fixture.queuePrompt(null)
+  expect(await runtime.promptNewGroup('')).toBe(false)
+  expect(fixture.calls.prompts.at(-1)).toMatchObject({ body: 'This group name is reserved.' })
+})
+
+test('dragging an MCP into a scoped group rejects another server and the outer root returns it to its server group', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const payload = JSON.stringify(['local', 'alpha'])
+
+  runtime.start()
+  await fixture.drain()
+
+  expect(await runtime.dropMcpIntoGroup(payload, '', '@server/local/Core')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({ [alphaKey]: '@server/local/Core' })
+  expect(await runtime.dropMcpIntoGroup(payload, '', '@server/ssh%3Aubuntu/Other')).toBe(false)
+  expect(await runtime.dropMcpIntoGroup(payload, 'ssh:ubuntu', '')).toBe(false)
+  expect(await runtime.dropMcpIntoGroup(payload, '', '')).toBe(true)
+  expect(fixture.backend.mcpServerGroups).toEqual({})
+})
+
+test('deleting a group directly under a server returns its MCPs to the server default and promotes its subgroups', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const betaKey = JSON.stringify(['local', 'beta'])
+  const gammaKey = JSON.stringify(['local', 'gamma'])
+
+  fixture.backend.mcpServerGroups = {
+    [alphaKey]: '@server/local/Core',
+    [betaKey]: '@server/local/Core/Deep',
+    [gammaKey]: '@server/local/Keep',
+  }
+  fixture.backend.mcpGroupPaths = ['@server/local/Core', '@server/local/Core/Deep', '@server/local/Keep']
+  fixture.backend.mcpGroupOrder = {
+    '@server/local': ['Core', 'Keep'],
+    '@server/local/Core': ['Deep'],
+  }
+  runtime.start()
+  await fixture.drain()
+
+  expect(await runtime.deleteGroup('@server/local')).toBe(false)
+  expect(fixture.calls.confirms).toHaveLength(0)
+
+  fixture.queueConfirm(true)
+  expect(await runtime.deleteGroup('@server/local/Core')).toBe(true)
+  expect(fixture.calls.confirms.at(-1)).toMatchObject({
+    title: 'Delete group Local/Core?',
+    body: 'This deletes Local/Core. Its MCPs and subgroups move to Local.',
+    confirmLabel: 'Delete group',
+    destructive: true,
+  })
+  expect(fixture.backend.mcpServerGroups).toEqual({
+    [betaKey]: '@server/local/Deep',
+    [gammaKey]: '@server/local/Keep',
+  })
+  expect(fixture.backend.mcpGroupPaths).toEqual(['@server/local/Deep', '@server/local/Keep'])
+  expect(fixture.backend.mcpGroupOrder).toEqual({ '@server/local': ['Deep', 'Keep'] })
+})
+
+test('panel keeps custom groups separate from server names and nests scoped custom groups', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+  const betaKey = JSON.stringify(['local', 'beta'])
+
+  fixture.backend.favoriteMcpServers = []
+  fixture.backend.mcpServerGroups = { [betaKey]: 'Local' }
+  runtime.start()
+  await fixture.drain()
+
+  const collision = runtime.panelView().groupTree
+  const custom = collision.find((node) => node.path === 'Local')!
+  const server = collision.find((node) => node.path === '@server/local')!
+
+  expect(collision.map((node) => node.name)).toEqual(['Local', 'Local'])
+  expect(custom).toMatchObject({ name: 'Local', path: 'Local', kind: 'custom', count: 1 })
+  expect(custom.bucket?.allItems.map((item) => item.name)).toEqual(['beta'])
+  expect(server).toMatchObject({ name: 'Local', path: '@server/local', kind: 'server', count: 1 })
+  expect(server.bucket?.allItems.map((item) => item.name)).toEqual(['alpha'])
+
+  fixture.backend.mcpServerGroups = { [betaKey]: '@server/local/Local' }
+  await runtime.refreshAll()
+  await fixture.drain()
+
+  const nested = runtime.panelView().groupTree
+
+  expect(nested.map((node) => node.path)).toEqual(['@server/local'])
+  expect(nested[0]).toMatchObject({ kind: 'server', count: 2 })
+  expect(nested[0]?.children[0]).toMatchObject({
+    name: 'Local',
+    path: '@server/local/Local',
+    kind: 'custom',
+    count: 1,
+  })
+  expect(nested[0]?.children[0]?.bucket?.allItems.map((item) => item.name)).toEqual(['beta'])
+})
+
 test('reordering custom MCP sibling groups saves the parent order through preferences', async () => {
   const fixture = createFixture({
     items: [
@@ -1426,6 +1622,27 @@ test('reordering custom MCP sibling groups saves the parent order through prefer
     input: { parent: 'Work', order: JSON.stringify(['Tools', 'Core']) },
   })
   expect(runtime.panelView().groupTree[0]?.children.map((child) => child.name)).toEqual(['Tools', 'Core'])
+})
+
+test('reordering subgroup siblings under a server keeps a server-scoped parent order', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+
+  fixture.backend.mcpServerGroups = {
+    [JSON.stringify(['local', 'alpha'])]: '@server/local/Work/Core',
+    [JSON.stringify(['local', 'beta'])]: '@server/local/Work/Tools',
+  }
+  fixture.backend.mcpGroupPaths = ['@server/local/Work/Core', '@server/local/Work/Tools']
+  fixture.backend.mcpGroupOrder = { '@server/local/Work': ['Core', 'Tools'] }
+  runtime.start()
+  await fixture.drain()
+
+  expect(await runtime.reorderGroup('@server/local/Work/Tools', '@server/local/Work/Core', 'before')).toBe(true)
+  expect(fixture.backend.mcpGroupOrder).toEqual({ '@server/local/Work': ['Tools', 'Core'] })
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'setGroupOrder',
+    input: { parent: '@server/local/Work', order: JSON.stringify(['Tools', 'Core']) },
+  })
 })
 
 test('panel exposes nested group paths as a tree with virtual parent folders', async () => {

@@ -1331,7 +1331,70 @@ const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===grou
 next[key]=canonical??group
 return next
 }
-function assignMcpGroup(groups,key,value){return assignGroup(groups,key,normalizeMcpGroupPath(value))
+var SERVER_GROUP_PREFIX="@server/"
+var MAX_GROUP_NAME_LENGTH=64
+var MAX_GROUP_STORED_LENGTH=512
+function serverGroupScopeKey(serverKey){return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey??""))
+}
+function parseServerGroupIdentity(value){const normalized=normalizeMcpGroupPath(value)
+const segments=normalized.split("/").filter(Boolean)
+if(segments.length<2||segments[0].toLocaleLowerCase()!=="@server"||!segments[1])
+return
+let serverKey
+try{serverKey=decodeURIComponent(segments[1])
+} catch{return
+}
+if(!serverKey)
+return
+return{serverKey,relative:segments.slice(2).join("/"),root:serverGroupScopeKey(serverKey),segments:segments.slice(2)
+}}
+function canonicalGroupSegments(normalized){const parsed=parseServerGroupIdentity(normalized)
+if(!parsed)
+return normalized.split("/").filter(Boolean)
+return [parsed.root,...parsed.segments]
+}
+function groupPathKey(value){const normalized=normalizeMcpGroupPath(value)
+if(!normalized)
+return ""
+const parsed=parseServerGroupIdentity(normalized)
+if(parsed){const relative=parsed.segments.join("/").toLocaleLowerCase()
+return relative?[parsed.root,relative].join("/"):parsed.root
+}
+return normalized.toLocaleLowerCase()
+}
+function normalizeGroupStorageValue(value,allowScopeRoot=false){const normalized=normalizeMcpGroupPath(value)
+if(!normalized)
+return ""
+const parsed=parseServerGroupIdentity(normalized)
+if(parsed){if(parsed.segments.length===0)
+return allowScopeRoot?parsed.root.slice(0,MAX_GROUP_STORED_LENGTH):""
+const relative=parsed.segments.join("/")
+if(relative.length>MAX_GROUP_NAME_LENGTH)
+return ""
+const stored=[parsed.root,...parsed.segments].join("/")
+return stored.length<=MAX_GROUP_STORED_LENGTH?stored:""
+}
+const lower=normalized.toLocaleLowerCase()
+if(lower==="@server"||lower.startsWith(SERVER_GROUP_PREFIX))
+return ""
+return normalized.slice(0,MAX_GROUP_NAME_LENGTH)
+}
+function assignMcpGroup(groups,key,value){const next={...groups}
+if(!key)
+return next
+const group=normalizeGroupStorageValue(value)
+if(!group){delete next[key]
+return next
+}
+const wanted=groupPathKey(group)
+const canonical=Object.values(next).find((item)=>groupPathKey(item)===wanted)
+next[key]=canonical??group
+return next
+}
+function canonicalGroupStoragePath(value){const normalized=normalizeMcpGroupPath(value)
+if(!normalized)
+return ""
+return canonicalGroupSegments(normalized).join("/")
 }
 function normalizePresetName(value){const name=value.trim()
 if(!name)
@@ -1521,12 +1584,10 @@ return []
 const selected=new Set(value.filter((item)=>QUICK_ACTION_IDS.includes(item)))
 return QUICK_ACTION_IDS.filter((id)=>selected.has(id))
 }
-function normalizeMcpGroupPath2(value){return value.split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
-}
 function parseMcpServerGroups(value){const input=record(value)
 if(!input)
 return{}
-return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeMcpGroupPath2(rawGroup).slice(0,64):""
+return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeGroupStorageValue(rawGroup):""
 return server.trim()&&group?[[server,group]]:[]
 }))
 }
@@ -1536,8 +1597,8 @@ const seen=new Set
 const paths=[]
 for(const raw of value){if(typeof raw!=="string")
 continue
-const path=normalizeMcpGroupPath2(raw).slice(0,64)
-const key=path.toLocaleLowerCase()
+const path=normalizeGroupStorageValue(raw)
+const key=groupPathKey(path)
 if(!path||seen.has(key))
 continue
 seen.add(key)
@@ -1566,7 +1627,7 @@ return{}
 const result={}
 for(const [rawParent,rawOrder] of Object.entries(input)){if(!Array.isArray(rawOrder))
 continue
-const parent=normalizeMcpGroupPath2(rawParent)
+const parent=normalizeGroupStorageValue(rawParent,true)
 if(rawParent.trim()&&!parent)
 continue
 const order=parseGroupOrderNames(rawOrder)
@@ -1751,13 +1812,25 @@ return [...new Set(value.filter((item)=>typeof item==="string"&&item.length>0))]
 function targetPreferences(document,target){return target.kind==="global"?document.global:document.worktrees[target.key]??{}}
 function isEmptyScope(value){return !value.behavior&&!value.layout&&!value.mcp
 }
-function addMcpGroupPath(paths,path){if(!path)
-return
-paths.add(path)
-const segments=path.split("/")
-for(let index=1;index<segments.length; index += 1)
-paths.add(segments.slice(0,index).join("/"))
+function canonicalGroupPath(path){return canonicalGroupStoragePath(path)
 }
+function groupSegments(path){const canonical=canonicalGroupPath(path)
+const parsed=parseServerGroupIdentity(canonical)
+if(parsed)
+return{scoped:true,root:parsed.root,relative:parsed.segments}
+return{scoped:false,root:"",relative:canonical.split("/").filter(Boolean)}}
+function sameRelativePrefix(candidate,target){return candidate.length>=target.length&&target.every((segment,index)=>candidate[index].toLocaleLowerCase()===segment.toLocaleLowerCase())
+}
+function addMcpGroupPath(paths,path){const canonical=canonicalGroupPath(path)
+if(!canonical)
+return
+const segments=groupSegments(canonical)
+if(segments.scoped){for(let index=1;index<=segments.relative.length; index += 1){paths.add([segments.root,...segments.relative.slice(0,index)].join("/"))
+}
+return
+}
+for(let index=1;index<=segments.relative.length; index += 1){paths.add(segments.relative.slice(0,index).join("/"))
+}}
 function parseGroupSegmentOrder(value){const seen=new Set
 const order=[]
 for(const raw of value){const name=typeof raw==="string"?raw.trim():""
@@ -1769,14 +1842,23 @@ order.push(name)
 }
 return order
 }
-function deletedGroupReplacement(value,target,targetLower,parentPath){const normalized=normalizeMcpGroupPath(value)
-const lower=normalized.toLocaleLowerCase()
-if(lower===targetLower)
-return parentPath
-if(lower.length>targetLower.length&&lower.slice(0,targetLower.length)===targetLower&&lower.charAt(targetLower.length)==="/"){const suffix=normalized.slice(target.length + 1)
-return parentPath?[parentPath,suffix].join("/"):""
-}
+function deletedGroupReplacement(value,target,parentPath,directReplacement){const candidate=groupSegments(value)
+const removed=groupSegments(target)
+if(candidate.scoped!==removed.scoped)
 return
+if(candidate.scoped&&candidate.root!==removed.root)
+return
+if(!sameRelativePrefix(candidate.relative,removed.relative))
+return
+if(candidate.relative.length===removed.relative.length)
+return directReplacement
+const suffix=candidate.relative.slice(removed.relative.length)
+if(removed.scoped){const parent=groupSegments(parentPath)
+if(!parent.scoped)
+return ""
+return [parent.root,...parent.relative,...suffix].join("/")
+}
+return parentPath?[canonicalGroupPath(parentPath),...suffix].join("/"):""
 }
 function uniqueOrderNames(names){const seen=new Set
 const result=[]
@@ -1788,51 +1870,65 @@ result.push(name)
 }
 return result
 }
-function rewriteDeletedGroupOrder(order,target,targetLower,parentPath,parentLower,segment){const oldEntries=Object.entries(order)
-let parentKey=parentPath
-for(const [key] of oldEntries){if(normalizeMcpGroupPath(key).toLocaleLowerCase()===parentLower)
-parentKey=key
+function rewriteDeletedGroupOrder(order,target,parentPath,segment){const removed=groupSegments(target)
+const parent=groupSegments(parentPath)
+const targetKey=groupPathKey(target)
+const parentKey=groupPathKey(parentPath)
+const grouped=new Map
+const addEntry=(rawKey,list)=>{const key=canonicalGroupPath(rawKey)
+const identity=groupPathKey(key)
+const existing=grouped.get(identity)
+if(existing)
+existing.list=uniqueOrderNames([...existing.list,...list])
+else
+grouped.set(identity,{key,list:[...list]})
 }
 let deletedChildren=[]
-const nextOrder={}
-for(const [key,list] of oldEntries){const keyLower=normalizeMcpGroupPath(key).toLocaleLowerCase()
-if(keyLower===targetLower){deletedChildren=list
+for(const [rawKey,list] of Object.entries(order)){const key=canonicalGroupPath(rawKey)
+const keySegments=groupSegments(key)
+if(groupPathKey(key)===targetKey){deletedChildren=list
 continue
 }
-if(targetLower.length<keyLower.length&&keyLower.slice(0,targetLower.length)===targetLower&&keyLower.charAt(targetLower.length)==="/"){if(parentPath){const suffix=key.slice(target.length + 1)
-const nextKey=[parentPath,suffix].join("/")
-nextOrder[nextKey]=uniqueOrderNames([...nextOrder[nextKey]??[],...list])
-}
+if(keySegments.scoped===removed.scoped&&(!keySegments.scoped||keySegments.root===removed.root)&&keySegments.relative.length>removed.relative.length&&sameRelativePrefix(keySegments.relative,removed.relative)){if(!parentPath)
+continue
+const suffix=keySegments.relative.slice(removed.relative.length)
+const promoted=parent.scoped?[parent.root,...parent.relative,...suffix].join("/"):[parent.relative.join("/"),...suffix].join("/")
+addEntry(promoted,list)
 continue
 }
-nextOrder[key]=list
+addEntry(key,list)
 }
-const parentList=[...nextOrder[parentKey]??[]]
-const children=parentPath?deletedChildren.filter((name)=>name.toLocaleLowerCase()!==segment.toLocaleLowerCase()):[]
+const parentEntry=grouped.get(parentKey)??{key:canonicalGroupPath(parentPath),list:[]}
+const parentList=[...parentEntry.list]
+const children=parentPath?uniqueOrderNames(deletedChildren.filter((name)=>name.toLocaleLowerCase()!==segment.toLocaleLowerCase())):[]
 const index=parentList.findIndex((name)=>name.toLocaleLowerCase()===segment.toLocaleLowerCase())
-if(index!==-1)
-parentList.splice(index,1,...children)
-else if(children.length>0)
+if(index===-1)
 parentList.push(...children)
+else
+parentList.splice(index,1,...children)
 const cleaned=uniqueOrderNames(parentList)
 if(cleaned.length>0)
-nextOrder[parentKey]=cleaned
+grouped.set(parentKey,{...parentEntry,list:cleaned})
 else
-delete nextOrder[parentKey]
+grouped.delete(parentKey)
 for(const key of Object.keys(order))
 delete order[key]
-for(const [key,list] of Object.entries(nextOrder))
-order[key]=list
+for(const entry of grouped.values())
+order[entry.key]=entry.list
 }
-function removeDeletedGroup(groupPaths,assignments,order,path){const target=normalizeMcpGroupPath(path)
+function removeDeletedGroup(groupPaths,assignments,order,path){const target=canonicalGroupPath(path)
 if(!target)
 return
-const targetLower=target.toLocaleLowerCase()
+const targetSegments=groupSegments(target)
+if(targetSegments.scoped&&targetSegments.relative.length===0)
+return
 const slash=target.lastIndexOf("/")
 const parentPath=slash===-1?"":target.slice(0,slash)
-const parentLower=parentPath.toLocaleLowerCase()
 const segment=slash===-1?target:target.slice(slash + 1)
-for(const key of Object.keys(assignments)){const replacement=deletedGroupReplacement(assignments[key],target,targetLower,parentPath)
+const parentSegments=groupSegments(parentPath)
+const parentIsScopeRoot=parentSegments.scoped&&parentSegments.relative.length===0
+const directReplacement=parentIsScopeRoot?"":parentPath
+for(const key of Object.keys(assignments)){const replacement=deletedGroupReplacement(assignments[key],target,parentPath,directReplacement)
 if(replacement===undefined)
 continue
 if(replacement)
@@ -1840,16 +1936,21 @@ assignments[key]=replacement
 else
 delete assignments[key]
 }
-for(const pathValue of groupPaths){const replacement=deletedGroupReplacement(pathValue,target,targetLower,parentPath)
-if(replacement===undefined)
+const nextPaths=new Set
+for(const pathValue of groupPaths){const replacement=deletedGroupReplacement(pathValue,target,parentPath,directReplacement)
+if(replacement===undefined){nextPaths.add(pathValue)
 continue
-groupPaths.delete(pathValue)
-if(replacement)
-addMcpGroupPath(groupPaths,replacement)
 }
-if(parentPath)
-addMcpGroupPath(groupPaths,parentPath)
-rewriteDeletedGroupOrder(order,target,targetLower,parentPath,parentLower,segment)
+if(replacement)
+addMcpGroupPath(nextPaths,replacement)
+}
+if(parentPath&&!parentIsScopeRoot)
+addMcpGroupPath(nextPaths,parentPath)
+for(const pathValue of groupPaths)
+groupPaths.delete(pathValue)
+for(const pathValue of nextPaths)
+groupPaths.add(pathValue)
+rewriteDeletedGroupOrder(order,target,parentPath,segment)
 }
 function retargetProfileMcp(profiles,previous,next){for(const layout of Object.keys(profiles)){if(profiles[layout].toLocaleLowerCase()!==previous.toLocaleLowerCase())
 continue
@@ -1975,21 +2076,28 @@ const recentQuickActions=parseRecentQuickActions([...update.user?.recentQuickAct
 const mcpServerGroups=assignMcpGroup(current.user.mcpServerGroups,update.user?.mcpServerGroup?.name,update.user?.mcpServerGroup?.group)
 const groupPaths=new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths))
 const groupCreate=update.user?.mcpServerGroupCreate
-if(groupCreate?.name){const parent=normalizeMcpGroupPath(groupCreate.parent)
+if(groupCreate?.name){const rawParent=typeof groupCreate.parent==="string"?groupCreate.parent:""
+const parent=normalizeGroupStorageValue(rawParent,true)
 const name=groupCreate.name.trim()
-if(name&&name.length<=64&&!name.includes("/")){addMcpGroupPath(groupPaths,parent?`${parent}/${name}`:name)
+if(name&&name.length<=64&&!name.includes("/")&&(!rawParent.trim()||parent)){const fullPath=parent?[parent,name].join("/"):name
+const stored=normalizeGroupStorageValue(fullPath)
+if(stored)
+addMcpGroupPath(groupPaths,stored)
 }}
 const groupDelete=update.user?.mcpServerGroupDelete
 const mcpServerGroupOrder={...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
 }
 const groupOrderUpdate=update.user?.mcpServerGroupOrder
-if(groupOrderUpdate){const parent=normalizeMcpGroupPath(groupOrderUpdate.parent)
+if(groupOrderUpdate){const rawParent=typeof groupOrderUpdate.parent==="string"?groupOrderUpdate.parent:""
+const parent=normalizeGroupStorageValue(rawParent,true)
 const order=parseGroupSegmentOrder(groupOrderUpdate.order)
+if(!rawParent.trim()||parent){const existingKey=Object.keys(mcpServerGroupOrder).find((key)=>groupPathKey(key)===groupPathKey(parent))
+const key=existingKey??parent
 if(order.length>0)
-mcpServerGroupOrder[parent]=order
+mcpServerGroupOrder[key]=order
 else
-delete mcpServerGroupOrder[parent]
-}
+delete mcpServerGroupOrder[key]
+}}
 if(groupDelete?.path){removeDeletedGroup(groupPaths,mcpServerGroups,mcpServerGroupOrder,groupDelete.path)
 }
 const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
@@ -2212,10 +2320,10 @@ var preferenceContext={sessionID:text2,scopeKey:{type:"string",minLength:1,maxLe
 var preferencesInput=(properties={})=>({type:"object",properties:{...preferenceContext,...properties},additionalProperties:false
 })
 var preferencesOutput={type:"string",maxLength:1e6}
-var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,group:{type:"string",minLength:1,maxLength:64}}),output:preferencesOutput
-},createGroup:{input:preferencesInput({parent:{type:"string",maxLength:64},name:text2}),output:preferencesOutput
+var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,group:{type:"string",minLength:1,maxLength:1024}}),output:preferencesOutput
+},createGroup:{input:preferencesInput({parent:{type:"string",maxLength:1024},name:text2}),output:preferencesOutput
 },deleteGroup:{input:preferencesInput({group:text2}),output:preferencesOutput
-},setGroupOrder:{input:preferencesInput({parent:{type:"string",maxLength:64},order:text2}),output:preferencesOutput
+},setGroupOrder:{input:preferencesInput({parent:{type:"string",maxLength:1024},order:text2}),output:preferencesOutput
 },setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},savePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text2,next:text2}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text2}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text2,server:text2,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
 },setDesiredMcpStates:{input:preferencesInput({scope:text2,states:text2}),output:preferencesOutput
 }},events:{}};
@@ -2316,25 +2424,49 @@ async function toggleFavoriteRequest(host,input){const server=requireText(input.
 return apply(host,input,(state)=>{const next=!(state.document.user.favoriteMcpServers?.includes(server)??false)
 return{user:{favoriteMcpServer:{name:server,favorite:next}}}})
 }
+function normalizeGroupInput(raw,allowScopeRoot){const normalized=normalizeMcpGroupPath(raw)
+if(!normalized)
+throw new Error("Group name is required")
+const parsed=parseServerGroupIdentity(normalized)
+if(parsed){if(parsed.segments.length===0){if(!allowScopeRoot)
+throw new Error("Group name is required")
+if(parsed.root.length>MAX_GROUP_STORED_LENGTH)
+throw new Error("Group path is too long")
+return parsed.root
+}
+if(parsed.segments.join("/").length>MAX_GROUP_NAME_LENGTH)
+throw new Error("Group names can contain at most 64 characters")
+const stored=[parsed.root,...parsed.segments].join("/")
+if(stored.length>MAX_GROUP_STORED_LENGTH)
+throw new Error("Group path is too long")
+return stored
+}
+const lower=normalized.toLocaleLowerCase()
+if(lower==="@server"||lower.startsWith(SERVER_GROUP_PREFIX))
+throw new Error("This group name is reserved.")
+if(normalized.length>MAX_GROUP_NAME_LENGTH)
+throw new Error("Group names can contain at most 64 characters")
+return normalized
+}
 async function setGroupRequest(host,input){const server=requireText(input.server,"MCP server")
 const rawGroup=typeof input.group==="string"?input.group:undefined
-const group=rawGroup===undefined?undefined:normalizeMcpGroupPath(rawGroup)
-if(rawGroup!==undefined&&!group)
-throw new Error("Group name is required")
-if(group!==undefined&&group.length>64)
-throw new Error("Group names can contain at most 64 characters")
+const group=rawGroup===undefined?undefined:normalizeGroupInput(rawGroup,false)
 return apply(host,input,()=>({user:{mcpServerGroup:{name:server,group}}}))
 }
 function knownGroupPaths(state){const paths=new Set
 const add=(raw)=>{if(typeof raw!=="string")
 return
-const path=normalizeMcpGroupPath(raw)
-if(!path)
+const canonical=canonicalGroupStoragePath(raw)
+if(!canonical)
 return
-const segments=path.split("/")
-for(let index=1;index<=segments.length; index += 1)
-paths.add(segments.slice(0,index).join("/"))
+const parsed=parseServerGroupIdentity(canonical)
+if(parsed){for(let index=1;index<=parsed.segments.length; index += 1){paths.add([parsed.root,...parsed.segments.slice(0,index)].join("/"))
 }
+return
+}
+const segments=canonical.split("/").filter(Boolean)
+for(let index=1;index<=segments.length; index += 1){paths.add(segments.slice(0,index).join("/"))
+}}
 const savedPaths=state.document.user.mcpServerGroupPaths??[]
 const assignedGroups=Object.values(state.mcpServerGroups)
 for(const path of savedPaths)
@@ -2346,30 +2478,54 @@ return paths
 async function createGroupRequest(host,input){const rawName=requireText(input.name,"Group name").trim()
 if(rawName.includes("/"))
 throw new Error("Group names cannot contain /.")
-const initialParent=normalizeMcpGroupPath(typeof input.parent==="string"?input.parent:"")
+if(rawName.length>MAX_GROUP_NAME_LENGTH)
+throw new Error("Group names can contain at most 64 characters")
+const rawParent=typeof input.parent==="string"?input.parent:""
+let initialParent=""
+if(rawParent.trim()){try{initialParent=normalizeGroupInput(rawParent,true)
+} catch{throw new Error("Parent group no longer exists. Refresh and try again.")
+}}
+if(!initialParent&&rawName.toLocaleLowerCase()==="@server")
+throw new Error("This group name is reserved.")
 return apply(host,input,(state)=>{const existing=knownGroupPaths(state)
 let parent=initialParent
-if(parent){const match=[...existing].find((path)=>path.toLocaleLowerCase()===parent.toLocaleLowerCase())
-parent=match??parent
-}
-const fullPath=[parent,rawName].filter(Boolean).join("/")
-if(fullPath.length>64)
+if(parent){const parsed=parseServerGroupIdentity(parent)
+const isScopeRoot=Boolean(parsed&&parsed.segments.length===0)
+if(!isScopeRoot){const match=[...existing].find((path)=>groupPathKey(path)===groupPathKey(parent))
+if(!match)
+throw new Error("Parent group no longer exists. Refresh and try again.")
+parent=match
+}}
+const fullPath=parent?[parent,rawName].join("/"):rawName
+const normalizedFull=normalizeMcpGroupPath(fullPath)
+const parsedFull=parseServerGroupIdentity(normalizedFull)
+let storedFull
+if(parsedFull){if(parsedFull.segments.length===0)
+throw new Error("Group name is required")
+if(parsedFull.segments.join("/").length>MAX_GROUP_NAME_LENGTH)
 throw new Error("Group names can contain at most 64 characters")
-if([...existing].some((path)=>path.toLocaleLowerCase()===fullPath.toLocaleLowerCase()))
+storedFull=[parsedFull.root,...parsedFull.segments].join("/")
+if(storedFull.length>MAX_GROUP_STORED_LENGTH)
+throw new Error("Group path is too long")
+} else{const lowerFull=normalizedFull.toLocaleLowerCase()
+if(lowerFull==="@server"||lowerFull.startsWith(SERVER_GROUP_PREFIX))
+throw new Error("This group name is reserved.")
+if(normalizedFull.length>MAX_GROUP_NAME_LENGTH)
+throw new Error("Group names can contain at most 64 characters")
+storedFull=normalizedFull
+}
+if([...existing].some((path)=>groupPathKey(path)===groupPathKey(storedFull)))
 throw new Error("A group with this name already exists.")
 return{user:{mcpServerGroupCreate:{parent,name:rawName}}}})
 }
-async function deleteGroupRequest(host,input){const group=normalizeMcpGroupPath(requireText(input.group,"Group name"))
-if(!group)
-throw new Error("Group name is required")
+async function deleteGroupRequest(host,input){const group=normalizeGroupInput(requireText(input.group,"Group name"),false)
 return apply(host,input,(state)=>{const existing=knownGroupPaths(state)
-const match=[...existing].find((path)=>path.toLocaleLowerCase()===group.toLocaleLowerCase())
+const match=[...existing].find((path)=>groupPathKey(path)===groupPathKey(group))
 if(!match)
 throw new Error("Group no longer exists. Refresh and try again.")
 return{user:{mcpServerGroupDelete:{path:match}}}})
 }
-async function setGroupOrderRequest(host,input){const parent=normalizeMcpGroupPath(typeof input.parent==="string"?input.parent:"")
-if(typeof input.order!=="string")
+async function setGroupOrderRequest(host,input){if(typeof input.order!=="string")
 throw new Error("Group order is required")
 let raw
 try{raw=JSON.parse(input.order)
@@ -2390,6 +2546,8 @@ continue
 seen.add(key)
 order.push(name)
 }
+const rawParent=typeof input.parent==="string"?input.parent:""
+const parent=rawParent.trim()?normalizeGroupInput(rawParent,true):""
 return apply(host,input,()=>({user:{mcpServerGroupOrder:{parent,order}}}))
 }
 async function setPersistMcpRequest(host,input){if(typeof input.value!=="boolean")

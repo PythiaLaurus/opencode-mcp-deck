@@ -2,14 +2,20 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import {
+  MAX_GROUP_NAME_LENGTH,
+  MAX_GROUP_STORED_LENGTH,
   type PreferenceTarget,
   type PreferencesDocument,
   type PreferencesUpdate,
+  SERVER_GROUP_PREFIX,
   builtInPreferences,
+  canonicalGroupStoragePath,
   createPreferencesStore,
+  groupPathKey,
   normalizeMcpGroupPath,
   normalizePresetName,
   parseDesiredMcpStates,
+  parseServerGroupIdentity,
   resolvePreferences,
 } from '../../../entities/preferences/server'
 import { pluginConfig } from '../../../shared/config'
@@ -183,14 +189,45 @@ async function toggleFavoriteRequest(host: Context, input: PreferenceInput & { s
   })
 }
 
+function normalizeGroupInput(raw: string, allowScopeRoot: boolean) {
+  const normalized = normalizeMcpGroupPath(raw)
+
+  if (!normalized) throw new Error('Group name is required')
+
+  const parsed = parseServerGroupIdentity(normalized)
+
+  if (parsed) {
+    if (parsed.segments.length === 0) {
+      if (!allowScopeRoot) throw new Error('Group name is required')
+
+      if (parsed.root.length > MAX_GROUP_STORED_LENGTH) throw new Error('Group path is too long')
+
+      return parsed.root
+    }
+
+    if (parsed.segments.join('/').length > MAX_GROUP_NAME_LENGTH)
+      throw new Error('Group names can contain at most 64 characters')
+
+    const stored = [parsed.root, ...parsed.segments].join('/')
+
+    if (stored.length > MAX_GROUP_STORED_LENGTH) throw new Error('Group path is too long')
+
+    return stored
+  }
+
+  const lower = normalized.toLocaleLowerCase()
+
+  if (lower === '@server' || lower.startsWith(SERVER_GROUP_PREFIX)) throw new Error('This group name is reserved.')
+
+  if (normalized.length > MAX_GROUP_NAME_LENGTH) throw new Error('Group names can contain at most 64 characters')
+
+  return normalized
+}
+
 async function setGroupRequest(host: Context, input: PreferenceInput & { server?: string; group?: string }) {
   const server = requireText(input.server, 'MCP server')
   const rawGroup = typeof input.group === 'string' ? input.group : undefined
-  const group = rawGroup === undefined ? undefined : normalizeMcpGroupPath(rawGroup)
-
-  if (rawGroup !== undefined && !group) throw new Error('Group name is required')
-
-  if (group !== undefined && group.length > 64) throw new Error('Group names can contain at most 64 characters')
+  const group = rawGroup === undefined ? undefined : normalizeGroupInput(rawGroup, false)
 
   return apply(host, input, () => ({ user: { mcpServerGroup: { name: server, group } } }))
 }
@@ -200,13 +237,25 @@ function knownGroupPaths(state: PreferenceState) {
   const add = (raw: unknown) => {
     if (typeof raw !== 'string') return
 
-    const path = normalizeMcpGroupPath(raw)
+    const canonical = canonicalGroupStoragePath(raw)
 
-    if (!path) return
+    if (!canonical) return
 
-    const segments = path.split('/')
+    const parsed = parseServerGroupIdentity(canonical)
 
-    for (let index = 1; index <= segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
+    if (parsed) {
+      for (let index = 1; index <= parsed.segments.length; index += 1) {
+        paths.add([parsed.root, ...parsed.segments.slice(0, index)].join('/'))
+      }
+
+      return
+    }
+
+    const segments = canonical.split('/').filter(Boolean)
+
+    for (let index = 1; index <= segments.length; index += 1) {
+      paths.add(segments.slice(0, index).join('/'))
+    }
   }
 
   const savedPaths = state.document.user.mcpServerGroupPaths ?? []
@@ -223,23 +272,65 @@ async function createGroupRequest(host: Context, input: PreferenceInput & { pare
 
   if (rawName.includes('/')) throw new Error('Group names cannot contain /.')
 
-  const initialParent = normalizeMcpGroupPath(typeof input.parent === 'string' ? input.parent : '')
+  if (rawName.length > MAX_GROUP_NAME_LENGTH) throw new Error('Group names can contain at most 64 characters')
+
+  const rawParent = typeof input.parent === 'string' ? input.parent : ''
+  let initialParent = ''
+
+  if (rawParent.trim()) {
+    try {
+      initialParent = normalizeGroupInput(rawParent, true)
+    } catch {
+      throw new Error('Parent group no longer exists. Refresh and try again.')
+    }
+  }
+
+  if (!initialParent && rawName.toLocaleLowerCase() === '@server') throw new Error('This group name is reserved.')
 
   return apply(host, input, (state) => {
     const existing = knownGroupPaths(state)
     let parent = initialParent
 
     if (parent) {
-      const match = [...existing].find((path) => path.toLocaleLowerCase() === parent.toLocaleLowerCase())
+      const parsed = parseServerGroupIdentity(parent)
+      const isScopeRoot = Boolean(parsed && parsed.segments.length === 0)
 
-      parent = match ?? parent
+      if (!isScopeRoot) {
+        const match = [...existing].find((path) => groupPathKey(path) === groupPathKey(parent))
+
+        if (!match) throw new Error('Parent group no longer exists. Refresh and try again.')
+
+        parent = match
+      }
     }
 
-    const fullPath = [parent, rawName].filter(Boolean).join('/')
+    const fullPath = parent ? [parent, rawName].join('/') : rawName
+    const normalizedFull = normalizeMcpGroupPath(fullPath)
+    const parsedFull = parseServerGroupIdentity(normalizedFull)
+    let storedFull: string
 
-    if (fullPath.length > 64) throw new Error('Group names can contain at most 64 characters')
+    if (parsedFull) {
+      if (parsedFull.segments.length === 0) throw new Error('Group name is required')
 
-    if ([...existing].some((path) => path.toLocaleLowerCase() === fullPath.toLocaleLowerCase()))
+      if (parsedFull.segments.join('/').length > MAX_GROUP_NAME_LENGTH)
+        throw new Error('Group names can contain at most 64 characters')
+
+      storedFull = [parsedFull.root, ...parsedFull.segments].join('/')
+
+      if (storedFull.length > MAX_GROUP_STORED_LENGTH) throw new Error('Group path is too long')
+    } else {
+      const lowerFull = normalizedFull.toLocaleLowerCase()
+
+      if (lowerFull === '@server' || lowerFull.startsWith(SERVER_GROUP_PREFIX))
+        throw new Error('This group name is reserved.')
+
+      if (normalizedFull.length > MAX_GROUP_NAME_LENGTH)
+        throw new Error('Group names can contain at most 64 characters')
+
+      storedFull = normalizedFull
+    }
+
+    if ([...existing].some((path) => groupPathKey(path) === groupPathKey(storedFull)))
       throw new Error('A group with this name already exists.')
 
     return { user: { mcpServerGroupCreate: { parent, name: rawName } } }
@@ -247,13 +338,11 @@ async function createGroupRequest(host: Context, input: PreferenceInput & { pare
 }
 
 async function deleteGroupRequest(host: Context, input: PreferenceInput & { group?: string }) {
-  const group = normalizeMcpGroupPath(requireText(input.group, 'Group name'))
-
-  if (!group) throw new Error('Group name is required')
+  const group = normalizeGroupInput(requireText(input.group, 'Group name'), false)
 
   return apply(host, input, (state) => {
     const existing = knownGroupPaths(state)
-    const match = [...existing].find((path) => path.toLocaleLowerCase() === group.toLocaleLowerCase())
+    const match = [...existing].find((path) => groupPathKey(path) === groupPathKey(group))
 
     if (!match) throw new Error('Group no longer exists. Refresh and try again.')
 
@@ -262,8 +351,6 @@ async function deleteGroupRequest(host: Context, input: PreferenceInput & { grou
 }
 
 async function setGroupOrderRequest(host: Context, input: PreferenceInput & { parent?: string; order?: string }) {
-  const parent = normalizeMcpGroupPath(typeof input.parent === 'string' ? input.parent : '')
-
   if (typeof input.order !== 'string') throw new Error('Group order is required')
 
   let raw: unknown
@@ -293,6 +380,9 @@ async function setGroupOrderRequest(host: Context, input: PreferenceInput & { pa
     seen.add(key)
     order.push(name)
   }
+
+  const rawParent = typeof input.parent === 'string' ? input.parent : ''
+  const parent = rawParent.trim() ? normalizeGroupInput(rawParent, true) : ''
 
   return apply(host, input, () => ({ user: { mcpServerGroupOrder: { parent, order } } }))
 }

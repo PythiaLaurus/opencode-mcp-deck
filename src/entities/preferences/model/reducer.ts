@@ -1,5 +1,12 @@
 import { changeCodexBinding } from './codex-account-bindings'
-import { assignGroup, assignMcpGroup, normalizeMcpGroupPath } from './group-assignments'
+import {
+  assignGroup,
+  assignMcpGroup,
+  canonicalGroupStoragePath,
+  groupPathKey,
+  normalizeGroupStorageValue,
+  parseServerGroupIdentity,
+} from './group-assignments'
 import {
   type McpServerGroups,
   type PreferencesDocument,
@@ -38,14 +45,44 @@ function isEmptyScope(value: PreferencesDocument['global']) {
   return !value.behavior && !value.layout && !value.mcp
 }
 
+function canonicalGroupPath(path: string) {
+  return canonicalGroupStoragePath(path)
+}
+
+function groupSegments(path: string) {
+  const canonical = canonicalGroupPath(path)
+  const parsed = parseServerGroupIdentity(canonical)
+
+  if (parsed) return { scoped: true, root: parsed.root, relative: parsed.segments }
+
+  return { scoped: false, root: '', relative: canonical.split('/').filter(Boolean) }
+}
+
+function sameRelativePrefix(candidate: string[], target: string[]) {
+  return (
+    candidate.length >= target.length &&
+    target.every((segment, index) => candidate[index].toLocaleLowerCase() === segment.toLocaleLowerCase())
+  )
+}
+
 function addMcpGroupPath(paths: Set<string>, path: string) {
-  if (!path) return
+  const canonical = canonicalGroupPath(path)
 
-  paths.add(path)
+  if (!canonical) return
 
-  const segments = path.split('/')
+  const segments = groupSegments(canonical)
 
-  for (let index = 1; index < segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
+  if (segments.scoped) {
+    for (let index = 1; index <= segments.relative.length; index += 1) {
+      paths.add([segments.root, ...segments.relative.slice(0, index)].join('/'))
+    }
+
+    return
+  }
+
+  for (let index = 1; index <= segments.relative.length; index += 1) {
+    paths.add(segments.relative.slice(0, index).join('/'))
+  }
 }
 
 function parseGroupSegmentOrder(value: readonly string[]) {
@@ -68,25 +105,31 @@ function parseGroupSegmentOrder(value: readonly string[]) {
 function deletedGroupReplacement(
   value: string,
   target: string,
-  targetLower: string,
   parentPath: string,
+  directReplacement: string,
 ): string | undefined {
-  const normalized = normalizeMcpGroupPath(value)
-  const lower = normalized.toLocaleLowerCase()
+  const candidate = groupSegments(value)
+  const removed = groupSegments(target)
 
-  if (lower === targetLower) return parentPath
+  if (candidate.scoped !== removed.scoped) return undefined
 
-  if (
-    lower.length > targetLower.length &&
-    lower.slice(0, targetLower.length) === targetLower &&
-    lower.charAt(targetLower.length) === '/'
-  ) {
-    const suffix = normalized.slice(target.length + 1)
+  if (candidate.scoped && candidate.root !== removed.root) return undefined
 
-    return parentPath ? [parentPath, suffix].join('/') : ''
+  if (!sameRelativePrefix(candidate.relative, removed.relative)) return undefined
+
+  if (candidate.relative.length === removed.relative.length) return directReplacement
+
+  const suffix = candidate.relative.slice(removed.relative.length)
+
+  if (removed.scoped) {
+    const parent = groupSegments(parentPath)
+
+    if (!parent.scoped) return ''
+
+    return [parent.root, ...parent.relative, ...suffix].join('/')
   }
 
-  return undefined
+  return parentPath ? [canonicalGroupPath(parentPath), ...suffix].join('/') : ''
 }
 
 function uniqueOrderNames(names: readonly string[]) {
@@ -108,63 +151,70 @@ function uniqueOrderNames(names: readonly string[]) {
 function rewriteDeletedGroupOrder(
   order: Record<string, string[]>,
   target: string,
-  targetLower: string,
   parentPath: string,
-  parentLower: string,
   segment: string,
 ) {
-  const oldEntries = Object.entries(order)
-  let parentKey = parentPath
+  const removed = groupSegments(target)
+  const parent = groupSegments(parentPath)
+  const targetKey = groupPathKey(target)
+  const parentKey = groupPathKey(parentPath)
+  const grouped = new Map<string, { key: string; list: string[] }>()
+  const addEntry = (rawKey: string, list: string[]) => {
+    const key = canonicalGroupPath(rawKey)
+    const identity = groupPathKey(key)
+    const existing = grouped.get(identity)
 
-  for (const [key] of oldEntries) {
-    if (normalizeMcpGroupPath(key).toLocaleLowerCase() === parentLower) parentKey = key
+    if (existing) existing.list = uniqueOrderNames([...existing.list, ...list])
+    else grouped.set(identity, { key, list: [...list] })
   }
-
   let deletedChildren: string[] = []
-  const nextOrder: Record<string, string[]> = {}
 
-  for (const [key, list] of oldEntries) {
-    const keyLower = normalizeMcpGroupPath(key).toLocaleLowerCase()
+  for (const [rawKey, list] of Object.entries(order)) {
+    const key = canonicalGroupPath(rawKey)
+    const keySegments = groupSegments(key)
 
-    if (keyLower === targetLower) {
+    if (groupPathKey(key) === targetKey) {
       deletedChildren = list
       continue
     }
 
     if (
-      targetLower.length < keyLower.length &&
-      keyLower.slice(0, targetLower.length) === targetLower &&
-      keyLower.charAt(targetLower.length) === '/'
+      keySegments.scoped === removed.scoped &&
+      (!keySegments.scoped || keySegments.root === removed.root) &&
+      keySegments.relative.length > removed.relative.length &&
+      sameRelativePrefix(keySegments.relative, removed.relative)
     ) {
-      if (parentPath) {
-        const suffix = key.slice(target.length + 1)
-        const nextKey = [parentPath, suffix].join('/')
+      if (!parentPath) continue
 
-        nextOrder[nextKey] = uniqueOrderNames([...(nextOrder[nextKey] ?? []), ...list])
-      }
+      const suffix = keySegments.relative.slice(removed.relative.length)
+      const promoted = parent.scoped
+        ? [parent.root, ...parent.relative, ...suffix].join('/')
+        : [parent.relative.join('/'), ...suffix].join('/')
 
+      addEntry(promoted, list)
       continue
     }
 
-    nextOrder[key] = list
+    addEntry(key, list)
   }
 
-  const parentList = [...(nextOrder[parentKey] ?? [])]
+  const parentEntry = grouped.get(parentKey) ?? { key: canonicalGroupPath(parentPath), list: [] }
+  const parentList = [...parentEntry.list]
   const children = parentPath
-    ? deletedChildren.filter((name) => name.toLocaleLowerCase() !== segment.toLocaleLowerCase())
+    ? uniqueOrderNames(deletedChildren.filter((name) => name.toLocaleLowerCase() !== segment.toLocaleLowerCase()))
     : []
   const index = parentList.findIndex((name) => name.toLocaleLowerCase() === segment.toLocaleLowerCase())
 
-  if (index !== -1) parentList.splice(index, 1, ...children)
-  else if (children.length > 0) parentList.push(...children)
+  if (index === -1) parentList.push(...children)
+  else parentList.splice(index, 1, ...children)
 
   const cleaned = uniqueOrderNames(parentList)
 
-  if (cleaned.length > 0) nextOrder[parentKey] = cleaned
-  else delete nextOrder[parentKey]
+  if (cleaned.length > 0) grouped.set(parentKey, { ...parentEntry, list: cleaned })
+  else grouped.delete(parentKey)
 
   for (const key of Object.keys(order)) delete order[key]
-  for (const [key, list] of Object.entries(nextOrder)) order[key] = list
+  for (const entry of grouped.values()) order[entry.key] = entry.list
 }
 
 function removeDeletedGroup(
@@ -173,18 +223,23 @@ function removeDeletedGroup(
   order: Record<string, string[]>,
   path: string,
 ) {
-  const target = normalizeMcpGroupPath(path)
+  const target = canonicalGroupPath(path)
 
   if (!target) return
 
-  const targetLower = target.toLocaleLowerCase()
+  const targetSegments = groupSegments(target)
+
+  if (targetSegments.scoped && targetSegments.relative.length === 0) return
+
   const slash = target.lastIndexOf('/')
   const parentPath = slash === -1 ? '' : target.slice(0, slash)
-  const parentLower = parentPath.toLocaleLowerCase()
   const segment = slash === -1 ? target : target.slice(slash + 1)
+  const parentSegments = groupSegments(parentPath)
+  const parentIsScopeRoot = parentSegments.scoped && parentSegments.relative.length === 0
+  const directReplacement = parentIsScopeRoot ? '' : parentPath
 
   for (const key of Object.keys(assignments)) {
-    const replacement = deletedGroupReplacement(assignments[key], target, targetLower, parentPath)
+    const replacement = deletedGroupReplacement(assignments[key], target, parentPath, directReplacement)
 
     if (replacement === undefined) continue
 
@@ -192,19 +247,25 @@ function removeDeletedGroup(
     else delete assignments[key]
   }
 
+  const nextPaths = new Set<string>()
+
   for (const pathValue of groupPaths) {
-    const replacement = deletedGroupReplacement(pathValue, target, targetLower, parentPath)
+    const replacement = deletedGroupReplacement(pathValue, target, parentPath, directReplacement)
 
-    if (replacement === undefined) continue
+    if (replacement === undefined) {
+      nextPaths.add(pathValue)
+      continue
+    }
 
-    groupPaths.delete(pathValue)
-
-    if (replacement) addMcpGroupPath(groupPaths, replacement)
+    if (replacement) addMcpGroupPath(nextPaths, replacement)
   }
 
-  if (parentPath) addMcpGroupPath(groupPaths, parentPath)
+  if (parentPath && !parentIsScopeRoot) addMcpGroupPath(nextPaths, parentPath)
 
-  rewriteDeletedGroupOrder(order, target, targetLower, parentPath, parentLower, segment)
+  for (const pathValue of groupPaths) groupPaths.delete(pathValue)
+  for (const pathValue of nextPaths) groupPaths.add(pathValue)
+
+  rewriteDeletedGroupOrder(order, target, parentPath, segment)
 }
 
 function retargetProfileMcp(profiles: WorkspaceProfiles, previous: string, next?: string) {
@@ -423,11 +484,15 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
   const groupCreate = update.user?.mcpServerGroupCreate
 
   if (groupCreate?.name) {
-    const parent = normalizeMcpGroupPath(groupCreate.parent)
+    const rawParent = typeof groupCreate.parent === 'string' ? groupCreate.parent : ''
+    const parent = normalizeGroupStorageValue(rawParent, true)
     const name = groupCreate.name.trim()
 
-    if (name && name.length <= 64 && !name.includes('/')) {
-      addMcpGroupPath(groupPaths, parent ? `${parent}/${name}` : name)
+    if (name && name.length <= 64 && !name.includes('/') && (!rawParent.trim() || parent)) {
+      const fullPath = parent ? [parent, name].join('/') : name
+      const stored = normalizeGroupStorageValue(fullPath)
+
+      if (stored) addMcpGroupPath(groupPaths, stored)
     }
   }
 
@@ -438,11 +503,17 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
   const groupOrderUpdate = update.user?.mcpServerGroupOrder
 
   if (groupOrderUpdate) {
-    const parent = normalizeMcpGroupPath(groupOrderUpdate.parent)
+    const rawParent = typeof groupOrderUpdate.parent === 'string' ? groupOrderUpdate.parent : ''
+    const parent = normalizeGroupStorageValue(rawParent, true)
     const order = parseGroupSegmentOrder(groupOrderUpdate.order)
 
-    if (order.length > 0) mcpServerGroupOrder[parent] = order
-    else delete mcpServerGroupOrder[parent]
+    if (!rawParent.trim() || parent) {
+      const existingKey = Object.keys(mcpServerGroupOrder).find((key) => groupPathKey(key) === groupPathKey(parent))
+      const key = existingKey ?? parent
+
+      if (order.length > 0) mcpServerGroupOrder[key] = order
+      else delete mcpServerGroupOrder[key]
+    }
   }
 
   if (groupDelete?.path) {

@@ -26,6 +26,113 @@ export function assignGroup(groups: Readonly<Record<string, string>> | undefined
   return next
 }
 
+export const SERVER_GROUP_PREFIX = '@server/'
+export const MAX_GROUP_NAME_LENGTH = 64
+export const MAX_GROUP_STORED_LENGTH = 512
+
+export function serverGroupScopeKey(serverKey: string) {
+  return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ''))
+}
+
+export function parseServerGroupIdentity(value?: string) {
+  const normalized = normalizeMcpGroupPath(value)
+  const segments = normalized.split('/').filter(Boolean)
+
+  if (segments.length < 2 || segments[0].toLocaleLowerCase() !== '@server' || !segments[1]) return
+
+  let serverKey: string
+
+  try {
+    serverKey = decodeURIComponent(segments[1])
+  } catch {
+    return
+  }
+
+  if (!serverKey) return
+
+  return {
+    serverKey,
+    relative: segments.slice(2).join('/'),
+    root: serverGroupScopeKey(serverKey),
+    segments: segments.slice(2),
+  }
+}
+
+function canonicalGroupSegments(normalized: string) {
+  const parsed = parseServerGroupIdentity(normalized)
+
+  if (!parsed) return normalized.split('/').filter(Boolean)
+
+  return [parsed.root, ...parsed.segments]
+}
+
+export function groupPathKey(value?: string) {
+  const normalized = normalizeMcpGroupPath(value)
+
+  if (!normalized) return ''
+
+  const parsed = parseServerGroupIdentity(normalized)
+
+  if (parsed) {
+    const relative = parsed.segments.join('/').toLocaleLowerCase()
+
+    return relative ? [parsed.root, relative].join('/') : parsed.root
+  }
+
+  return normalized.toLocaleLowerCase()
+}
+
+export function normalizeGroupStorageValue(value: string | undefined, allowScopeRoot = false) {
+  const normalized = normalizeMcpGroupPath(value)
+
+  if (!normalized) return ''
+
+  const parsed = parseServerGroupIdentity(normalized)
+
+  if (parsed) {
+    if (parsed.segments.length === 0) return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : ''
+
+    const relative = parsed.segments.join('/')
+
+    if (relative.length > MAX_GROUP_NAME_LENGTH) return ''
+
+    const stored = [parsed.root, ...parsed.segments].join('/')
+
+    return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : ''
+  }
+
+  const lower = normalized.toLocaleLowerCase()
+
+  if (lower === '@server' || lower.startsWith(SERVER_GROUP_PREFIX)) return ''
+
+  return normalized.slice(0, MAX_GROUP_NAME_LENGTH)
+}
+
 export function assignMcpGroup(groups: Readonly<Record<string, string>> | undefined, key?: string, value?: string) {
-  return assignGroup(groups, key, normalizeMcpGroupPath(value))
+  const next = { ...groups }
+
+  if (!key) return next
+
+  const group = normalizeGroupStorageValue(value)
+
+  if (!group) {
+    delete next[key]
+
+    return next
+  }
+
+  const wanted = groupPathKey(group)
+  const canonical = Object.values(next).find((item) => groupPathKey(item) === wanted)
+
+  next[key] = canonical ?? group
+
+  return next
+}
+
+export function canonicalGroupStoragePath(value?: string) {
+  const normalized = normalizeMcpGroupPath(value)
+
+  if (!normalized) return ''
+
+  return canonicalGroupSegments(normalized).join('/')
 }

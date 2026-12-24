@@ -1,7 +1,11 @@
 const {
+  MAX_GROUP_NAME_LENGTH,
+  MAX_GROUP_STORED_LENGTH,
   buildPanelView,
+  canonicalGroupStoragePath,
   captureMcpPreset,
   collectMcpGroupPaths,
+  groupPathKey,
   mcpGroupParent,
   mcpGroupPreferenceKey,
   mcpGroupSegment,
@@ -9,8 +13,10 @@ const {
   mcpPresetPreview,
   mcpRestoreAction,
   mcpToggleAction,
+  normalizeGroupStorageValue,
   normalizeMcpGroupPath,
   normalizeMcpItems,
+  parseServerGroupIdentity,
   sortedChildSegments,
 } = require('./mcp-logic')
 const {
@@ -143,6 +149,59 @@ function createRuntime(ctx) {
 
   function sameTarget(target) {
     return targetKey(state.target) === targetKey(target)
+  }
+
+  function serverTitleForGroup(serverKey) {
+    const group = state.nativeConfig.groups?.find((candidate) => candidate.key === serverKey)
+
+    return String(group?.name || serverKey)
+  }
+
+  function displayGroupPath(path) {
+    const canonical = canonicalGroupStoragePath(path)
+
+    if (!canonical) return ''
+
+    const parsed = parseServerGroupIdentity(canonical)
+
+    if (!parsed) return canonical
+
+    const title = serverTitleForGroup(parsed.serverKey)
+
+    return parsed.relative ? [title, parsed.relative].join('/') : title
+  }
+
+  function readGroupTarget(value) {
+    const raw = String(value ?? '').trim()
+
+    if (!raw) return { group: '' }
+
+    const normalized = normalizeMcpGroupPath(raw)
+
+    if (!normalized) return { error: t('Enter a group name.') }
+
+    const parsed = parseServerGroupIdentity(normalized)
+
+    if (parsed) {
+      if (parsed.segments.length === 0) return { error: t('Enter a group name.') }
+
+      if (parsed.segments.join('/').length > MAX_GROUP_NAME_LENGTH)
+        return { error: t('Group names can contain at most 64 characters.') }
+
+      const stored = [parsed.root, ...parsed.segments].join('/')
+
+      if (stored.length > MAX_GROUP_STORED_LENGTH) return { error: t('Group names can contain at most 64 characters.') }
+
+      return { group: stored }
+    }
+
+    const lower = normalized.toLocaleLowerCase()
+
+    if (lower === '@server' || lower.startsWith('@server/')) return { error: t('This group name is reserved.') }
+
+    if (normalized.length > MAX_GROUP_NAME_LENGTH) return { error: t('Group names can contain at most 64 characters.') }
+
+    return { group: normalized }
   }
 
   function nativeTargetForServer(serverKey) {
@@ -1529,28 +1588,19 @@ function createRuntime(ctx) {
   }
 
   async function setGroup(serverKey, name, value) {
-    const group = normalizeMcpGroupPath(value)
+    const parsedTarget = readGroupTarget(value)
 
-    if (String(value ?? '').trim() && !group) {
+    if (parsedTarget.error) {
       Toast.Show({
         title: t('MCP groups'),
-        description: t('Enter a group name.'),
+        description: parsedTarget.error,
         variant: 'error',
       })
 
       return false
     }
 
-    if (group.length > 64) {
-      Toast.Show({
-        title: t('MCP groups'),
-        description: t('Group names can contain at most 64 characters.'),
-        variant: 'error',
-      })
-
-      return false
-    }
-
+    const group = parsedTarget.group
     const target = state.target
     const key = mcpGroupPreferenceKey(serverKey, name)
 
@@ -1583,12 +1633,83 @@ function createRuntime(ctx) {
     }
   }
 
+  function parentExistsForNewGroup(parent) {
+    if (!parent) return true
+
+    const parsed = parseServerGroupIdentity(parent)
+
+    if (parsed && parsed.segments.length === 0) {
+      const serverGroups = state.nativeConfig?.groups ?? []
+
+      return (
+        serverGroups.some((group) => group.key === parsed.serverKey) ||
+        Servers.List().some((server) => server.key === parsed.serverKey)
+      )
+    }
+
+    const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
+
+    return [...paths].some((path) => groupPathKey(path) === groupPathKey(parent))
+  }
+
+  function newGroupCandidate(parent, raw) {
+    const name = raw.trim()
+
+    if (!name) return { error: t('Enter a group name.') }
+
+    if (name.includes('/')) return { error: t('Group names cannot contain /.') }
+
+    if (name.length > MAX_GROUP_NAME_LENGTH) return { error: t('Group names can contain at most 64 characters.') }
+
+    if (!parent && name.toLocaleLowerCase() === '@server') return { error: t('This group name is reserved.') }
+
+    const fullPath = parent ? [parent, name].join('/') : name
+    const parsedFull = parseServerGroupIdentity(fullPath)
+    const displayFull = parsedFull ? parsedFull.segments.join('/') : fullPath
+
+    if (displayFull.length > MAX_GROUP_NAME_LENGTH || fullPath.length > MAX_GROUP_STORED_LENGTH)
+      return { error: t('Group names can contain at most 64 characters.') }
+
+    const storedFull = normalizeGroupStorageValue(fullPath)
+
+    if (!storedFull) return { error: t('This group name is reserved.') }
+
+    const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
+
+    if ([...paths].some((path) => groupPathKey(path) === groupPathKey(storedFull)))
+      return { error: t('A group with this name already exists.') }
+
+    return { name, storedFull }
+  }
+
   async function promptNewGroup(parentPath = '') {
     if (state.settings.busy) return false
 
     const target = state.target
-    const parent = normalizeMcpGroupPath(parentPath)
-    const parentName = parent ? (parent.split('/').at(-1) ?? parent) : ''
+    const rawParent = String(parentPath ?? '').trim()
+    const parent = rawParent ? normalizeGroupStorageValue(rawParent, true) : ''
+
+    if (rawParent && !parent) {
+      Toast.Show({
+        title: t('MCP groups'),
+        description: t('Parent group no longer exists. Refresh and try again.'),
+        variant: 'error',
+      })
+
+      return false
+    }
+
+    if (parent && !parentExistsForNewGroup(parent)) {
+      Toast.Show({
+        title: t('MCP groups'),
+        description: t('Parent group no longer exists. Refresh and try again.'),
+        variant: 'error',
+      })
+
+      return false
+    }
+
+    const parentName = parent ? displayGroupPath(parent) : ''
     const title = parent ? t('New group in {{group}}', { group: parentName }) : t('New MCP group')
     let initial = ''
     let error = ''
@@ -1604,54 +1725,10 @@ function createRuntime(ctx) {
 
       if (raw === null || raw === undefined) return false
 
-      const name = raw.trim()
+      const candidate = newGroupCandidate(parent, raw)
 
-      if (!name) {
-        error = t('Enter a group name.')
-        initial = raw
-        continue
-      }
-
-      if (name.includes('/')) {
-        error = t('Group names cannot contain /.')
-        initial = raw
-        continue
-      }
-
-      if (name.length > 64) {
-        error = t('Group names can contain at most 64 characters.')
-        initial = raw
-        continue
-      }
-
-      const fullPath = parent ? `${parent}/${name}` : name
-
-      if (fullPath.length > 64) {
-        error = t('Group names can contain at most 64 characters.')
-        initial = raw
-        continue
-      }
-
-      const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
-      const existing = [...paths].find((path) => path.toLocaleLowerCase() === fullPath.toLocaleLowerCase())
-
-      if (existing) {
-        error = t('A group with this name already exists.')
-        initial = raw
-        continue
-      }
-
-      const serverGroups = state.nativeConfig?.groups ?? []
-      const parentExists =
-        [...paths].some((path) => path.toLocaleLowerCase() === parent.toLocaleLowerCase()) ||
-        serverGroups.some((group) => {
-          const groupName = String(group.name || group.key || '')
-
-          return groupName.toLocaleLowerCase() === parent.toLocaleLowerCase()
-        })
-
-      if (parent && !parentExists) {
-        error = t('Parent group no longer exists. Refresh and try again.')
+      if (candidate.error) {
+        error = candidate.error
         initial = raw
         continue
       }
@@ -1670,7 +1747,7 @@ function createRuntime(ctx) {
         const prefs = await preferencesCall(Server, target, 'createGroup', {
           ...contextFor(target),
           ...(parent && { parent }),
-          name,
+          name: candidate.name,
         })
 
         if (!sameTarget(target)) return false
@@ -1746,7 +1823,18 @@ function createRuntime(ctx) {
 
     if (targetServerKey && targetServerKey !== serverKey) return false
 
-    const value = normalizeMcpGroupPath(groupPath)
+    const rawGroup = String(groupPath ?? '').trim()
+    const value = normalizeGroupStorageValue(rawGroup)
+
+    if (rawGroup && !value) return false
+
+    const parsedGroup = parseServerGroupIdentity(value)
+
+    if (parsedGroup) {
+      if (parsedGroup.serverKey !== serverKey) return false
+
+      if (parsedGroup.segments.length === 0) return setGroup(serverKey, name, '')
+    }
 
     if (targetServerKey && !value) return setGroup(serverKey, name, '')
 
@@ -1754,8 +1842,8 @@ function createRuntime(ctx) {
   }
 
   async function reorderGroup(sourcePath, targetPath, placement = 'after') {
-    const source = normalizeMcpGroupPath(sourcePath)
-    const targetPathName = normalizeMcpGroupPath(targetPath)
+    const source = normalizeGroupStorageValue(sourcePath)
+    const targetPathName = normalizeGroupStorageValue(targetPath)
 
     if (!source || !targetPathName || source === targetPathName) return false
 
@@ -1813,18 +1901,25 @@ function createRuntime(ctx) {
   }
 
   async function deleteGroup(path) {
-    const group = normalizeMcpGroupPath(path)
+    const group = normalizeGroupStorageValue(path)
 
     if (!group) return false
 
     const target = state.target
-    const isTopLevel = !group.includes('/')
-    const parent = isTopLevel ? '' : group.slice(0, group.lastIndexOf('/'))
+    const parentPath = mcpGroupParent(group)
+    const isTopLevel = !parentPath
+    const displayGroup = displayGroupPath(group)
+    const displayParent = displayGroupPath(parentPath)
     const body = isTopLevel
-      ? t('This deletes {{group}} and its subgroups. MCPs in them return to their server default group.', { group })
-      : t('This deletes {{group}}. Its MCPs and subgroups move to {{parent}}.', { group, parent })
+      ? t('This deletes {{group}} and its subgroups. MCPs in them return to their server default group.', {
+          group: displayGroup,
+        })
+      : t('This deletes {{group}}. Its MCPs and subgroups move to {{parent}}.', {
+          group: displayGroup,
+          parent: displayParent,
+        })
     const confirmed = await Dialog.ConfirmAsync({
-      title: t('Delete group {{group}}?', { group }),
+      title: t('Delete group {{group}}?', { group: displayGroup }),
       body,
       confirmLabel: t('Delete group'),
       destructive: true,
@@ -1843,8 +1938,8 @@ function createRuntime(ctx) {
       if (!sameTarget(target)) return false
 
       const prefixCheck = (value) => {
-        const normalized = normalizeMcpGroupPath(value).toLocaleLowerCase()
-        const wanted = group.toLocaleLowerCase()
+        const normalized = groupPathKey(value)
+        const wanted = groupPathKey(group)
 
         return (
           normalized === wanted ||

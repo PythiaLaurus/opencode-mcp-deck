@@ -105,6 +105,42 @@ for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join(root,fil
 }
 return target
 }
+function normalizeMcpGroupPath(value){return String(value??"").split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
+}
+var SERVER_GROUP_PREFIX="@server/"
+var MAX_GROUP_NAME_LENGTH=64
+var MAX_GROUP_STORED_LENGTH=512
+function serverGroupScopeKey(serverKey){return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey??""))
+}
+function parseServerGroupIdentity(value){const normalized=normalizeMcpGroupPath(value)
+const segments=normalized.split("/").filter(Boolean)
+if(segments.length<2||segments[0].toLocaleLowerCase()!=="@server"||!segments[1])
+return
+let serverKey
+try{serverKey=decodeURIComponent(segments[1])
+} catch{return
+}
+if(!serverKey)
+return
+return{serverKey,relative:segments.slice(2).join("/"),root:serverGroupScopeKey(serverKey),segments:segments.slice(2)
+}}
+function normalizeGroupStorageValue(value,allowScopeRoot=false){const normalized=normalizeMcpGroupPath(value)
+if(!normalized)
+return ""
+const parsed=parseServerGroupIdentity(normalized)
+if(parsed){if(parsed.segments.length===0)
+return allowScopeRoot?parsed.root.slice(0,MAX_GROUP_STORED_LENGTH):""
+const relative=parsed.segments.join("/")
+if(relative.length>MAX_GROUP_NAME_LENGTH)
+return ""
+const stored=[parsed.root,...parsed.segments].join("/")
+return stored.length<=MAX_GROUP_STORED_LENGTH?stored:""
+}
+const lower=normalized.toLocaleLowerCase()
+if(lower==="@server"||lower.startsWith(SERVER_GROUP_PREFIX))
+return ""
+return normalized.slice(0,MAX_GROUP_NAME_LENGTH)
+}
 function record(value){if(!value||typeof value!=="object"||Array.isArray(value))
 return
 return value
@@ -151,12 +187,10 @@ presets[name]=states
 }}
 return presets
 }
-function normalizeMcpGroupPath(value){return value.split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
-}
 function parseMcpServerGroups(value){const input=record(value)
 if(!input)
 return{}
-return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeMcpGroupPath(rawGroup).slice(0,64):""
+return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeGroupStorageValue(rawGroup):""
 return server.trim()&&group?[[server,group]]:[]
 }))
 }

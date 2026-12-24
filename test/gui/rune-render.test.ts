@@ -560,9 +560,14 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   expect(find(page, (node) => node.type === 'settingsRow' && node.props.id === 'mcp-deck-limit')).toBeUndefined()
   expect(JSON.stringify(page)).not.toContain('MCP item limit')
   expect(find(page, (node) => node.type === 'row' && node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
-  const groupBlocks = findAll(page, (node) => node.type === 'col' && String(node.props.key).startsWith('group-block-'))
+  const groupBlocks = findAll(
+    page,
+    (node) =>
+      node.type === 'col' &&
+      (String(node.props.key).startsWith('group-block-') || String(node.props.key).startsWith('server-group-block-')),
+  )
 
-  expect(groupBlocks.map((block) => block.props.key)).toEqual(['group-block-Core', 'group-block-server-local'])
+  expect(groupBlocks.map((block) => block.props.key)).toEqual(['group-block-Core', 'server-group-block-local'])
   expect(find(groupBlocks[0], (node) => node.type === 'text' && node.props.content === 'Core')).toBeDefined()
   expect(find(groupBlocks[0], (node) => node.type === 'text' && node.props.content === '1')).toBeDefined()
   expect(find(groupBlocks[1], (node) => node.type === 'text' && node.props.content === 'WSL')).toBeDefined()
@@ -711,12 +716,17 @@ test('settings group sections keep custom groups alphabetical and show server de
     mcpServerGroups: { alpha: 'Tools', beta: 'Core' },
   }
   const page = renderSettingsPage(view, runtime, ui)
-  const blocks = findAll(page, (node) => node.type === 'col' && String(node.props.key).startsWith('group-block-'))
+  const blocks = findAll(
+    page,
+    (node) =>
+      node.type === 'col' &&
+      (String(node.props.key).startsWith('group-block-') || String(node.props.key).startsWith('server-group-block-')),
+  )
 
   expect(blocks.map((block) => block.props.key)).toEqual([
     'group-block-Core',
     'group-block-Tools',
-    'group-block-server-local',
+    'server-group-block-local',
   ])
   expect(
     findAll(blocks[0], (node) => node.type === 'row' && String(node.props.id).startsWith('mcp-deck-group-')).map(
@@ -778,6 +788,14 @@ test('server-scoped custom groups override server defaults and legacy groups rem
             fields: { disabled: true },
             runtime: { name: 'alpha', status: 'disabled' },
           },
+          {
+            name: 'beta',
+            type: 'remote',
+            source: '/home/ubuntu/.config/opencode/opencode.json',
+            editable: true,
+            fields: {},
+            runtime: { name: 'beta', status: 'connected' },
+          },
         ],
       },
     ],
@@ -787,13 +805,14 @@ test('server-scoped custom groups override server defaults and legacy groups rem
 
   const page = renderSettingsPage(view, runtime, ui)
   const core = find(page, (node) => node.props.key === 'group-block-Core')!
-  const local = find(page, (node) => node.props.key === 'group-block-server-local')!
-  const remote = find(page, (node) => node.props.key === 'group-block-server-ssh-ubuntu')!
+  const local = find(page, (node) => node.props.key === 'server-group-block-local')!
+  const remote = find(page, (node) => node.props.key === 'server-group-block-ssh-ubuntu')!
   const remoteRow = find(core, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-alpha')!
   const localRow = find(local, (node) => node.props.id === 'mcp-deck-group-local-alpha')!
 
   expect(remote).toBeDefined()
   expect(find(remote, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-alpha')).toBeUndefined()
+  expect(find(remote, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-beta')).toBeDefined()
   expect(find(local, (node) => node.props.content === 'WSL')).toBeDefined()
   expect(find(remoteRow, (node) => node.props.content === 'alpha')).toBeDefined()
   expect(find(remoteRow, (node) => node.props.content === 'Off by default in config')).toBeDefined()
@@ -832,7 +851,7 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
   const deep = find(page, (node) => node.props.key === 'group-block-Work/Core/Deep')!
   const alphaRow = find(page, (node) => node.props.id === 'mcp-deck-group-local-alpha')!
   const alphaDrag = find(alphaRow, (node) => node.type === 'dragItem')!
-  const serverBlock = find(page, (node) => node.props.key === 'group-block-server-local')!
+  const serverBlock = find(page, (node) => node.props.key === 'server-group-block-local')!
 
   expect(find(work, (node) => node.props.content === 'Work')).toBeDefined()
   expect(find(core, (node) => node.props.content === 'Core')).toBeDefined()
@@ -851,6 +870,53 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
     label: 'alpha',
   })
   expect(find(alphaRow, (node) => node.type === 'select')).toBeUndefined()
+})
+
+test('duplicate server display names stay distinct in server blocks and filter labels', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const server = (key: string, label: string, isLocal: boolean, name: string) => ({
+    key,
+    name: 'Same',
+    label,
+    isLocal,
+    error: '',
+    warnings: [],
+    servers: [
+      {
+        name,
+        type: isLocal ? 'local' : 'remote',
+        source: `/tmp/${key}/opencode.json`,
+        editable: true,
+        fields: {},
+      },
+    ],
+  })
+
+  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {}, mcpGroupPaths: [] }
+  runtime.state.nativeConfig = {
+    loading: false,
+    error: '',
+    groups: [
+      server('local', 'Local', true, 'alpha'),
+      server('ssh:a', 'SSH', false, 'remote-a'),
+      server('ssh:b', 'SSH', false, 'remote-b'),
+    ],
+  }
+  runtime.groupFilter = () => 'all'
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const filter = find(page, (node) => node.type === 'select' && node.props.key === 'mcp-group-server-filter')!
+
+  expect(filter.props.options).toEqual([
+    { value: 'all', label: 'All servers' },
+    { value: 'local', label: 'Same · Local (current)' },
+    { value: 'ssh:a', label: 'Same · SSH (ssh:a)' },
+    { value: 'ssh:b', label: 'Same · SSH (ssh:b)' },
+  ])
+  expect(find(page, (node) => node.props.key === 'server-group-block-local')).toBeDefined()
+  expect(find(page, (node) => node.props.key === 'server-group-block-ssh:a')).toBeDefined()
+  expect(find(page, (node) => node.props.key === 'server-group-block-ssh:b')).toBeDefined()
 })
 
 test('MCP rows expose a hover drag handle and no longer show a group selector', () => {
@@ -1017,7 +1083,7 @@ test('MCP groups filter by server with current-session annotation and search row
   expect(homeFilter.props.options).toContainEqual({ value: 'local', label: 'WSL' })
 })
 
-test('server default groups also offer subgroup creation and merge matching custom subtrees', async () => {
+test('server groups show a Server badge, hide when empty and host scoped custom subgroups', async () => {
   const ui = createUi()
   const runtime = baseRuntime()
   const created: string[] = []
@@ -1027,24 +1093,105 @@ test('server default groups also offer subgroup creation and merge matching cust
 
     return true
   }
-  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {}, mcpGroupPaths: ['WSL/Tools'] }
+  runtime.state.nativeConfig = {
+    loading: false,
+    error: '',
+    groups: [
+      ...runtime.state.nativeConfig.groups,
+      {
+        key: 'ssh-empty',
+        name: 'Empty remote',
+        label: 'SSH',
+        isLocal: false,
+        error: '',
+        warnings: [],
+        servers: [],
+      },
+    ],
+  }
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: { [JSON.stringify(['local', 'alpha'])]: '@server/local/Tools' },
+    mcpGroupPaths: ['@server/local/Tools'],
+  }
+  runtime.groupFilter = () => 'all'
 
   const page = renderSettingsPage(view, runtime, ui)
-  const serverBlock = find(page, (node) => node.props.key === 'group-block-server-local')!
-  const nested = find(page, (node) => node.props.key === 'group-block-WSL/Tools')!
+  const serverBlock = find(page, (node) => node.props.key === 'server-group-block-local')!
+  const scopedBlock = find(page, (node) => node.props.key === 'group-block-@server/local/Tools')!
+  const scopedRow = find(scopedBlock, (node) => node.props.id === 'mcp-deck-group-local-alpha')!
 
-  expect(find(page, (node) => node.props.key === 'group-block-WSL')).toBeUndefined()
-  expect(nested).toBeDefined()
-  expect(find(nested, (node) => node.props.content === 'Tools')).toBeDefined()
-  expect(find(serverBlock, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
+  expect(find(page, (node) => node.props.key === 'server-group-block-ssh-empty')).toBeUndefined()
+  expect(find(serverBlock, (node) => node.props.key === 'server-badge')).toBeDefined()
+  expect(find(serverBlock, (node) => node.props.content === 'Server')).toBeDefined()
+  expect(find(scopedBlock, (node) => node.props.key === 'server-badge')).toBeUndefined()
+  expect(scopedBlock.props.pl).toBe(16)
+  expect(find(scopedBlock, (node) => node.props.content === 'Tools')).toBeDefined()
+  expect(find(scopedBlock, (node) => node.type === 'text' && node.props.content === '1')).toBeDefined()
+  expect(scopedRow).toBeDefined()
+  const serverHeading = serverBlock.children.find((child) => child.props.key === 'heading')!
 
-  runtime.state.hoveredGroup = 'WSL'
+  expect(find(serverHeading, (node) => node.props.key === 'delete-group')).toBeUndefined()
+
+  const scopedDrop = find(
+    page,
+    (node) =>
+      node.type === 'dropZone' &&
+      node.props.key === 'drop-mcp' &&
+      node.children.some((child) => child.props.key === 'group-block-@server/local/Tools'),
+  )!
+  const dropCalls: unknown[][] = []
+
+  runtime.dropMcpIntoGroup = async (...args: unknown[]) => {
+    dropCalls.push(args)
+
+    return true
+  }
+  scopedDrop.props.onDrop({ data: JSON.stringify(['local', 'alpha']) })
+  expect(dropCalls).toEqual([[JSON.stringify(['local', 'alpha']), 'local', '@server/local/Tools']])
+  expect(
+    find(scopedBlock, (node) => node.type === 'iconButton' && node.props.key === 'delete-group')?.props.label,
+  ).toBe('Delete WSL/Tools')
+
+  runtime.state.hoveredGroup = '@server/local'
   const hovered = renderSettingsPage(view, runtime, ui)
   const add = find(hovered, (node) => node.type === 'iconButton' && node.props.label === 'New group in WSL')!
 
   expect(add.props.disabled).toBe(false)
   await add.props.onPress()
-  expect(created).toEqual(['WSL'])
+  expect(created).toEqual(['@server/local'])
+})
+
+test('custom top-level groups can share a server name without merging with the server group', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+
+  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {}, mcpGroupPaths: ['WSL/Tools'] }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const customBlock = find(page, (node) => node.props.key === 'group-block-WSL')!
+  const nested = find(page, (node) => node.props.key === 'group-block-WSL/Tools')!
+  const serverBlock = find(page, (node) => node.props.key === 'server-group-block-local')!
+
+  expect(customBlock).toBeDefined()
+  expect(serverBlock).toBeDefined()
+  expect(nested).toBeDefined()
+  expect(find(nested, (node) => node.props.content === 'Tools')).toBeDefined()
+  expect(find(customBlock, (node) => node.props.key === 'server-badge')).toBeUndefined()
+  expect(find(serverBlock, (node) => node.props.key === 'server-badge')).toBeDefined()
+  expect(find(customBlock, (node) => node.props.key === 'delete-group')).toBeDefined()
+  expect(find(serverBlock, (node) => node.props.key === 'delete-group')).toBeUndefined()
+  expect(find(serverBlock, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
+
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: { alpha: 'Tools', beta: 'Tools', gamma: 'Tools' },
+    mcpGroupPaths: [],
+  }
+  const assigned = renderSettingsPage(view, runtime, ui)
+
+  expect(find(assigned, (node) => node.props.key === 'server-group-block-local')).toBeUndefined()
+  expect(find(assigned, (node) => node.props.key === 'group-block-Tools')).toBeDefined()
 })
 
 test('dropping an MCP row onto a group assigns it and server defaults clear overrides', async () => {
@@ -1071,6 +1218,7 @@ test('dropping an MCP row onto a group assigns it and server defaults clear over
     page,
     (node) =>
       node.type === 'dropZone' &&
+      node.props.key === 'drop-mcp' &&
       node.props.group === 'mcp-rows' &&
       Boolean(find(node, (child) => child.props.key === 'group-block-Core')),
   )!
@@ -1078,15 +1226,23 @@ test('dropping an MCP row onto a group assigns it and server defaults clear over
     page,
     (node) =>
       node.type === 'dropZone' &&
+      node.props.key === 'drop-mcp' &&
       node.props.group === 'mcp-rows' &&
-      Boolean(find(node, (child) => child.props.key === 'group-block-server-local')),
+      Boolean(find(node, (child) => child.props.key === 'server-group-block-local')),
+  )!
+
+  const rootDrop = find(
+    page,
+    (node) => node.type === 'dropZone' && node.props.key === 'drop-mcp-root' && node.props.group === 'mcp-rows',
   )!
 
   coreDrop.props.onDrop({ data: payload, placement: 'inside' })
   serverDrop.props.onDrop({ data: payload })
+  rootDrop.props.onDrop({ data: payload })
   expect(calls).toEqual([
     [payload, '', 'Core'],
     [payload, 'local', ''],
+    [payload, '', ''],
   ])
 })
 
@@ -1117,7 +1273,7 @@ test('groups collapse and expand their rows and nested children', () => {
   expect(find(collapsedCore, (node) => node.props.content === '2')).toBeDefined()
   expect(find(collapsedCore, (node) => node.props.id === 'mcp-deck-group-local-beta')).toBeUndefined()
   expect(find(collapsed, (node) => node.props.key === 'group-block-Work/Core/Deep')).toBeUndefined()
-  expect(find(collapsed, (node) => node.props.key === 'group-block-server-local')).toBeDefined()
+  expect(find(collapsed, (node) => node.props.key === 'server-group-block-local')).toBeDefined()
 
   const expand = find(collapsedCore, (node) => node.type === 'iconButton' && node.props.key === 'collapse')!
 
@@ -1156,7 +1312,7 @@ test('custom groups expose a delete action but server default groups do not', as
     (node) =>
       node.type === 'iconButton' && node.props.key === 'delete-group' && node.props.label === 'Delete Work/Core',
   )!
-  const serverBlock = find(page, (node) => node.props.key === 'group-block-server-local')!
+  const serverBlock = find(page, (node) => node.props.key === 'server-group-block-local')!
 
   expect(deleteButton.props.icon).toBe('trash-2')
   expect(deleteButton.props.disabled).toBe(false)
@@ -1188,10 +1344,12 @@ test('custom MCP groups expose drag and drop handlers wired to reordering', asyn
   const page = renderSettingsPage(view, runtime, ui)
   const blockKeys = findAll(
     page,
-    (node) => node.type === 'col' && String(node.props.key).startsWith('group-block-'),
+    (node) =>
+      node.type === 'col' &&
+      (String(node.props.key).startsWith('group-block-') || String(node.props.key).startsWith('server-group-block-')),
   ).map((node) => node.props.key)
 
-  expect(blockKeys).toEqual(['group-block-Tools', 'group-block-Core', 'group-block-server-local'])
+  expect(blockKeys).toEqual(['group-block-Tools', 'group-block-Core', 'server-group-block-local'])
 
   const toolDrag = find(page, (node) => node.type === 'dragItem' && node.props.data === 'Tools')!
   const coreDrop = find(
@@ -1254,6 +1412,9 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(pageJson).not.toContain('在所有文件夹间共享。应用预设会改变当前会话的连接。')
   expect(pageJson).toContain('清除记住的状态')
   expect(pageJson).toContain('所有文件夹')
+  expect(
+    find(page, (node) => node.props.key === 'server-badge' && find(node, (child) => child.props.content === '服务器')),
+  ).toBeDefined()
 
   const home = baseRuntime()
 
@@ -1450,8 +1611,8 @@ test('MCP settings list every server group once with paths, status, badges and e
   const betaRow = find(page, (node) => node.props.id === 'mcp-deck-group-local-beta')!
   const gammaRow = find(page, (node) => node.props.id === 'mcp-deck-group-local-gamma')!
   const remoteRow = find(page, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-alpha')!
-  const localBlock = find(page, (node) => node.props.key === 'group-block-server-local')!
-  const remoteBlock = find(page, (node) => node.props.key === 'group-block-server-ssh-ubuntu')!
+  const localBlock = find(page, (node) => node.props.key === 'server-group-block-local')!
+  const remoteBlock = find(page, (node) => node.props.key === 'server-group-block-ssh-ubuntu')!
 
   expect(find(localBlock, (node) => node.props.content === 'WSL')).toBeDefined()
   expect(find(localBlock, (node) => node.props.content === 'Local')).toBeDefined()

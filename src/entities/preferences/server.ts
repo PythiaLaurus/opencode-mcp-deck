@@ -1,5 +1,15 @@
 export { builtInPreferences } from './model/built-ins'
-export { normalizeMcpGroupPath } from './model/group-assignments'
+export {
+  MAX_GROUP_NAME_LENGTH,
+  MAX_GROUP_STORED_LENGTH,
+  SERVER_GROUP_PREFIX,
+  canonicalGroupStoragePath,
+  groupPathKey,
+  normalizeGroupStorageValue,
+  normalizeMcpGroupPath,
+  parseServerGroupIdentity,
+  serverGroupScopeKey,
+} from './model/group-assignments'
 export { normalizePresetName } from './model/preset-name'
 export { type PreferencesDocument, parseDesiredMcpStates, resolvePreferences } from './model/schema'
 export type { PreferenceTarget, PreferencesUpdate } from './model/updates'

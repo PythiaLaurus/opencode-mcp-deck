@@ -12,13 +12,106 @@ function normalizeMcpGroupPath(value) {
     .join('/')
 }
 
+const SERVER_GROUP_PREFIX = '@server/'
+const FAVORITES_BUCKET_PATH = '@internal/favorites/'
+const MAX_GROUP_NAME_LENGTH = 64
+const MAX_GROUP_STORED_LENGTH = 512
+
+function serverGroupScopeKey(serverKey) {
+  return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ''))
+}
+
+function parseServerGroupIdentity(value) {
+  const normalized = normalizeMcpGroupPath(value)
+  const segments = normalized.split('/').filter(Boolean)
+
+  if (segments.length < 2 || segments[0].toLocaleLowerCase() !== '@server' || !segments[1]) return
+
+  let serverKey
+
+  try {
+    serverKey = decodeURIComponent(segments[1])
+  } catch {
+    return
+  }
+
+  if (!serverKey) return
+
+  return {
+    serverKey,
+    relative: segments.slice(2).join('/'),
+    root: serverGroupScopeKey(serverKey),
+    segments: segments.slice(2),
+  }
+}
+
+function canonicalGroupStoragePath(value) {
+  const normalized = normalizeMcpGroupPath(value)
+
+  if (!normalized) return ''
+
+  const parsed = parseServerGroupIdentity(normalized)
+
+  if (!parsed) return normalized
+
+  return [parsed.root, ...parsed.segments].join('/')
+}
+
+function groupPathKey(value) {
+  const normalized = normalizeMcpGroupPath(value)
+
+  if (!normalized) return ''
+
+  const parsed = parseServerGroupIdentity(normalized)
+
+  if (parsed) {
+    const relative = parsed.segments.join('/').toLocaleLowerCase()
+
+    return relative ? [parsed.root, relative].join('/') : parsed.root
+  }
+
+  return normalized.toLocaleLowerCase()
+}
+
+function normalizeGroupStorageValue(value, allowScopeRoot = false) {
+  const normalized = normalizeMcpGroupPath(value)
+
+  if (!normalized) return ''
+
+  const parsed = parseServerGroupIdentity(normalized)
+
+  if (parsed) {
+    if (parsed.segments.length === 0) return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : ''
+
+    const relative = parsed.segments.join('/')
+
+    if (relative.length > MAX_GROUP_NAME_LENGTH) return ''
+
+    const stored = [parsed.root, ...parsed.segments].join('/')
+
+    return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : ''
+  }
+
+  const lower = normalized.toLocaleLowerCase()
+
+  if (lower === '@server' || lower.startsWith(SERVER_GROUP_PREFIX)) return ''
+
+  return normalized.slice(0, MAX_GROUP_NAME_LENGTH)
+}
+
 function resolveMcpGroup(assignments, serverKey, name) {
   const map = assignments || {}
   const scoped = serverKey ? map[mcpGroupPreferenceKey(serverKey, name)] : undefined
+  const raw = typeof scoped === 'string' && scoped ? scoped : map[name]
+  const group = normalizeGroupStorageValue(raw)
 
-  if (typeof scoped === 'string' && scoped) return normalizeMcpGroupPath(scoped)
+  if (!group) return ''
 
-  return typeof map[name] === 'string' ? normalizeMcpGroupPath(map[name]) : ''
+  const parsed = parseServerGroupIdentity(group)
+
+  if (parsed && serverKey && parsed.serverKey !== String(serverKey)) return ''
+
+  return group
 }
 
 function mcpGroupParent(path) {
@@ -40,11 +133,20 @@ function collectMcpGroupPaths(assignments, explicitPaths = []) {
   const add = (raw) => {
     if (typeof raw !== 'string') return
 
-    const path = normalizeMcpGroupPath(raw)
+    const stored = normalizeGroupStorageValue(raw)
+    const parsed = parseServerGroupIdentity(stored)
 
-    if (!path) return
+    if (!stored) return
 
-    const segments = path.split('/')
+    if (parsed) {
+      for (let index = 1; index <= parsed.segments.length; index += 1) {
+        paths.add([parsed.root, ...parsed.segments.slice(0, index)].join('/'))
+      }
+
+      return
+    }
+
+    const segments = normalizeMcpGroupPath(stored).split('/').filter(Boolean)
 
     for (let index = 1; index <= segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
   }
@@ -84,12 +186,6 @@ function sortedChildSegments(paths, parentPath, orderMap = {}) {
   }
 
   return [...children].sort((left, right) => compareGroupChildren(left, right, parentPath, orderMap))
-}
-
-function mcpBucketRank(bucket, defaultGroup) {
-  if (bucket === 'Favorites') return 0
-
-  return bucket === defaultGroup ? 2 : 1
 }
 
 const STATUS_LABELS = {
@@ -199,32 +295,68 @@ function matchesFilter(query, ...values) {
   )
 }
 
+function mcpBucketRank(bucketPath, defaultPath) {
+  if (bucketPath === FAVORITES_BUCKET_PATH) return 0
+
+  return bucketPath === defaultPath ? 2 : 1
+}
+
+function panelBucketLabel(path, defaultPath, defaultGroup) {
+  if (path === FAVORITES_BUCKET_PATH) return 'Favorites'
+
+  if (path === defaultPath) return defaultGroup
+
+  const parsed = parseServerGroupIdentity(path)
+
+  if (parsed && parsed.segments.length > 0) return parsed.segments.join('/')
+
+  return normalizeMcpGroupPath(path)
+}
+
+function panelBucketKind(path, defaultPath) {
+  if (path === FAVORITES_BUCKET_PATH) return 'favorites'
+
+  if (path === defaultPath) return defaultPath.startsWith(SERVER_GROUP_PREFIX) ? 'server' : 'default'
+
+  return 'custom'
+}
+
 function buildMcpGroupedView(items, favorites, assignments, options = {}) {
   const defaultGroup = options.defaultGroup || 'Ungrouped'
   const serverKey = options.serverKey || ''
+  const defaultPath = options.defaultPath || (serverKey ? serverGroupScopeKey(serverKey) : defaultGroup)
 
   return items
     .map((item) => {
       const assigned = resolveMcpGroup(assignments, serverKey, item.name) || undefined
+      const favorite = favorites.has(item.name)
+      const bucketPath = favorite ? FAVORITES_BUCKET_PATH : (assigned ?? defaultPath)
+      const bucket = panelBucketLabel(bucketPath, defaultPath, defaultGroup)
 
       return {
         ...item,
         assignedGroup: assigned,
-        bucket: favorites.has(item.name) ? 'Favorites' : (assigned ?? defaultGroup),
+        bucket,
+        bucketPath,
       }
     })
     .sort((left, right) => {
-      const leftRank = mcpBucketRank(left.bucket, defaultGroup)
-      const rightRank = mcpBucketRank(right.bucket, defaultGroup)
+      const leftRank = mcpBucketRank(left.bucketPath, defaultPath)
+      const rightRank = mcpBucketRank(right.bucketPath, defaultPath)
 
-      return leftRank - rightRank || left.bucket.localeCompare(right.bucket) || left.name.localeCompare(right.name)
+      return (
+        leftRank - rightRank ||
+        left.bucket.localeCompare(right.bucket) ||
+        left.bucketPath.localeCompare(right.bucketPath) ||
+        left.name.localeCompare(right.name)
+      )
     })
 }
 
 function panelNodeRank(node) {
-  if (node.special === 'favorites') return 0
+  if (node.kind === 'favorites' || node.special === 'favorites') return 0
 
-  if (node.special === 'default') return 2
+  if (node.kind === 'server' || node.special === 'default') return 2
 
   return 1
 }
@@ -252,54 +384,111 @@ function panelTreeNodes(node, parentPath, orderMap) {
       count,
       custom: child.custom,
       parentPath: child.parentPath,
+      kind: child.kind,
+      special: child.special,
     }
   })
 }
 
-function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}) {
-  const root = { children: new Map() }
-
-  for (const bucket of buckets) {
-    if (bucket.name === 'Favorites' || bucket.name === defaultGroup) {
-      root.children.set(bucket.name, {
-        name: bucket.name,
-        path: bucket.name,
-        bucket,
-        children: new Map(),
-        custom: false,
-        parentPath: '',
-        special: bucket.name === 'Favorites' ? 'favorites' : 'default',
-      })
-      continue
-    }
-
-    const segments = String(bucket.name).split('/').filter(Boolean)
-    let node = root
-    let path = ''
+function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath = defaultGroup) {
+  const root = { children: new Map(), path: '', name: '' }
+  const ensurePath = (start, basePath, segments, custom = true) => {
+    let node = start
+    let currentPath = basePath
 
     for (const segment of segments) {
-      const parentPath = node.path ?? ''
+      const key = segment.toLocaleLowerCase()
+      let child = node.children.get(key)
 
-      path = [path, segment].filter(Boolean).join('/')
-
-      let child = node.children.get(segment)
-
-      if (!child) {
+      if (child) {
+        currentPath = child.path
+      } else {
+        currentPath = currentPath ? [currentPath, segment].join('/') : segment
         child = {
           name: segment,
-          path,
+          path: currentPath,
           bucket: null,
           children: new Map(),
-          custom: true,
-          parentPath,
+          custom,
+          parentPath: node.path ?? '',
+          kind: 'custom',
         }
-        node.children.set(segment, child)
+        node.children.set(key, child)
       }
 
       node = child
     }
 
-    node.bucket = bucket
+    return node
+  }
+  const serverNode = () => {
+    const key = ['@internal/server', defaultPath].join('/')
+    let node = root.children.get(key)
+
+    if (!node) {
+      node = {
+        name: defaultGroup,
+        path: defaultPath,
+        bucket: null,
+        children: new Map(),
+        custom: false,
+        parentPath: '',
+        kind: 'server',
+        special: 'default',
+      }
+      root.children.set(key, node)
+    }
+
+    return node
+  }
+
+  for (const bucket of buckets) {
+    const bucketPath = bucket.path || bucket.name
+    const kind = bucket.kind || (bucket.name === 'Favorites' ? 'favorites' : 'custom')
+
+    if (kind === 'favorites') {
+      const key = '@internal/favorites'
+      let node = root.children.get(key)
+
+      if (node) {
+        node.bucket = bucket
+      } else {
+        node = {
+          name: 'Favorites',
+          path: 'Favorites',
+          bucket,
+          children: new Map(),
+          custom: false,
+          parentPath: '',
+          kind: 'favorites',
+          special: 'favorites',
+        }
+        root.children.set(key, node)
+      }
+
+      continue
+    }
+
+    if (bucketPath === defaultPath || kind === 'server' || kind === 'default') {
+      const node = serverNode()
+
+      node.bucket = bucket
+      continue
+    }
+
+    const parsed = parseServerGroupIdentity(bucketPath)
+
+    if (parsed && parsed.segments.length > 0 && parsed.root === defaultPath) {
+      const leaf = ensurePath(serverNode(), serverNode().path, parsed.segments, true)
+
+      leaf.bucket = bucket
+      continue
+    }
+
+    const segments = normalizeMcpGroupPath(bucketPath).split('/').filter(Boolean)
+    const leaf = ensurePath(root, '', segments, true)
+
+    leaf.bucket = bucket
   }
 
   return panelTreeNodes(root, '', orderMap)
@@ -315,24 +504,26 @@ function buildPanelView(options) {
     defaultGroup = 'Ungrouped',
     groupOrder = {},
   } = options
-  const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup })
-  const filtered = all.filter((item) => matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket))
-  const buckets = [...new Set(filtered.map((item) => item.bucket))].map((name) => {
-    const bucketItems = all.filter((item) => item.bucket === name)
-
-    return {
-      name,
-      allItems: bucketItems,
-      visibleItems: filtered.filter((item) => item.bucket === name),
-    }
-  })
+  const defaultPath = serverKey ? serverGroupScopeKey(serverKey) : defaultGroup
+  const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup, defaultPath })
+  const filtered = all.filter((item) =>
+    matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket, item.bucketPath),
+  )
+  const bucketPaths = new Set(filtered.map((item) => item.bucketPath))
+  const buckets = [...bucketPaths].map((path) => ({
+    name: panelBucketLabel(path, defaultPath, defaultGroup),
+    path,
+    kind: panelBucketKind(path, defaultPath),
+    allItems: all.filter((item) => item.bucketPath === path),
+    visibleItems: filtered.filter((item) => item.bucketPath === path),
+  }))
 
   return {
     all,
     filtered,
     visible: filtered,
     buckets,
-    groupTree: buildPanelGroupTree(buckets, defaultGroup, groupOrder),
+    groupTree: buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath),
   }
 }
 
@@ -386,12 +577,17 @@ function captureMcpPreset(items) {
 }
 
 module.exports = {
+  MAX_GROUP_NAME_LENGTH,
+  MAX_GROUP_STORED_LENGTH,
+  SERVER_GROUP_PREFIX,
   buildPanelView,
+  canonicalGroupStoragePath,
   captureMcpPreset,
-  matchesFilter,
-  matchingMcpPreset,
   collectMcpGroupPaths,
   compareGroupChildren,
+  groupPathKey,
+  matchesFilter,
+  matchingMcpPreset,
   mcpBucketLabel,
   mcpGroupParent,
   mcpGroupPreferenceKey,
@@ -403,8 +599,11 @@ module.exports = {
   mcpStatusHint,
   mcpStatusLabel,
   mcpToggleAction,
+  normalizeGroupStorageValue,
   normalizeMcpGroupPath,
   normalizeMcpItems,
+  parseServerGroupIdentity,
   resolveMcpGroup,
+  serverGroupScopeKey,
   sortedChildSegments,
 }

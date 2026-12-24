@@ -208,6 +208,37 @@ describe('preferences schema', () => {
     ).toEqual({ 'review server': 'Review/Core', 'review-server': 'x'.repeat(64) })
   })
 
+  test('sanitizes server-scoped group paths and keeps scope roots only as order parents', () => {
+    expect(
+      parsePreferencesDocument({
+        user: {
+          mcpServerGroupPaths: [
+            '@server/local/Tools',
+            '@server/local/Tools/Deep',
+            '@server/local',
+            '@SERVER/ssh%3Aubuntu/Team',
+            '@server',
+          ],
+          mcpServerGroupOrder: {
+            '@server/local': ['Tools', 'Bad/Name'],
+            '@server/local/Tools': ['Deep'],
+            '@server/local/': [],
+          },
+          mcpServerGroups: {
+            local: '@server/local/Tools',
+            deep: '@server/local/Tools/Deep',
+            root: '@server/local',
+            bad: '@server/%E0%A4%A/Broken',
+          },
+        },
+      }).user,
+    ).toMatchObject({
+      mcpServerGroupPaths: ['@server/local/Tools', '@server/local/Tools/Deep', '@server/ssh%3Aubuntu/Team'],
+      mcpServerGroupOrder: { '@server/local': ['Tools'], '@server/local/Tools': ['Deep'] },
+      mcpServerGroups: { local: '@server/local/Tools', deep: '@server/local/Tools/Deep' },
+    })
+  })
+
   test('keeps Skill group assignments private to exact source locations', () => {
     expect(
       parsePreferencesDocument({

@@ -67,12 +67,12 @@ export const McpDeckPreferencesRpc = {
     setGroup: {
       input: preferencesInput({
         server: text,
-        group: { type: 'string', minLength: 1, maxLength: 64 },
+        group: { type: 'string', minLength: 1, maxLength: 1024 },
       }),
       output: preferencesOutput,
     },
     createGroup: {
-      input: preferencesInput({ parent: { type: 'string', maxLength: 64 }, name: text }),
+      input: preferencesInput({ parent: { type: 'string', maxLength: 1024 }, name: text }),
       output: preferencesOutput,
     },
     deleteGroup: {
@@ -80,7 +80,7 @@ export const McpDeckPreferencesRpc = {
       output: preferencesOutput,
     },
     setGroupOrder: {
-      input: preferencesInput({ parent: { type: 'string', maxLength: 64 }, order: text }),
+      input: preferencesInput({ parent: { type: 'string', maxLength: 1024 }, order: text }),
       output: preferencesOutput,
     },
     setPersistMcp: { input: preferencesInput({ value: { type: 'boolean' } }), output: preferencesOutput },

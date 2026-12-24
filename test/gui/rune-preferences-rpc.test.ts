@@ -166,6 +166,67 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(parentRemoved.mcpServerGroups).toEqual({ alpha: 'Work/Core' })
     expect(parentRemoved.mcpGroupOrder).toEqual({})
 
+    const serverRoot = '@server/local'
+    const encodedRemote = '@server/ssh%3Aubuntu'
+
+    await call('createGroup', { ...scoped, parent: serverRoot, name: 'Tools' })
+    await call('createGroup', { ...scoped, parent: '@server/local/Tools', name: 'Deep' })
+    const scopedGroups = await call('createGroup', { ...scoped, parent: encodedRemote, name: 'Tools' })
+
+    expect(scopedGroups.mcpGroupPaths).toEqual([
+      '@server/local/Tools',
+      '@server/local/Tools/Deep',
+      '@server/ssh%3Aubuntu/Tools',
+    ])
+    await Promise.resolve(
+      expect(call('createGroup', { ...scoped, parent: serverRoot, name: 'tools' })).rejects.toThrow(),
+    )
+    await Promise.resolve(expect(call('createGroup', { ...scoped, name: '@server' })).rejects.toThrow())
+    const sameAsServer = await call('createGroup', { ...scoped, name: 'local' })
+
+    expect(sameAsServer.mcpGroupPaths).toContain('local')
+
+    await Promise.resolve(expect(call('setGroup', { ...scoped, server: 'root', group: serverRoot })).rejects.toThrow())
+    await Promise.resolve(
+      expect(
+        call('setGroup', { ...scoped, server: 'root', group: `@server/local/${'x'.repeat(65)}` }),
+      ).rejects.toThrow(),
+    )
+    expect(
+      (await call('setGroup', { ...scoped, server: 'extraA', group: '@server/local/Tools' })).mcpServerGroups,
+    ).toMatchObject({
+      extraA: '@server/local/Tools',
+    })
+    await call('setGroup', { ...scoped, server: 'extraB', group: '@server/local/Tools/Deep' })
+    await call('setGroup', { ...scoped, server: 'extraC', group: '@server/ssh%3Aubuntu/Tools' })
+    await call('setGroupOrder', { ...scoped, parent: serverRoot, order: JSON.stringify(['Tools']) })
+    await call('setGroupOrder', {
+      ...scoped,
+      parent: '@server/local/Tools',
+      order: JSON.stringify(['Deep']),
+    })
+    await Promise.resolve(expect(call('deleteGroup', { ...scoped, group: serverRoot })).rejects.toThrow())
+    const scopedMerged = await call('deleteGroup', { ...scoped, group: '@server/local/Tools' })
+
+    expect(scopedMerged.mcpGroupPaths).toEqual(['@server/local/Deep', '@server/ssh%3Aubuntu/Tools', 'local'])
+    expect(scopedMerged.mcpServerGroups).toEqual({
+      alpha: 'Work/Core',
+      extraB: '@server/local/Deep',
+      extraC: '@server/ssh%3Aubuntu/Tools',
+    })
+    expect(scopedMerged.mcpGroupOrder).toEqual({ '@server/local': ['Deep'] })
+
+    const scopedRootDirect = await call('deleteGroup', { ...scoped, group: '@server/local/Deep' })
+
+    expect(scopedRootDirect.mcpServerGroups).toEqual({
+      alpha: 'Work/Core',
+      extraC: '@server/ssh%3Aubuntu/Tools',
+    })
+    expect(scopedRootDirect.mcpGroupPaths).toEqual(['@server/ssh%3Aubuntu/Tools', 'local'])
+
+    await call('deleteGroup', { ...scoped, group: '@server/ssh%3Aubuntu/Tools' })
+    await call('deleteGroup', { ...scoped, group: 'local' })
+
     const persistent = await call('setPersistMcp', { ...scoped, value: false })
 
     expect(persistent.persistMcp).toBe(false)
