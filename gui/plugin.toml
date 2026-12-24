@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "opencode-mcp-deck"
 name = "OpenCode MCP Deck"
-version = "1.0.2"
+version = "1.1.0"
 contract = "1.21"
 capabilities = ["server-write"]
 authors = ["St1ggy"]

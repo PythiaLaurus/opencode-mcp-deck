@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.2] - 2026-12-24
+## [1.1.0] - 2026-12-24
 
 - Add Desktop native MCP configuration editing for existing OpenCode MCP server fields (enabled state, Code Mode, connection pool, protocol, and timeouts) directly in source JSON/JSONC files, preserving comments, formatting, and credentials.
 - Apply native MCP configuration changes immediately and let OpenCode reload configuration automatically.
