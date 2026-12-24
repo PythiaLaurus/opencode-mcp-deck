@@ -1,7 +1,8 @@
 import {Plugin} from "@opencode/plugin"
 import {randomUUID} from "crypto"
 import {readFile,writeFile} from "fs/promises"
-import {isAbsolute} from "path"
+import {homedir} from "os"
+import {isAbsolute,join,relative,resolve,sep} from "path"
 function createScanner(text,ignoreTrivia=false){const len=text.length
 let pos=0,value="",tokenOffset=0,token=16,lineNumber=0,lineStartOffset=0,tokenLineStartOffset=0,prevTokenLineStartOffset=0,scanError=0
 function scanHexDigits(count,exact){let digits=0
@@ -965,7 +966,7 @@ const text=source.startsWith("\uFEFF")?source.slice(1):source
 const root=parseRoot(text)
 const match=locateServer(root,server)
 const timeout=match.node.children?.find((child)=>child.children?.[0]?.value==="timeout")?.children?.[1]
-return{type:typeof match.value.type==="string"?match.value.type:undefined,timeoutNode:timeout
+return{type:typeof match.value.type==="string"?match.value.type:undefined,fields:sanitizeNativeMcpFields(match.value),timeoutNode:timeout
 }}
 function setOrRemove(text,path,value){const options={formattingOptions:{insertSpaces:!/^\t/mu.test(text),tabSize:2,eol:text.includes(`\r
 `)?`\r
@@ -1055,6 +1056,16 @@ function isPlainObject2(value){return Boolean(value&&typeof value==="object"&&!A
 }
 function isConfigPath(path){return path.length<=MAX_PATH_LENGTH&&isAbsolute(path)&&/\.jsonc?$/iu.test(path)
 }
+function isInside(parent,child){const target=relative(resolve(parent),resolve(child))
+return target.length>0&&target!==".."&&!target.startsWith(`..${sep}`)&&!isAbsolute(target)
+}
+function configScope(path,directory){const configRoot=join(process.env.XDG_CONFIG_HOME??join(homedir(),".config"),"opencode")
+if(isInside(configRoot,path))
+return "global"
+if(isInside(directory,path))
+return "project"
+return "shared"
+}
 function requireSessionID(value){if(typeof value!=="string"||!value)
 throw new Error("A session is required to edit native MCP configuration.")
 return value
@@ -1091,14 +1102,17 @@ return entries
 function mergeTimeout(base,next){if(!base&&!next)
 return
 return{...base,...next}}
+function mergeFields(base,next){const fields={...base,...next}
+if(base?.timeout||next?.timeout)
+fields.timeout=mergeTimeout(base?.timeout,next?.timeout)
+return fields
+}
 function listServers(entries){const merged=new Map
-for(const entry of entries){for(const [name,definition] of entry.servers){const current=merged.get(name)??{fields:{}}
-const fields={...current.fields,...definition.fields}
-if(definition.fields.timeout)
-fields.timeout=mergeTimeout(current.fields.timeout,definition.fields.timeout)
+for(const entry of entries){for(const [name,definition] of entry.servers){const current=merged.get(name)??{fields:{},inheritedFields:{}}
+current.inheritedFields=current.fields
+current.fields=mergeFields(current.fields,definition.fields)
 if(definition.type)
 current.type=definition.type
-current.fields=fields
 current.source=entry.path
 merged.set(name,current)
 }}
@@ -1132,10 +1146,10 @@ try{sources.set(entry.path,{text:await readSource(entry.path)})
 }}
 const warnings=[]
 const servers=[]
-for(const server of listServers(entries)){const base={name:server.name,type:server.type??"unknown",editable:false,fields:server.fields
+for(const server of listServers(entries)){const base={name:server.name,type:server.type??"unknown",editable:false,fields:server.fields,explicitFields:{}}
+if(server.source){base.source=server.source
+base.scope=configScope(server.source,host.location.directory)
 }
-if(server.source)
-base.source=server.source
 if(!server.source){base.reason="No editable configuration file defines this server."
 servers.push(base)
 continue
@@ -1147,9 +1161,11 @@ warnings.push(base.reason)
 servers.push(base)
 continue
 }
-try{inspectNativeMcpServer(file.text,server.name)
-if(base.type==="unknown")
+try{if(base.type==="unknown")
 throw new Error("The server type is unknown.")
+const inspected=inspectNativeMcpServer(file.text,server.name)
+base.fields=mergeFields(server.inheritedFields,inspected.fields)
+base.explicitFields=inspected.fields
 base.editable=true
 } catch(error){base.reason=error instanceof Error?error.message:"This configuration source cannot be edited safely."
 }
@@ -1190,20 +1206,20 @@ async function saveRequest(input,signal){const sessionID=requireSessionID(input.
 await verifySession(sessionID,signal)
 const token=input.token
 if(typeof token!=="string"||!token)
-throw new Error("The configuration preview is invalid.")
+throw new Error("The configuration change is invalid.")
 const preview=previews.get(token)
 if(!preview||preview.sessionID!==sessionID||Date.now()-preview.created>PREVIEW_LIFETIME)
-throw new Error("Native MCP configuration preview expired. Review the file again.")
+throw new Error("Native MCP configuration preview expired. Try again.")
 previews.delete(token)
 let current
 try{current=await readSource(preview.path)
 } catch(error){if(error&&typeof error==="object"&&"code" in error&&error.code==="ENOENT")
-throw new Error("The configuration file no longer exists. Review it again.",{cause:error})
+throw new Error("The configuration file no longer exists. Try again.",{cause:error})
 throw error
 }
 signal.throwIfAborted()
 if(current!==preview.original)
-throw new Error("The configuration file changed. Review the preview again.")
+throw new Error("The configuration file changed. Try again.")
 await writeFile(preview.path,preview.updated,"utf8")
 signal.throwIfAborted()
 try{if(await readSource(preview.path)!==preview.updated)
@@ -1568,7 +1584,7 @@ Object.assign(desiredMcpStates,layer.desiredMcpStates)
 return{behavior,layout:{sections,expanded,order},desiredMcpStates}}
 import {randomUUID as randomUUID2} from "crypto"
 import {lstat,mkdir,readFile as readFile2,rename,rmdir,unlink,writeFile as writeFile2} from "fs/promises"
-import {dirname,join} from "path"
+import {dirname,join as join2} from "path"
 function errno(error,code){return error instanceof Error&&"code" in error&&error.code===code
 }
 async function exists(path){try{await lstat(path)
@@ -1602,17 +1618,17 @@ await rmdir(dirname(legacy)).catch((error)=>{if(!errno(error,"ENOENT")&&!errno(e
 throw error
 })
 }
-function userSettingsPath(configRoot){return join(configRoot,USER_SETTINGS_DIRECTORY,USER_SETTINGS_FILENAME)
+function userSettingsPath(configRoot){return join2(configRoot,USER_SETTINGS_DIRECTORY,USER_SETTINGS_FILENAME)
 }
 async function migrateUserSettingsFile(configRoot){const target=userSettingsPath(configRoot)
-for(const directory of LEGACY_USER_SETTINGS_DIRECTORIES){await migrateFile(join(configRoot,directory,USER_SETTINGS_FILENAME),target)
+for(const directory of LEGACY_USER_SETTINGS_DIRECTORIES){await migrateFile(join2(configRoot,directory,USER_SETTINGS_FILENAME),target)
 }
 return target
 }
-function projectSettingsPath(root){return join(root,PROJECT_SETTINGS_FILE)
+function projectSettingsPath(root){return join2(root,PROJECT_SETTINGS_FILE)
 }
 async function migrateProjectSettingsFile(root){const target=projectSettingsPath(root)
-for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join(root,file),target)
+for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join2(root,file),target)
 }
 return target
 }
@@ -1653,7 +1669,7 @@ function configuredDefaultsFromPluginOptions(options){return mergeConfiguredDefa
 var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previous,"favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastMcpDeckVersion","previousMcpDeckVersion","worktrees","user"]);
 import {randomUUID as randomUUID3} from "crypto"
 import {link,mkdir as mkdir2,readFile as readFile3,readdir,rename as rename2,rm,unlink as unlink2,writeFile as writeFile3} from "fs/promises"
-import {join as join2} from "path"
+import {join as join3} from "path"
 function assignGroup(groups,key,value){const next={...groups}
 if(!key)
 return next
@@ -1830,9 +1846,9 @@ function errno2(error,code){return error instanceof Error&&"code" in error&&erro
 }
 function delay(milliseconds){return new Promise((resolve)=>setTimeout(resolve,milliseconds))
 }
-function createPreferencesStore(stateDirectory){const directory=join2(stateDirectory,PLUGIN_ID)
-const file=join2(directory,"preferences.json")
-const lock=join2(directory,"preferences.lock")
+function createPreferencesStore(stateDirectory){const directory=join3(stateDirectory,PLUGIN_ID)
+const file=join3(directory,"preferences.json")
+const lock=join3(directory,"preferences.lock")
 let writes=Promise.resolve()
 async function readLockOwner(){const source=await readFile3(lock,"utf8").catch((error)=>{if(errno2(error,"ENOENT"))
 return
@@ -1862,7 +1878,7 @@ async function liveRecoveryMarkers(prefix="preferences.lock.recover."){const ent
 const markers=[]
 for(const entry of entries){if(!entry.startsWith(prefix)||entry.endsWith(".candidate"))
 continue
-const path=join2(directory,entry)
+const path=join3(directory,entry)
 const markerOwner=await readFile3(path,"utf8").then((source)=>JSON.parse(source)).catch(()=>{})
 if(typeof markerOwner?.pid==="number"&&processIsAlive(markerOwner.pid))
 markers.push(path)
@@ -1875,7 +1891,7 @@ return markers.sort()
 }
 async function reapStaleLock(owner){const token=Buffer.from(owner.token).toString("base64url")
 const prefix=`preferences.lock.recover.${token}.`
-const recovery=join2(directory,`${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID3()}`)
+const recovery=join3(directory,`${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID3()}`)
 const markers=await liveRecoveryMarkers(prefix)
 if(markers.length>0)
 return false
@@ -1965,8 +1981,8 @@ return parseSource(source,file)
 }
 async function migrateLegacy(){if(await readSource(file)!==undefined)
 return
-for(const legacyDirectory of LEGACY_STATE_DIRECTORIES){const legacyPath=join2(stateDirectory,legacyDirectory)
-const legacyFile=join2(legacyPath,"preferences.json")
+for(const legacyDirectory of LEGACY_STATE_DIRECTORIES){const legacyPath=join3(stateDirectory,legacyDirectory)
+const legacyFile=join3(legacyPath,"preferences.json")
 const source=await readSource(legacyFile)
 if(source===undefined)
 continue
@@ -2018,8 +2034,8 @@ var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{in
 },setDesiredMcpStates:{input:preferencesInput({scope:text2,states:text2}),output:preferencesOutput
 }},events:{}};
 import {readFile as readFile4} from "fs/promises"
-import {homedir} from "os"
-import {join as join3} from "path"
+import {homedir as homedir2} from "os"
+import {join as join4} from "path"
 async function readServerConfiguredDefaults(host,project){const warnings=[]
 async function read(path,label){try{const source=await readFile4(path,"utf8")
 if(source.length>1e6)
@@ -2029,7 +2045,7 @@ return parseConfiguredDefaults(JSON.parse(source))
 warnings.push(`${label} could not be loaded. Check its JSON and permissions, then reload MCP Deck preferences.`)
 return
 }}
-const configRoot=process.env.XDG_CONFIG_HOME??join3(homedir(),".config")
+const configRoot=process.env.XDG_CONFIG_HOME??join4(homedir2(),".config")
 const projectRoot=project&&!host.location.workspaceID?host.location.directory:undefined
 const migrate=async (label,task,fallback)=>{try{return await task()
 } catch{warnings.push(`${label} could not be migrated from its legacy location. Check permissions, then reload MCP Deck preferences.`)
@@ -2052,9 +2068,9 @@ async function setupMcpDefaultsServer(host){const rpc=await host.rpc.register(Mc
 })
 return()=>rpc.dispose()
 }
-import {homedir as homedir2} from "os"
-import {join as join4} from "path"
-function stateRoot(){return join4(process.env.XDG_STATE_HOME??join4(homedir2(),".local","state"),"opencode")
+import {homedir as homedir3} from "os"
+import {join as join5} from "path"
+function stateRoot(){return join5(process.env.XDG_STATE_HOME??join5(homedir3(),".local","state"),"opencode")
 }
 function scopedValues(value){return{behavior:value?.behavior,layout:value?.layout,desiredMcpStates:value?.mcp
 }}

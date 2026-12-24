@@ -26,13 +26,17 @@ export type NativeMcpPatch = {
   timeout?: Partial<Record<NativeMcpTimeoutField, number | null>>
 }
 
+export type NativeMcpScope = 'global' | 'project' | 'shared'
+
 export type NativeMcpStateServer = {
   name: string
   type: 'local' | 'remote' | 'unknown'
   source?: string
+  scope?: NativeMcpScope
   editable: boolean
   reason?: string
   fields: NativeMcpFields
+  explicitFields?: NativeMcpFields
 }
 
 type ConfigObject = Record<string, unknown>
@@ -240,6 +244,7 @@ export function inspectNativeMcpServer(source: string, server: string) {
 
   return {
     type: typeof match.value.type === 'string' ? match.value.type : undefined,
+    fields: sanitizeNativeMcpFields(match.value),
     timeoutNode: timeout,
   }
 }

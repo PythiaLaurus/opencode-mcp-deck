@@ -68,6 +68,7 @@ module.exports = plugin.defineWindow((ctx) => {
     id: 'mcp-deck-native-config',
     title: t('Native MCP configuration'),
     size: 'tall',
+    onDismiss: () => runtime.nativeConfigDismissed(),
     render: (view) => renderNativeConfigDialog(view, runtime, ui),
   })
 })

@@ -98,7 +98,7 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 - Group headings show the server count and a group-wide connection switch. Group switches act on all servers in the group, including servers hidden by a search filter.
 - MCP presets list the planned connection changes before you confirm **Apply**. Applying a preset changes the current connection states immediately; if **Remember MCP states** is enabled, the preset also updates the remembered states for the selected scope.
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
-- **Native MCP configuration** lists existing MCP servers found in OpenCode's source configuration files. Choose **Configure** to edit a server's native fields: disabled state, Code Mode, connection pool, protocol, and startup, catalog, and execution timeouts. Review the changed fields before saving. Saving preserves comments, formatting, credentials, and unrelated settings in the source file, and OpenCode reloads configuration automatically.
+- **Native MCP configuration** lists existing MCP servers found in OpenCode's source configuration files. Choose **Edit** to change a server's native fields: enabled state, Code Mode, connection pool, protocol, and startup, catalog, and execution timeouts. Changes apply immediately, preserving comments, formatting, credentials, and unrelated settings in the source file; OpenCode reloads configuration automatically.
 
 ### Remembered MCP states
 
@@ -119,7 +119,7 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 - Only existing MCP server entries are edited. Adding, replacing, and deleting servers is not part of this editor.
 - Only the changed native fields are written to the server's highest-precedence source entry in that file. JSONC comments, formatting, credentials, environment variables, headers, and other servers are preserved.
-- Preview changes before saving. MCP Deck checks that the selected session, source file, and file contents have not changed before applying the write.
+- Changes apply immediately: each switch or selector change writes that field, and timeout edits apply after a short pause, on Enter, or when leaving the field. MCP Deck checks that the selected session, source file, and file contents have not changed before each write.
 - A source configuration file may be shared with other folders or projects. Edits apply wherever that file is loaded.
 - Native configuration fields belong to OpenCode. MCP Deck connection states and remembered settings are managed separately in **Connection settings**.
 

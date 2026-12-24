@@ -74,7 +74,12 @@ function nativeConfigEntries(entries) {
 
 function nativeConfigSignature(servers) {
   return JSON.stringify(
-    (servers ?? []).map((server) => ({ name: server.name, fields: server.fields, source: server.source })),
+    (servers ?? []).map((server) => ({
+      name: server.name,
+      fields: server.fields,
+      source: server.source,
+      explicitFields: server.explicitFields,
+    })),
   )
 }
 
@@ -102,6 +107,32 @@ function nativeTimeoutText(fields) {
   )
 }
 
+function nativeFieldExplicit(explicitFields, field) {
+  const fields = explicitFields ?? {}
+
+  if (field.startsWith('timeout.')) {
+    const key = field.slice('timeout.'.length)
+
+    return isPositiveInteger(fields.timeout?.[key])
+  }
+
+  if (field === 'protocol') return typeof fields.protocol === 'string'
+
+  return typeof fields[field] === 'boolean'
+}
+
+function nativeFieldHasValue(fields, field) {
+  if (field.startsWith('timeout.')) {
+    const key = field.slice('timeout.'.length)
+
+    return isPositiveInteger(fields?.timeout?.[key])
+  }
+
+  if (field === 'protocol') return typeof fields?.protocol === 'string'
+
+  return typeof fields?.[field] === 'boolean'
+}
+
 function selectedBoolean(value) {
   if (value === 'on') return true
 
@@ -110,21 +141,40 @@ function selectedBoolean(value) {
   return null
 }
 
-function validateBooleanField(fields, draft, field, patch, changes) {
+function inheritedClearError(field) {
+  return {
+    field,
+    message: 'Inherited value cannot be cleared here. Enter an explicit value to override it.',
+  }
+}
+
+function validateBooleanField(fields, draft, explicitFields, field, patch, changes, errors) {
   const original = typeof fields?.[field] === 'boolean' ? fields[field] : null
   const selected = selectedBoolean(draft[field])
 
   if (selected === original) return
 
+  if (selected === null && original !== null && !nativeFieldExplicit(explicitFields, field)) {
+    errors.push(inheritedClearError(field))
+
+    return
+  }
+
   patch[field] = selected
   changes.push({ field, before: original, after: selected })
 }
 
-function validateProtocolField(fields, draft, patch, changes, errors) {
+function validateProtocolField(fields, draft, explicitFields, patch, changes, errors) {
   const original = fields?.protocol ?? null
   const selected = draft.protocol === 'default' ? null : draft.protocol
 
   if (selected === original) return
+
+  if (selected === null && original !== null && !nativeFieldExplicit(explicitFields, 'protocol')) {
+    errors.push(inheritedClearError('protocol'))
+
+    return
+  }
 
   if (selected !== null && !PROTOCOLS.includes(selected)) {
     errors.push({ field: 'protocol', message: 'Choose a supported MCP protocol.' })
@@ -136,7 +186,7 @@ function validateProtocolField(fields, draft, patch, changes, errors) {
   changes.push({ field: 'protocol', before: original, after: selected })
 }
 
-function validateTimeoutField(fields, timeoutText, timeoutPatch, field, changes, errors) {
+function validateTimeoutField(fields, timeoutText, explicitFields, timeoutPatch, field, changes, errors) {
   const original = typeof fields?.timeout?.[field] === 'number' ? fields.timeout[field] : null
   const raw = String(timeoutText?.[field] ?? '').trim()
   let selected = null
@@ -156,14 +206,23 @@ function validateTimeoutField(fields, timeoutText, timeoutPatch, field, changes,
 
   if (selected === original) return
 
+  const name = `timeout.${field}`
+
+  if (selected === null && original !== null && !nativeFieldExplicit(explicitFields, name)) {
+    errors.push(inheritedClearError(name))
+
+    return
+  }
+
   timeoutPatch[field] = selected
-  changes.push({ field: `timeout.${field}`, before: original, after: selected })
+  changes.push({ field: name, before: original, after: selected })
 }
 
-function nativeConfigValidation(fields, draft, timeoutText) {
+function nativeConfigValidation(fields, draft, timeoutText, explicitFields) {
   const patch = {}
   const changes = []
   const errors = []
+  const explicit = explicitFields ?? fields ?? {}
   const originalDisabled = fields?.disabled === true
 
   if (draft.disabled !== originalDisabled) {
@@ -171,17 +230,39 @@ function nativeConfigValidation(fields, draft, timeoutText) {
     changes.push({ field: 'disabled', before: originalDisabled, after: draft.disabled })
   }
 
-  validateBooleanField(fields, draft, 'codemode', patch, changes)
-  validateBooleanField(fields, draft, 'pool', patch, changes)
-  validateProtocolField(fields, draft, patch, changes, errors)
+  validateBooleanField(fields, draft, explicit, 'codemode', patch, changes, errors)
+  validateBooleanField(fields, draft, explicit, 'pool', patch, changes, errors)
+  validateProtocolField(fields, draft, explicit, patch, changes, errors)
 
   const timeoutPatch = {}
 
-  for (const field of TIMEOUT_FIELDS) validateTimeoutField(fields, timeoutText, timeoutPatch, field, changes, errors)
+  for (const field of TIMEOUT_FIELDS)
+    validateTimeoutField(fields, timeoutText, explicit, timeoutPatch, field, changes, errors)
 
   if (Object.keys(timeoutPatch).length > 0) patch.timeout = timeoutPatch
 
   return { patch, changes, errors }
+}
+
+function nativeErrorMessage(message, t) {
+  if (typeof message !== 'string' || !message) return ''
+
+  const exact = t(message)
+
+  if (exact !== message) return exact
+
+  let match = /^Cannot clear (.+) because it is not set in this source file\.$/u.exec(message)
+
+  if (match) return t('Cannot clear {{field}} because it is not set in this source file.', { field: match[1] })
+
+  match = /^MCP server "(.+)" is not defined in this file\. Refresh and try again\.$/u.exec(message)
+
+  if (match)
+    return t('MCP server "{{server}}" is not defined in this file. Refresh and try again.', {
+      server: match[1],
+    })
+
+  return message
 }
 
 module.exports = {
@@ -191,5 +272,8 @@ module.exports = {
   nativeConfigEntries,
   nativeConfigSignature,
   nativeConfigValidation,
+  nativeErrorMessage,
+  nativeFieldExplicit,
+  nativeFieldHasValue,
   nativeTimeoutText,
 }

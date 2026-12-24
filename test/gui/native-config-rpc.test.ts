@@ -60,14 +60,18 @@ test('native MCP RPC lists safe fields, previews without writing and saves with 
 
     expect(state.servers.find((server) => server.name === 'alpha')).toMatchObject({
       type: 'local',
+      scope: 'project',
       editable: true,
       source: nativePath,
       fields: { disabled: true, timeout: { catalog: 2000 } },
+      explicitFields: { disabled: true, timeout: { catalog: 2000 } },
     })
     expect(state.servers.find((server) => server.name === 'beta')).toMatchObject({
       type: 'remote',
+      scope: 'project',
       editable: true,
       source: legacyPath,
+      explicitFields: {},
     })
     expect(state.servers.find((server) => server.name === 'ghost')).toMatchObject({ editable: false })
     expect(state.warnings.length).toBeGreaterThan(0)
@@ -135,6 +139,15 @@ test('native MCP RPC lists safe fields, previews without writing and saves with 
       },
     })
     await expect(handlers.save({ sessionID: 'session', token: preview.token }, caller())).rejects.toThrow('expired')
+
+    const refreshedAfterSave = JSON.parse(await handlers.state({ sessionID: 'session', entries }, caller())) as {
+      servers: { name: string; fields: Record<string, unknown>; explicitFields: Record<string, unknown> }[]
+    }
+
+    expect(refreshedAfterSave.servers.find((server) => server.name === 'alpha')).toMatchObject({
+      fields: { codemode: true, timeout: { startup: 1500 } },
+      explicitFields: { codemode: true, timeout: { startup: 1500 } },
+    })
 
     await writeFile(legacyPath, `${legacy}\n`)
     await expect(handlers.save({ sessionID: 'session', token: legacyPreview.token }, caller())).rejects.toThrow(

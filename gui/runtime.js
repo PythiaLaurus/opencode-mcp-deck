@@ -36,12 +36,12 @@ function emptyNativeDialog() {
     mode: 'closed',
     server: '',
     source: '',
+    scope: '',
     type: '',
     original: undefined,
+    explicit: undefined,
     draft: undefined,
-    preview: undefined,
     error: '',
-    busy: false,
     targetKey: '',
   }
 }
@@ -69,6 +69,10 @@ function createRuntime(ctx) {
   let prefsGeneration = 0
   let bulkGeneration = 0
   let nativeGeneration = 0
+  let nativeApplyRunning = false
+  let nativeApplyPending
+  let nativeTimeoutTimer
+  let nativeSettingEditors = false
   let scopeFolderKey = ''
   let initialized = false
   let localeRevision = 0
@@ -382,41 +386,132 @@ function createRuntime(ctx) {
   function validateNativeDialog(dialog) {
     if (!dialog.draft || !dialog.original) return { patch: {}, changes: [], errors: [] }
 
-    return nativeConfigValidation(dialog.original, dialog.draft, currentNativeTimeoutText())
+    return nativeConfigValidation(
+      dialog.original,
+      dialog.draft,
+      currentNativeTimeoutText(),
+      dialog.explicit ?? dialog.original ?? {},
+    )
+  }
+
+  function clearNativeTimeoutTimer() {
+    if (nativeTimeoutTimer === undefined) return
+
+    clearTimeout(nativeTimeoutTimer)
+    nativeTimeoutTimer = undefined
+  }
+
+  function queueNativeApply(dialog = state.dialog.nativeConfig, target = state.target) {
+    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
+
+    nativeApplyPending = { dialog, target }
+
+    if (nativeApplyRunning) return
+
+    nativeApplyRunning = true
+    task.spawn(async () => {
+      try {
+        while (nativeApplyPending) {
+          const next = nativeApplyPending
+
+          nativeApplyPending = undefined
+          await applyNativeDialog(next.dialog, next.target)
+        }
+      } finally {
+        nativeApplyRunning = false
+      }
+    })
+  }
+
+  function scheduleNativeTimeoutApply() {
+    if (nativeSettingEditors) return
+
+    clearNativeTimeoutTimer()
+    nativeTimeoutTimer = setTimeout(() => {
+      nativeTimeoutTimer = undefined
+      queueNativeApply()
+    }, 350)
+  }
+
+  function flushNativeTimeoutApply() {
+    if (nativeSettingEditors) return
+
+    clearNativeTimeoutTimer()
+    queueNativeApply()
+  }
+
+  function flushNativePendingEdits() {
+    clearNativeTimeoutTimer()
+
+    const dialog = state.dialog.nativeConfig
+    const target = state.target
+
+    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
+
+    const validation = validateNativeDialog(dialog)
+
+    if (validation.errors.length === 0 && validation.changes.length > 0) queueNativeApply(dialog, target)
   }
 
   function openNativeConfig(name) {
     const target = state.target
+
+    if (!target) return
+
     const server = state.nativeConfig.servers.find((candidate) => candidate.name === name)
 
-    if (!target || !server?.editable || !canWrite()) return
+    if (!server?.editable || !canWrite()) return
 
     const timeout = nativeTimeoutText(server.fields)
+    const wasOpen = Dialog.IsOpen('mcp-deck-native-config')
 
-    nativeStartupEditor.SetText(timeout.startup)
-    nativeCatalogEditor.SetText(timeout.catalog)
-    nativeExecutionEditor.SetText(timeout.execution)
+    clearNativeTimeoutTimer()
+    nativeSettingEditors = true
+    try {
+      nativeStartupEditor.SetText(timeout.startup)
+      nativeCatalogEditor.SetText(timeout.catalog)
+      nativeExecutionEditor.SetText(timeout.execution)
+    } finally {
+      nativeSettingEditors = false
+    }
     state.dialog.nativeConfig = {
       mode: 'edit',
       server: server.name,
       source: server.source ?? '',
+      scope: server.scope ?? '',
       type: server.type,
       original: structuredClone(server.fields ?? {}),
+      explicit: structuredClone(server.explicitFields ?? server.fields ?? {}),
       draft: buildNativeDraft(server.fields),
-      preview: undefined,
       error: '',
-      busy: false,
       targetKey: targetKey(target),
     }
     notify()
-    Dialog.Open('mcp-deck-native-config')
+
+    if (!wasOpen) Dialog.Open('mcp-deck-native-config')
+  }
+
+  function resetNativeDialog() {
+    state.dialog.nativeConfig = emptyNativeDialog()
+    notify()
   }
 
   function closeNativeConfig() {
+    if (state.dialog.nativeConfig.mode === 'closed') return
+
+    flushNativePendingEdits()
+    state.dialog.nativeConfig = emptyNativeDialog()
+
     if (Dialog.IsOpen('mcp-deck-native-config')) Dialog.Close()
 
-    state.dialog.nativeConfig = emptyNativeDialog()
     notify()
+  }
+
+  function nativeConfigDismissed() {
+    if (state.dialog.nativeConfig.mode === 'closed') return
+
+    flushNativePendingEdits()
+    resetNativeDialog()
   }
 
   function updateNativeDraft(field, value) {
@@ -429,6 +524,7 @@ function createRuntime(ctx) {
     dialog.draft = { ...dialog.draft, [field]: value }
     dialog.error = ''
     notify()
+    queueNativeApply(dialog, state.target)
   }
 
   function nativeConfigDialogState() {
@@ -450,187 +546,128 @@ function createRuntime(ctx) {
         validation: { patch: {}, changes: [], errors: [] },
       }
 
-    const validation = validateNativeDialog(dialog)
-
-    if (dialog.mode === 'preview' && !dialog.preview)
-      return {
-        dialog,
-        blocked: t('Native MCP configuration preview is unavailable. Go back and review again.'),
-        validation,
-      }
-
-    return { dialog, blocked: '', validation }
+    return { dialog, blocked: '', validation: validateNativeDialog(dialog) }
   }
 
-  async function previewNativeConfig() {
-    const target = state.target
-    const dialog = state.dialog.nativeConfig
+  function setNativeDialogError(dialog, target, error) {
+    if (state.dialog.nativeConfig !== dialog || !sameTarget(target)) return
 
-    if (!target || dialog.mode !== 'edit' || dialog.busy || dialog.targetKey !== targetKey(target)) return
+    dialog.error = error
+    notify()
+  }
 
-    if (!canWrite()) {
-      dialog.error = t('This OpenCode server does not allow configuration changes.')
-      notify()
+  async function verifyFreshNativeDialog(dialog, target) {
+    const loaded = await loadNativeConfig(true)
+
+    if (!sameTarget(target)) return
+
+    if (!loaded) {
+      setNativeDialogError(
+        dialog,
+        target,
+        state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.'),
+      )
 
       return
+    }
+
+    const fresh = state.nativeConfig.servers.find((server) => server.name === dialog.server)
+
+    if (
+      !fresh?.editable ||
+      fresh.source !== dialog.source ||
+      JSON.stringify(fresh.fields ?? {}) !== JSON.stringify(dialog.original ?? {})
+    ) {
+      setNativeDialogError(dialog, target, t('Native MCP configuration changed. Close and reopen this editor.'))
+
+      return
+    }
+
+    return { fresh, signature: nativeConfigSignature(state.nativeConfig.servers) }
+  }
+
+  async function waitForSavedNativeServer(dialog, target, previousSignature) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const refreshed = await loadNativeConfig(true)
+
+      if (!sameTarget(target)) return
+
+      if (state.nativeConfig.error) break
+
+      if (refreshed && nativeConfigSignature(state.nativeConfig.servers) !== previousSignature)
+        return state.nativeConfig.servers.find((server) => server.name === dialog.server)
+
+      if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+
+    return state.nativeConfig.servers.find((server) => server.name === dialog.server)
+  }
+
+  function applySavedNativeServer(dialog, target, fresh) {
+    if (state.dialog.nativeConfig !== dialog || !sameTarget(target)) return
+
+    if (fresh) {
+      dialog.original = structuredClone(fresh.fields ?? {})
+      dialog.explicit = structuredClone(fresh.explicitFields ?? fresh.fields ?? {})
+      dialog.type = fresh.type ?? dialog.type
+    }
+
+    dialog.error = ''
+    notify()
+  }
+
+  async function applyNativeDialog(dialog, target) {
+    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !sameTarget(target)) return false
+
+    if (!canWrite()) {
+      setNativeDialogError(dialog, target, t('This OpenCode server does not allow configuration changes.'))
+
+      return false
     }
 
     const validation = validateNativeDialog(dialog)
 
-    if (validation.errors.length > 0) return
+    if (validation.errors.length > 0) return false
 
     if (validation.changes.length === 0) {
-      dialog.error = t('Choose at least one setting to change.')
-      notify()
-
-      return
-    }
-
-    dialog.busy = true
-    dialog.error = ''
-    notify()
-    try {
-      const loaded = await loadNativeConfig(true)
-      const fresh = state.nativeConfig.servers.find((server) => server.name === dialog.server)
-
-      if (
-        !loaded ||
-        !fresh?.editable ||
-        fresh.source !== dialog.source ||
-        JSON.stringify(fresh.fields ?? {}) !== JSON.stringify(dialog.original ?? {})
-      ) {
-        dialog.busy = false
-        dialog.error = loaded
-          ? t('Native MCP configuration changed. Close and reopen this editor.')
-          : state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.')
+      if (state.dialog.nativeConfig === dialog && dialog.error) {
+        dialog.error = ''
         notify()
-
-        return
       }
 
-      const result = await nativeConfigCall(Server, target, 'preview', {
+      return true
+    }
+
+    try {
+      const checked = await verifyFreshNativeDialog(dialog, target)
+
+      if (!checked) return false
+
+      const preview = await nativeConfigCall(Server, target, 'preview', {
         sessionID: target.sessionID,
         path: dialog.source,
         server: dialog.server,
         changes: JSON.stringify(validation.patch),
       })
 
-      if (state.dialog.nativeConfig !== dialog || !sameTarget(target) || dialog.targetKey !== targetKey(target)) return
-
-      if (typeof result?.token !== 'string' || !result.token)
+      if (typeof preview?.token !== 'string' || !preview.token)
         throw new Error(t('Native MCP configuration response was invalid.'))
-
-      dialog.mode = 'preview'
-      dialog.preview = {
-        token: result.token,
-        path: typeof result.path === 'string' && result.path ? result.path : dialog.source,
-        changes: validation.changes,
-      }
-      dialog.busy = false
-      dialog.error = ''
-      notify()
-    } catch (error) {
-      if (state.dialog.nativeConfig === dialog && sameTarget(target)) {
-        dialog.busy = false
-        dialog.error = errorMessage(error)
-        notify()
-      }
-    }
-  }
-
-  function nativeConfigBack() {
-    const dialog = state.dialog.nativeConfig
-
-    if (dialog.mode !== 'preview' || dialog.busy) return
-
-    dialog.mode = 'edit'
-    dialog.preview = undefined
-    dialog.error = ''
-    notify()
-  }
-
-  async function applyNativeConfigPreview() {
-    const target = state.target
-    const dialog = state.dialog.nativeConfig
-    const preview = dialog.preview
-
-    if (!target || dialog.mode !== 'preview' || !preview || dialog.busy || dialog.targetKey !== targetKey(target))
-      return false
-
-    if (!canWrite()) {
-      dialog.error = t('This OpenCode server does not allow configuration changes.')
-      notify()
-
-      return false
-    }
-
-    dialog.busy = true
-    dialog.error = ''
-    notify()
-    try {
-      const loaded = await loadNativeConfig(true)
-      const fresh = state.nativeConfig.servers.find((server) => server.name === dialog.server)
-
-      if (
-        !loaded ||
-        !fresh?.editable ||
-        fresh.source !== preview.path ||
-        JSON.stringify(fresh.fields ?? {}) !== JSON.stringify(dialog.original ?? {})
-      ) {
-        dialog.busy = false
-        dialog.error = loaded
-          ? t('Native MCP configuration changed. Review the preview again.')
-          : state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.')
-        notify()
-
-        return false
-      }
-
-      const previousSignature = nativeConfigSignature(state.nativeConfig.servers)
 
       await nativeConfigCall(Server, target, 'save', {
         sessionID: target.sessionID,
         token: preview.token,
       })
 
-      if (state.dialog.nativeConfig !== dialog || !sameTarget(target) || dialog.targetKey !== targetKey(target))
-        return false
+      const freshServer = await waitForSavedNativeServer(dialog, target, checked.signature)
 
-      dialog.mode = 'closed'
-      dialog.preview = undefined
-      dialog.busy = false
-      state.dialog.nativeConfig = emptyNativeDialog()
-      Dialog.Close()
-      notify()
-      Toast.Show({
-        title: t('Native MCP configuration'),
-        description: t('Saved native MCP configuration for {{server}}. OpenCode will reload the file.', {
-          server: dialog.server,
-        }),
-        variant: 'success',
-      })
+      if (!sameTarget(target)) return false
 
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const refreshed = await loadNativeConfig(true)
-
-        if (!sameTarget(target)) return false
-
-        if (state.nativeConfig.error) break
-
-        if (refreshed && nativeConfigSignature(state.nativeConfig.servers) !== previousSignature) break
-
-        if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, 150))
-      }
-
-      if (sameTarget(target)) await loadMcpOnly(target, true)
+      await loadMcpOnly(target, true)
+      applySavedNativeServer(dialog, target, freshServer)
 
       return true
     } catch (error) {
-      if (state.dialog.nativeConfig === dialog && sameTarget(target)) {
-        dialog.busy = false
-        dialog.error = errorMessage(error)
-        notify()
-      }
+      setNativeDialogError(dialog, target, errorMessage(error))
 
       return false
     }
@@ -802,6 +839,10 @@ function createRuntime(ctx) {
       }
       filterEditor.SetText('')
       bulkGeneration++
+      clearNativeTimeoutTimer()
+
+      state.dialog.preset = { mode: 'menu', name: '', error: '', busy: false, targetKey: '' }
+      state.dialog.nativeConfig = emptyNativeDialog()
 
       if (Dialog.IsOpen('mcp-deck-presets')) Dialog.Close()
 
@@ -809,8 +850,6 @@ function createRuntime(ctx) {
 
       if (Dialog.IsOpen('mcp-deck-native-config')) Dialog.Close()
 
-      state.dialog.preset = { mode: 'menu', name: '', error: '', busy: false, targetKey: '' }
-      state.dialog.nativeConfig = emptyNativeDialog()
       notify()
     }
 
@@ -1516,6 +1555,13 @@ function createRuntime(ctx) {
       localeRevision++
       notify()
     })
+    for (const editor of [nativeStartupEditor, nativeCatalogEditor, nativeExecutionEditor]) {
+      editor.Changed?.Connect?.(() => scheduleNativeTimeoutApply())
+      editor.Submitted?.Connect?.(() => flushNativeTimeoutApply())
+      editor.FocusChanged?.Connect?.((focused) => {
+        if (!focused) flushNativeTimeoutApply()
+      })
+    }
     Sessions.RoutedChanged.Connect(() => syncTarget())
     Sessions.Changed.Connect(() => syncTarget())
     Tabs.Changed.Connect(() => syncTarget())
@@ -1592,11 +1638,9 @@ function createRuntime(ctx) {
     refreshNativeConfig,
     openNativeConfig,
     closeNativeConfig,
+    nativeConfigDismissed,
     updateNativeDraft,
     nativeConfigDialogState,
-    previewNativeConfig,
-    nativeConfigBack,
-    applyNativeConfigPreview,
   }
 }
 

@@ -8,6 +8,7 @@ export {
   type NativeMcpFields,
   type NativeMcpPatch,
   type NativeMcpProtocol,
+  type NativeMcpScope,
   type NativeMcpStateServer,
   type NativeMcpTimeout,
   type NativeMcpTimeoutField,

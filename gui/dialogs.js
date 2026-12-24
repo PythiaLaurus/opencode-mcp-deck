@@ -1,4 +1,5 @@
 const { mcpStatusHint, mcpStatusLabel } = require('./mcp-logic')
+const { nativeErrorMessage, nativeFieldExplicit, nativeFieldHasValue } = require('./native-config')
 
 const changeLabels = {
   connect: 'Connect',
@@ -281,36 +282,41 @@ function renderPresetDialog(view, runtime, ui) {
   )
 }
 
-const nativeFieldLabels = {
-  disabled: 'Disabled in configuration',
-  codemode: 'Code Mode',
-  pool: 'Connection pool',
-  protocol: 'Protocol',
-  'timeout.startup': 'Startup timeout (ms)',
-  'timeout.catalog': 'Catalog timeout (ms)',
-  'timeout.execution': 'Execution timeout (ms)',
+function nativeScopeLabel(scope, t) {
+  if (scope === 'global') return t('Global config')
+
+  if (scope === 'project') return t('Project config')
+
+  if (scope === 'shared') return t('Shared config')
+
+  return ''
 }
 
-function nativeFieldLabel(field, t) {
-  return nativeFieldLabels[field] ? t(nativeFieldLabels[field]) : field
-}
+function nativeSourceRow(ui, dialog, t, path) {
+  const scopeLabel = nativeScopeLabel(dialog.scope, t)
 
-function nativeFieldValue(field, value, t) {
-  if (value === null || value === undefined) return t('Default (inherit)')
-
-  if (field === 'disabled') return t(value ? 'Disabled' : 'Enabled')
-
-  if (field === 'protocol') return String(value)
-
-  if (field.startsWith('timeout.')) return `${value} ms`
-
-  if (value) return t('On')
-
-  return t('Off')
+  return ui.row({ key: 'source', gap: 6, align: 'center', wrap: true, w: 'full' }, [
+    scopeLabel ? ui.text(scopeLabel, { key: 'scope', size: 11, color: 'text-weak' }) : null,
+    scopeLabel ? ui.text('·', { key: 'separator', size: 11, color: 'text-weak' }) : null,
+    ui.text(path, {
+      key: 'path',
+      size: 11,
+      color: 'text-weak',
+      wrap: true,
+      selectable: true,
+      grow: 1,
+    }),
+  ])
 }
 
 function nativeErrorText(errors, t) {
   return [...new Set(errors.map((error) => t(error.message)))].join(' ')
+}
+
+function nativeAllowsDefault(field, dialog) {
+  const explicit = nativeFieldExplicit(dialog.explicit ?? dialog.original ?? {}, field)
+
+  return explicit || !nativeFieldHasValue(dialog.original ?? {}, field)
 }
 
 function renderNativeConfigEdit(view, runtime, ui, info) {
@@ -320,53 +326,43 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
   const draft = dialog.draft ?? { disabled: false, codemode: 'default', pool: 'default', protocol: 'default' }
   const validation = info.validation
   const errors = validation.errors.length > 0 ? nativeErrorText(validation.errors, t) : ''
-  const errorText = dialog.error ? t(dialog.error) : info.blocked || errors
+  const errorText = dialog.error ? nativeErrorMessage(dialog.error, t) : info.blocked || errors
   const errorTitle = t(info.blocked || dialog.error ? 'Cannot save yet' : 'Invalid settings')
-  const noChanges = validation.errors.length === 0 && validation.changes.length === 0
-  const timeoutField = (key, editor, label, description) =>
-    ui.settingsRow(
-      { key, id: `mcp-deck-native-${key}`, title: label, description },
-      ui.field({
-        key: 'field',
-        editor,
-        label,
-        placeholder: t('Default'),
-        size: 'small',
-        w: 170,
-        disabled: dialog.busy,
-      }),
-    )
+  const blocked = Boolean(info.blocked)
+  const poolDefault = t(dialog.type === 'remote' ? 'Default (OpenCode: On)' : 'Default (OpenCode: Off)')
+  const timeoutField = (key, editor, label, placeholder) =>
+    ui.field({
+      key,
+      editor,
+      label,
+      placeholder,
+      size: 'small',
+      w: 90,
+      disabled: blocked,
+    })
 
   return ui.col({ key: 'native-edit', gap: 0, w: 'full', minH: 0, shrink: true }, [
     ui.dialogHeader({
       key: 'header',
       title: t('Native MCP · {{name}}', { name: dialog.server }),
-      description: t('Review changes before saving.'),
     }),
-    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 14 : 12, minH: 0, shrink: true, w: 'full' }, [
-      noticeBox(ui, 'file', t('Configuration file'), dialog.source, { tone: 'surface-1', cjk }),
-      ui.text(
-        t(
-          'Edit native fields for this server. Only changed fields are written to its source entry; comments, formatting, credentials and other servers stay unchanged.',
-        ),
-        { size: 11, color: 'text-weak', wrap: true, ...(cjk && { lineHeight: 16 }) },
-      ),
+    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 10 : 8, minH: 0, shrink: true, w: 'full' }, [
+      nativeSourceRow(ui, dialog, t, dialog.source),
       errorText ? noticeBox(ui, 'error', errorTitle, errorText, { error: true, cjk }) : null,
-      ui.col({ key: 'fields', maxH: 340, scrollY: true, w: 'full' }, [
+      ui.col({ key: 'fields', gap: 0, minH: 0, shrink: true, scrollY: true, w: 'full' }, [
         ui.settingsList({ key: 'list', w: 'full' }, [
           ui.settingsRow(
             {
               key: 'disabled',
               id: 'mcp-deck-native-disabled',
-              title: t('Disabled in configuration'),
-              description: t('Disable this MCP server in OpenCode configuration. Defaults to enabled.'),
+              title: t('Enable this server'),
             },
             ui.switch({
               key: 'switch',
-              label: t('Disabled in configuration'),
-              checked: Boolean(draft.disabled),
-              disabled: dialog.busy,
-              onChange: view.Handler((event) => runtime.updateNativeDraft('disabled', Boolean(event?.checked))),
+              label: t('Enable this server'),
+              checked: !draft.disabled,
+              disabled: blocked,
+              onChange: view.Handler((event) => runtime.updateNativeDraft('disabled', !event?.checked)),
             }),
           ),
           ui.settingsRow(
@@ -374,18 +370,19 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
               key: 'codemode',
               id: 'mcp-deck-native-codemode',
               title: t('Code Mode'),
-              description: t("Expose this server's tools through Code Mode. OpenCode default: on."),
             },
             ui.select({
               key: 'select',
               label: t('Code Mode'),
               value: draft.codemode,
               options: [
-                { value: 'default', label: t('Default (inherit)') },
+                ...(nativeAllowsDefault('codemode', dialog)
+                  ? [{ value: 'default', label: t('Default (OpenCode: On)') }]
+                  : []),
                 { value: 'on', label: t('On') },
                 { value: 'off', label: t('Off') },
               ],
-              disabled: dialog.busy,
+              disabled: blocked,
               onChange: view.Handler((event) => runtime.updateNativeDraft('codemode', event?.value ?? 'default')),
             }),
           ),
@@ -394,20 +391,17 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
               key: 'pool',
               id: 'mcp-deck-native-pool',
               title: t('Connection pool'),
-              description: t(
-                'Share pooled connections where supported. Local servers default off; remote servers default on.',
-              ),
             },
             ui.select({
               key: 'select',
               label: t('Connection pool'),
               value: draft.pool,
               options: [
-                { value: 'default', label: t('Default (inherit)') },
+                ...(nativeAllowsDefault('pool', dialog) ? [{ value: 'default', label: poolDefault }] : []),
                 { value: 'on', label: t('On') },
                 { value: 'off', label: t('Off') },
               ],
-              disabled: dialog.busy,
+              disabled: blocked,
               onChange: view.Handler((event) => runtime.updateNativeDraft('pool', event?.value ?? 'default')),
             }),
           ),
@@ -416,139 +410,36 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
               key: 'protocol',
               id: 'mcp-deck-native-protocol',
               title: t('Protocol'),
-              description: t('MCP protocol negotiation. Auto probes the newer revision and falls back to legacy.'),
             },
             ui.select({
               key: 'select',
               label: t('Protocol'),
               value: draft.protocol,
               options: [
-                { value: 'default', label: t('Default (inherit)') },
-                { value: 'auto', label: 'auto' },
-                { value: 'legacy', label: 'legacy' },
+                ...(nativeAllowsDefault('protocol', dialog)
+                  ? [{ value: 'default', label: t('Default (OpenCode: auto)') }]
+                  : []),
+                { value: 'auto', label: t('Auto (recommended)') },
+                { value: 'legacy', label: t('Legacy') },
                 { value: '2026-07-28', label: '2026-07-28' },
               ],
-              disabled: dialog.busy,
+              disabled: blocked,
               onChange: view.Handler((event) => runtime.updateNativeDraft('protocol', event?.value ?? 'default')),
             }),
           ),
-          timeoutField(
-            'timeout-startup',
-            runtime.editors.nativeStartup,
-            t('Startup timeout (ms)'),
-            t('Maximum time to establish and initialize the MCP server.'),
-          ),
-          timeoutField(
-            'timeout-catalog',
-            runtime.editors.nativeCatalog,
-            t('Catalog timeout (ms)'),
-            t('Maximum time to wait for MCP discovery requests such as tools/list.'),
-          ),
-          timeoutField(
-            'timeout-execution',
-            runtime.editors.nativeExecution,
-            t('Execution timeout (ms)'),
-            t('Maximum time to wait for MCP tool and prompt execution.'),
+          ui.settingsRow(
+            {
+              key: 'timeouts',
+              id: 'mcp-deck-native-timeouts',
+              title: t('Timeouts (ms)'),
+            },
+            ui.row({ key: 'control', gap: 6, align: 'center', justify: 'end', wrap: true }, [
+              timeoutField('startup', runtime.editors.nativeStartup, t('Startup timeout (ms)'), t('Startup')),
+              timeoutField('catalog', runtime.editors.nativeCatalog, t('Catalog timeout (ms)'), t('Discovery')),
+              timeoutField('execution', runtime.editors.nativeExecution, t('Execution timeout (ms)'), t('Execution')),
+            ]),
           ),
         ]),
-      ]),
-      !errors && noChanges
-        ? ui.text(t('Change at least one setting to continue.'), {
-            size: 11,
-            color: 'text-weak',
-            wrap: true,
-            ...(cjk && { lineHeight: 16 }),
-          })
-        : null,
-      ui.row({ key: 'actions', justify: 'end', gap: 8 }, [
-        ui.button({
-          key: 'cancel',
-          size: 'small',
-          text: t('Cancel'),
-          disabled: dialog.busy,
-          onPress: view.Handler(() => runtime.closeNativeConfig()),
-        }),
-        ui.button({
-          key: 'review',
-          size: 'small',
-          variant: 'contrast',
-          text: t('Review changes'),
-          loading: dialog.busy,
-          disabled: dialog.busy || Boolean(info.blocked) || validation.errors.length > 0 || noChanges,
-          onPress: view.Handler(() => runtime.previewNativeConfig()),
-        }),
-      ]),
-    ]),
-  ])
-}
-
-function renderNativeConfigPreview(view, runtime, ui, info) {
-  const t = runtime.t
-  const cjk = Boolean(runtime.isCjk?.())
-  const dialog = info.dialog
-  const preview = dialog.preview
-  const errorText = dialog.error ? t(dialog.error) : info.blocked
-
-  return ui.col({ key: 'native-preview', gap: 0, w: 'full', minH: 0, shrink: true }, [
-    ui.dialogHeader({
-      key: 'header',
-      title: t('Review native MCP change · {{name}}', { name: dialog.server }),
-      description: t('Review changes before saving.'),
-    }),
-    ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 14 : 12, minH: 0, shrink: true, w: 'full' }, [
-      errorText ? noticeBox(ui, 'error', t('Cannot save yet'), errorText, { error: true, cjk }) : null,
-      noticeBox(ui, 'file', t('Configuration file'), preview?.path ?? dialog.source, { tone: 'surface-1', cjk }),
-      noticeBox(
-        ui,
-        'impact',
-        t('Changes'),
-        t(
-          'Only the listed fields will change in this source file. Comments, formatting, credentials and other servers are preserved. OpenCode reloads configuration files automatically after a successful save.',
-        ),
-        { cjk },
-      ),
-      ui.col({ key: 'changes', maxH: 300, scrollY: true, w: 'full' }, [
-        ui.settingsList(
-          { key: 'list', w: 'full' },
-          (preview?.changes ?? []).map((change) =>
-            ui.settingsRow(
-              {
-                key: change.field,
-                id: `mcp-deck-native-change-${change.field}`,
-                title: nativeFieldLabel(change.field, t),
-              },
-              ui.text(
-                `${nativeFieldValue(change.field, change.before, t)} → ${nativeFieldValue(change.field, change.after, t)}`,
-                { size: cjk ? 11 : 12, color: 'text-base', noWrap: true },
-              ),
-            ),
-          ),
-        ),
-      ]),
-      ui.row({ key: 'actions', justify: 'end', gap: 8 }, [
-        ui.button({
-          key: 'cancel',
-          size: 'small',
-          text: t('Cancel'),
-          disabled: dialog.busy,
-          onPress: view.Handler(() => runtime.closeNativeConfig()),
-        }),
-        ui.button({
-          key: 'back',
-          size: 'small',
-          text: t('Back'),
-          disabled: dialog.busy,
-          onPress: view.Handler(() => runtime.nativeConfigBack()),
-        }),
-        ui.button({
-          key: 'save',
-          size: 'small',
-          variant: 'contrast',
-          text: t('Save changes'),
-          loading: dialog.busy,
-          disabled: dialog.busy || Boolean(info.blocked) || !preview,
-          onPress: view.Handler(() => runtime.applyNativeConfigPreview()),
-        }),
       ]),
     ]),
   ])
@@ -557,15 +448,16 @@ function renderNativeConfigPreview(view, runtime, ui, info) {
 function renderNativeConfigDialog(view, runtime, ui) {
   return view.Memo('mcp-native-config-dialog', runtime.version(), () => {
     const info = runtime.nativeConfigDialogState()
+    const t = runtime.t
 
     if (info.dialog.mode === 'closed')
       return ui.col({ key: 'native-closed', gap: 12, w: 'full' }, [
-        noticeBox(ui, 'notice', t('Native MCP configuration'), info.blocked, { cjk: Boolean(runtime.isCjk?.()) }),
+        noticeBox(ui, 'notice', t('Native MCP configuration'), info.blocked, {
+          cjk: Boolean(runtime.isCjk?.()),
+        }),
       ])
 
-    return info.dialog.mode === 'preview'
-      ? renderNativeConfigPreview(view, runtime, ui, info)
-      : renderNativeConfigEdit(view, runtime, ui, info)
+    return renderNativeConfigEdit(view, runtime, ui, info)
   })
 }
 

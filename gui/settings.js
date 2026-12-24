@@ -1,4 +1,5 @@
 const version = require('./version')
+const { nativeErrorMessage } = require('./native-config')
 
 function section(ui, t, titleKey, rows, description, cjk = false) {
   return ui.col({ key: titleKey, gap: cjk ? 8 : 6, w: 'full' }, [
@@ -286,66 +287,10 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
   ])
 }
 
-function nativeNotice(ui, key, title, text, { error = false, cjk = false } = {}) {
-  return ui.col(
-    {
-      key,
-      w: 'full',
-      pad: 10,
-      gap: cjk ? 6 : 4,
-      fill: error ? 'status-danger-bg' : 'surface-1',
-      border: error ? 'status-danger' : 'border-weak',
-      borderWidth: 1,
-      radius: 8,
-    },
-    [
-      title
-        ? ui.text(title, {
-            size: cjk ? 11 : 12,
-            weight: 'semibold',
-            color: error ? 'status-danger-strong' : 'text-strong',
-          })
-        : null,
-      ui.text(text, {
-        size: cjk ? 11 : 12,
-        color: error ? 'status-danger-strong' : 'text-weak',
-        wrap: true,
-        ...(cjk && { lineHeight: 16 }),
-      }),
-    ].filter(Boolean),
-  )
-}
+function nativeSourceName(path) {
+  const parts = String(path ?? '').split(/[\\/]/u)
 
-function nativeServerTypeLabel(type, t) {
-  if (type === 'local') return t('Local')
-
-  if (type === 'remote') return t('Remote')
-
-  return t('Unknown')
-}
-
-function renderNativeServerRow(view, ui, runtime, server) {
-  const t = runtime.t
-  const typeLabel = nativeServerTypeLabel(server.type, t)
-  const disabled = !server.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
-  const description = server.editable
-    ? t('{{type}} server · {{file}}', { type: typeLabel, file: server.source })
-    : t('{{type}} server · {{reason}}', {
-        type: typeLabel,
-        reason: t(server.reason || 'Read only'),
-      })
-
-  return ui.settingsRow(
-    { key: `native-${server.name}`, id: `mcp-deck-native-${server.name}`, title: server.name, description },
-    ui.button({
-      key: 'configure',
-      size: 'small',
-      text: t('Configure'),
-      label: t('Configure {{name}} native MCP settings', { name: server.name }),
-      disabled,
-      onPress: view.Handler(() => runtime.openNativeConfig(server.name)),
-    }),
-  )
+  return parts.at(-1) || path || ''
 }
 
 function renderNativeConfig(view, ui, runtime) {
@@ -354,64 +299,97 @@ function renderNativeConfig(view, ui, runtime) {
   const cjk = Boolean(runtime.isCjk?.())
   const native = at.nativeConfig
   const servers = native.servers ?? []
-  const loading = native.loading
-  let content
+  let rows
 
   if (!at.target)
-    content = nativeNotice(ui, 'native-no-session', '', t('Open a session to edit native MCP configuration.'), { cjk })
-  else if (native.error) {
-    content = ui.col({ key: 'native-error', gap: cjk ? 8 : 6, w: 'full' }, [
-      nativeNotice(ui, 'native-error-notice', t('Could not load native MCP configuration'), t(native.error), {
-        error: true,
-        cjk,
+    rows = [
+      ui.settingsRow({
+        key: 'native-empty',
+        id: 'mcp-deck-native-empty',
+        title: t('Open a session to edit native MCP configuration.'),
       }),
-      ui.row({ key: 'native-error-action', justify: 'start' }, [
+    ]
+  else if (native.error)
+    rows = [
+      ui.settingsRow(
+        {
+          key: 'native-error',
+          id: 'mcp-deck-native-error',
+          title: t('Could not load native MCP configuration'),
+          description: nativeErrorMessage(native.error, t),
+        },
         ui.button({
-          key: 'native-retry',
+          key: 'retry',
           size: 'small',
           text: t('Retry'),
           onPress: view.Handler(() => void runtime.refreshNativeConfig()),
         }),
-      ]),
-    ])
-  } else if (loading && servers.length === 0)
-    content = ui.row({ key: 'native-loading', gap: 8, align: 'center' }, [
-      ui.loader({ key: 'loader', size: 14 }),
-      ui.text(t('Loading native MCP configuration…'), { role: 'status', color: 'text-weak' }),
-    ])
+      ),
+    ]
+  else if (native.loading && servers.length === 0)
+    rows = [
+      ui.settingsRow({
+        key: 'native-loading',
+        id: 'mcp-deck-native-loading',
+        title: t('Loading native MCP configuration…'),
+      }),
+    ]
   else if (servers.length === 0)
-    content = nativeNotice(
-      ui,
-      'native-empty',
-      '',
-      t('No native MCP servers were found in OpenCode configuration files.'),
-      { cjk },
-    )
+    rows = [
+      ui.settingsRow({
+        key: 'native-empty',
+        id: 'mcp-deck-native-empty',
+        title: t('No native MCP servers were found in OpenCode configuration files.'),
+      }),
+    ]
   else
-    content = ui.settingsList(
-      { key: 'native-list', w: 'full' },
-      servers.map((server) => renderNativeServerRow(view, ui, runtime, server)),
+    rows = servers.map((server) =>
+      ui.settingsRow(
+        {
+          key: server.name,
+          id: `mcp-deck-native-${server.name}`,
+          title: server.name,
+          description: server.editable ? nativeSourceName(server.source) : t(server.reason || 'Read only'),
+        },
+        ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end' }, [
+          server.fields?.disabled === true
+            ? ui.text(t('Config disabled'), { key: 'disabled', size: 11, color: 'text-weak' })
+            : null,
+          ui.button({
+            key: 'edit',
+            size: 'small',
+            text: t('Edit'),
+            label: t('Edit {{name}} native MCP settings', { name: server.name }),
+            disabled: !server.editable || !runtime.canWrite() || native.loading,
+            onPress: view.Handler(() => runtime.openNativeConfig(server.name)),
+          }),
+        ]),
+      ),
     )
 
-  return ui.col({ key: 'Native MCP configuration', gap: cjk ? 12 : 10, w: 'full' }, [
-    ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
-      ui.text(t('Native MCP configuration'), {
-        size: cjk ? 12 : 13,
-        weight: 'semibold',
-        color: 'text-strong',
-      }),
-      ui.text(
-        t(
-          'Edit native OpenCode MCP fields in the source JSON/JSONC files. Saving preserves comments, formatting and unrelated settings. MCP Deck connection states and remembered settings remain separate.',
-        ),
-        { size: 11, color: 'text-weak', wrap: true, ...(cjk && { lineHeight: 16 }) },
-      ),
-    ]),
-    content,
-    ...(native.warnings?.length
-      ? [nativeNotice(ui, 'native-warnings', t('Configuration warnings'), native.warnings.join(' '), { cjk })]
-      : []),
-  ])
+  const warnings = native.warnings ?? []
+
+  return ui.col(
+    { key: 'native-config-section', gap: cjk ? 8 : 6, w: 'full' },
+    [
+      section(ui, t, 'Native MCP configuration', rows, undefined, cjk),
+      warnings.length > 0
+        ? ui.col({ key: 'native-warnings', gap: cjk ? 4 : 2, w: 'full' }, [
+            ui.text(t('Configuration warnings'), {
+              size: cjk ? 11 : 12,
+              weight: 'semibold',
+              color: 'text-strong',
+            }),
+            ui.text(warnings.join(' '), {
+              size: 11,
+              color: 'text-weak',
+              wrap: true,
+              ...(cjk && { lineHeight: 16 }),
+            }),
+          ])
+        : null,
+    ].filter(Boolean),
+  )
 }
 
 function renderPresets(view, ui, runtime, prefs) {

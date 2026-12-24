@@ -98,7 +98,10 @@ test('native MCP edits refuse ambiguous, duplicate, invalid and no-op inputs', (
   const source = '{"mcp":{"servers":{"exact":{"type":"local","timeout":{"startup":100}}}}}'
 
   expect(patchNativeMcpConfig(source, 'exact', { timeout: { startup: 100 } })).toBe(source)
-  expect(inspectNativeMcpServer(source, 'exact').type).toBe('local')
+  expect(inspectNativeMcpServer(source, 'exact')).toMatchObject({
+    type: 'local',
+    fields: { timeout: { startup: 100 } },
+  })
   expect(
     sanitizeNativeMcpFields({ type: 'local', codemode: true, pool: 'yes', timeout: { startup: 10, catalog: -1 } }),
   ).toEqual({
