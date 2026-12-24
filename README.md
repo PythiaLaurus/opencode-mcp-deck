@@ -115,7 +115,7 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 ### Native MCP configuration
 
-**Native MCP configuration** in Desktop settings edits the source OpenCode configuration files, such as `opencode.jsonc`, on the selected OpenCode server. Open a session before editing so MCP Deck can target the selected server and folder.
+**Native MCP configuration** in Desktop settings edits the source OpenCode configuration files, such as `opencode.jsonc`, on the selected OpenCode server. Without an open session it loads that server's global configuration; open a session to include that session's project-level configuration.
 
 - Only existing MCP server entries are edited. Adding, replacing, and deleting servers is not part of this editor.
 - Only the changed native fields are written to the server's highest-precedence source entry in that file. JSONC comments, formatting, credentials, environment variables, headers, and other servers are preserved.

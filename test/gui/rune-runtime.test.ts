@@ -576,7 +576,8 @@ function createFixture(
     Changed: runtimeSignals.tabs,
   }
   const servers = {
-    List: () => [{ key: 'local', name: 'Local', isLocal: true }],
+    List: () => [{ key: 'local', name: 'Local', isLocal: true, current: true }],
+    Current: () => state.routed?.serverId ?? 'local',
     Changed: runtimeSignals.servers,
   }
   const layout = {
@@ -1117,6 +1118,63 @@ test('MCP failures keep retry and information dialogs explicit', async () => {
   await fixture.drain()
   expect(fixture.calls.posts.map((post) => post.name)).toEqual(['beta'])
   expect(fixture.calls.posts[0].action).toBe('connect')
+})
+
+test('native MCP configuration loads and edits global servers without an open session', async () => {
+  const source = '/synthetic/work/opencode.jsonc'
+  const entries = [
+    {
+      type: 'document',
+      path: source,
+      info: {
+        mcp: {
+          servers: {
+            alpha: { type: 'local', command: ['synthetic'], disabled: true },
+          },
+        },
+      },
+    },
+  ]
+  const fixture = createFixture({
+    nativeEntries: entries,
+    nativeServers: [
+      {
+        name: 'alpha',
+        type: 'local',
+        source,
+        editable: true,
+        fields: { disabled: true },
+      },
+    ],
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  fixture.setSession(undefined)
+  fixture.signals.routedChanged.Fire()
+  await fixture.drain()
+
+  expect(runtime.state.target).toBeUndefined()
+  expect(runtime.state.nativeConfig.servers).toMatchObject([{ name: 'alpha', fields: { disabled: true } }])
+
+  const configRequest = fixture.calls.requests.findLast((call) => call.method === 'GET' && call.path === '/api/config')
+
+  expect(configRequest?.options).toEqual({ server: 'local' })
+
+  runtime.openNativeConfig('alpha')
+  expect(runtime.state.dialog.nativeConfig.mode).toBe('edit')
+  runtime.updateNativeDraft('disabled', false)
+  await fixture.drain()
+
+  expect(fixture.state.nativeServers[0].fields.disabled).toBe(false)
+  expect(runtime.state.nativeConfig.servers[0].fields.disabled).toBe(false)
+
+  const previewCall = fixture.calls.rpc.findLast((call) => call.method === 'preview')!
+
+  expect(previewCall.input).toMatchObject({ sessionID: '', server: 'alpha' })
+  expect(previewCall.options).toEqual({ server: 'local' })
+  expect(runtime.state.dialog.nativeConfig.error).toBe('')
 })
 
 test('native MCP configuration loads safe entries and applies each change immediately', async () => {

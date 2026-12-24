@@ -1,7 +1,6 @@
 {
   "A connection change is in progress.": "正在更改连接状态。",
   "A preset with this name already exists.": "已存在同名预设。",
-  "A session is required to edit native MCP configuration.": "编辑原生 MCP 配置需要会话。",
   "About": "关于",
   "All folders": "所有文件夹",
   "An MCP server name is required.": "需要 MCP 服务器名称。",
@@ -158,7 +157,6 @@
   "Open a session and wait for MCP states to finish loading, then try again.": "请打开会话并等待 MCP 状态加载完成后再试。",
   "Open a session and wait for MCP states to finish loading.": "请打开会话并等待 MCP 状态加载完成。",
   "Open a session to apply a preset.": "请打开会话以应用预设。",
-  "Open a session to edit native MCP configuration.": "请打开会话以编辑原生 MCP 配置。",
   "Open a session to manage MCP servers.": "请打开会话以管理 MCP 服务器。",
   "OpenCode configuration response was invalid.": "OpenCode 配置响应无效。",
   "OpenCode default": "OpenCode 默认",

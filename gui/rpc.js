@@ -22,7 +22,9 @@ function errorMessage(response) {
 }
 
 function targetOptions(target) {
-  return target ? { server: target.serverId, directory: target.directory } : {}
+  if (!target) return {}
+
+  return { server: target.serverId, ...(target.directory && { directory: target.directory }) }
 }
 
 async function preferencesCall(Server, target, method, input) {

@@ -73,6 +73,7 @@ function createRuntime(ctx) {
   let nativeApplyPending
   let nativeTimeoutTimer
   let nativeSettingEditors = false
+  let nativeTargetKey = ''
   let scopeFolderKey = ''
   let initialized = false
   let localeRevision = 0
@@ -120,6 +121,29 @@ function createRuntime(ctx) {
 
   function sameTarget(target) {
     return targetKey(state.target) === targetKey(target)
+  }
+
+  function resolveNativeConfigTarget(sessionTarget = state.target) {
+    if (sessionTarget) return sessionTarget
+
+    const list = Servers.List()
+    const serverId = Servers.Current?.() ?? list.find((entry) => entry.current)?.key ?? list[0]?.key
+
+    if (!serverId) return
+
+    const info = list.find((entry) => entry.key === serverId)
+
+    return {
+      sessionID: '',
+      serverId,
+      directory: '',
+      scopeKey: 'global',
+      isLocal: info ? info.isLocal : serverId === 'local',
+    }
+  }
+
+  function sameNativeTarget(target) {
+    return targetKey(resolveNativeConfigTarget()) === targetKey(target)
   }
 
   function hasFolderTarget(target = state.target) {
@@ -312,7 +336,7 @@ function createRuntime(ctx) {
   }
 
   async function loadNativeConfig(quiet = false) {
-    const target = state.target
+    const target = resolveNativeConfigTarget()
 
     if (!target) {
       nativeGeneration++
@@ -337,7 +361,7 @@ function createRuntime(ctx) {
     try {
       const entries = await requestNativeConfigEntries(Server, target)
 
-      if (generation !== nativeGeneration || !sameTarget(target)) return false
+      if (generation !== nativeGeneration || !sameNativeTarget(target)) return false
 
       const documents = extractNativeConfigEntries(entries)
       const result = await nativeConfigCall(
@@ -348,7 +372,7 @@ function createRuntime(ctx) {
         true,
       )
 
-      if (generation !== nativeGeneration || !sameTarget(target)) return false
+      if (generation !== nativeGeneration || !sameNativeTarget(target)) return false
 
       if (!result || !Array.isArray(result.servers))
         throw new Error(t('Native MCP configuration response was invalid.'))
@@ -360,11 +384,11 @@ function createRuntime(ctx) {
 
       return true
     } catch (error) {
-      if (generation === nativeGeneration && sameTarget(target)) state.nativeConfig.error = errorMessage(error)
+      if (generation === nativeGeneration && sameNativeTarget(target)) state.nativeConfig.error = errorMessage(error)
 
       return false
     } finally {
-      if (generation === nativeGeneration && sameTarget(target)) {
+      if (generation === nativeGeneration && sameNativeTarget(target)) {
         state.nativeConfig.loading = false
         notify()
       }
@@ -401,7 +425,7 @@ function createRuntime(ctx) {
     nativeTimeoutTimer = undefined
   }
 
-  function queueNativeApply(dialog = state.dialog.nativeConfig, target = state.target) {
+  function queueNativeApply(dialog = state.dialog.nativeConfig, target = resolveNativeConfigTarget()) {
     if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
 
     nativeApplyPending = { dialog, target }
@@ -444,7 +468,7 @@ function createRuntime(ctx) {
     clearNativeTimeoutTimer()
 
     const dialog = state.dialog.nativeConfig
-    const target = state.target
+    const target = resolveNativeConfigTarget()
 
     if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
 
@@ -454,7 +478,7 @@ function createRuntime(ctx) {
   }
 
   function openNativeConfig(name) {
-    const target = state.target
+    const target = resolveNativeConfigTarget()
 
     if (!target) return
 
@@ -524,7 +548,7 @@ function createRuntime(ctx) {
     dialog.draft = { ...dialog.draft, [field]: value }
     dialog.error = ''
     notify()
-    queueNativeApply(dialog, state.target)
+    queueNativeApply(dialog, resolveNativeConfigTarget())
   }
 
   function nativeConfigDialogState() {
@@ -537,7 +561,7 @@ function createRuntime(ctx) {
         validation: { patch: {}, changes: [], errors: [] },
       }
 
-    const target = state.target
+    const target = resolveNativeConfigTarget()
 
     if (!target || dialog.targetKey !== targetKey(target))
       return {
@@ -550,7 +574,7 @@ function createRuntime(ctx) {
   }
 
   function setNativeDialogError(dialog, target, error) {
-    if (state.dialog.nativeConfig !== dialog || !sameTarget(target)) return
+    if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return
 
     dialog.error = error
     notify()
@@ -559,7 +583,7 @@ function createRuntime(ctx) {
   async function verifyFreshNativeDialog(dialog, target) {
     const loaded = await loadNativeConfig(true)
 
-    if (!sameTarget(target)) return
+    if (!sameNativeTarget(target)) return
 
     if (!loaded) {
       setNativeDialogError(
@@ -590,7 +614,7 @@ function createRuntime(ctx) {
     for (let attempt = 0; attempt < 6; attempt++) {
       const refreshed = await loadNativeConfig(true)
 
-      if (!sameTarget(target)) return
+      if (!sameNativeTarget(target)) return
 
       if (state.nativeConfig.error) break
 
@@ -604,7 +628,7 @@ function createRuntime(ctx) {
   }
 
   function applySavedNativeServer(dialog, target, fresh) {
-    if (state.dialog.nativeConfig !== dialog || !sameTarget(target)) return
+    if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return
 
     if (fresh) {
       dialog.original = structuredClone(fresh.fields ?? {})
@@ -617,7 +641,7 @@ function createRuntime(ctx) {
   }
 
   async function applyNativeDialog(dialog, target) {
-    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !sameTarget(target)) return false
+    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !sameNativeTarget(target)) return false
 
     if (!canWrite()) {
       setNativeDialogError(dialog, target, t('This OpenCode server does not allow configuration changes.'))
@@ -660,7 +684,7 @@ function createRuntime(ctx) {
 
       const freshServer = await waitForSavedNativeServer(dialog, target, checked.signature)
 
-      if (!sameTarget(target)) return false
+      if (!sameNativeTarget(target)) return false
 
       await loadMcpOnly(target, true)
       applySavedNativeServer(dialog, target, freshServer)
@@ -802,10 +826,13 @@ function createRuntime(ctx) {
 
   function syncTarget(force = false) {
     const next = resolveTarget()
+    const nextNativeKey = targetKey(resolveNativeConfigTarget(next))
     const changedTarget = targetKey(next) !== targetKey(state.target)
+    const changedNative = nextNativeKey !== nativeTargetKey
 
-    if (!changedTarget && !force) return
+    if (!changedTarget && !changedNative && !force) return
 
+    nativeTargetKey = nextNativeKey
     state.target = next
 
     if (state.preferenceScope === 'worktree' && (!hasFolderTarget(next) || next.scopeKey !== scopeFolderKey)) {
@@ -847,6 +874,21 @@ function createRuntime(ctx) {
       if (Dialog.IsOpen('mcp-deck-presets')) Dialog.Close()
 
       if (Dialog.IsOpen('mcp-deck-info')) Dialog.Close()
+
+      if (Dialog.IsOpen('mcp-deck-native-config')) Dialog.Close()
+
+      notify()
+    } else if (changedNative) {
+      nativeGeneration++
+      clearNativeTimeoutTimer()
+      state.nativeConfig = {
+        loading: Boolean(resolveNativeConfigTarget(next)),
+        loadedKey: '',
+        error: '',
+        servers: [],
+        warnings: [],
+      }
+      state.dialog.nativeConfig = emptyNativeDialog()
 
       if (Dialog.IsOpen('mcp-deck-native-config')) Dialog.Close()
 
@@ -1582,9 +1624,13 @@ function createRuntime(ctx) {
         })
     })
     Server.OnEvent('config.updated').Connect((event) => {
-      const target = state.target
+      const target = resolveNativeConfigTarget()
 
-      if (target && event?.serverId === target.serverId && (!event.directory || event.directory === target.directory))
+      if (
+        target &&
+        event?.serverId === target.serverId &&
+        (!event.directory || !target.directory || event.directory === target.directory)
+      )
         task.spawn(() => loadNativeConfig(true))
     })
     syncTarget(true)

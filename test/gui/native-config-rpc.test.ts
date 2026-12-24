@@ -231,3 +231,49 @@ test('native MCP RPC refuses duplicate and ambiguous source definitions', async 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('native MCP RPC allows sessionless global reads and edits', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mcp-deck-native-config-sessionless-'))
+  const file = join(root, 'opencode.json')
+  const source = '{"mcp":{"servers":{"alpha":{"type":"local","disabled":true}}}}\n'
+  let handlers!: Handlers
+  const context = {
+    location: { directory: root },
+    session: {
+      get: async () => {
+        throw new Error('session lookup should not run without a sessionID')
+      },
+    },
+    rpc: {
+      register: async (_definition: unknown, value: Handlers) => {
+        handlers = value
+
+        return { dispose: async () => {} }
+      },
+    },
+  } as unknown as Context
+  const cleanup = await setupNativeMcpConfigServer(context)
+
+  await writeFile(file, source)
+
+  try {
+    const entries = JSON.stringify([{ path: file, servers: { alpha: { type: 'local', disabled: true } } }])
+    const state = JSON.parse(await handlers.state({ entries }, caller())) as {
+      servers: { name: string; editable: boolean; fields: Record<string, unknown> }[]
+    }
+
+    expect(state.servers[0]).toMatchObject({ name: 'alpha', editable: true, fields: { disabled: true } })
+    const preview = (await handlers.preview(
+      { path: file, server: 'alpha', changes: JSON.stringify({ disabled: false }) },
+      caller(),
+    )) as { token: string }
+
+    await handlers.save({ token: preview.token }, caller())
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({
+      mcp: { servers: { alpha: { type: 'local', disabled: false } } },
+    })
+  } finally {
+    await cleanup()
+    await rm(root, { recursive: true, force: true })
+  }
+})

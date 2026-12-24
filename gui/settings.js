@@ -301,15 +301,7 @@ function renderNativeConfig(view, ui, runtime) {
   const servers = native.servers ?? []
   let rows
 
-  if (!at.target)
-    rows = [
-      ui.settingsRow({
-        key: 'native-empty',
-        id: 'mcp-deck-native-empty',
-        title: t('Open a session to edit native MCP configuration.'),
-      }),
-    ]
-  else if (native.error)
+  if (native.error)
     rows = [
       ui.settingsRow(
         {

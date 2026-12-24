@@ -55,10 +55,8 @@ function configScope(path: string, directory: string): NativeMcpScope {
   return 'shared'
 }
 
-function requireSessionID(value: unknown) {
-  if (typeof value !== 'string' || !value) throw new Error('A session is required to edit native MCP configuration.')
-
-  return value
+function optionalSessionID(value: unknown) {
+  return typeof value === 'string' ? value : ''
 }
 
 function parseEntries(source: string) {
@@ -171,6 +169,8 @@ export async function setupNativeMcpConfigServer(host: Context) {
         'Native MCP configuration edits require a server-owned filesystem, not a workspace-placed filesystem.',
       )
 
+    if (!sessionID) return
+
     const session = await host.session.get({ sessionID })
 
     signal.throwIfAborted()
@@ -180,7 +180,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
   }
 
   async function stateRequest(input: { sessionID?: string; entries?: string }, signal: AbortSignal) {
-    const sessionID = requireSessionID(input.sessionID)
+    const sessionID = optionalSessionID(input.sessionID)
 
     await verifySession(sessionID, signal)
     const entries = parseEntries(input.entries ?? '[]')
@@ -259,7 +259,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
     input: { sessionID?: string; path?: string; server?: string; changes?: string },
     signal: AbortSignal,
   ) {
-    const sessionID = requireSessionID(input.sessionID)
+    const sessionID = optionalSessionID(input.sessionID)
 
     await verifySession(sessionID, signal)
     const path = input.path
@@ -307,7 +307,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
   }
 
   async function saveRequest(input: { sessionID?: string; token?: string }, signal: AbortSignal) {
-    const sessionID = requireSessionID(input.sessionID)
+    const sessionID = optionalSessionID(input.sessionID)
 
     await verifySession(sessionID, signal)
     const token = input.token

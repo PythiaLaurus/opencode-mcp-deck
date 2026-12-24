@@ -1,7 +1,6 @@
 {
   "A connection change is in progress.": "A connection change is in progress.",
   "A preset with this name already exists.": "A preset with this name already exists.",
-  "A session is required to edit native MCP configuration.": "A session is required to edit native MCP configuration.",
   "About": "About",
   "All folders": "All folders",
   "An MCP server name is required.": "An MCP server name is required.",
@@ -158,7 +157,6 @@
   "Open a session and wait for MCP states to finish loading, then try again.": "Open a session and wait for MCP states to finish loading, then try again.",
   "Open a session and wait for MCP states to finish loading.": "Open a session and wait for MCP states to finish loading.",
   "Open a session to apply a preset.": "Open a session to apply a preset.",
-  "Open a session to edit native MCP configuration.": "Open a session to edit native MCP configuration.",
   "Open a session to manage MCP servers.": "Open a session to manage MCP servers.",
   "OpenCode configuration response was invalid.": "OpenCode configuration response was invalid.",
   "OpenCode default": "OpenCode default",

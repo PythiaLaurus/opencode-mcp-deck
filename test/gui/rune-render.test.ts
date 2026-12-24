@@ -748,11 +748,15 @@ test('native MCP configuration lists editable servers directly in Settings', () 
   const home = baseRuntime()
 
   home.state.target = undefined
-  home.state.nativeConfig = { ...runtime.state.nativeConfig, servers: [] }
+  home.state.nativeConfig = runtime.state.nativeConfig
   const homePage = renderSettingsPage(view, home, ui)
-  const homeRow = find(homePage, (node) => node.props.id === 'mcp-deck-native-empty')!
+  const homeAlpha = find(homePage, (node) => node.props.id === 'mcp-deck-native-alpha')!
 
-  expect(homeRow.props.title).toBe('Open a session to edit native MCP configuration.')
+  expect(homeAlpha.props.title).toBe('alpha')
+  expect(find(homeAlpha, (node) => node.type === 'button')?.props.disabled).toBe(false)
+  expect(
+    find(homePage, (node) => node.props.content === 'Open a session to edit native MCP configuration.'),
+  ).toBeUndefined()
 
   runtime.state.nativeConfig.warnings = ['A shared server is defined in multiple files.']
   const warned = renderSettingsPage(view, runtime, ui)

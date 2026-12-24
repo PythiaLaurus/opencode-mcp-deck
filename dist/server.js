@@ -1066,9 +1066,7 @@ if(isInside(directory,path))
 return "project"
 return "shared"
 }
-function requireSessionID(value){if(typeof value!=="string"||!value)
-throw new Error("A session is required to edit native MCP configuration.")
-return value
+function optionalSessionID(value){return typeof value==="string"?value:""
 }
 function parseEntries(source){let value
 try{value=JSON.parse(source)
@@ -1127,12 +1125,14 @@ async function setupNativeMcpConfigServer(host){const previews=new Map
 async function verifySession(sessionID,signal){signal.throwIfAborted()
 if(host.location.workspaceID)
 throw new Error("Native MCP configuration edits require a server-owned filesystem, not a workspace-placed filesystem.")
+if(!sessionID)
+return
 const session=await host.session.get({sessionID})
 signal.throwIfAborted()
 if(session.location.directory!==host.location.directory)
 throw new Error("Configuration session location changed. Refresh native MCP configuration.")
 }
-async function stateRequest(input,signal){const sessionID=requireSessionID(input.sessionID)
+async function stateRequest(input,signal){const sessionID=optionalSessionID(input.sessionID)
 await verifySession(sessionID,signal)
 const entries=parseEntries(input.entries??"[]")
 const sources=new Map
@@ -1174,7 +1174,7 @@ servers.push(base)
 signal.throwIfAborted()
 return JSON.stringify({servers,warnings})
 }
-async function previewRequest(input,signal){const sessionID=requireSessionID(input.sessionID)
+async function previewRequest(input,signal){const sessionID=optionalSessionID(input.sessionID)
 await verifySession(sessionID,signal)
 const path=input.path
 if(typeof path!=="string"||!isConfigPath(path))
@@ -1202,7 +1202,7 @@ previews.set(token,{sessionID,path,server,original,updated,created:Date.now()})
 if(previews.size>MAX_PREVIEWS)
 previews.delete(previews.keys().next().value)
 return{token,path}}
-async function saveRequest(input,signal){const sessionID=requireSessionID(input.sessionID)
+async function saveRequest(input,signal){const sessionID=optionalSessionID(input.sessionID)
 await verifySession(sessionID,signal)
 const token=input.token
 if(typeof token!=="string"||!token)
