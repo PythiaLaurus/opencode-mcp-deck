@@ -43,6 +43,7 @@ type Runtime = {
     groupFilter?: string
     hoveredGroup: string
     collapsedGroups: string[]
+    dragging: boolean
     nativeConfig: {
       loading: boolean
       loadedKey: string
@@ -120,6 +121,7 @@ type Runtime = {
   groupFilter: () => string
   setGroupFilter: (value: string) => void
   setHoveredGroup: (value: string) => void
+  setDragging: (value: boolean) => void
   toggleGroupCollapsed: (key: string) => void
   dropMcpIntoGroup: (data: string, targetServerKey: string, groupPath: string) => Promise<boolean>
   reorderGroup: (source: string, target: string, placement?: string) => Promise<boolean>

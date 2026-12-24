@@ -147,6 +147,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       groupFilter: undefined,
       hoveredGroup: '',
       collapsedGroups: [] as string[],
+      dragging: false,
       nativeConfig: {
         loading: false,
         error: '',
@@ -228,6 +229,9 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     },
     setHoveredGroup: (value: string) => {
       runtime.state.hoveredGroup = value
+    },
+    setDragging: (value: boolean) => {
+      runtime.state.dragging = value
     },
     toggleGroupCollapsed: (key: string) => {
       const current = runtime.state.collapsedGroups ?? []

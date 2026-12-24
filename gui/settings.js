@@ -81,6 +81,8 @@ function dragHandle(view, ui, runtime, options) {
       disabled: options.disabled,
       cursor: 'grab',
       shrink: false,
+      onDragStart: view.Handler(() => runtime.setDragging?.(true)),
+      onDragEnd: view.Handler(() => runtime.setDragging?.(false)),
     },
     [
       ui.box(

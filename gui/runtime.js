@@ -129,6 +129,7 @@ function createRuntime(ctx) {
     groupFilter: undefined,
     hoveredGroup: '',
     collapsedGroups: [],
+    dragging: false,
     dialog: {
       info: { name: '', status: '', error: '' },
       preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: '' },
@@ -1702,12 +1703,18 @@ function createRuntime(ctx) {
   }
 
   function setHoveredGroup(path) {
+    if (state.dragging) return
+
     const next = typeof path === 'string' ? path : ''
 
     if (state.hoveredGroup === next) return
 
     state.hoveredGroup = next
     notify()
+  }
+
+  function setDragging(value) {
+    state.dragging = Boolean(value)
   }
 
   function toggleGroupCollapsed(key) {
@@ -1931,6 +1938,7 @@ function createRuntime(ctx) {
     groupFilter,
     setGroupFilter,
     setHoveredGroup,
+    setDragging,
     toggleGroupCollapsed,
     dropMcpIntoGroup,
     reorderGroup,
