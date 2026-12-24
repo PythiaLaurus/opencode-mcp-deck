@@ -75,6 +75,10 @@ export const McpDeckPreferencesRpc = {
       input: preferencesInput({ parent: { type: 'string', maxLength: 64 }, name: text }),
       output: preferencesOutput,
     },
+    deleteGroup: {
+      input: preferencesInput({ group: text }),
+      output: preferencesOutput,
+    },
     setGroupOrder: {
       input: preferencesInput({ parent: { type: 'string', maxLength: 64 }, order: text }),
       output: preferencesOutput,

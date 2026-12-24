@@ -1812,6 +1812,60 @@ function createRuntime(ctx) {
     return setGroup(serverKey, name, value)
   }
 
+  async function deleteGroup(path) {
+    const group = normalizeMcpGroupPath(path)
+
+    if (!group) return false
+
+    const target = state.target
+    const confirmed = await Dialog.ConfirmAsync({
+      title: t('Delete group {{group}}?', { group }),
+      body: t('This deletes {{group}} and its subgroups. MCPs in them return to their server default group.', {
+        group,
+      }),
+      confirmLabel: t('Delete group'),
+      destructive: true,
+    })
+
+    if (!confirmed) return false
+
+    if (!sameTarget(target)) return false
+
+    try {
+      const prefs = await preferencesCall(Server, target, 'deleteGroup', {
+        ...contextFor(target),
+        group,
+      })
+
+      if (!sameTarget(target)) return false
+
+      const prefixCheck = (value) => {
+        const normalized = normalizeMcpGroupPath(value).toLocaleLowerCase()
+        const wanted = group.toLocaleLowerCase()
+
+        return (
+          normalized === wanted ||
+          (normalized.length > wanted.length &&
+            normalized.slice(0, wanted.length) === wanted &&
+            normalized.charAt(wanted.length) === '/')
+        )
+      }
+
+      state.prefs = prefs
+      state.collapsedGroups = (state.collapsedGroups ?? []).filter((key) => !prefixCheck(key))
+
+      if (prefixCheck(state.hoveredGroup)) state.hoveredGroup = ''
+
+      notify()
+
+      return true
+    } catch (error) {
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
+
+      return false
+    }
+  }
+
   function panelView() {
     const prefs = state.prefs
     const target = state.target
@@ -1934,6 +1988,7 @@ function createRuntime(ctx) {
     updatePreset,
     deletePreset,
     selectGroup,
+    deleteGroup,
     promptNewGroup,
     groupFilter,
     setGroupFilter,

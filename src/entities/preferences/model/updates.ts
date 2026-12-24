@@ -41,6 +41,7 @@ export type PreferencesUpdate = {
     recentQuickAction?: QuickActionId
     mcpServerGroup?: { name: string; group?: string }
     mcpServerGroupCreate?: { parent?: string; name: string }
+    mcpServerGroupDelete?: { path: string }
     mcpServerGroupOrder?: { parent?: string; order: string[] }
     skillGroup?: { location: string; group?: string }
     autoApprovePermissions?: boolean

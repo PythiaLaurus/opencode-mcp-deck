@@ -68,6 +68,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(Object.keys(handlers).sort()).toEqual([
       'clearMcpStates',
       'createGroup',
+      'deleteGroup',
       'deletePreset',
       'renamePreset',
       'savePreset',
@@ -134,6 +135,13 @@ test('the preferences RPC shares the private store and enforces scope, preset an
         call('setGroupOrder', { ...scoped, parent: 'Projects', order: JSON.stringify(['Bad/Name']) }),
       ).rejects.toThrow(),
     )
+
+    const deleted = await call('deleteGroup', { ...scoped, group: 'Projects' })
+
+    expect(deleted.mcpGroupPaths).toEqual([])
+    expect(deleted.mcpGroupOrder).toEqual({})
+    expect(deleted.mcpServerGroups).toEqual({ alpha: 'Work/Core' })
+    await Promise.resolve(expect(call('deleteGroup', { ...scoped, group: 'Projects' })).rejects.toThrow())
 
     const persistent = await call('setPersistMcp', { ...scoped, value: false })
 

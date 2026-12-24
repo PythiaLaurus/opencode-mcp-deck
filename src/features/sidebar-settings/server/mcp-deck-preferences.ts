@@ -246,6 +246,21 @@ async function createGroupRequest(host: Context, input: PreferenceInput & { pare
   })
 }
 
+async function deleteGroupRequest(host: Context, input: PreferenceInput & { group?: string }) {
+  const group = normalizeMcpGroupPath(requireText(input.group, 'Group name'))
+
+  if (!group) throw new Error('Group name is required')
+
+  return apply(host, input, (state) => {
+    const existing = knownGroupPaths(state)
+    const match = [...existing].find((path) => path.toLocaleLowerCase() === group.toLocaleLowerCase())
+
+    if (!match) throw new Error('Group no longer exists. Refresh and try again.')
+
+    return { user: { mcpServerGroupDelete: { path: match } } }
+  })
+}
+
 async function setGroupOrderRequest(host: Context, input: PreferenceInput & { parent?: string; order?: string }) {
   const parent = normalizeMcpGroupPath(typeof input.parent === 'string' ? input.parent : '')
 
@@ -382,6 +397,7 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
     toggleFavorite: (input) => toggleFavoriteRequest(host, input as PreferenceInput & { server?: string }),
     setGroup: (input) => setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string }),
     createGroup: (input) => createGroupRequest(host, input as PreferenceInput & { parent?: string; name?: string }),
+    deleteGroup: (input) => deleteGroupRequest(host, input as PreferenceInput & { group?: string }),
     setGroupOrder: (input) =>
       setGroupOrderRequest(host, input as PreferenceInput & { parent?: string; order?: string }),
     setPersistMcp: (input) => setPersistMcpRequest(host, input as PreferenceInput & { value?: boolean }),

@@ -1815,6 +1815,34 @@ order.push(name)
 }
 return order
 }
+function groupPathMatches(value,target){const path=normalizeMcpGroupPath(value).toLocaleLowerCase()
+return path===target||path.length>target.length&&path.slice(0,target.length)===target&&path.charAt(target.length)==="/"
+}
+function removeDeletedGroup(groupPaths,assignments,order,path){const target=normalizeMcpGroupPath(path).toLocaleLowerCase()
+if(!target)
+return
+for(const value of groupPaths){if(groupPathMatches(value,target))
+groupPaths.delete(value)
+}
+for(const key of Object.keys(assignments)){if(groupPathMatches(assignments[key],target))
+delete assignments[key]
+}
+for(const parent of Object.keys(order)){if(groupPathMatches(parent,target)){delete order[parent]
+continue
+}
+const parentLower=normalizeMcpGroupPath(parent).toLocaleLowerCase()
+const prefix=parentLower?`${parentLower}/`:""
+if(!target.startsWith(prefix))
+continue
+const segment=target.slice(prefix.length).split("/",1)[0]
+if(!segment)
+continue
+const next=order[parent].filter((name)=>name.toLocaleLowerCase()!==segment)
+if(next.length>0)
+order[parent]=next
+else
+delete order[parent]
+}}
 function retargetProfileMcp(profiles,previous,next){for(const layout of Object.keys(profiles)){if(profiles[layout].toLocaleLowerCase()!==previous.toLocaleLowerCase())
 continue
 if(next)
@@ -1943,6 +1971,7 @@ if(groupCreate?.name){const parent=normalizeMcpGroupPath(groupCreate.parent)
 const name=groupCreate.name.trim()
 if(name&&name.length<=64&&!name.includes("/")){addMcpGroupPath(groupPaths,parent?`${parent}/${name}`:name)
 }}
+const groupDelete=update.user?.mcpServerGroupDelete
 const mcpServerGroupOrder={...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
 }
 const groupOrderUpdate=update.user?.mcpServerGroupOrder
@@ -1952,6 +1981,8 @@ if(order.length>0)
 mcpServerGroupOrder[parent]=order
 else
 delete mcpServerGroupOrder[parent]
+}
+if(groupDelete?.path){removeDeletedGroup(groupPaths,mcpServerGroups,mcpServerGroupOrder,groupDelete.path)
 }
 const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
 const binding=update.user?.codexAccountBinding

@@ -65,6 +65,55 @@ function parseGroupSegmentOrder(value: readonly string[]) {
   return order
 }
 
+function groupPathMatches(value: string, target: string) {
+  const path = normalizeMcpGroupPath(value).toLocaleLowerCase()
+
+  return (
+    path === target ||
+    (path.length > target.length && path.slice(0, target.length) === target && path.charAt(target.length) === '/')
+  )
+}
+
+function removeDeletedGroup(
+  groupPaths: Set<string>,
+  assignments: McpServerGroups,
+  order: Record<string, string[]>,
+  path: string,
+) {
+  const target = normalizeMcpGroupPath(path).toLocaleLowerCase()
+
+  if (!target) return
+
+  for (const value of groupPaths) {
+    if (groupPathMatches(value, target)) groupPaths.delete(value)
+  }
+
+  for (const key of Object.keys(assignments)) {
+    if (groupPathMatches(assignments[key], target)) delete assignments[key]
+  }
+
+  for (const parent of Object.keys(order)) {
+    if (groupPathMatches(parent, target)) {
+      delete order[parent]
+      continue
+    }
+
+    const parentLower = normalizeMcpGroupPath(parent).toLocaleLowerCase()
+    const prefix = parentLower ? `${parentLower}/` : ''
+
+    if (!target.startsWith(prefix)) continue
+
+    const segment = target.slice(prefix.length).split('/', 1)[0]
+
+    if (!segment) continue
+
+    const next = order[parent].filter((name) => name.toLocaleLowerCase() !== segment)
+
+    if (next.length > 0) order[parent] = next
+    else delete order[parent]
+  }
+}
+
 function retargetProfileMcp(profiles: WorkspaceProfiles, previous: string, next?: string) {
   for (const layout of Object.keys(profiles)) {
     if (profiles[layout].toLocaleLowerCase() !== previous.toLocaleLowerCase()) continue
@@ -289,6 +338,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     }
   }
 
+  const groupDelete = update.user?.mcpServerGroupDelete
   const mcpServerGroupOrder: Record<string, string[]> = {
     ...parseMcpGroupOrder(current.user.mcpServerGroupOrder),
   }
@@ -300,6 +350,10 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
 
     if (order.length > 0) mcpServerGroupOrder[parent] = order
     else delete mcpServerGroupOrder[parent]
+  }
+
+  if (groupDelete?.path) {
+    removeDeletedGroup(groupPaths, mcpServerGroups, mcpServerGroupOrder, groupDelete.path)
   }
 
   const skillGroups: SkillGroups = assignGroup(

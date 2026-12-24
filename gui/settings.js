@@ -81,6 +81,7 @@ function dragHandle(view, ui, runtime, options) {
       disabled: options.disabled,
       cursor: 'grab',
       shrink: false,
+      ...(options.pin && { pin: options.pin }),
       onDragStart: view.Handler(() => runtime.setDragging?.(true)),
       onDragEnd: view.Handler(() => runtime.setDragging?.(false)),
     },
@@ -122,7 +123,7 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
       w: 'full',
       px: 16,
       py: 12,
-      gap: 10,
+      gap: 12,
       align: 'center',
       hoverGroup: true,
     },
@@ -133,6 +134,7 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
         data: JSON.stringify([row.serverKey, row.name]),
         label: row.name,
         disabled: busy(runtime),
+        pin: { left: 0, top: 10 },
       }),
       ui.col({ key: 'info', gap: 2, grow: 1, minW: 0 }, [
         ui.row(
@@ -597,6 +599,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
           data: block.path,
           label: block.title,
           disabled: busy(runtime),
+          pin: { left: -18, top: 6 },
         })
       : null
   const heading = ui.row(
@@ -623,6 +626,23 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       block.kind === 'server'
         ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' })
         : ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
+      block.kind === 'custom' && block.path
+        ? ui.box(
+            { key: 'delete-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) },
+            [
+              ui.iconButton({
+                key: 'delete-group',
+                icon: 'trash-2',
+                label: t('Delete {{group}}', { group: block.path }),
+                help: t('Delete {{group}}', { group: block.path }),
+                size: 'small',
+                variant: 'ghost-muted',
+                disabled: !hoverVisible || busy(runtime),
+                onPress: view.Handler(() => void runtime.deleteGroup(block.path)),
+              }),
+            ],
+          )
+        : null,
       hoverPath
         ? ui.box({ key: 'add-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) }, [
             ui.iconButton({

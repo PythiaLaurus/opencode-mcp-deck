@@ -117,6 +117,7 @@ type Runtime = {
   updatePreset: (name: string) => Promise<void>
   deletePreset: (name: string) => Promise<void>
   selectGroup: (serverKey: string, name: string, value: string) => Promise<boolean>
+  deleteGroup: (path: string) => Promise<boolean>
   promptNewGroup: (parentPath?: string) => Promise<boolean>
   groupFilter: () => string
   setGroupFilter: (value: string) => void
@@ -392,6 +393,50 @@ function handleNativeRpc(
   throw new Error(`Unexpected native MCP method ${method}`)
 }
 
+function applyBackendDeleteGroup(
+  backend: {
+    mcpServerGroups: Record<string, string>
+    mcpGroupPaths: string[]
+    mcpGroupOrder: Record<string, string[]>
+  },
+  group: string,
+) {
+  const target = group.trim().toLocaleLowerCase()
+  const matches = (value: string) => {
+    const normalized = value.trim().toLocaleLowerCase()
+
+    return (
+      normalized === target ||
+      (normalized.length > target.length &&
+        normalized.slice(0, target.length) === target &&
+        normalized.charAt(target.length) === '/')
+    )
+  }
+
+  backend.mcpGroupPaths = backend.mcpGroupPaths.filter((path) => !matches(path))
+
+  for (const key of Object.keys(backend.mcpServerGroups)) {
+    if (matches(backend.mcpServerGroups[key])) delete backend.mcpServerGroups[key]
+  }
+
+  for (const key of Object.keys(backend.mcpGroupOrder)) {
+    if (matches(key)) {
+      delete backend.mcpGroupOrder[key]
+      continue
+    }
+
+    const prefix = key ? `${key}/` : ''
+
+    if (!target.startsWith(prefix)) continue
+
+    const segment = target.slice(prefix.length).split('/', 1)[0]
+    const next = backend.mcpGroupOrder[key].filter((name) => name.toLocaleLowerCase() !== segment)
+
+    if (next.length > 0) backend.mcpGroupOrder[key] = next
+    else delete backend.mcpGroupOrder[key]
+  }
+}
+
 function createFixture(
   options: {
     session?: { id: string; serverId: string; directory: string }
@@ -548,6 +593,12 @@ function createFixture(
             ...backend.mcpGroupOrder,
             [String(input.parent ?? '')]: JSON.parse(String(input.order)) as string[],
           }
+
+          break
+        }
+
+        case 'deleteGroup': {
+          applyBackendDeleteGroup(backend, String(input.group ?? ''))
 
           break
         }
@@ -1225,6 +1276,36 @@ test('dragging an MCP onto custom groups updates its group and server defaults c
   expect(runtime.state.collapsedGroups).toEqual(['Work'])
   runtime.toggleGroupCollapsed('Work')
   expect(runtime.state.collapsedGroups).toEqual([])
+})
+
+test('deleting a custom group confirms and removes it with subgroups and assignments', async () => {
+  const fixture = createFixture()
+  const { runtime } = fixture
+  const alphaKey = JSON.stringify(['local', 'alpha'])
+  const betaKey = JSON.stringify(['local', 'beta'])
+
+  fixture.backend.mcpServerGroups = { [alphaKey]: 'Work/Core', [betaKey]: 'Other' }
+  fixture.backend.mcpGroupPaths = ['Work', 'Work/Core', 'Other']
+  fixture.backend.mcpGroupOrder = { '': ['Work', 'Other'], Work: ['Core'] }
+  runtime.start()
+  await fixture.drain()
+
+  fixture.queueConfirm(false)
+  expect(await runtime.deleteGroup('Work')).toBe(false)
+  expect(fixture.backend.mcpGroupPaths).toEqual(['Work', 'Work/Core', 'Other'])
+  expect(fixture.backend.mcpServerGroups).toEqual({ [alphaKey]: 'Work/Core', [betaKey]: 'Other' })
+
+  fixture.queueConfirm(true)
+  expect(await runtime.deleteGroup('Work')).toBe(true)
+  expect(fixture.calls.confirms.at(-1)).toMatchObject({
+    title: 'Delete group Work?',
+    body: 'This deletes Work and its subgroups. MCPs in them return to their server default group.',
+    confirmLabel: 'Delete group',
+    destructive: true,
+  })
+  expect(fixture.backend.mcpGroupPaths).toEqual(['Other'])
+  expect(fixture.backend.mcpServerGroups).toEqual({ [betaKey]: 'Other' })
+  expect(fixture.backend.mcpGroupOrder).toEqual({ '': ['Other'] })
 })
 
 test('reordering custom MCP sibling groups saves the parent order through preferences', async () => {

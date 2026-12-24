@@ -239,6 +239,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       runtime.state.collapsedGroups = current.includes(key) ? current.filter((item) => item !== key) : [...current, key]
     },
     dropMcpIntoGroup: async () => true,
+    deleteGroup: async () => true,
     promptNewGroup: async () => true,
     reorderGroup: async () => true,
     panelView: () => ({
@@ -869,6 +870,7 @@ test('MCP rows expose a hover drag handle and no longer show a group selector', 
     group: 'mcp-rows',
     data: JSON.stringify(['local', 'alpha']),
     label: 'alpha',
+    pin: { left: 0, top: 10 },
   })
 
   const handle = find(drag, (node) => node.props.key === 'handle')!
@@ -1126,6 +1128,40 @@ test('groups collapse and expand their rows and nested children', () => {
   expect(runtime.state.collapsedGroups).toEqual([])
   expect(find(expanded, (node) => node.props.key === 'group-block-Work/Core/Deep')).toBeDefined()
   expect(find(expanded, (node) => node.props.id === 'mcp-deck-group-local-beta')).toBeDefined()
+})
+
+test('custom groups expose a delete action but server default groups do not', async () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const deleted: string[] = []
+
+  runtime.deleteGroup = async (path: string) => {
+    deleted.push(path)
+
+    return true
+  }
+  runtime.state.hoveredGroup = 'Work/Core'
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: {
+      [JSON.stringify(['local', 'alpha'])]: 'Work/Core',
+      [JSON.stringify(['local', 'beta'])]: 'Other',
+    },
+  }
+
+  const page = renderSettingsPage(view, runtime, ui)
+  const deleteButton = find(
+    page,
+    (node) =>
+      node.type === 'iconButton' && node.props.key === 'delete-group' && node.props.label === 'Delete Work/Core',
+  )!
+  const serverBlock = find(page, (node) => node.props.key === 'group-block-server-local')!
+
+  expect(deleteButton.props.icon).toBe('trash-2')
+  expect(deleteButton.props.disabled).toBe(false)
+  expect(find(serverBlock, (node) => node.props.key === 'delete-group')).toBeUndefined()
+  await deleteButton.props.onPress()
+  expect(deleted).toEqual(['Work/Core'])
 })
 
 test('custom MCP groups expose drag and drop handlers wired to reordering', async () => {

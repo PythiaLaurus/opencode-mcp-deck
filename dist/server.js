@@ -1769,6 +1769,34 @@ order.push(name)
 }
 return order
 }
+function groupPathMatches(value,target){const path=normalizeMcpGroupPath(value).toLocaleLowerCase()
+return path===target||path.length>target.length&&path.slice(0,target.length)===target&&path.charAt(target.length)==="/"
+}
+function removeDeletedGroup(groupPaths,assignments,order,path){const target=normalizeMcpGroupPath(path).toLocaleLowerCase()
+if(!target)
+return
+for(const value of groupPaths){if(groupPathMatches(value,target))
+groupPaths.delete(value)
+}
+for(const key of Object.keys(assignments)){if(groupPathMatches(assignments[key],target))
+delete assignments[key]
+}
+for(const parent of Object.keys(order)){if(groupPathMatches(parent,target)){delete order[parent]
+continue
+}
+const parentLower=normalizeMcpGroupPath(parent).toLocaleLowerCase()
+const prefix=parentLower?`${parentLower}/`:""
+if(!target.startsWith(prefix))
+continue
+const segment=target.slice(prefix.length).split("/",1)[0]
+if(!segment)
+continue
+const next=order[parent].filter((name)=>name.toLocaleLowerCase()!==segment)
+if(next.length>0)
+order[parent]=next
+else
+delete order[parent]
+}}
 function retargetProfileMcp(profiles,previous,next){for(const layout of Object.keys(profiles)){if(profiles[layout].toLocaleLowerCase()!==previous.toLocaleLowerCase())
 continue
 if(next)
@@ -1897,6 +1925,7 @@ if(groupCreate?.name){const parent=normalizeMcpGroupPath(groupCreate.parent)
 const name=groupCreate.name.trim()
 if(name&&name.length<=64&&!name.includes("/")){addMcpGroupPath(groupPaths,parent?`${parent}/${name}`:name)
 }}
+const groupDelete=update.user?.mcpServerGroupDelete
 const mcpServerGroupOrder={...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
 }
 const groupOrderUpdate=update.user?.mcpServerGroupOrder
@@ -1906,6 +1935,8 @@ if(order.length>0)
 mcpServerGroupOrder[parent]=order
 else
 delete mcpServerGroupOrder[parent]
+}
+if(groupDelete?.path){removeDeletedGroup(groupPaths,mcpServerGroups,mcpServerGroupOrder,groupDelete.path)
 }
 const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
 const binding=update.user?.codexAccountBinding
@@ -2129,6 +2160,7 @@ var preferencesInput=(properties={})=>({type:"object",properties:{...preferenceC
 var preferencesOutput={type:"string",maxLength:1e6}
 var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,group:{type:"string",minLength:1,maxLength:64}}),output:preferencesOutput
 },createGroup:{input:preferencesInput({parent:{type:"string",maxLength:64},name:text2}),output:preferencesOutput
+},deleteGroup:{input:preferencesInput({group:text2}),output:preferencesOutput
 },setGroupOrder:{input:preferencesInput({parent:{type:"string",maxLength:64},order:text2}),output:preferencesOutput
 },setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},savePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text2,next:text2}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text2}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text2,server:text2,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
 },setDesiredMcpStates:{input:preferencesInput({scope:text2,states:text2}),output:preferencesOutput
@@ -2273,6 +2305,15 @@ if([...existing].some((path)=>path.toLocaleLowerCase()===fullPath.toLocaleLowerC
 throw new Error("A group with this name already exists.")
 return{user:{mcpServerGroupCreate:{parent,name:rawName}}}})
 }
+async function deleteGroupRequest(host,input){const group=normalizeMcpGroupPath(requireText(input.group,"Group name"))
+if(!group)
+throw new Error("Group name is required")
+return apply(host,input,(state)=>{const existing=knownGroupPaths(state)
+const match=[...existing].find((path)=>path.toLocaleLowerCase()===group.toLocaleLowerCase())
+if(!match)
+throw new Error("Group no longer exists. Refresh and try again.")
+return{user:{mcpServerGroupDelete:{path:match}}}})
+}
 async function setGroupOrderRequest(host,input){const parent=normalizeMcpGroupPath(typeof input.parent==="string"?input.parent:"")
 if(typeof input.order!=="string")
 throw new Error("Group order is required")
@@ -2340,7 +2381,7 @@ async function setDesiredMcpStatesRequest(host,input){const scope=requireText(in
 const states=parseDesiredMcpStates(presetStates(requireText(input.states,"Preset states")))
 return apply(host,input,()=>({target:targetForScope(scope),mcp:{states}}))
 }
-async function setupMcpDeckPreferencesServer(host){const rpc=await host.rpc.register(McpDeckPreferencesRpc,{state:(input)=>stateRequest(host,input),toggleFavorite:(input)=>toggleFavoriteRequest(host,input),setGroup:(input)=>setGroupRequest(host,input),createGroup:(input)=>createGroupRequest(host,input),setGroupOrder:(input)=>setGroupOrderRequest(host,input),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
+async function setupMcpDeckPreferencesServer(host){const rpc=await host.rpc.register(McpDeckPreferencesRpc,{state:(input)=>stateRequest(host,input),toggleFavorite:(input)=>toggleFavoriteRequest(host,input),setGroup:(input)=>setGroupRequest(host,input),createGroup:(input)=>createGroupRequest(host,input),deleteGroup:(input)=>deleteGroupRequest(host,input),setGroupOrder:(input)=>setGroupOrderRequest(host,input),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
 })
 return()=>rpc.dispose()
 }

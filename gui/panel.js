@@ -117,6 +117,7 @@ function panelDragGrip(view, ui, runtime, node) {
       disabled: !panelNodeDraggable(runtime),
       cursor: 'grab',
       shrink: false,
+      pin: { left: -14, top: 0 },
       onDragStart: view.Handler(() => runtime.setDragging?.(true)),
       onDragEnd: view.Handler(() => runtime.setDragging?.(false)),
     },
