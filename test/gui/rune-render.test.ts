@@ -302,11 +302,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
     'Search MCP servers or groups',
   )
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.w).toBe('full')
-  const presetTrigger = find(tree, (node) => node.type === 'box' && node.props.key === 'preset')
-
-  expect(presetTrigger?.props.role).toBe('button')
-  expect(presetTrigger?.props.label).toBe('Preset')
-  expect(find(presetTrigger!, (node) => node.type === 'text' && node.props.content === 'Preset')?.props.size).toBe(12)
+  expect(find(tree, (node) => node.props.key === 'preset')).toBeUndefined()
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')).toBeUndefined()
   const header = find(tree, (node) => node.props.key === 'header')!
   const folder = find(header, (node) => node.props.key === 'scope-hint')!
@@ -1529,10 +1525,7 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(panelJson).toContain('刷新 MCP')
   expect(find(panel, (node) => node.type === 'text' && node.props.key === 'scope-hint')?.props.lineHeight).toBe(16)
   expect(find(panel, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(16)
-  const chinesePreset = find(panel, (node) => node.type === 'box' && node.props.key === 'preset')
-
-  expect(find(chinesePreset!, (node) => node.type === 'text' && node.props.content === '预设')?.props.size).toBe(11)
-
+  expect(panelJson).not.toContain('预设')
   const page = renderSettingsPage(view, runtime, ui)
   const pageJson = JSON.stringify(page)
 

@@ -92,7 +92,7 @@ If you prefer not to install the font, turn off **Multiline corner font** in MCP
 
 Open **Open MCP Deck** from the command palette or the **+** menu in the session side panel.
 
-- The panel header shows the current preset match, a refresh control, and a settings button.
+- The panel header shows the folder name, refresh and settings. Manage and apply presets in Settings.
 - Search filters the visible MCP servers and groups while keeping the full server list available for connection actions.
 - Each server row has a connection switch, favorite control, and status information. Errors open a details dialog with the full server error.
 - Group headings show the server count and a group-wide connection switch. Group switches act on all servers in the group, including servers hidden by a search filter.

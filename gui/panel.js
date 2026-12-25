@@ -9,40 +9,8 @@ const {
   rowGrip,
   serverBadge,
 } = require('./group-controls')
-const {
-  matchingMcpPreset,
-  mcpBucketLabel,
-  mcpGroupStatus,
-  mcpGroupToggleAction,
-  mcpStatusLabel,
-  mcpToggleAction,
-} = require('./mcp-logic')
+const { mcpBucketLabel, mcpGroupStatus, mcpGroupToggleAction, mcpStatusLabel, mcpToggleAction } = require('./mcp-logic')
 const { bookmarkAction, iconAction, pendingSwitch } = require('./ui-helpers')
-
-function presetTrigger(view, ui, runtime, label) {
-  return ui.box(
-    {
-      key: 'preset',
-      role: 'button',
-      label,
-      focusable: true,
-      cursor: 'pointer',
-      px: 6,
-      py: 3,
-      radius: 6,
-      hover: 'surface-hover',
-      press: 'surface-press',
-      onPress: view.Handler(() => runtime.openPresets()),
-    },
-    [
-      ui.text(label, {
-        size: runtime.isCjk?.() ? 11 : 12,
-        color: 'text-base',
-        noWrap: true,
-      }),
-    ],
-  )
-}
 
 function renderRow(view, ui, runtime, item, node) {
   const at = runtime.state
@@ -62,7 +30,7 @@ function renderRow(view, ui, runtime, item, node) {
   const serverKey = at.target?.serverId
   const draggable = serverKey && node.kind !== 'favorites'
   const row = ui.row(
-    { key: item.name, hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 2 },
+    { key: item.name, w: 'full', hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 2 },
     [
       draggable ? rowGrip(view, ui, runtime, serverKey, item.name, true) : null,
       ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
@@ -379,9 +347,6 @@ function renderPanel(view, runtime, ui) {
             ].filter(Boolean),
           ),
           ui.row({ key: 'actions', gap: 4, align: 'center', shrink: false }, [
-            prefs
-              ? presetTrigger(view, ui, runtime, matchingMcpPreset(mcp.items, prefs.mcpPresets) ?? t('Preset'))
-              : null,
             iconAction(view, ui, {
               key: 'refresh',
               icon: 'refresh',
