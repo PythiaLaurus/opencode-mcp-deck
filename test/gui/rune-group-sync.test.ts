@@ -154,12 +154,23 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   const calls: string[] = []
   const layout = JSON.stringify({ ...empty, paths: ['Work'] })
   let reject = true
+  const subscriptions = new Set<string>()
   const services = {
     Servers: { List: () => list, Changed: { Connect: (f: () => void) => listeners.push(f) } },
     Store: { Value: value, Memory: value },
     System: { Now: () => 123_456 },
     Server: {
-      OnEvent: () => ({ Connect: () => {} }),
+      OnEvent: (_name: string, { server: key }: { server: string }) => {
+        if (list.every((entry) => entry.key !== key)) throw new Error('Unlisted event target')
+
+        return {
+          Connect: () => {
+            subscriptions.add(key)
+
+            return { Disconnect: () => subscriptions.delete(key) }
+          },
+        }
+      },
       RpcAsync: async (_id: string, method: string, input: Record<string, string>, target: { server: string }) => {
         calls.push(`${target.server}:${method}`)
 
@@ -200,6 +211,10 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   await drain()
   expect(values.get('groupSyncReady')).toEqual([])
   expect(calls).toHaveLength(6)
+  expect([...subscriptions]).toEqual(['local', server])
+  list.pop()
+  for (const notify of listeners) notify()
+  expect([...subscriptions]).toEqual(['local'])
 })
 
 test('moves preserve descendants, empty siblings, case, and ordering across peers', () => {

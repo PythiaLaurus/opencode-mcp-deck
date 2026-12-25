@@ -29,7 +29,7 @@ const {
   nativeConfigValidation,
   nativeTimeoutText,
 } = require('./native-config')
-const { GROUP_EVENT, groupSyncControls } = require('./group-sync')
+const { groupSyncControls, watchGroupEvents } = require('./group-sync')
 const { createTranslator } = require('./i18n')
 const {
   errorMessage,
@@ -2213,8 +2213,10 @@ function createRuntime(ctx) {
     groupSync?.times.Changed.Connect(notify)
     groupSync?.reasons.Changed.Connect(notify)
     groupSync?.revision.Changed.Connect(() => task.spawn(() => reloadPreferences()))
-    Server.OnEvent(GROUP_EVENT, { server: '*' }).Connect((event) => {
-      if (event.serverId !== (state.target?.serverId ?? 'local')) return
+    watchGroupEvents(Servers, Server, (event) => {
+      const owner = state.target?.serverId ?? nativeTargetForServer('local')?.serverId ?? homeServer
+
+      if (event.serverId !== owner) return
 
       task.spawn(() => reloadPreferences())
     })

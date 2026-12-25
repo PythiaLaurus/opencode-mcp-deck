@@ -616,6 +616,7 @@ function createFixture(
     sessionsChanged: signal(),
     tabsChanged: signal(),
     serversChanged: signal(),
+    groupEvent: signal(),
     connected: signal(),
     mcpEvent: signal(),
     configEvent: signal(),
@@ -640,7 +641,15 @@ function createFixture(
     CanWrite: () => state.canWrite,
     Connected: runtimeSignals.server,
     OnEvent: (...args: unknown[]) => {
+      const key = (args[1] as { server?: string } | undefined)?.server
+
+      if (key && state.servers.every((entry) => entry.key !== key))
+        throw new Error('Remote plugin cannot subscribe to events from another server')
+
       calls.events.push(args)
+
+      if (args[0] === 'rpc.opencode-mcp-deck.preferences.groupsChanged')
+        return { Connect: (callback: Listener) => signals.groupEvent.Connect((event) => callback(event)) }
 
       return args[0] === 'config.updated' ? signals.configEvent : signals.mcpEvent
     },
@@ -1001,7 +1010,7 @@ test('preferences startup failures retry and restore remembered MCP states', asy
     fixture.calls.rpc.filter((call) => call.id === 'opencode-mcp-deck.preferences' && call.method === 'state'),
   ).toHaveLength(3)
   expect(fixture.calls.events).toEqual([
-    ['rpc.opencode-mcp-deck.preferences.groupsChanged', { server: '*' }],
+    ['rpc.opencode-mcp-deck.preferences.groupsChanged', { server: 'local' }],
     ['mcp.status.changed'],
     ['config.updated'],
   ])
@@ -1413,6 +1422,38 @@ test('Home clears session filters and resets them only when the Home server chan
   fixture.setSession({ id: 'ses_remote', serverId: 'ssh:ubuntu', directory: '/srv/work' })
   await fixture.drain()
   expect(runtime.groupFilter()).toBe('ssh:ubuntu')
+})
+
+test('a scoped remote window starts, reloads its own group edits and tracks changes in visible servers', async () => {
+  const remote = { key: 'ssh:ubuntu', name: 'Ubuntu', isLocal: false, current: true }
+  const fixture = createFixture({ servers: [remote] })
+  const { runtime, signals, calls } = fixture
+
+  fixture.setSession(undefined)
+  runtime.start()
+  await fixture.drain()
+  expect(runtime.state.nativeConfig.groups.map((group) => group.key)).toEqual([remote.key])
+  fixture.backend.mcpGroupPaths = ['Updated']
+  signals.groupEvent.Fire({ serverId: remote.key })
+  await fixture.drain()
+  expect(runtime.state.prefs?.mcpGroupPaths).toEqual(['Updated'])
+
+  fixture.state.servers.push({ key: 'local', name: 'Desktop', isLocal: true })
+  signals.serversChanged.Fire()
+  signals.serversChanged.Fire()
+  await fixture.drain()
+  expect(calls.events.filter(([name]) => name === 'rpc.opencode-mcp-deck.preferences.groupsChanged')).toEqual([
+    ['rpc.opencode-mcp-deck.preferences.groupsChanged', { server: remote.key }],
+    ['rpc.opencode-mcp-deck.preferences.groupsChanged', { server: 'local' }],
+  ])
+  fixture.state.servers.pop()
+  signals.serversChanged.Fire()
+  await fixture.drain()
+  fixture.backend.mcpGroupPaths = ['Reconnected']
+  signals.groupEvent.Fire({ serverId: remote.key })
+  await fixture.drain()
+  expect(runtime.state.prefs?.mcpGroupPaths).toEqual(['Reconnected'])
+  expect(runtime.state.nativeConfig.groups.map((group) => group.key)).toEqual([remote.key])
 })
 
 test('remote Home reads and edits the Desktop layout without moving server preferences', async () => {

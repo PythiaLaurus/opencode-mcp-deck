@@ -2,6 +2,31 @@ const { preferencesCall } = require('./rpc')
 
 const GROUP_EVENT = 'rpc.opencode-mcp-deck.preferences.groupsChanged'
 
+// Desktop rejects wildcard subscriptions during remote plugin setup. Keep one
+// connection per visible server and release it when the server disappears.
+function watchGroupEvents(servers, server, onChange) {
+  const connections = new Map()
+
+  function reconcile() {
+    const visible = new Set(servers.List().map((info) => info.key))
+
+    for (const [key, connection] of connections) {
+      if (visible.has(key)) continue
+
+      connection.Disconnect()
+      connections.delete(key)
+    }
+    for (const key of visible) {
+      if (connections.has(key)) continue
+
+      connections.set(key, server.OnEvent(GROUP_EVENT, { server: key }).Connect(onChange))
+    }
+  }
+
+  servers.Changed.Connect(reconcile)
+  reconcile()
+}
+
 function syncError(error, stage) {
   if ([401, 403].includes(error.status)) return 'Permission denied'
 
@@ -148,7 +173,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   request.Changed.Connect(refresh)
   peers.Changed.Connect(refresh)
   servers.Changed.Connect(refresh)
-  server.OnEvent(GROUP_EVENT, { server: '*' }).Connect((event) => {
+  watchGroupEvents(servers, server, (event) => {
     if (event.serverId === 'local' || peers.Get().includes(event.serverId)) refresh()
   })
   // Recover missed events, including edits made with Desktop closed.
@@ -156,4 +181,4 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   refresh()
 }
 
-module.exports = { GROUP_EVENT, groupSyncControls, startGroupSync }
+module.exports = { groupSyncControls, startGroupSync, watchGroupEvents }

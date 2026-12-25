@@ -4,6 +4,7 @@
 
 - Clear stale server and search filters when returning Home or changing Home servers. Keep one installable package for local and remote servers.
 - Identify a remote-only Desktop view by server name and explain where to open the full inventory.
+- Fix remote plugin startup by subscribing to group changes on listed servers only.
 
 - Make Desktop parent switches cover the same subtree as their counts. Distinguish the native startup default from the current or default folder's live connection state.
 - Add rename, move, nested drag targets, cross-server drop warnings and guarded undo for group edits. Report pending sync, failure reasons and the last confirmed sync time.
