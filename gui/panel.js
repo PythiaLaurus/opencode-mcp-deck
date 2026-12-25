@@ -1,5 +1,6 @@
 const {
   headingStyle,
+  groupContents,
   groupDrop,
   groupGap,
   dropWarning,
@@ -77,7 +78,7 @@ function renderRow(view, ui, runtime, item, node) {
     ].filter(Boolean),
   )
 
-  return draggable ? rowDrop(view, ui, runtime, serverKey, item.name, node.path, row) : row
+  return draggable ? rowDrop(view, ui, runtime, serverKey, item.name, node, row) : row
 }
 
 function panelGroupTitle(group, depth, t) {
@@ -179,18 +180,18 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
     },
     [
       node.custom || node.kind === 'server' ? groupDrop(view, ui, runtime, node, heading) : heading,
-      collapsed || !buckets
-        ? null
-        : ui.col(
-            { key: 'rows', gap: 0, w: 'full' },
-            buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item, node)),
-          ),
       ...(collapsed
         ? []
-        : node.children.flatMap((child) => [
-            groupGap(view, ui, runtime, child, 12),
-            renderGroupNode(view, ui, runtime, child, depth + 1),
-          ])),
+        : groupContents(
+            runtime,
+            node,
+            (items, start) =>
+              ui.col(
+                { key: start ? `rows-${start}` : 'rows', gap: 0, w: 'full' },
+                items.map((item) => renderRow(view, ui, runtime, item, node)),
+              ),
+            (child) => [groupGap(view, ui, runtime, child, 12), renderGroupNode(view, ui, runtime, child, depth + 1)],
+          )),
     ].filter(Boolean),
   )
 }

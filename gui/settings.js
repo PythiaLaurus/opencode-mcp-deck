@@ -1,5 +1,6 @@
 const {
   headingStyle,
+  groupContents,
   groupDrop,
   groupGap,
   dropWarning,
@@ -570,25 +571,32 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
         title: t('No MCP servers'),
       }),
     ]
-  else if (block.rows.length > 0)
-    rows = block.rows.map((row) =>
-      rowDrop(
-        view,
-        ui,
-        runtime,
-        row.serverKey,
-        row.name,
-        block.path,
-        renderGroupControl(view, ui, runtime, row, block.kind === 'custom'),
-      ),
-    )
 
-  const children = collapsed
+  const contents = collapsed
     ? []
-    : (block.children ?? []).flatMap((child) => [
-        groupGap(view, ui, runtime, child, 12),
-        renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1),
-      ])
+    : groupContents(
+        runtime,
+        block,
+        (items, start) =>
+          ui.settingsList(
+            { key: start ? `list-${start}` : 'list', w: 'full' },
+            items.map((row) =>
+              rowDrop(
+                view,
+                ui,
+                runtime,
+                row.serverKey,
+                row.name,
+                block,
+                renderGroupControl(view, ui, runtime, row, block.kind === 'custom'),
+              ),
+            ),
+          ),
+        (child) => [
+          groupGap(view, ui, runtime, child, 12),
+          renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1),
+        ],
+      )
   const count = block.count
   const grip = groupGrip(view, ui, runtime, block)
   const heading = ui.row(
@@ -600,7 +608,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       justify: 'between',
       w: 'full',
       px: 2,
-      pb: rows && !collapsed ? 4 : 0,
+      pb: (rows || block.rows.length > 0) && !collapsed ? 4 : 0,
       hoverGroup: true,
     },
     [
@@ -679,7 +687,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
     [
       groupDrop(view, ui, runtime, block, heading),
       !collapsed && rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null,
-      ...children,
+      ...contents,
     ].filter(Boolean),
   )
 }

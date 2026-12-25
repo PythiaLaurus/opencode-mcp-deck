@@ -259,6 +259,7 @@
   "Startup timeout (ms)": "Startup timeout (ms)",
   "Startup, discovery and execution timeouts. Empty uses OpenCode defaults.": "Startup, discovery and execution timeouts. Empty uses OpenCode defaults.",
   "Status: {{status}}": "Status: {{status}}",
+  "Subgroup of {{group}}": "Subgroup of {{group}}",
   "Sync groups with {{server}}": "Sync groups with {{server}}",
   "Synced": "Synced",
   "The MCP configuration changes are invalid.": "The MCP configuration changes are invalid.",

@@ -1774,8 +1774,10 @@ function createRuntime(ctx) {
     return token ? editLayout('undoGroup', { token }) : false
   }
 
-  function moveGroup(group, parent, anchor, after) {
-    if (mcpGroupParent(group) === parent || !normalizeGroupStorageValue(group)) return false
+  function moveGroup(group, parent, anchor, after, afterRow) {
+    if (!normalizeGroupStorageValue(group)) return false
+
+    if (mcpGroupParent(group) === parent && !afterRow && !anchor) return false
 
     if (
       group === parent ||
@@ -1786,7 +1788,12 @@ function createRuntime(ctx) {
 
     const destination = [parent, mcpGroupSegment(group)].filter(Boolean).join('/')
 
-    return editLayout('moveGroup', { group, destination, ...(anchor && { anchor, after }) })
+    return editLayout('moveGroup', {
+      group,
+      destination,
+      ...(anchor && { anchor, after }),
+      ...(afterRow && { afterRow }),
+    })
   }
 
   async function promptNewGroup(parentPath = '', rename = '') {
@@ -1992,7 +1999,7 @@ function createRuntime(ctx) {
     return setGroup(serverKey, name, group, order)
   }
 
-  async function reorderGroup(sourcePath, targetPath, placement = 'after') {
+  async function reorderGroup(sourcePath, targetPath, placement = 'after', afterRow) {
     const source = normalizeGroupStorageValue(sourcePath, true)
     const targetPathName = normalizeGroupStorageValue(targetPath, true)
 
@@ -2000,11 +2007,14 @@ function createRuntime(ctx) {
 
     const parentPath = mcpGroupParent(source)
 
-    if (placement === 'inside') return moveGroup(source, targetPathName)
+    if (placement === 'inside') return moveGroup(source, targetPathName, undefined, undefined, afterRow)
 
     const nextParent = mcpGroupParent(targetPathName)
 
-    if (parentPath !== nextParent) return moveGroup(source, nextParent, targetPathName, placement === 'after')
+    const anchors = state.prefs?.mcpGroupAfterRow ?? {}
+
+    if (parentPath !== nextParent || anchors[source] !== anchors[targetPathName])
+      return moveGroup(source, nextParent, targetPathName, placement === 'after')
 
     const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
     const order = state.prefs?.mcpGroupOrder ?? {}

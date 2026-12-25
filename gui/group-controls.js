@@ -212,11 +212,102 @@ function insertionEdge(ui, placement, props) {
   ])
 }
 
-function rowDrop(view, ui, runtime, serverKey, name, path, node) {
+// Split only where an anchor is visible. Preserve children when search or
+// server selection hides the corresponding row, and group adjacent rows into
+// the same native settings list.
+function groupContents(runtime, block, renderRows, renderChild) {
+  const rows = block.rows ?? block.bucket?.visibleItems ?? []
+  const anchors = runtime.state.prefs?.mcpGroupAfterRow ?? {}
+  const result = []
+  const children = block.children ?? []
+  const byRow = new Map()
+
+  for (const child of children) {
+    const key = anchors[child.path]
+
+    if (!key) continue
+
+    if (!byRow.has(key)) byRow.set(key, [])
+
+    byRow.get(key).push(child)
+  }
+  const pending = new Set(children)
+  let start = 0
+
+  for (const [index, row] of rows.entries()) {
+    if (byRow.size === 0) break
+
+    const key = mcpGroupPreferenceKey(row.serverKey || runtime.state.target?.serverId, row.name)
+    const nested = byRow.get(key)
+
+    if (!nested) continue
+
+    result.push(renderRows(rows.slice(start, index + 1), start))
+    start = index + 1
+    for (const child of nested) {
+      result.push(...renderChild(child))
+      pending.delete(child)
+    }
+    byRow.delete(key)
+  }
+
+  if (start < rows.length) result.push(renderRows(rows.slice(start), start))
+
+  for (const child of pending) result.push(...renderChild(child))
+
+  return result
+}
+
+function canNestAfterRow(source, parent) {
+  const scope = parseServerGroupIdentity(source)
+
+  return (
+    source &&
+    scope?.root !== source &&
+    source !== parent &&
+    !parent.startsWith(`${source}/`) &&
+    scope?.root === parseServerGroupIdentity(parent)?.root
+  )
+}
+
+function groupRowDrop(view, ui, runtime, block, anchor, node) {
+  const { dragSource, dropTarget } = runtime.state
+  const path = block.path
+
+  if (!canNestAfterRow(dragSource, path)) return node
+
+  const key = `nest-after-${anchor}`
+  const active = dropTarget === key
+  const hint = runtime.t('Subgroup of {{group}}', { group: block.title ?? block.name })
+
+  return ui.col({ key: `row-${anchor}`, w: 'full', gap: 0, ...(active && { fill: 'surface-selected', radius: 5 }) }, [
+    node,
+    active
+      ? ui.box(
+          { key: 'nest-label', pin: { right: 2, bottom: 3 }, maxW: 180, fill: 'surface-1', px: 6, py: 2, radius: 4 },
+          [ui.text(hint, { size: 11, color: 'text-interactive', truncate: true, noWrap: true })],
+        )
+      : null,
+    ui.col({ key: 'targets', pin: { left: 0, right: 0, top: 0, bottom: 0 }, gap: 0 }, [
+      insertionEdge(ui, 'after', {
+        key,
+        group: 'mcp-groups',
+        onDragOver: view.Handler(() => runtime.setDropTarget(key)),
+        onDrop: view.Handler((event) => void runtime.reorderGroup(event?.data, path, 'inside', anchor)),
+      }),
+    ]),
+  ])
+}
+
+function rowDrop(view, ui, runtime, serverKey, name, block, node) {
   if (typeof ui.dropZone !== 'function') return node
 
   const anchor = mcpGroupPreferenceKey(serverKey, name)
+  const path = block.path
   const { dragging, dragSource } = runtime.state
+
+  if (dragging === 'mcp-groups' && !dragDisabled(runtime)) return groupRowDrop(view, ui, runtime, block, anchor, node)
+
   const active =
     dragging === 'mcp-rows' &&
     dragSource !== anchor &&
@@ -308,6 +399,7 @@ function groupGap(view, ui, runtime, block, height, end = false) {
 }
 
 module.exports = {
+  groupContents,
   headingStyle,
   groupDrop,
   groupGap,

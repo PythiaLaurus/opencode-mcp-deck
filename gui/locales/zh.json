@@ -259,6 +259,7 @@
   "Startup timeout (ms)": "启动超时（毫秒）",
   "Startup, discovery and execution timeouts. Empty uses OpenCode defaults.": "启动、工具发现和执行超时。留空使用 OpenCode 默认值。",
   "Status: {{status}}": "状态：{{status}}",
+  "Subgroup of {{group}}": "成为「{{group}}」的子组",
   "Sync groups with {{server}}": "与 {{server}} 同步分组",
   "Synced": "已同步",
   "The MCP configuration changes are invalid.": "MCP 配置更改无效。",

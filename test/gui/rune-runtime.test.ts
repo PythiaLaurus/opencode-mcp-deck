@@ -131,7 +131,7 @@ type Runtime = {
     anchor?: string,
     placement?: string,
   ) => Promise<boolean>
-  reorderGroup: (source: string, target: string, placement?: string) => Promise<boolean>
+  reorderGroup: (source: string, target: string, placement?: string, afterRow?: string) => Promise<boolean>
   panelView: () => {
     filtered: { name: string }[]
     visible: { name: string }[]
@@ -1625,6 +1625,11 @@ test('reordering custom MCP sibling groups saves the parent order through prefer
 
   expect(runtime.panelView().groupTree[0]?.children.map((child) => child.name)).toEqual(['Core', 'Tools'])
   expect(await runtime.reorderGroup('Work', 'Work/Core', 'inside')).toBe(false)
+  expect(await runtime.reorderGroup('Work/Core', 'Work', 'inside', alphaKey)).toBe(true)
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'moveGroup',
+    input: { group: 'Work/Core', destination: 'Work/Core', afterRow: alphaKey },
+  })
   expect(await runtime.reorderGroup('Work/Core', 'Work', 'before')).toBe(true)
   expect(fixture.calls.rpc.at(-1)).toMatchObject({
     method: 'moveGroup',

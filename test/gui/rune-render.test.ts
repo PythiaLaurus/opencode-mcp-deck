@@ -1977,7 +1977,55 @@ test('MCP rows show insertion edges, with destination labels confined to heading
 
     expect(groupGap.props.group).toBe('mcp-groups')
     groupGap.props.onDrop({ data: 'Tools', placement: 'inside' })
-    expect(calls).toEqual([['Tools', 'Work', 'before']])
+    const nest = zone(render(), 'nest-after-', key)
+
+    nest.props.onDragOver({ placement: 'after' })
+    expect(find(render(), (n) => n.props.content === 'Subgroup of Core')).toBeDefined()
+    nest.props.onDrop({ data: 'Tools', placement: 'after' })
+    expect(calls).toEqual([
+      ['Tools', 'Work', 'before'],
+      ['Tools', 'Work/Core', 'inside', key],
+    ])
+    for (const source of ['Work', 'Work/Core', '@server/local', '@server/local/Tools']) {
+      Object.assign(runtime.state, { dragSource: source })
+      expect(zone(render(), 'nest-after-', key)).toBeUndefined()
+    }
     calls.length = 0
   }
+})
+
+test('a subgroup follows the exact MCP row in both surfaces and falls back when its anchor is filtered', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const a = JSON.stringify(['local', 'alpha'])
+  const b = JSON.stringify(['local', 'beta'])
+  const g = JSON.stringify(['local', 'gamma'])
+  const items = ['alpha', 'beta', 'gamma'].map((name) => ({ name, status: 'disabled' }))
+  const bucket = (name: string, visibleItems: typeof items) => ({ name, visibleItems, allItems: visibleItems })
+  const child = {
+    name: 'Child',
+    path: 'Work/Child',
+    custom: true,
+    count: 1,
+    children: [],
+    bucket: bucket('Work/Child', items.slice(2)),
+  }
+  const parent = {
+    name: 'Work',
+    path: 'Work',
+    custom: true,
+    count: 3,
+    children: [child],
+    bucket: bucket('Work', items.slice(0, 2)),
+  }
+
+  runtime.panelView = () => ({ buckets: [parent.bucket, child.bucket], groupTree: [parent] })
+  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: { [a]: 'Work', [b]: 'Work', [g]: 'Work/Child' } }
+  Object.assign(runtime.state.prefs, { mcpGroupAfterRow: { 'Work/Child': a } })
+  const order = (page: Node) => findAll(page, (n) => n.type === 'dragItem').map((n) => n.props.data)
+
+  expect(order(renderSettingsPage(view, runtime, ui))).toEqual(['Work', a, 'Work/Child', g, b])
+  expect(order(renderPanel(view, runtime, ui))).toEqual(['Work', a, 'Work/Child', g, b])
+  parent.bucket.visibleItems = items.slice(1, 2)
+  expect(order(renderPanel(view, runtime, ui))).toEqual(['Work', b, 'Work/Child', g])
 })
