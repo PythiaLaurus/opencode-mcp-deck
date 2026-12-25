@@ -1657,7 +1657,7 @@ function createRuntime(ctx) {
     return prefs
   }
 
-  async function setGroup(serverKey, name, value, order) {
+  async function setGroup(serverKey, name, value, order, afterRow) {
     const parsedTarget = readGroupTarget(value)
 
     if (parsedTarget.error) {
@@ -1677,6 +1677,7 @@ function createRuntime(ctx) {
     try {
       const prefs = await changeGroups(target, 'setGroup', {
         ...(order && { order: JSON.stringify(order) }),
+        ...(afterRow && { afterRow }),
         ...contextFor(target),
         server: key,
         ...(group && { group }),
@@ -1996,7 +1997,12 @@ function createRuntime(ctx) {
 
     if (anchor && !order) return false
 
-    return setGroup(serverKey, name, group, order)
+    // If a subgroup follows the target, inserting at the line just above
+    // that subgroup should leave it below the newly inserted MCP.
+    const afterRow =
+      placement === 'after' && Object.values(state.prefs?.mcpGroupAfterRow ?? {}).includes(anchor) ? anchor : undefined
+
+    return setGroup(serverKey, name, group, order, afterRow)
   }
 
   async function reorderGroup(sourcePath, targetPath, placement = 'after', afterRow) {

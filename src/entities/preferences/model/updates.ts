@@ -39,7 +39,7 @@ export type PreferencesUpdate = {
     favoriteQuickAction?: { id: QuickActionId; favorite: boolean }
     recentSkill?: string
     recentQuickAction?: QuickActionId
-    mcpServerGroup?: { name: string; group?: string; order?: string[] }
+    mcpServerGroup?: { name: string; group?: string; order?: string[]; afterRow?: string }
     mcpServerGroupCreate?: { parent?: string; name: string }
     mcpServerGroupDelete?: { path: string }
     mcpServerGroupOrder?: { parent?: string; order: string[] }

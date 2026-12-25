@@ -2158,11 +2158,13 @@ const mcpRowOrder=parseMcpRowOrder(move?.order??current.user.mcpRowOrder)
 const anchors=parseGroupAfterRow(current.user.mcpGroupAfterRow)
 if(move){const identity=scopedMcpIdentity(move.name)
 const destination=move.group||identity&&serverGroupScopeKey(identity[0])
-for(const [path,row] of Object.entries(anchors)){if(row===move.name&&path.slice(0,path.lastIndexOf("/"))!==destination)
+for(const [path,row] of Object.entries(anchors)){const parent=path.slice(0,path.lastIndexOf("/"))
+if(row===move.name&&parent!==destination)
 delete anchors[path]
-}}
-if(move){const previous=current.user.mcpServerGroups??{}
-const identity=scopedMcpIdentity(move.name)
+if(row===move.afterRow&&parent===destination)
+anchors[path]=move.name
+}
+const previous=current.user.mcpServerGroups??{}
 const from=previous[move.name]??(identity&&previous[identity[1]])
 if(typeof from==="string")
 addMcpGroupPath(groupPaths,from)

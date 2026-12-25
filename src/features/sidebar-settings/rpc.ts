@@ -87,6 +87,7 @@ export const McpDeckPreferencesRpc = {
       input: preferencesInput({
         server: text,
         order: text,
+        afterRow: text,
         group: { type: 'string', minLength: 1, maxLength: 1024 },
       }),
       output: preferencesOutput,

@@ -188,7 +188,8 @@ export function moveGroup(
     if (!siblings.includes(anchor)) siblings.push(anchor)
 
     siblings.splice(siblings.indexOf(anchor) + Number(placement.after), 0, name)
-  } else if (from === to && index !== -1) siblings.splice(index, 0, name)
+  } else if (afterRow) siblings.unshift(name)
+  else if (from === to && index !== -1) siblings.splice(index, 0, name)
   else if (from !== to) siblings.push(name)
 
   if (siblings.length > 0) order.set(to, siblings)

@@ -264,6 +264,11 @@ test('subgroup row placement follows renames, sibling moves, sync scope and dele
     'foreign',
   )
   expect(() => moveGroup(doc, 'Tools', 'Work/Tools', undefined, b)).toThrow('no longer exists')
+  const inserted = applyPreferencesUpdate(moved, {
+    user: { mcpServerGroup: { name: other, group: 'Work', order: [a, other], afterRow: a } },
+  })
+
+  expect(inserted.user.mcpGroupAfterRow).toEqual({ 'Work/Tools': other })
   const renamed = moveGroup(moved, 'Work', 'work')
 
   expect(renamed.user.mcpGroupAfterRow).toEqual({ 'work/Tools': a })

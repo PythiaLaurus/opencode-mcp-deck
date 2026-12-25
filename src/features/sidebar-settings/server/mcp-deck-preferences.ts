@@ -396,7 +396,7 @@ async function updateGroups(
 
 async function setGroupRequest(
   host: Context,
-  input: PreferenceInput & { server?: string; group?: string; order?: string },
+  input: PreferenceInput & { server?: string; group?: string; order?: string; afterRow?: string },
 ) {
   const server = requireText(input.server, 'MCP server')
   const rawGroup = typeof input.group === 'string' ? input.group : undefined
@@ -422,7 +422,15 @@ async function setGroupRequest(
     order = keys
   }
 
-  return updateGroups(host, input, () => ({ user: { mcpServerGroup: { name: server, group, order } } }))
+  const afterRow = input.afterRow
+
+  if (
+    afterRow &&
+    (!identity || !order || !order.includes(afterRow) || order.indexOf(server) !== order.indexOf(afterRow) + 1)
+  )
+    throw new Error('MCP order is invalid')
+
+  return updateGroups(host, input, () => ({ user: { mcpServerGroup: { name: server, group, order, afterRow } } }))
 }
 
 function knownGroupPaths(state: PreferenceState) {

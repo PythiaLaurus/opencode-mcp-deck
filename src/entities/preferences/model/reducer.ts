@@ -484,14 +484,15 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     const destination = move.group || (identity && serverGroupScopeKey(identity[0]))
 
     for (const [path, row] of Object.entries(anchors)) {
-      if (row === move.name && path.slice(0, path.lastIndexOf('/')) !== destination) delete anchors[path]
-    }
-  }
+      const parent = path.slice(0, path.lastIndexOf('/'))
 
-  if (move) {
+      if (row === move.name && parent !== destination) delete anchors[path]
+
+      if (row === move.afterRow && parent === destination) anchors[path] = move.name
+    }
+
     // Older documents only recorded groups indirectly through member assignments.
     const previous = current.user.mcpServerGroups ?? {}
-    const identity = scopedMcpIdentity(move.name)
     const from = previous[move.name] ?? (identity && previous[identity[1]])
 
     if (typeof from === 'string') addMcpGroupPath(groupPaths, from)

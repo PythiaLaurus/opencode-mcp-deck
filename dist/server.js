@@ -1410,7 +1410,9 @@ const anchor=rootAnchor?placement.anchor:segment(placement.anchor)
 if(!siblings.includes(anchor))
 siblings.push(anchor)
 siblings.splice(siblings.indexOf(anchor) + Number(placement.after),0,name)
-} else if(from===to&&index!==-1)
+} else if(afterRow)
+siblings.unshift(name)
+else if(from===to&&index!==-1)
 siblings.splice(index,0,name)
 else if(from!==to)
 siblings.push(name)
@@ -2113,11 +2115,13 @@ const mcpRowOrder=parseMcpRowOrder(move?.order??current.user.mcpRowOrder)
 const anchors=parseGroupAfterRow(current.user.mcpGroupAfterRow)
 if(move){const identity=scopedMcpIdentity(move.name)
 const destination=move.group||identity&&serverGroupScopeKey(identity[0])
-for(const [path,row] of Object.entries(anchors)){if(row===move.name&&path.slice(0,path.lastIndexOf("/"))!==destination)
+for(const [path,row] of Object.entries(anchors)){const parent=path.slice(0,path.lastIndexOf("/"))
+if(row===move.name&&parent!==destination)
 delete anchors[path]
-}}
-if(move){const previous=current.user.mcpServerGroups??{}
-const identity=scopedMcpIdentity(move.name)
+if(row===move.afterRow&&parent===destination)
+anchors[path]=move.name
+}
+const previous=current.user.mcpServerGroups??{}
 const from=previous[move.name]??(identity&&previous[identity[1]])
 if(typeof from==="string")
 addMcpGroupPath(groupPaths,from)
@@ -2644,7 +2648,7 @@ var preferencesOutput={type:"string",maxLength:1e6}
 var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},groupLayout:{input:preferencesInput({server:text2,expected:text2,layout:text2}),output:preferencesOutput
 },mergeGroups:{input:preferencesInput({server:text2,base:text2,layout:text2}),output:preferencesOutput
 },toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},moveGroup:{input:preferencesInput({group:text2,destination:text2,anchor:text2,afterRow:text2,after:{type:"boolean"}}),output:preferencesOutput
-},undoGroup:{input:preferencesInput({token:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,order:text2,group:{type:"string",minLength:1,maxLength:1024}}),output:preferencesOutput
+},undoGroup:{input:preferencesInput({token:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,order:text2,afterRow:text2,group:{type:"string",minLength:1,maxLength:1024}}),output:preferencesOutput
 },createGroup:{input:preferencesInput({parent:{type:"string",maxLength:1024},name:text2}),output:preferencesOutput
 },deleteGroup:{input:preferencesInput({group:text2}),output:preferencesOutput
 },setGroupOrder:{input:preferencesInput({parent:{type:"string",maxLength:1024},order:text2}),output:preferencesOutput
@@ -2858,7 +2862,10 @@ if(!Array.isArray(keys)||!keys.includes(server)||keys.some((key)=>typeof key!=="
 throw new Error("MCP order is invalid")
 order=keys
 }
-return updateGroups(host,input,()=>({user:{mcpServerGroup:{name:server,group,order}}}))
+const afterRow=input.afterRow
+if(afterRow&&(!identity||!order||!order.includes(afterRow)||order.indexOf(server)!==order.indexOf(afterRow) + 1))
+throw new Error("MCP order is invalid")
+return updateGroups(host,input,()=>({user:{mcpServerGroup:{name:server,group,order,afterRow}}}))
 }
 function knownGroupPaths(state){const paths=new Set
 const add=(raw)=>{if(typeof raw!=="string")
