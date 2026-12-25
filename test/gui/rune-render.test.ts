@@ -299,21 +299,16 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
 
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Search MCP')
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.placeholder).toBe(
-    'Search MCP servers or groups',
+    'Search in “work”',
   )
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.w).toBe('full')
   expect(find(tree, (node) => node.props.key === 'preset')).toBeUndefined()
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')).toBeUndefined()
   const header = find(tree, (node) => node.props.key === 'header')!
-  const folder = find(header, (node) => node.props.key === 'scope-hint')!
 
-  expect(folder.props).toMatchObject({ content: 'work', help: '/synthetic/work', truncate: true })
-  expect(
-    find(
-      find(tree, (node) => node.props.key === 'body')!,
-      (node) => node.props.key === 'scope-hint',
-    ),
-  ).toBeUndefined()
+  expect(find(header, (node) => node.props.key === 'scope-hint')).toBeUndefined()
+  expect(find(tree, (node) => node.props.key === 'scaled')?.props.scale).toBeLessThan(1)
+  expect(find(tree, (node) => node.props.key === 'filter')?.props.help).toBe('/synthetic/work')
   const alphaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'alpha')
   const betaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'beta')
   const groupsCol = find(tree, (node) => node.type === 'col' && node.props.key === 'groups')!
@@ -1530,11 +1525,10 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   const panelJson = JSON.stringify(panel)
 
   expect(panelJson).not.toContain('文件夹：work')
-  expect(find(panel, (node) => node.props.key === 'scope-hint')?.props.content).toBe('work')
+  expect(find(panel, (node) => node.props.key === 'scope-hint')).toBeUndefined()
   expect(panelJson).toContain('搜索 MCP')
-  expect(panelJson).toContain('搜索 MCP 或分组')
+  expect(panelJson).toContain('在“work”中搜索')
   expect(panelJson).toContain('刷新 MCP')
-  expect(find(panel, (node) => node.type === 'text' && node.props.key === 'scope-hint')?.props.lineHeight).toBe(16)
   expect(find(panel, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(16)
   expect(panelJson).not.toContain('预设')
   const page = renderSettingsPage(view, runtime, ui)

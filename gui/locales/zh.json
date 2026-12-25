@@ -234,6 +234,7 @@
   "Saved native MCP configuration for {{server}}. OpenCode will reload the file.": "已保存 {{server}} 的原生 MCP 配置。OpenCode 将重新加载该文件。",
   "Search MCP": "搜索 MCP",
   "Search MCP servers or groups": "搜索 MCP 或分组",
+  "Search in “{{folder}}”": "在“{{folder}}”中搜索",
   "Server": "服务器",
   "Server filter": "服务器过滤",
   "Server list changed; reopen the configuration editor.": "服务器列表已变化，请重新打开配置编辑器。",

@@ -10,7 +10,7 @@ const {
   serverBadge,
 } = require('./group-controls')
 const { mcpBucketLabel, mcpGroupStatus, mcpGroupToggleAction, mcpStatusLabel, mcpToggleAction } = require('./mcp-logic')
-const { bookmarkAction, iconAction, pendingSwitch } = require('./ui-helpers')
+const { bookmarkAction, iconAction, pendingSwitch, searchField } = require('./ui-helpers')
 
 function renderRow(view, ui, runtime, item, node) {
   const at = runtime.state
@@ -222,24 +222,23 @@ function errorNotice(view, ui, key, message, label, onAction) {
   )
 }
 
-function renderScopeHint(ui, runtime) {
+function hiddenNotice(ui, runtime) {
   const hidden = runtime.state.hiddenGroup
-  const t = runtime.t
 
-  if (!hidden && !runtime.folderPath()) return null
+  if (!hidden) return null
 
-  const label = hidden ? t('{{group}} hidden from sidebar', { group: hidden.name }) : runtime.folderName()
+  const label = runtime.t('{{group}} hidden from sidebar', { group: hidden.name })
 
   return ui.text(label, {
-    key: hidden ? 'hidden-group' : 'scope-hint',
+    key: 'hidden-group',
     size: 11,
-    color: hidden ? 'text-base' : 'text-weak',
+    color: 'text-base',
     minW: 0,
     shrink: true,
     truncate: true,
     noWrap: true,
-    ...(hidden ? { role: 'status', help: label } : { help: runtime.folderPath() }),
-    ...(runtime.isCjk?.() && { lineHeight: 16 }),
+    role: 'status',
+    help: label,
   })
 }
 
@@ -271,16 +270,7 @@ function renderBody(view, ui, runtime) {
           color: 'text-weak',
           size: 12,
         }),
-    ui.field({
-      key: 'filter',
-      editor: runtime.editors.filter,
-      label: t('Search MCP'),
-      placeholder: t('Search MCP servers or groups'),
-      size: 'small',
-      icon: 'magnifying-glass',
-      clearable: runtime.editors.filter.Text().length > 0,
-      w: 'full',
-    }),
+    searchField(ui, runtime, 'filter', runtime.editors.filter, runtime.folderName()),
     mcp.error ? errorNotice(view, ui, 'error', mcp.error, t('Retry'), () => void runtime.refreshAll()) : null,
     mcp.bulk?.status === 'error'
       ? errorNotice(
@@ -342,7 +332,7 @@ function renderPanel(view, runtime, ui) {
             { key: 'title', gap: 5, align: 'center', h: 24, grow: 1, minW: 0, shrink: true },
             [
               ui.text(t('MCP'), { shrink: false, weight: 'semibold', size: runtime.isCjk?.() ? 12 : 13 }),
-              at.target ? renderScopeHint(ui, runtime) : null,
+              hiddenNotice(ui, runtime),
               undoButton(view, ui, runtime, true),
             ].filter(Boolean),
           ),

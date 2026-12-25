@@ -234,6 +234,7 @@
   "Saved native MCP configuration for {{server}}. OpenCode will reload the file.": "Saved native MCP configuration for {{server}}. OpenCode will reload the file.",
   "Search MCP": "Search MCP",
   "Search MCP servers or groups": "Search MCP servers or groups",
+  "Search in “{{folder}}”": "Search in “{{folder}}”",
   "Server": "Server",
   "Server filter": "Server filter",
   "Server list changed; reopen the configuration editor.": "Server list changed; reopen the configuration editor.",

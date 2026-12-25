@@ -10,6 +10,7 @@ const {
   serverBadge,
 } = require('./group-controls')
 const version = require('./version')
+const { searchField } = require('./ui-helpers')
 const {
   collectMcpGroupPaths,
   compareGroupChildren,
@@ -790,17 +791,7 @@ function renderGroups(view, ui, runtime, prefs) {
     ].filter(Boolean),
   )
   const controls = ui.row({ key: 'controls', gap: 8, align: 'center', w: 'full' }, [
-    ui.field({
-      key: 'mcp-group-search',
-      editor: runtime.editors.groupSearch,
-      label: t('Search MCP'),
-      placeholder: t('Search MCP servers or groups'),
-      size: 'small',
-      icon: 'magnifying-glass',
-      clearable: query.length > 0,
-      grow: 1,
-      minW: 0,
-    }),
+    searchField(ui, runtime, 'mcp-group-search', runtime.editors.groupSearch),
     ui.select({
       key: 'mcp-group-server-filter',
       label: t('Server filter'),
