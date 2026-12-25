@@ -9,12 +9,21 @@ function manifestValue(source: string, key: string) {
   return match?.[1]
 }
 
+test('one package exposes the same Desktop, terminal and server entry points on every host', () => {
+  expect(metadata.exports).toMatchObject({
+    './gui-experimental': './gui/plugin.toml',
+    './server': { import: './dist/server.js' },
+    './rpc': { import: './dist/rpc.js' },
+    './tui': { import: './dist/tui.js' },
+  })
+  expect(metadata.files).toEqual(expect.arrayContaining(['gui', 'dist']))
+  for (const hook of ['preinstall', 'install', 'postinstall']) expect(metadata.scripts).not.toHaveProperty(hook)
+})
+
 test('the package exports the Psychoscript GUI manifest and ships the GUI folder', async () => {
   const manifest = await readFile(new URL('../../gui/plugin.toml', import.meta.url), 'utf8')
   const versionSource = await readFile(new URL('../../gui/version.js', import.meta.url), 'utf8')
 
-  expect(metadata.exports['./gui-experimental']).toBe('./gui/plugin.toml')
-  expect(metadata.files).toContain('gui')
   expect(metadata.peerDependencies['@opencode/plugin']).toMatch(/^\^2\.6\./)
   expect(metadata.engines.opencode).toContain(metadata.peerDependencies['@opencode/plugin'])
   expect(manifest).not.toMatch(/^description\s*=/mu)

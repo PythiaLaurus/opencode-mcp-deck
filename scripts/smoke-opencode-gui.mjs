@@ -209,6 +209,23 @@ try {
   assert.equal(manifest.data.directory, join(installed, 'gui'))
   assert.equal(manifest.data.manifest, join(installed, 'gui', 'plugin.toml'))
 
+  // Desktop 2.6.6–2.6.7 reads local files directly and requests inline files from a peer.
+  if (hostVersion === '2.6.6' || hostVersion === '2.6.7') {
+    const response = await fetch(new URL(`/api/plugin/gui?id=${pluginID}&include=files`, url), { headers })
+
+    assert.equal(response.status, 200)
+    const { data } = await response.json()
+
+    assert.equal(data.filesError, undefined)
+    const files = new Map(data.files.map(({ path, content }) => [path, content]))
+
+    for (const name of packedFiles) {
+      if (!name.startsWith('gui/')) continue
+
+      assert.equal(files.get(name.slice(4)), await readFile(join(installed, name), 'utf8'), name)
+    }
+  }
+
   const rpc = async (method, input) => {
     let last = ''
 

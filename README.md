@@ -72,15 +72,9 @@ TUI and Desktop share the same MCP preferences on the connected server. If you u
 
 ### Multiple servers in one Desktop
 
-Enable the full package on Desktop's local server. On each remote server, use a **peer** copy of the same version. A peer keeps the server plugin, RPC and TUI. Desktop then uses the local interface for every connected server, even in a remote session. A full package on a remote server can take over the interface and limit **All servers** to that server alone.
+Install the same package on every server, including Desktop's local server. To manage all servers in Desktop 2.6.6–2.6.7, select a local project on Home and open **Settings → MCP Deck**. Check that the local plugin is enabled in **Settings → Extensions → Plugins**.
 
-From the unpacked full package, create a new directory for the peer:
-
-```sh
-node scripts/create-peer.mjs ../mcp-deck-peer
-```
-
-Copy the resulting directory to the remote machine and set its global `plugins` entry for MCP Deck to that directory's absolute path. Replace any existing full MCP Deck entry on that peer. Keep unrelated plugins intact. Generate a fresh peer directory for each upgrade. A machine running its own standalone Desktop needs the full package to provide its own GUI.
+When a remote server also provides MCP Deck, those Desktop versions select its copy while that server is active. The remote copy sees only its own server and has separate Desktop storage. Switching back to a local project restores the local view. This [Desktop limitation](https://github.com/anomalyco/opencode/issues/74678) affects both Home and sessions.
 
 ### TUI corner font (optional)
 
@@ -127,7 +121,7 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 ### MCP groups and native configuration
 
-**Home → Settings → MCP Deck** lists MCPs from all connected servers. A session opens with its own server selected. Choose **All servers** to see the full inventory. Returning Home or changing the Home server clears search and restores the full list. If servers are missing, check the local plugin's trust prompt in **Settings → Extensions → Plugins** and the remote installations under **Multiple servers in one Desktop**. Separate OpenCode installations keep their own preferences unless you enable **Group sync**.
+**Home → Settings → MCP Deck** opens with all servers available to the plugin. Session settings initially select the session server. Choose **All servers** to clear the server filter. Returning Home or changing the Home server clears search and restores the available list. See **Multiple servers in one Desktop** for remote views.
 
 - **Server** badges identify automatic groups by server key, even when display names match. These groups hide while their whole subtree is empty. They can be reordered but cannot be deleted.
 - Use **+** to create a custom group or subgroup. Custom groups stay when emptied. Names are case-sensitive among siblings: `Core` and `core` can coexist, and a custom group may share a server's display name. `/` separates path segments.
@@ -145,7 +139,7 @@ In **Home → Settings → MCP Deck → Group sync**, turn on each trusted remot
 
 - Desktop shares custom group paths (including empty groups), sibling order and deletions. Each server exchanges only its own server groups, MCP assignments and row order with Desktop. A `browse` on one server can belong to a different group from a `browse` on another. Connection settings, credentials, presets and native configuration stay on their original servers.
 - On the first sync, Desktop combines paths from both sides. Explicit Desktop assignments take precedence over conflicting remote ones. After that it compares both layouts with the last confirmed version. Independent edits merge. When both sides change the same assignment or ordering, Desktop takes priority. Deletions propagate, including changes made while a peer was disconnected.
-- The local Desktop plugin coordinates sync over existing OpenCode connections. When only a remote session plugin is active, changes stay on that server until the local plugin runs again. Returning to **Home** resumes sync automatically. **Pending sync** includes a reason when available. **Last synced** records the last confirmed update or reconnection. Each peer keeps up to 16 recent shared path edits to follow renames and moves. Undo of a remote deletion also relies on that server's in-memory history; apply it promptly, before restarting or making more edits. Turning off a server pauses updates and keeps the last layout on both machines.
+- The local Desktop plugin coordinates sync over existing OpenCode connections. When only a remote session plugin is active, changes stay on that server until the local plugin runs again. Selecting a local project on **Home** resumes sync. **Pending sync** includes a reason when available. **Last synced** records the last confirmed update or reconnection. Each peer keeps up to 16 recent shared path edits to follow renames and moves. Undo of a remote deletion also relies on that server's in-memory history; apply it promptly, before restarting or making more edits. Turning off a server pauses updates and keeps the last layout on both machines.
 
 ### Connection labels
 

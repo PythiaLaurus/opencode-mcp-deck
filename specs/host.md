@@ -4,7 +4,7 @@
 
 OpenCode Desktop 2.6+ loads the Rune/Psychoscript GUI from `gui/plugin.toml`. The window entry `gui/init.js` registers the session panel, settings, dialogs and commands. The app entry `gui/app.js` coordinates group sync. Use the published API, native controls and the existing `server-write` capability. Keep the historical server plugin ID `opencode-mcp-deck.todo-server` for compatibility.
 
-A multi-server Desktop needs a trusted local GUI that can enumerate every listed server, plus the MCP Deck server and RPC entries on each peer. A server-scoped remote GUI can only list its own server. When both packages supply the same GUI ID, Desktop can choose the active server's copy. Verify the actual GUI owner and inventory after switching Home servers. Preserve the global inventory requirement in `features.md` when choosing the deployment layout.
+Use the local GUI as the multi-server coordinator whenever Desktop loads it. Verify the GUI owner and inventory after switching Home servers.
 
 | Operation | Target and boundary |
 | --- | --- |
@@ -18,6 +18,12 @@ A native switch or selector commits immediately. Debounce timeout input and comm
 
 ## Packaging
 
-Generate remote installations with `scripts/create-peer.mjs` from the matching full package. A peer must expose the same server, RPC and TUI entry points, omit the GUI directory and export, and leave existing installations untouched. A standalone Desktop still requires a full local installation.
+Use **one npm artifact** for standalone, local and remote installations. The same package must expose the GUI, server, RPC and TUI on every machine. A server can be local to one Desktop and remote to another at the same time. Never infer a permanent role from platform, host name, directory or environment. Do not require a second package, custom installer, postinstall mutation, config rewrites or changes to trust settings.
+
+### Desktop compatibility
+
+- Desktop [2.6.5](https://github.com/anomalyco/opencode/blob/v2.6.5/packages/desktop/apps/desktop/src/plugin_host/runtime/sidecar.rs) discovers native package GUIs on the local server only.
+- In 2.6.6 and 2.6.7, [Desktop selects the active server's GUI on ID collision](https://github.com/anomalyco/opencode/pull/73713) before calling plugin setup. Both app and window halves of a remote GUI receive an [origin-filtered inventory](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/apps/desktop/src/plugin_host/services/session_peer.rs). Neither the manifest nor the public API lets a plugin select the winner. Track [#74678](https://github.com/anomalyco/opencode/issues/74678).
+- The global inventory in `features.md` remains a release requirement. A restricted view is a compatibility fallback. If Desktop lists just one nonlocal server, name that server, explain how to reach the local view and preserve its MCPs. Never combine data across trust boundaries, infer hidden server identities or suggest that a scoped list includes all servers. Re-evaluate from the actual inventory on change, without version checks.
 
 Use the `./server`, `./rpc`, `./tui` and `./gui-experimental` exports for the full package. Retain the OpenCode 1.x (from 1.19.5) and 2.x terminal adapters. Check optional host capabilities at their API boundaries. Keep shared preference and MCP logic independent of UI rendering. See `verification.md` for packaged and live checks.

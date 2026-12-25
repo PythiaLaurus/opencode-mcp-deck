@@ -31,7 +31,6 @@
     "rpc.js",
     "assets",
     "patches",
-    "scripts/create-peer.mjs",
     "scripts/install-font.mjs",
     "scripts/update-local-snapshot.mjs",
     "scripts/snapshot-runtime.mjs",
