@@ -1375,10 +1375,21 @@ test('a drop on a row preserves placement, and saved row and root order survive 
   const rows = findAll(page, (node) => node.type === 'dragItem' && node.props.group === 'mcp-rows')
 
   expect(rows.map((node) => node.props.data)).toEqual([c, b, a])
-  const anchor = find(page, (node) => node.props.key === `drop-row-${b}`)!
+  Object.assign(runtime.state, { dragging: 'mcp-rows', dragSource: a })
+  const dragging = renderSettingsPage(view, runtime, ui)
 
-  anchor.props.onDrop({ data: a, placement: 'before' })
-  expect(calls).toEqual([[a, '', 'Work', b, 'before']])
+  expect(find(dragging, (node) => node.props.key === `drop-row-before-${a}`)).toBeUndefined()
+  for (const edge of ['before', 'after']) {
+    const zone = find(dragging, (node) => node.props.key === `drop-row-${edge}-${b}`)!
+
+    expect(zone.props.h).toBe('500%')
+    expect(zone.props.pin).toHaveProperty(edge === 'before' ? 'top' : 'bottom', 0)
+    zone.props.onDrop({ data: a, placement: 'inside' })
+  }
+  expect(calls).toEqual([
+    [a, '', 'Work', b, 'before'],
+    [a, '', 'Work', b, 'after'],
+  ])
 })
 
 test('groups collapse and expand their rows and nested children', () => {
@@ -1881,7 +1892,7 @@ test('native MCP configuration dialog shows all fields directly and applies chan
   expect(changed).toEqual(['disabled', true])
 })
 
-test('MCP gap, heading and row highlight the same destination in both views', () => {
+test('MCP rows show insertion edges, with destination labels confined to headings and gaps', () => {
   const ui = createUi()
   const runtime = baseRuntime()
   const payload = JSON.stringify(['local', 'alpha'])
@@ -1933,16 +1944,16 @@ test('MCP gap, heading and row highlight the same destination in both views', ()
       )!
     const heading = zone(tree, 'drop-mcp-', 'Work/Core')
 
-    expect(find(heading, (node) => node.props.key === `drop-row-${key}`)).toBeUndefined()
+    expect(find(heading, (node) => node.props.key === `drop-row-before-${key}`)).toBeUndefined()
     for (const placement of ['before', 'inside', 'after']) heading.props.onDrop({ data: payload, placement })
     const outer = zone(tree, 'gap-', 'Work')
 
     expect(find(outer, (node) => node.props.content === 'Move into Work')).toBeUndefined()
     outer.props.onDragOver({ placement: 'inside' })
     expect(find(zone(render(), 'gap-', 'Work'), (node) => node.props.content === 'Move into Work')).toBeDefined()
-    const row = zone(tree, 'drop-row-', key)
+    const row = zone(tree, 'drop-row-after-', key)
 
-    for (const target of [heading, row, zone(tree, 'gap-', 'Work/Core')]) {
+    for (const target of [heading, zone(tree, 'gap-', 'Work/Core')]) {
       target.props.onDragOver({ placement: 'before' })
       const updated = render()
 
@@ -1952,6 +1963,11 @@ test('MCP gap, heading and row highlight the same destination in both views', ()
       expect(find(updated, (node) => node.props.content === 'Move into Core')).toBeDefined()
       expect(find(updated, (node) => node.props.content === 'Move into Work')).toBeUndefined()
     }
+    row.props.onDragOver({ placement: 'after' })
+    expect(find(render(), (node) => node.props.content === 'Move into Core')).toBeUndefined()
+    expect(
+      find(zone(render(), 'drop-mcp-', 'Work/Core'), (node) => node.props.key === 'heading')?.props.fill,
+    ).toBeUndefined()
     outer.props.onDrop({ data: payload, placement: 'inside' })
     zone(tree, 'gap-', 'Work/Core').props.onDrop({ data: payload, placement: 'inside' })
     expect(calls).toEqual([

@@ -202,24 +202,41 @@ function rowGrip(view, ui, runtime, serverKey, name, compact = false) {
   })
 }
 
+// Desktop paints a rectangle in the middle half of a drop zone. Clip each
+// target to its outer fifth so a row always shows the actual insertion edge.
+function insertionEdge(ui, placement, props) {
+  const edge = placement === 'before' ? 'top' : 'bottom'
+
+  return ui.box({ key: placement, clip: true, w: 'full', grow: 1, minH: 0 }, [
+    ui.dropZone({ ...props, pin: { [edge]: 0, left: 0, right: 0 }, h: '500%' }, [ui.box({ w: 'full', h: 'full' })]),
+  ])
+}
+
 function rowDrop(view, ui, runtime, serverKey, name, path, node) {
   if (typeof ui.dropZone !== 'function') return node
 
   const anchor = mcpGroupPreferenceKey(serverKey, name)
+  const { dragging, dragSource } = runtime.state
+  const active =
+    dragging === 'mcp-rows' &&
+    dragSource !== anchor &&
+    !dragDisabled(runtime) &&
+    !blocked(runtime, parseServerGroupIdentity(path)?.serverKey)
+  const edges = active
+    ? ['before', 'after'].map((placement) =>
+        insertionEdge(ui, placement, {
+          key: `drop-row-${placement}-${anchor}`,
+          group: 'mcp-rows',
+          onDragOver: view.Handler(() => runtime.setDropTarget('')),
+          onDrop: view.Handler((event) => void runtime.dropMcpIntoGroup(event?.data, '', path, anchor, placement)),
+        }),
+      )
+    : []
 
-  return ui.dropZone(
-    {
-      key: `drop-row-${anchor}`,
-      group: 'mcp-rows',
-      w: 'full',
-      disabled: dragDisabled(runtime) || blocked(runtime, parseServerGroupIdentity(path)?.serverKey),
-      onDragOver: view.Handler(() => runtime.setDropTarget(path)),
-      onDrop: view.Handler((event) => {
-        void runtime.dropMcpIntoGroup(event?.data, '', path, anchor, event?.placement ?? 'inside')
-      }),
-    },
-    [node],
-  )
+  return ui.box({ key: `row-${anchor}`, w: 'full' }, [
+    node,
+    active ? ui.col({ key: 'targets', pin: { left: 0, right: 0, top: 0, bottom: 0 }, gap: 0 }, edges) : null,
+  ])
 }
 
 // A gap belongs to the custom group below it. Only the labeled footer can
