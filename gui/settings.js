@@ -740,10 +740,12 @@ function renderGroups(view, ui, runtime, prefs) {
   const nativeGroups = Array.isArray(native.groups) ? native.groups : []
   const query = runtime.editors.groupSearch?.Text?.() ?? ''
   const activeServerKey = at.target?.serverId ?? ''
+  const onlyServer = nativeGroups.length === 1 ? nativeGroups[0] : undefined
+  const remoteOnly = onlyServer?.isLocal === false && (!activeServerKey || activeServerKey === onlyServer.key)
   const selected = runtime.groupFilter ? runtime.groupFilter() : (at.groupFilter ?? activeServerKey) || 'all'
   const optionCounts = serverOptionCounts(nativeGroups, t)
   const serverOptions = [
-    { value: 'all', label: t('All servers') },
+    ...(remoteOnly ? [] : [{ value: 'all', label: t('All servers') }]),
     ...nativeGroups.map((group) => ({
       value: group.key,
       label: serverOptionLabel(group, activeServerKey, optionCounts, t),
@@ -759,7 +761,7 @@ function renderGroups(view, ui, runtime, prefs) {
     })
   }
 
-  const filterValue = serverOptions.some((option) => option.value === selected) ? selected : 'all'
+  const filterValue = serverOptions.find((option) => option.value === selected)?.value ?? serverOptions[0].value
   const built = buildMcpGroups(runtime, prefs, {
     serverFilter: filterValue === 'all' ? '' : filterValue,
     query,
@@ -794,7 +796,7 @@ function renderGroups(view, ui, runtime, prefs) {
       label: t('Server filter'),
       value: filterValue,
       options: serverOptions,
-      disabled: busy(runtime),
+      disabled: remoteOnly || busy(runtime),
       w: 140,
       h: 30,
       shrink: false,
@@ -862,6 +864,17 @@ function renderGroups(view, ui, runtime, prefs) {
     [
       heading,
       controls,
+      remoteOnly
+        ? ui.text(
+            t(
+              'Desktop only lists {{server}} here. To see all servers, select a local project on Home and reopen MCP Deck settings.',
+              {
+                server: onlyServer.name || onlyServer.key,
+              },
+            ),
+            { key: 'remote-inventory', size: cjk ? 11 : 12, color: 'text-weak', wrap: true },
+          )
+        : null,
       ...content,
       warnings.length > 0
         ? ui.col({ key: 'configuration-warnings', gap: cjk ? 4 : 2, w: 'full' }, [
@@ -930,7 +943,7 @@ function renderGroupSync(view, ui, runtime, cjk) {
       )
     }),
     t(
-      'Share custom groups, order and deletions. Each server syncs only its own MCPs. Return to Home to sync changes from remote sessions.',
+      'Share custom groups, order and deletions. Each server syncs only its own MCPs. Select a local project on Home to resume sync.',
     ),
     cjk,
   )

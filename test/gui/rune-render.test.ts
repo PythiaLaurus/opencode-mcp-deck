@@ -1055,6 +1055,39 @@ test('MCP group plus buttons create groups at the section and hovered subgroup l
   expect(created).toEqual(['', 'Work/Core'])
 })
 
+test('a remote-only inventory identifies its scope until Desktop exposes the local server again', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const local = runtime.state.nativeConfig.groups[0]
+  const remote = { ...local, key: 'ssh-a', name: 'Remote A', isLocal: false, label: 'SSH' }
+  const page = () => renderSettingsPage(view, runtime, ui)
+  const filter = (root: Node) => find(root, (node) => node.props.key === 'mcp-group-server-filter')!.props
+
+  runtime.state.target = undefined
+  runtime.state.nativeConfig.groups = [remote]
+  const home = page()
+
+  expect(filter(home)).toMatchObject({
+    disabled: true,
+    value: 'ssh-a',
+    options: [{ value: 'ssh-a', label: 'Remote A' }],
+  })
+  expect(find(home, (node) => node.props.key === 'remote-inventory')?.props.content).toContain('Remote A')
+  expect(find(home, (node) => node.props.id === 'mcp-deck-group-ssh-a-alpha')).toBeDefined()
+
+  runtime.state.target = { serverId: 'ssh-a', sessionID: 'ses_other', directory: '/other', isLocal: false }
+  expect(filter(page()).options).toEqual([{ value: 'ssh-a', label: 'Remote A (current)' }])
+  runtime.state.target = undefined
+  runtime.state.nativeConfig.groups = [local, remote]
+  const restored = page()
+
+  expect(filter(restored)).toMatchObject({ value: 'all', disabled: false })
+  expect(filter(restored).options).toHaveLength(3)
+  expect(find(restored, (node) => node.props.key === 'remote-inventory')).toBeUndefined()
+  runtime.state.nativeConfig.groups = [local]
+  expect(find(page(), (node) => node.props.key === 'remote-inventory')).toBeUndefined()
+})
+
 test('MCP groups filter by server with current-session annotation and search rows', () => {
   const ui = createUi()
   const runtime = baseRuntime()
