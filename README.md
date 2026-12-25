@@ -135,7 +135,7 @@ In **Home → Settings → MCP Deck → Group sync**, turn on each trusted remot
 
 ### Connection labels
 
-**Off by default in config** means the effective native configuration sets `enabled: false`. **Current folder** reports the runtime for the active session's directory. **Default folder** reports a request to that server without a directory override. Sessions using the same server and directory share that runtime. A manual connection or a remembered preference can override the startup default. **Turned off** is the disabled state; failures, pending connections and authorization have their own statuses.
+**Off by default in config** means the native MCP entry sets `disabled: true`. **Current folder** reports the runtime for the active session's directory. **Default folder** reports a request to that server without a directory override. Sessions using the same server and directory share that runtime. A manual connection or a remembered preference can override the startup default. **Turned off** is the disabled state; failures, pending connections and authorization have their own statuses.
 
 ### Editing native configuration
 
