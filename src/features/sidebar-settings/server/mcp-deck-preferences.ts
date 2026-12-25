@@ -133,7 +133,6 @@ function serializeState(host: Context, state: PreferenceState, groupUndo?: strin
     scopeKey: state.scopeKey ?? 'global',
     preferenceScope: state.preferenceScope,
     canUseWorktreeScope: Boolean(state.scopeKey),
-    favoriteMcpServers: state.document.user.favoriteMcpServers ?? [],
     mcpServerGroups: state.mcpServerGroups,
     mcpGroupPaths: state.document.user.mcpServerGroupPaths ?? [],
     mcpRowOrder: state.document.user.mcpRowOrder ?? [],
@@ -239,16 +238,6 @@ async function mergeGroupsRequest(input: GroupSyncInput) {
 
 async function stateRequest(host: Context, input: PreferenceInput) {
   return snapshot(host, input)
-}
-
-async function toggleFavoriteRequest(host: Context, input: PreferenceInput & { server?: string }) {
-  const server = requireText(input.server, 'MCP server')
-
-  return apply(host, input, (state) => {
-    const next = !(state.document.user.favoriteMcpServers?.includes(server) ?? false)
-
-    return { user: { favoriteMcpServer: { name: server, favorite: next } } }
-  })
 }
 
 function normalizeGroupInput(raw: string, allowScopeRoot: boolean) {
@@ -697,7 +686,6 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
     mergeGroups: (input) =>
       changed(mergeGroupsRequest(input as GroupSyncInput), (output) => JSON.parse(output).changed),
     state: (input) => stateRequest(host, input as PreferenceInput),
-    toggleFavorite: (input) => toggleFavoriteRequest(host, input as PreferenceInput & { server?: string }),
     moveGroup: (input) => changed(moveGroupRequest(host, input as PreferenceInput)),
     undoGroup: (input) => changed(undoGroupRequest(host, input as PreferenceInput)),
     setGroup: (input) =>

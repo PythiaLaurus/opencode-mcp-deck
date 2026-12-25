@@ -17,7 +17,6 @@ type Runtime = {
     target?: { sessionID: string; serverId: string; directory: string; scopeKey: string; isLocal: boolean }
     preferenceScope: string
     prefs?: Record<string, unknown> & {
-      favoriteMcpServers: string[]
       mcpPresets: Record<string, Record<string, string>>
       mcpServerGroups: Record<string, string>
       mcpGroupPaths: string[]
@@ -34,7 +33,6 @@ type Runtime = {
       error: string
       loadedKey: string
       pending: Set<string>
-      favoritePending: Set<string>
       actionErrors: Record<string, string>
       mutating: number
       bulk?: { status: string; completed: number; total: number; failed: string[]; action?: string }
@@ -94,7 +92,6 @@ type Runtime = {
   start: () => void
   refreshAll: () => Promise<void>
   reloadFromFile: () => Promise<boolean>
-  toggleFavorite: (name: string) => Promise<void>
   toggleServer: (item: { name: string; status: string }) => Promise<void>
   toggleGroup: (group: string, items: { name: string; status: string }[]) => Promise<void>
   retryBulk: () => Promise<void>
@@ -580,7 +577,6 @@ function createFixture(
       scopeKey: session.directory,
       preferenceScope: 'global',
       canUseWorktreeScope: true,
-      favoriteMcpServers: ['alpha'] as string[],
       mcpServerGroups: {} as Record<string, string>,
       mcpRowOrder: [] as string[],
       mcpGroupPaths: [] as string[],
@@ -666,16 +662,6 @@ function createFixture(
       }
 
       switch (method) {
-        case 'toggleFavorite': {
-          const name = String(input.server)
-
-          backend.favoriteMcpServers = backend.favoriteMcpServers.includes(name)
-            ? backend.favoriteMcpServers.filter((candidate) => candidate !== name)
-            : [...backend.favoriteMcpServers, name]
-
-          break
-        }
-
         case 'setGroup': {
           const name = String(input.server)
 
@@ -1054,7 +1040,7 @@ test('MCP switches do not silently drop remembered changes while preferences are
   expect(fixture.runtime.state.prefsError).toBe('')
 })
 
-test('startup scopes MCP to the routed location, toggles favorites and swaps the switch slot with a pending guard', async () => {
+test('startup scopes MCP to the routed location and swaps the switch slot with a pending guard', async () => {
   const fixture = createFixture()
   const { runtime } = fixture
 
@@ -1077,16 +1063,7 @@ test('startup scopes MCP to the routed location, toggles favorites and swaps the
     path: '/api/mcp',
     options: { server: 'local', directory: '/synthetic/work' },
   })
-  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toEqual(['Favorites', 'Local'])
-
-  await runtime.toggleFavorite('beta')
-  expect(runtime.state.prefs?.favoriteMcpServers).toEqual(['alpha', 'beta'])
-  expect(fixture.calls.rpc.at(-1)).toMatchObject({
-    id: 'opencode-mcp-deck.preferences',
-    method: 'toggleFavorite',
-    input: { sessionID: 'ses_demo', scopeKey: '/synthetic/work', preferenceScope: 'global', server: 'beta' },
-    options: { server: 'local', directory: '/synthetic/work' },
-  })
+  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toEqual(['Local'])
 
   runtime.editors.filter.SetText('alpha')
   expect(runtime.panelView().filtered.map((item) => item.name)).toEqual(['alpha'])
@@ -1294,7 +1271,6 @@ test('panel uses the server name as its default group and resolves server-scoped
   })
   const { runtime } = fixture
 
-  fixture.backend.favoriteMcpServers = []
   fixture.backend.mcpServerGroups = { [JSON.stringify(['local', 'beta'])]: 'Tools' }
   runtime.start()
   await fixture.drain()
@@ -1567,7 +1543,6 @@ test('panel keeps custom groups separate from server names and nests scoped cust
   const { runtime } = fixture
   const betaKey = JSON.stringify(['local', 'beta'])
 
-  fixture.backend.favoriteMcpServers = []
   fixture.backend.mcpServerGroups = { [betaKey]: 'Local' }
   runtime.start()
   await fixture.drain()
@@ -1612,7 +1587,6 @@ test('reordering custom MCP sibling groups saves the parent order through prefer
   const betaKey = JSON.stringify(['local', 'beta'])
   const gammaKey = JSON.stringify(['local', 'gamma'])
 
-  fixture.backend.favoriteMcpServers = []
   fixture.backend.mcpServerGroups = {
     [alphaKey]: 'Work',
     [betaKey]: 'Work/Core',
@@ -1680,7 +1654,6 @@ test('panel exposes nested group paths as a tree with virtual parent folders', a
   })
   const { runtime } = fixture
 
-  fixture.backend.favoriteMcpServers = []
   fixture.backend.mcpServerGroups = {
     [JSON.stringify(['local', 'alpha'])]: 'Work/Core',
     [JSON.stringify(['local', 'gamma'])]: 'Work/Core/Deep',
@@ -1718,7 +1691,6 @@ test('row and server moves preserve hidden siblings and share ordering with the 
   const a = JSON.stringify(['local', 'alpha'])
   const b = JSON.stringify(['local', 'beta'])
 
-  backend.favoriteMcpServers = []
   backend.mcpGroupPaths = ['Empty']
   backend.mcpGroupOrder = { '': ['Empty', '@server/offline', '@server/local'] }
   runtime.start()
@@ -2240,7 +2212,6 @@ test('only empty sidebar groups get a short notice, even when searching and movi
   const a = JSON.stringify(['local', 'alpha'])
   const b = JSON.stringify(['local', 'beta'])
 
-  backend.favoriteMcpServers = []
   backend.mcpServerGroups = { [a]: 'Work', [b]: 'Work/Core' }
   runtime.start()
   await fixture.drain()

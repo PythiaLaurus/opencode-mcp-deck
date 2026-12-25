@@ -13,7 +13,6 @@ function normalizeMcpGroupPath(value) {
 }
 
 const SERVER_GROUP_PREFIX = '@server/'
-const FAVORITES_BUCKET_PATH = '@internal/favorites/'
 const MAX_GROUP_NAME_LENGTH = 64
 const MAX_GROUP_STORED_LENGTH = 512
 
@@ -234,7 +233,7 @@ function mcpStatusHint(status, t = translate) {
 }
 
 function mcpBucketLabel(bucket, t = translate) {
-  return bucket === 'Favorites' || bucket === 'Ungrouped' ? t(bucket) : bucket
+  return bucket === 'Ungrouped' ? t(bucket) : bucket
 }
 
 function statusOf(item) {
@@ -315,14 +314,10 @@ function matchesFilter(query, ...values) {
 }
 
 function mcpBucketRank(bucketPath, defaultPath) {
-  if (bucketPath === FAVORITES_BUCKET_PATH) return 0
-
   return bucketPath === defaultPath ? 2 : 1
 }
 
 function panelBucketLabel(path, defaultPath, defaultGroup) {
-  if (path === FAVORITES_BUCKET_PATH) return 'Favorites'
-
   if (path === defaultPath) return defaultGroup
 
   const parsed = parseServerGroupIdentity(path)
@@ -333,14 +328,12 @@ function panelBucketLabel(path, defaultPath, defaultGroup) {
 }
 
 function panelBucketKind(path, defaultPath) {
-  if (path === FAVORITES_BUCKET_PATH) return 'favorites'
-
   if (path === defaultPath) return defaultPath.startsWith(SERVER_GROUP_PREFIX) ? 'server' : 'default'
 
   return 'custom'
 }
 
-function buildMcpGroupedView(items, favorites, assignments, options = {}) {
+function buildMcpGroupedView(items, assignments, options = {}) {
   const defaultGroup = options.defaultGroup || 'Ungrouped'
   const serverKey = options.serverKey || ''
   const defaultPath = options.defaultPath || (serverKey ? serverGroupScopeKey(serverKey) : defaultGroup)
@@ -350,8 +343,7 @@ function buildMcpGroupedView(items, favorites, assignments, options = {}) {
   return items
     .map((item) => {
       const assigned = resolveMcpGroup(assignments, serverKey, item.name) || undefined
-      const favorite = favorites.has(item.name)
-      const bucketPath = favorite ? FAVORITES_BUCKET_PATH : (assigned ?? defaultPath)
+      const bucketPath = assigned ?? defaultPath
       const bucket = panelBucketLabel(bucketPath, defaultPath, defaultGroup)
 
       return {
@@ -375,18 +367,14 @@ function buildMcpGroupedView(items, favorites, assignments, options = {}) {
 }
 
 function panelTreeNodes(node, parentPath, orderMap) {
-  const children = [...node.children.values()].sort((left, right) => {
-    if (left.kind === 'favorites') return -1
-
-    if (right.kind === 'favorites') return 1
-
-    return compareGroupChildren(
+  const children = [...node.children.values()].sort((left, right) =>
+    compareGroupChildren(
       left.kind === 'server' ? left.path : left.name,
       right.kind === 'server' ? right.path : right.name,
       parentPath,
       orderMap,
-    )
-  })
+    ),
+  )
 
   return children.map((child) => {
     const nested = panelTreeNodes(child, child.path, orderMap)
@@ -460,30 +448,7 @@ function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath =
 
   for (const bucket of buckets) {
     const bucketPath = bucket.path || bucket.name
-    const kind = bucket.kind || (bucket.name === 'Favorites' ? 'favorites' : 'custom')
-
-    if (kind === 'favorites') {
-      const key = '@internal/favorites'
-      let node = root.children.get(key)
-
-      if (node) {
-        node.bucket = bucket
-      } else {
-        node = {
-          name: 'Favorites',
-          path: 'Favorites',
-          bucket,
-          children: new Map(),
-          custom: false,
-          parentPath: '',
-          kind: 'favorites',
-          special: 'favorites',
-        }
-        root.children.set(key, node)
-      }
-
-      continue
-    }
+    const kind = bucket.kind
 
     if (bucketPath === defaultPath || kind === 'server' || kind === 'default') {
       const node = serverNode()
@@ -513,7 +478,6 @@ function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath =
 function buildPanelView(options) {
   const {
     items = [],
-    favorites = [],
     groups = {},
     query = '',
     serverKey = '',
@@ -522,7 +486,7 @@ function buildPanelView(options) {
     rowOrder = [],
   } = options
   const defaultPath = serverKey ? serverGroupScopeKey(serverKey) : defaultGroup
-  const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup, defaultPath, rowOrder })
+  const all = buildMcpGroupedView(items, groups, { serverKey, defaultGroup, defaultPath, rowOrder })
   const filtered = all.filter((item) =>
     matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket, item.bucketPath),
   )
@@ -536,7 +500,7 @@ function buildPanelView(options) {
   }))
 
   // Build switch membership before filtering. A collapsed or hidden child
-  // contributes exactly once; bookmarked rows belong to Favorites.
+  // contributes exactly once.
   const members = new Map()
 
   for (const item of all) {
@@ -547,12 +511,12 @@ function buildPanelView(options) {
 
       members.get(path).push(item)
 
-      path = path === FAVORITES_BUCKET_PATH ? '' : mcpGroupParent(path)
+      path = mcpGroupParent(path)
     }
   }
   function attachMembers(nodes) {
     for (const node of nodes) {
-      node.members = members.get(node.kind === 'favorites' ? FAVORITES_BUCKET_PATH : node.path) ?? []
+      node.members = members.get(node.path) ?? []
       node.count = node.members.length
       attachMembers(node.children)
     }
@@ -619,7 +583,6 @@ function captureMcpPreset(items) {
 }
 
 module.exports = {
-  FAVORITES_BUCKET_PATH,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_STORED_LENGTH,
   SERVER_GROUP_PREFIX,

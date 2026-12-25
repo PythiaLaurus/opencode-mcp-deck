@@ -1,5 +1,4 @@
 const {
-  FAVORITES_BUCKET_PATH,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_STORED_LENGTH,
   buildPanelView,
@@ -122,7 +121,6 @@ function createRuntime(ctx) {
       error: '',
       loadedKey: '',
       pending: new Set(),
-      favoritePending: new Set(),
       actionErrors: {},
       mutating: 0,
       bulk: undefined,
@@ -1009,7 +1007,6 @@ function createRuntime(ctx) {
       state.mcp.error = ''
       state.mcp.loading = Boolean(next)
       state.mcp.pending = new Set()
-      state.mcp.favoritePending = new Set()
       state.mcp.actionErrors = {}
       state.mcp.mutating = 0
       state.mcp.bulk = undefined
@@ -1047,7 +1044,7 @@ function createRuntime(ctx) {
     if (panelView().all.some((item) => item.bucketPath === path || item.bucketPath.startsWith(`${path}/`))) return
 
     const label = previous.assignedGroup === path ? mcpGroupSegment(path) : previous.bucket
-    const hidden = { name: path === FAVORITES_BUCKET_PATH ? t('Favorites') : label }
+    const hidden = { name: label }
 
     state.hiddenGroup = hidden
     task.delay(2.2, () => {
@@ -1056,33 +1053,6 @@ function createRuntime(ctx) {
       state.hiddenGroup = undefined
       notify()
     })
-  }
-
-  async function toggleFavorite(name) {
-    const target = state.target
-
-    if (!target || state.mcp.favoritePending.has(name)) return
-
-    state.mcp.favoritePending = new Set([...state.mcp.favoritePending, name])
-    notify()
-    try {
-      const prefs = await preferencesCall(Server, target, 'toggleFavorite', { ...contextFor(target), server: name })
-
-      if (!sameTarget(target)) return
-
-      applyPanelMembership(prefs, name)
-      showWarnings(prefs.warnings)
-    } catch (error) {
-      Toast.Show({ title: t('MCP Deck'), description: errorMessage(error), variant: 'error' })
-    } finally {
-      if (state.mcp.favoritePending.has(name)) {
-        const next = new Set(state.mcp.favoritePending)
-
-        next.delete(name)
-        state.mcp.favoritePending = next
-        notify()
-      }
-    }
   }
 
   async function changeServerRaw(target, name, action) {
@@ -2150,7 +2120,6 @@ function createRuntime(ctx) {
 
     return buildPanelView({
       items: state.mcp.items,
-      favorites: prefs?.favoriteMcpServers ?? [],
       groups: prefs?.mcpServerGroups ?? {},
       groupOrder: prefs?.mcpGroupOrder ?? {},
       rowOrder: prefs?.mcpRowOrder ?? [],
@@ -2251,7 +2220,6 @@ function createRuntime(ctx) {
     refreshAll,
     reloadFromFile,
     reloadPreferences,
-    toggleFavorite,
     toggleServer,
     toggleGroup,
     retryBulk,

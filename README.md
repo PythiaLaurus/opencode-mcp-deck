@@ -1,6 +1,6 @@
 # OpenCode MCP Deck
 
-OpenCode MCP Deck is an MCP-only plugin for OpenCode TUI and OpenCode Desktop. It provides a focused place to review, organize, connect, disconnect, favorite, and save the state of your MCP servers.
+OpenCode MCP Deck is an MCP-only plugin for OpenCode TUI and OpenCode Desktop. It provides a focused place to review, organize, connect, disconnect, and save the state of your MCP servers.
 
 The project is derived from [OpenCode Navigator](https://github.com/St1ggy/opencode-navigator). Existing MCP Deck preferences, group assignments, presets, and remembered MCP states are retained across updates.
 
@@ -10,7 +10,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 - Search MCP servers and groups from the sidebar or Desktop side panel.
 - Connect or disconnect individual MCP servers and whole groups with native switches and in-place progress feedback.
-- Bookmark frequently used MCP servers to keep favorites first.
+- In the TUI, bookmark frequently used MCP servers to keep favorites first.
 - Organize servers into shared MCP groups, including nested groups created from the section or any group with its hover **+** button, collapsible group sections, and hover drag handles for moving MCPs between groups, with assignments retained for servers that are not present in the current workspace.
 - Save shared MCP presets, preview their changes, and apply them to the current connection states.
 - Remember MCP server states globally or per folder, with automatic reconnection and disconnection on future sessions.
@@ -94,7 +94,7 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 
 - The panel header has refresh and settings controls. Manage and apply presets in Settings.
 - Search filters the visible MCP servers and groups while keeping the full server list available for connection actions.
-- Each server row has a connection switch, favorite control, and status information. Errors open a details dialog with the full server error.
+- Each server row has a connection switch and status information. Errors open a details dialog with the full server error.
 - Group headings show the server count and a group-wide connection switch. Group switches act on all servers in the group, including servers hidden by a search filter.
 - MCP presets list the planned connection changes before you confirm **Apply**. Applying a preset changes the current connection states immediately; if **Remember MCP states** is enabled, the preset also updates the remembered states for the selected scope.
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
@@ -122,14 +122,14 @@ From **Home → Settings**, enable the local MCP Deck plugin to see the servers 
 - In Settings or the side panel, hover to reveal a grip. Drag an MCP onto a custom group's heading or the space just above it to join that group. A highlighted heading identifies the destination. On an MCP row, the upper half inserts above and the lower half inserts below. A line shows the exact position. The gap and heading edges place the MCP before the first visible row when expanded. To return an MCP to its server group, use the labeled strip at the bottom or drop directly on that server's heading or rows. A server group and its children accept only that server's MCPs.
 - In Settings, hover a custom group to rename or delete it. In either view, drag a group grip onto the middle of another heading to nest it, or onto the top or bottom edge to place it before or after that group. Drop a custom group on an MCP row to nest it in that row’s group, directly below the MCP. If the row is filtered out or unavailable, the subgroup appears with the other children. The gap above a heading places the dragged group before it, and the bottom strip moves it to the end. Keep a subtree within shared groups or within one server. Server roots can only be reordered.
 - **Undo** appears beside the MCP title for 10 seconds after a group edit, drag or confirmed deletion. It fades over the last 0.4 seconds unless reduced motion is enabled. The same action is available in Settings. A new change starts a fresh 10-second window. Switching sessions or reloading the plugin clears it. A conflicting change cancels undo. Other preferences are preserved.
-- The panel count and switch include all descendants, even collapsed and search-hidden members. Favorites are controlled separately. Both views share ordering and collapse state within the same plugin instance. The side panel names the folder in the search field (hover for its full path) and lists only groups with matching MCPs in that folder, including their ancestors. Favorites have a separate section. When a group loses its last MCP, the header briefly shows which group was hidden. Empty groups remain available in Settings. Settings also shows native configuration sources and **Edit** actions.
+- The panel count and switch include all descendants, even collapsed and search-hidden members. Both views share ordering and collapse state within the same plugin instance. The side panel names the folder in the search field (hover for its full path) and lists only groups with matching MCPs in that folder, including their ancestors. When a group loses its last MCP, the header briefly shows which group was hidden. Empty groups remain available in Settings. Settings also shows native configuration sources and **Edit** actions.
 - Confirming deletion of a nested group moves its MCPs and child groups up one level. Deleting a top-level group removes its subtree and returns its MCPs to their own servers.
 
 ### Automatic group sync
 
 In **Home → Settings → MCP Deck → Group sync**, turn on each trusted remote server you want to include. Install and enable this version of MCP Deck on the local and remote servers. New servers start disconnected from group sync. Use one Desktop as the coordinator.
 
-- Desktop shares custom group paths (including empty groups), sibling order and deletions. Each server exchanges only its own server groups, MCP assignments and row order with Desktop. A `browse` on one server can belong to a different group from a `browse` on another. Favorites, connection settings, credentials, presets and native configuration stay on their original servers.
+- Desktop shares custom group paths (including empty groups), sibling order and deletions. Each server exchanges only its own server groups, MCP assignments and row order with Desktop. A `browse` on one server can belong to a different group from a `browse` on another. Connection settings, credentials, presets and native configuration stay on their original servers.
 - On the first sync, Desktop combines paths from both sides. Explicit Desktop assignments take precedence over conflicting remote ones. After that it compares both layouts with the last confirmed version. Independent edits merge. When both sides change the same assignment or ordering, Desktop takes priority. Deletions propagate, including changes made while a peer was disconnected.
 - The local Desktop plugin coordinates sync over existing OpenCode connections. When only a remote session plugin is active, changes stay on that server until the local plugin runs again. Returning to **Home** resumes sync automatically. **Pending sync** includes a reason when available. **Last synced** records the last confirmed update or reconnection. Each peer keeps up to 16 recent shared path edits to follow renames and moves. Undo of a remote deletion also relies on that server's in-memory history; apply it promptly, before restarting or making more edits. Turning off a server pauses updates and keeps the last layout on both machines.
 

@@ -87,7 +87,6 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       'setGroupOrder',
       'setPersistMcp',
       'state',
-      'toggleFavorite',
       'undoGroup',
       'updatePreset',
     ])
@@ -98,7 +97,6 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       scopeKey: 'global',
       preferenceScope: 'global',
       canUseWorktreeScope: false,
-      favoriteMcpServers: [],
       mcpServerGroups: {},
       mcpPresets: {},
       persistMcp: true,
@@ -106,10 +104,6 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       desiredMcpStates: {},
       warnings: [],
     })
-
-    expect((await call('toggleFavorite', { server: 'alpha' })).favoriteMcpServers).toEqual(['alpha'])
-    expect((await call('toggleFavorite', { server: 'alpha' })).favoriteMcpServers).toEqual([])
-    expect((await call('toggleFavorite', { server: 'alpha' })).favoriteMcpServers).toEqual(['alpha'])
 
     const scoped = { scopeKey: '/synthetic/workspace', preferenceScope: 'worktree' }
     const grouped = await call('setGroup', { ...scoped, server: 'alpha', group: 'Core' })
@@ -357,11 +351,10 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const stored = JSON.parse(
       await readFile(join(stateHome, 'opencode', 'opencode-mcp-deck', 'preferences.json'), 'utf8'),
     ) as {
-      user: { favoriteMcpServers?: string[]; mcpPresets?: Record<string, unknown> }
+      user: { mcpPresets?: Record<string, unknown> }
       worktrees?: Record<string, unknown>
     }
 
-    expect(stored.user.favoriteMcpServers).toEqual(['alpha'])
     expect(stored.user.mcpPresets).toBeUndefined()
     expect(stored.worktrees).toBeDefined()
 
@@ -386,7 +379,6 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const idle = await call('mergeGroups', { server, layout: synced.layout, base: synced.layout })
 
     expect(idle.changed).toBe(false)
-    expect((await call('state', scoped)).favoriteMcpServers).toEqual(['alpha'])
     const moved = await call('moveGroup', { group: 'ZZSync', destination: 'zzSync' })
 
     expect(moved.mcpGroupPaths).toContain('zzSync')

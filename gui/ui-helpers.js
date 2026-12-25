@@ -35,29 +35,6 @@ function iconAction(view, ui, props) {
   })
 }
 
-function bookmarkAction(view, ui, props) {
-  const { key, name, favorite, disabled, loading, onPress, t = translate } = props
-  const label = t(favorite ? 'Unbookmark {{name}}' : 'Bookmark {{name}}', { name })
-
-  if (loading)
-    return ui.box({ key, w: 24, h: 24, center: true, shrink: false }, [ui.loader({ key: 'loader', size: 12, label })])
-
-  return ui.button({
-    key,
-    w: 24,
-    h: 24,
-    pad: 0,
-    size: 'small',
-    variant: favorite ? 'ghost' : 'ghost-muted',
-    text: favorite ? '★' : '☆',
-    label,
-    help: label,
-    pressed: favorite,
-    disabled,
-    onPress: view.Handler(onPress),
-  })
-}
-
 // Desktop's smallest native field has a fixed text size. Scale the editor
 // and compensate its width so the text, caret and clear control stay aligned.
 function searchField(ui, runtime, key, editor, folder = '') {
@@ -84,7 +61,6 @@ function searchField(ui, runtime, key, editor, folder = '') {
 
 module.exports = {
   searchField,
-  bookmarkAction,
   iconAction,
   pendingSwitch,
 }

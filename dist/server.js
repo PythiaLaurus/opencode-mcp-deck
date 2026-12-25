@@ -2647,7 +2647,7 @@ var preferencesInput=(properties={})=>({type:"object",properties:{...preferenceC
 var preferencesOutput={type:"string",maxLength:1e6}
 var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},groupLayout:{input:preferencesInput({server:text2,expected:text2,layout:text2}),output:preferencesOutput
 },mergeGroups:{input:preferencesInput({server:text2,base:text2,layout:text2}),output:preferencesOutput
-},toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},moveGroup:{input:preferencesInput({group:text2,destination:text2,anchor:text2,afterRow:text2,after:{type:"boolean"}}),output:preferencesOutput
+},moveGroup:{input:preferencesInput({group:text2,destination:text2,anchor:text2,afterRow:text2,after:{type:"boolean"}}),output:preferencesOutput
 },undoGroup:{input:preferencesInput({token:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,order:text2,afterRow:text2,group:{type:"string",minLength:1,maxLength:1024}}),output:preferencesOutput
 },createGroup:{input:preferencesInput({parent:{type:"string",maxLength:1024},name:text2}),output:preferencesOutput
 },deleteGroup:{input:preferencesInput({group:text2}),output:preferencesOutput
@@ -2721,7 +2721,7 @@ const worktree=scopedValues(worktreeDocument)
 const active=resolvePreferences({builtIns,pluginOptions:state.defaults,global,worktree
 })
 const selected=state.preferenceScope==="worktree"?active:resolvePreferences({builtIns,pluginOptions:state.defaults,global})
-return JSON.stringify({groupUndo,scopeKey:state.scopeKey??"global",preferenceScope:state.preferenceScope,canUseWorktreeScope:Boolean(state.scopeKey),favoriteMcpServers:state.document.user.favoriteMcpServers??[],mcpServerGroups:state.mcpServerGroups,mcpGroupPaths:state.document.user.mcpServerGroupPaths??[],mcpRowOrder:state.document.user.mcpRowOrder??[],mcpGroupAfterRow:state.document.user.mcpGroupAfterRow??{},mcpGroupOrder:state.document.user.mcpServerGroupOrder??{},mcpPresets:state.mcpPresets,persistMcp:active.behavior.persistMcp,selectedPersistMcp:selected.behavior.persistMcp,folderOverrides:{persistMcp:worktreeDocument?.behavior?.persistMcp!==undefined
+return JSON.stringify({groupUndo,scopeKey:state.scopeKey??"global",preferenceScope:state.preferenceScope,canUseWorktreeScope:Boolean(state.scopeKey),mcpServerGroups:state.mcpServerGroups,mcpGroupPaths:state.document.user.mcpServerGroupPaths??[],mcpRowOrder:state.document.user.mcpRowOrder??[],mcpGroupAfterRow:state.document.user.mcpGroupAfterRow??{},mcpGroupOrder:state.document.user.mcpServerGroupOrder??{},mcpPresets:state.mcpPresets,persistMcp:active.behavior.persistMcp,selectedPersistMcp:selected.behavior.persistMcp,folderOverrides:{persistMcp:worktreeDocument?.behavior?.persistMcp!==undefined
 },desiredMcpStates:active.desiredMcpStates,warnings:state.warnings
 })
 }
@@ -2775,10 +2775,6 @@ return next
 return JSON.stringify({changed,layout:JSON.stringify(groupLayout(saved,server,false))})
 }
 async function stateRequest(host,input){return snapshot(host,input)
-}
-async function toggleFavoriteRequest(host,input){const server=requireText(input.server,"MCP server")
-return apply(host,input,(state)=>{const next=!(state.document.user.favoriteMcpServers?.includes(server)??false)
-return{user:{favoriteMcpServer:{name:server,favorite:next}}}})
 }
 function normalizeGroupInput(raw,allowScopeRoot){const normalized=normalizeMcpGroupPath(raw)
 if(!normalized)
@@ -3013,7 +3009,7 @@ return output
 }
 const rpc=await host.rpc.register(McpDeckPreferencesRpc,{groupLayout:(input)=>{const request=input
 return request.layout===undefined?groupLayoutRequest(request):changed(groupLayoutRequest(request))
-},mergeGroups:(input)=>changed(mergeGroupsRequest(input),(output)=>JSON.parse(output).changed),state:(input)=>stateRequest(host,input),toggleFavorite:(input)=>toggleFavoriteRequest(host,input),moveGroup:(input)=>changed(moveGroupRequest(host,input)),undoGroup:(input)=>changed(undoGroupRequest(host,input)),setGroup:(input)=>changed(setGroupRequest(host,input)),createGroup:(input)=>changed(createGroupRequest(host,input)),deleteGroup:(input)=>changed(deleteGroupRequest(host,input)),setGroupOrder:(input)=>changed(setGroupOrderRequest(host,input)),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
+},mergeGroups:(input)=>changed(mergeGroupsRequest(input),(output)=>JSON.parse(output).changed),state:(input)=>stateRequest(host,input),moveGroup:(input)=>changed(moveGroupRequest(host,input)),undoGroup:(input)=>changed(undoGroupRequest(host,input)),setGroup:(input)=>changed(setGroupRequest(host,input)),createGroup:(input)=>changed(createGroupRequest(host,input)),deleteGroup:(input)=>changed(deleteGroupRequest(host,input)),setGroupOrder:(input)=>changed(setGroupOrderRequest(host,input)),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
 })
 return()=>rpc.dispose()
 }

@@ -48,7 +48,7 @@ function gripDots(ui) {
 function dragHandle(view, ui, runtime, options) {
   if (typeof ui.dragItem !== 'function') return null
 
-  const width = options.compact ? 14 : 18
+  const width = 14
 
   return ui.dragItem(
     {
@@ -61,7 +61,7 @@ function dragHandle(view, ui, runtime, options) {
       shrink: false,
       w: width,
       h: 24,
-      ...(options.compact && { ml: -8 }),
+      ml: -8,
       onDragStart: view.Handler(() => runtime.setDragging(options.group, options.data)),
       onDragEnd: view.Handler(() => runtime.setDragging('')),
     },
@@ -182,20 +182,18 @@ function groupDrop(view, ui, runtime, block, heading) {
   )
 }
 
-function groupGrip(view, ui, runtime, node, compact = false) {
+function groupGrip(view, ui, runtime, node) {
   return dragHandle(view, ui, runtime, {
     group: 'mcp-groups',
-    compact,
     data: node.path,
     label: node.title ?? node.name,
     disabled: dragDisabled(runtime),
   })
 }
 
-function rowGrip(view, ui, runtime, serverKey, name, compact = false) {
+function rowGrip(view, ui, runtime, serverKey, name) {
   return dragHandle(view, ui, runtime, {
     group: 'mcp-rows',
-    compact,
     data: mcpGroupPreferenceKey(serverKey, name),
     label: name,
     disabled: dragDisabled(runtime),
@@ -345,12 +343,11 @@ function groupGap(view, ui, runtime, block, height, end = false) {
   const disabled =
     dragDisabled(runtime) ||
     (movingGroup
-      ? block.kind === 'favorites' ||
-        path === dragSource ||
+      ? path === dragSource ||
         parent === dragSource ||
         parent.startsWith(`${dragSource}/`) ||
         parseServerGroupIdentity(mcpGroupParent(dragSource))?.root !== parseServerGroupIdentity(parent)?.root
-      : !end && (block.kind === 'favorites' || block.kind === 'server' || blocked(runtime, groupServer(block))))
+      : !end && (block.kind === 'server' || blocked(runtime, groupServer(block))))
 
   let hint = ''
 
@@ -358,8 +355,7 @@ function groupGap(view, ui, runtime, block, height, end = false) {
 
   if (dragging === 'mcp-rows') {
     if (end) hint = runtime.t('Drop here to return to the server group')
-    else if (active && block.kind !== 'favorites')
-      hint = runtime.t('Move into {{group}}', { group: block.title ?? block.name })
+    else if (active) hint = runtime.t('Move into {{group}}', { group: block.title ?? block.name })
   }
 
   return ui.dropZone(

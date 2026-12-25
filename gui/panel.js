@@ -11,7 +11,7 @@ const {
   serverBadge,
 } = require('./group-controls')
 const { mcpBucketLabel, mcpGroupStatus, mcpGroupToggleAction, mcpStatusLabel, mcpToggleAction } = require('./mcp-logic')
-const { bookmarkAction, iconAction, pendingSwitch, searchField } = require('./ui-helpers')
+const { iconAction, pendingSwitch, searchField } = require('./ui-helpers')
 
 function renderRow(view, ui, runtime, item, node) {
   const at = runtime.state
@@ -21,30 +21,15 @@ function renderRow(view, ui, runtime, item, node) {
   const action = mcpToggleAction(item.status)
   const switchDisabled =
     !runtime.canWrite() || !at.prefs || at.prefsLoading || !action || at.mcp.mutating > 0 || pending
-  const favorites = at.prefs?.favoriteMcpServers ?? []
-  const favorite = favorites.includes(item.name)
-  const favoritePending = at.mcp.favoritePending?.has(item.name) ?? false
   const exceptional = !['connected', 'disabled'].includes(item.status)
   const showInfo = Boolean(error) || exceptional
   const statusText = exceptional ? mcpStatusLabel(item.status, t) : ''
 
   const serverKey = at.target?.serverId
-  const draggable = serverKey && node.kind !== 'favorites'
   const row = ui.row(
-    { key: item.name, w: 'full', hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 2 },
+    { key: item.name, w: 'full', hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 18 },
     [
-      draggable ? rowGrip(view, ui, runtime, serverKey, item.name, true) : null,
-      ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
-        bookmarkAction(view, ui, {
-          key: 'favorite',
-          name: item.name,
-          favorite,
-          loading: favoritePending,
-          disabled: !at.prefs || at.prefsLoading || favoritePending,
-          t,
-          onPress: () => void runtime.toggleFavorite(item.name),
-        }),
-      ]),
+      serverKey ? rowGrip(view, ui, runtime, serverKey, item.name) : null,
       ui.row({ key: 'line', grow: 1, shrink: true, minW: 0, gap: 8, align: 'center', justify: 'between' }, [
         ui.col({ key: 'copy', gap: 1, grow: 1, shrink: true, minW: 0 }, [
           ui.text(item.name, { size: 12, color: 'text-base' }),
@@ -78,7 +63,7 @@ function renderRow(view, ui, runtime, item, node) {
     ].filter(Boolean),
   )
 
-  return draggable ? rowDrop(view, ui, runtime, serverKey, item.name, node, row) : row
+  return serverKey ? rowDrop(view, ui, runtime, serverKey, item.name, node, row) : row
 }
 
 function panelGroupTitle(group, depth, t) {
@@ -88,7 +73,7 @@ function panelGroupTitle(group, depth, t) {
 }
 
 function panelDragGrip(view, ui, runtime, node) {
-  return node.custom || node.kind === 'server' ? groupGrip(view, ui, runtime, node, true) : null
+  return node.custom || node.kind === 'server' ? groupGrip(view, ui, runtime, node) : null
 }
 
 function panelCollapseButton(view, ui, runtime, collapseKey, label) {
@@ -176,7 +161,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
       key: buckets ? (node.path ?? group) : `group-folder-${node.path}`,
       gap: 0,
       w: 'full',
-      ...(depth > 0 && { pl: 12 }),
+      ...(depth > 0 && { pl: 28 }),
     },
     [
       node.custom || node.kind === 'server' ? groupDrop(view, ui, runtime, node, heading) : heading,
@@ -190,7 +175,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
                 { key: start ? `rows-${start}` : 'rows', gap: 0, w: 'full' },
                 items.map((item) => renderRow(view, ui, runtime, item, node)),
               ),
-            (child) => [groupGap(view, ui, runtime, child, 12), renderGroupNode(view, ui, runtime, child, depth + 1)],
+            (child) => [groupGap(view, ui, runtime, child, 6), renderGroupNode(view, ui, runtime, child, depth + 1)],
           )),
     ].filter(Boolean),
   )

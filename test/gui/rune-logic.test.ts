@@ -7,7 +7,6 @@ const require = createRequire(import.meta.url)
 const logic = require('../../gui/mcp-logic.js') as {
   buildPanelView: (options: {
     items?: { name: string; status: string; title?: string }[]
-    favorites?: string[]
     groups?: Record<string, string>
     query?: string
   }) => {
@@ -77,18 +76,16 @@ test('MCP normalization handles string and nested statuses conservatively', () =
   expect(logic.normalizeMcpItems('not-array')).toEqual([])
 })
 
-test('panel grouping keeps favorites first, named groups alphabetical and Ungrouped last', () => {
+test('panel grouping keeps named groups alphabetical and Ungrouped last', () => {
   const view = logic.buildPanelView({
     items,
-    favorites: ['zeta'],
     groups: { beta: 'Tools', alpha: 'Tools' },
     query: '',
   })
 
-  expect(view.buckets.map((bucket) => bucket.name)).toEqual(['Favorites', 'Tools', 'Ungrouped'])
-  expect(view.buckets[0].allItems.map((item) => item.name)).toEqual(['zeta'])
-  expect(view.buckets[1].allItems.map((item) => item.name)).toEqual(['alpha', 'beta'])
-  expect(view.buckets[2].allItems.map((item) => item.name)).toEqual(['broken'])
+  expect(view.buckets.map((bucket) => bucket.name)).toEqual(['Tools', 'Ungrouped'])
+  expect(view.buckets[0].allItems.map((item) => item.name)).toEqual(['alpha', 'beta'])
+  expect(view.buckets[1].allItems.map((item) => item.name)).toEqual(['broken', 'zeta'])
 })
 
 test('filter searches name, title and group without truncating matching rows', () => {
@@ -107,15 +104,13 @@ test('filter searches name, title and group without truncating matching rows', (
 
   const all = logic.buildPanelView({
     items,
-    favorites: ['alpha'],
     query: '',
   })
 
   expect(all.all).toHaveLength(4)
   expect(all.visible.map((item) => item.name)).toEqual(['alpha', 'beta', 'broken', 'zeta'])
-  expect(all.buckets.map((bucket) => bucket.name)).toEqual(['Favorites', 'Ungrouped'])
-  expect(all.buckets[0].allItems.map((item) => item.name)).toEqual(['alpha'])
-  expect(all.buckets[1].allItems).toHaveLength(3)
+  expect(all.buckets.map((bucket) => bucket.name)).toEqual(['Ungrouped'])
+  expect(all.buckets[0].allItems).toHaveLength(4)
 })
 
 test('group status and toggles consider the full bucket regardless of filters', () => {
@@ -188,14 +183,13 @@ test('preset matching, preview, capture and state transitions are deterministic'
   })
 })
 
-test('a filtered parent controls all descendants, excluding bookmarked rows', () => {
+test('a filtered parent controls all descendants including every assigned row', () => {
   const tree = logic.buildPanelView({
     items: ['a', 'hidden', 'star', 'match'].map((name) => ({ name, status: 'connected' })),
-    favorites: ['star'],
     groups: { a: 'Work', hidden: 'Work/Other', star: 'Work', match: 'Work/Child' },
     query: 'match',
   }).groupTree
 
-  expect(tree[0].count).toBe(3)
-  expect(tree[0].members.map((item) => item.name).sort()).toEqual(['a', 'hidden', 'match'])
+  expect(tree[0].count).toBe(4)
+  expect(tree[0].members.map((item) => item.name).sort()).toEqual(['a', 'hidden', 'match', 'star'])
 })

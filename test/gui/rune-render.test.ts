@@ -101,7 +101,6 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     scopeKey: '/synthetic/work',
     preferenceScope: 'global',
     canUseWorktreeScope: true,
-    favoriteMcpServers: ['alpha'],
     mcpServerGroups: { alpha: 'Core' },
     mcpGroupPaths: [] as string[],
     mcpGroupOrder: {} as Record<string, string[]>,
@@ -137,7 +136,6 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
         error: '',
         loadedKey: 'loaded',
         pending: new Set<string>(),
-        favoritePending: new Set<string>(),
         actionErrors: {},
         mutating: 0,
         bulk: undefined,
@@ -251,7 +249,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       expanded: false,
       buckets: [
         {
-          name: 'Favorites',
+          name: 'Team',
           allItems: [{ name: 'alpha', status: 'connected', title: 'Alpha' }],
           visibleItems: [{ name: 'alpha', status: 'connected', title: 'Alpha' }],
         },
@@ -312,20 +310,16 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   const alphaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'alpha')
   const betaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'beta')
   const groupsCol = find(tree, (node) => node.type === 'col' && node.props.key === 'groups')!
-  const favoritesGroup = find(groupsCol, (node) => node.type === 'col' && node.props.key === 'Favorites')!
+  const firstGroup = find(groupsCol, (node) => node.type === 'col' && node.props.key === 'Team')!
 
   expect(find(groupsCol, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(14)
-  expect(favoritesGroup.props.gap).toBe(0)
-  expect(find(favoritesGroup, (node) => node.type === 'col' && node.props.key === 'rows')?.props.gap).toBe(0)
+  expect(firstGroup.props.gap).toBe(0)
+  expect(find(firstGroup, (node) => node.type === 'col' && node.props.key === 'rows')?.props.gap).toBe(0)
   expect(alphaRow?.props.py).toBe(2)
   expect(alphaRow).toBeDefined()
   expect(betaRow).toBeDefined()
-  expect(find(alphaRow!, (node) => node.type === 'button' && node.props.key === 'favorite')?.props.label).toBe(
-    'Unbookmark alpha',
-  )
-  expect(find(betaRow!, (node) => node.type === 'button' && node.props.key === 'favorite')?.props.label).toBe(
-    'Bookmark beta',
-  )
+  expect(find(tree, (node) => node.props.key === 'favorite' || node.props.key === 'bookmark')).toBeUndefined()
+  expect(alphaRow?.props.pl).toBe(18)
   expect(find(alphaRow!, (node) => node.props.key === 'info-slot')?.props.opacity).toBe(0)
   expect(find(betaRow!, (node) => node.props.key === 'info-slot')?.props.opacity).toBe(1)
   expect(find(betaRow!, (node) => node.type === 'iconButton' && node.props.key === 'info')?.props.disabled).toBe(false)
@@ -445,7 +439,7 @@ test('panel renders nested group trees with folder headings and child groups', (
   const core = find(tree, (node) => node.props.key === 'Work/Core')!
 
   expect(find(folder, (node) => node.props.content === 'Work 1')).toBeDefined()
-  expect(core.props.pl).toBe(12)
+  expect(core.props.pl).toBe(28)
   expect(find(core, (node) => node.props.content === 'Core 1')).toBeDefined()
   expect(find(core, (node) => node.type === 'row' && node.props.key === 'beta')).toBeDefined()
 })
@@ -887,8 +881,8 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
   expect(find(work, (node) => node.props.content === '2')).toBeDefined()
   expect(find(core, (node) => node.props.content === '2')).toBeDefined()
   expect(find(deep, (node) => node.props.content === '1')).toBeDefined()
-  expect(core.props.pl).toBe(16)
-  expect(deep.props.pl).toBe(16)
+  expect(core.props.pl).toBe(28)
+  expect(deep.props.pl).toBe(28)
   expect(find(deep, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
   expect(find(core, (node) => node.props.id === 'mcp-deck-group-local-beta')).toBeDefined()
   expect(find(serverBlock, (node) => node.props.id === 'mcp-deck-group-local-gamma')).toBeDefined()
@@ -991,7 +985,8 @@ test('MCP rows expose a hover drag handle and no longer show a group selector', 
     group: 'mcp-rows',
     data: JSON.stringify(['local', 'alpha']),
     label: 'alpha',
-    w: 18,
+    w: 14,
+    ml: -8,
     h: 24,
   })
 
@@ -1204,7 +1199,7 @@ test('server groups show a Server badge, hide when empty and host scoped custom 
   expect(find(serverBlock, (node) => node.props.key === 'server-badge')).toBeDefined()
   expect(find(serverBlock, (node) => node.props.content === 'Server')).toBeDefined()
   expect(find(scopedBlock, (node) => node.props.key === 'server-badge')).toBeUndefined()
-  expect(scopedBlock.props.pl).toBe(16)
+  expect(scopedBlock.props.pl).toBe(28)
   expect(find(scopedBlock, (node) => node.props.content === 'Tools')).toBeDefined()
   expect(find(scopedBlock, (node) => node.type === 'text' && node.props.content === '1')).toBeDefined()
   expect(scopedRow).toBeDefined()

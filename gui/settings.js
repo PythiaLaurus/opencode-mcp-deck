@@ -593,7 +593,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
             ),
           ),
         (child) => [
-          groupGap(view, ui, runtime, child, 12),
+          groupGap(view, ui, runtime, child, 6),
           renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1),
         ],
       )
@@ -603,7 +603,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
     {
       key: 'heading',
       ...headingStyle(runtime, block),
-      gap: 6,
+      gap: 2,
       align: 'center',
       justify: 'between',
       w: 'full',
@@ -679,7 +679,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       key: block.key,
       gap: 0,
       w: 'full',
-      ...(depth > 0 && { pl: 16 }),
+      ...(depth > 0 && { pl: 28 }),
       ...(hoverPath && {
         onHover: groupHoverHandler(view, runtime, hoverPath, block.parentPath || ''),
       }),

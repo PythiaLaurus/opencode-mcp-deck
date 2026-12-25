@@ -232,16 +232,16 @@ try {
   const scope = { scopeKey: 'global', preferenceScope: 'global' }
   const initial = await rpc('state', scope)
 
-  assert.deepEqual(initial.favoriteMcpServers, [])
+  assert.deepEqual(initial.mcpServerGroups, {})
   assert.equal(initial.persistMcp, true)
-  const favorite = await rpc('toggleFavorite', { ...scope, server: 'synthetic-server' })
+  const grouped = await rpc('setGroup', { ...scope, server: 'synthetic-server', group: 'Tools' })
 
-  assert.deepEqual(favorite.favoriteMcpServers, ['synthetic-server'])
+  assert.deepEqual(grouped.mcpServerGroups, { 'synthetic-server': 'Tools' })
   const stored = JSON.parse(
     await readFile(join(artifacts, 'state', 'opencode', 'opencode-mcp-deck', 'preferences.json'), 'utf8'),
   )
 
-  assert.deepEqual(stored.user.favoriteMcpServers, ['synthetic-server'])
+  assert.deepEqual(stored.user.mcpServerGroups, { 'synthetic-server': 'Tools' })
   const mcpResponse = await fetch(new URL(`/api/mcp?location[directory]=${encodeURIComponent(workspace)}`, url), {
     headers,
   })
