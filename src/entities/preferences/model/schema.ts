@@ -23,6 +23,7 @@ import {
 
 import { migrateCodexAccountBindings as parseCodexAccountBindings } from './codex-account-bindings'
 import {
+  GROUP_START,
   groupPathKey,
   normalizeGroupStorageValue,
   parseServerGroupIdentity,
@@ -307,6 +308,8 @@ export function parseMcpGroupPaths(value: unknown): string[] {
 export function parseGroupAfterRow(value: unknown) {
   const entries = Object.entries(record(value) ?? {}).filter(([path, row]) => {
     if (typeof row !== 'string' || !path.includes('/') || normalizeGroupStorageValue(path) !== path) return false
+
+    if (row === GROUP_START) return true
 
     const identity = scopedMcpIdentity(row)
     const scope = parseServerGroupIdentity(path)

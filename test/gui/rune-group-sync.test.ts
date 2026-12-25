@@ -269,6 +269,17 @@ test('subgroup row placement follows renames, sibling moves, sync scope and dele
   })
 
   expect(inserted.user.mcpGroupAfterRow).toEqual({ 'Work/Tools': other })
+  const first = moveGroup(moved, 'Work/Tools', 'Work/Tools', undefined, '@start')
+
+  for (const peer of [server, 'local']) {
+    const base = groupLayout(moved, peer, false)
+    const next = mergeGroupLayouts(base, groupLayout(first, peer, true), base, peer)
+
+    expect(next.afterRow).toEqual({ 'Work/Tools': '@start' })
+    const updated = applyGroupLayout(moved, peer, false, next)
+
+    expect(updated.user.mcpGroupAfterRow).toEqual({ 'Work/Tools': '@start' })
+  }
   const renamed = moveGroup(moved, 'Work', 'work')
 
   expect(renamed.user.mcpGroupAfterRow).toEqual({ 'work/Tools': a })

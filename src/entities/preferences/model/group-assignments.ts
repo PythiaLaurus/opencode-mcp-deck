@@ -26,6 +26,8 @@ export function assignGroup(groups: Readonly<Record<string, string>> | undefined
   return next
 }
 
+// Unlike scoped row identities, this position belongs to the parent on every server.
+export const GROUP_START = '@start'
 export const SERVER_GROUP_PREFIX = '@server/'
 export const MAX_GROUP_NAME_LENGTH = 64
 export const MAX_GROUP_STORED_LENGTH = 512

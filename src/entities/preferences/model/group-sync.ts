@@ -1,4 +1,4 @@
-import { parseServerGroupIdentity, scopedMcpIdentity, serverGroupScopeKey } from './group-assignments'
+import { GROUP_START, parseServerGroupIdentity, scopedMcpIdentity, serverGroupScopeKey } from './group-assignments'
 import {
   type GroupTransition,
   groupFields,
@@ -39,6 +39,10 @@ function visible(path: string, server: string) {
   const scope = parseServerGroupIdentity(path)
 
   return !scope || scope.serverKey === server
+}
+
+function includesAnchor(row: string, server: string) {
+  return row === GROUP_START || scopedMcpIdentity(row)?.[0] === server
 }
 
 function ancestors(paths: string[]) {
@@ -89,7 +93,7 @@ export function groupLayout({ user }: PreferencesDocument, server: string, peer:
 
   const projectedPaths = ancestors(paths.filter((path) => visible(path, server)))
   const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(
-    ([path, row]) => projectedPaths.includes(path) && scopedMcpIdentity(row)?.[0] === server,
+    ([path, row]) => projectedPaths.includes(path) && includesAnchor(row, server),
   )
 
   return {
@@ -121,7 +125,7 @@ export function parseGroupLayout(source: string, server: string) {
     Object.keys(layout.groups).some((key) => scopedMcpIdentity(key)?.[0] !== server) ||
     layout.rows.some((key) => scopedMcpIdentity(key)?.[0] !== server) ||
     Object.entries(layout.afterRow ?? {}).some(
-      ([path, row]) => !layout.paths.includes(path) || scopedMcpIdentity(row)?.[0] !== server,
+      ([path, row]) => !layout.paths.includes(path) || !includesAnchor(row, server),
     ) ||
     [
       ...layout.paths,
@@ -191,7 +195,8 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
     const a = local.afterRow?.[path]
     const row = a === base?.afterRow?.[path] ? remote.afterRow?.[path] : a
 
-    if (row && (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf('/'))) anchors.set(path, row)
+    if (row && (row === GROUP_START || (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf('/'))))
+      anchors.set(path, row)
   }
 
   const edits = transitions([...(local.edits ?? []), ...(remote.edits ?? [])])
@@ -303,7 +308,9 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
 
   if (next.edits?.length) user.mcpGroupEdits = next.edits
 
-  const others = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([, row]) => scopedMcpIdentity(row)?.[0] !== server)
+  const others = Object.entries(user.mcpGroupAfterRow ?? {}).filter(
+    ([path, row]) => !visible(path, server) || !includesAnchor(row, server),
+  )
 
   user.mcpGroupAfterRow = { ...Object.fromEntries(others), ...next.afterRow }
   user.mcpServerGroups = assignments

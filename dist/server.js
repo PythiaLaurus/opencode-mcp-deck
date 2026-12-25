@@ -1249,6 +1249,7 @@ const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===grou
 next[key]=canonical??group
 return next
 }
+var GROUP_START="@start"
 var SERVER_GROUP_PREFIX="@server/"
 var MAX_GROUP_NAME_LENGTH=64
 var MAX_GROUP_STORED_LENGTH=512
@@ -1352,7 +1353,9 @@ const anchors=new Map(Object.entries(user.mcpGroupAfterRow??{}).map(([path,row])
 if(parentOf(source)!==to||placement||afterRow!==undefined)
 anchors.delete(destination)
 const row=placement?anchors.get(placement.anchor):afterRow
-if(row){const identity=scopedMcpIdentity(row)
+if(row===GROUP_START&&to)
+anchors.set(destination,row)
+else if(row){const identity=scopedMcpIdentity(row)
 if(!identity||!to||scope&&identity[0]!==scope.serverKey)
 throw new Error("MCP order is invalid")
 const assigned=user.mcpServerGroups?.[row]??user.mcpServerGroups?.[identity[1]]
@@ -1722,6 +1725,8 @@ return paths.slice(0,500)
 }
 function parseGroupAfterRow(value){const entries=Object.entries(record(value)??{}).filter(([path,row])=>{if(typeof row!=="string"||!path.includes("/")||normalizeGroupStorageValue(path)!==path)
 return false
+if(row===GROUP_START)
+return true
 const identity=scopedMcpIdentity(row)
 const scope=parseServerGroupIdentity(path)
 return identity&&(!scope||scope.serverKey===identity[0])
@@ -2202,6 +2207,8 @@ function sorted(entries){return Object.fromEntries(entries.sort(([a],[b])=>Numbe
 function visible(path,server){const scope=parseServerGroupIdentity(path)
 return !scope||scope.serverKey===server
 }
+function includesAnchor(row,server){return row===GROUP_START||scopedMcpIdentity(row)?.[0]===server
+}
 function ancestors(paths){const result=new Set
 for(const path of paths){const scope=parseServerGroupIdentity(path)
 let parent=scope?.root??""
@@ -2229,11 +2236,11 @@ const names=list.filter((name)=>visible(name,server))
 return names.length>0?[[parent,names]]:[]
 })
 const projectedPaths=ancestors(paths.filter((path)=>visible(path,server)))
-const anchors=Object.entries(user.mcpGroupAfterRow??{}).filter(([path,row])=>projectedPaths.includes(path)&&scopedMcpIdentity(row)?.[0]===server)
+const anchors=Object.entries(user.mcpGroupAfterRow??{}).filter(([path,row])=>projectedPaths.includes(path)&&includesAnchor(row,server))
 return{groups:sorted([...groups]),paths:projectedPaths,order:sorted(order),...user.mcpGroupEdits?.length&&{edits:user.mcpGroupEdits},rows:(user.mcpRowOrder??[]).filter((key)=>scopedMcpIdentity(key)?.[0]===server),...anchors.length>0&&{afterRow:sorted(anchors)}}}
 function parseGroupLayout(source,server){const value=JSON.parse(source)
 const layout={groups:parseMcpServerGroups(value.groups),paths:parseMcpGroupPaths(value.paths),order:parseMcpGroupOrder(value.order),...value.edits!==undefined&&{edits:transitions(value.edits)},rows:parseMcpRowOrder(value.rows),...value.afterRow!==undefined&&{afterRow:parseGroupAfterRow(value.afterRow)}}
-if(!same(layout,value)||!same(ancestors([...layout.paths,...Object.values(layout.groups)]),layout.paths)||Object.keys(layout.groups).some((key)=>scopedMcpIdentity(key)?.[0]!==server)||layout.rows.some((key)=>scopedMcpIdentity(key)?.[0]!==server)||Object.entries(layout.afterRow??{}).some(([path,row])=>!layout.paths.includes(path)||scopedMcpIdentity(row)?.[0]!==server)||[...layout.paths,...Object.values(layout.groups),...Object.keys(layout.order),...Object.values(layout.order).flat()].some((path)=>!visible(path,server)))
+if(!same(layout,value)||!same(ancestors([...layout.paths,...Object.values(layout.groups)]),layout.paths)||Object.keys(layout.groups).some((key)=>scopedMcpIdentity(key)?.[0]!==server)||layout.rows.some((key)=>scopedMcpIdentity(key)?.[0]!==server)||Object.entries(layout.afterRow??{}).some(([path,row])=>!layout.paths.includes(path)||!includesAnchor(row,server))||[...layout.paths,...Object.values(layout.groups),...Object.keys(layout.order),...Object.values(layout.order).flat()].some((path)=>!visible(path,server)))
 throw new Error("Invalid or foreign MCP group layout")
 return layout
 }
@@ -2272,7 +2279,7 @@ order.set(parent,list)
 const anchors=new Map
 for(const path of paths){const a=local.afterRow?.[path]
 const row=a===base?.afterRow?.[path]?remote.afterRow?.[path]:a
-if(row&&(groups.get(row)??root)===path.slice(0,path.lastIndexOf("/")))
+if(row&&(row===GROUP_START||(groups.get(row)??root)===path.slice(0,path.lastIndexOf("/"))))
 anchors.set(path,row)
 }
 const edits=transitions([...local.edits??[],...remote.edits??[]])
@@ -2333,7 +2340,7 @@ assignments[key]=group
 }
 if(next.edits?.length)
 user.mcpGroupEdits=next.edits
-const others=Object.entries(user.mcpGroupAfterRow??{}).filter(([,row])=>scopedMcpIdentity(row)?.[0]!==server)
+const others=Object.entries(user.mcpGroupAfterRow??{}).filter(([path,row])=>!visible(path,server)||!includesAnchor(row,server))
 user.mcpGroupAfterRow={...Object.fromEntries(others),...next.afterRow}
 user.mcpServerGroups=assignments
 user.mcpServerGroupPaths=paths

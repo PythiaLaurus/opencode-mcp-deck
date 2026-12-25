@@ -1508,7 +1508,11 @@ test('custom MCP groups expose drag and drop handlers wired to reordering', asyn
   expect(find(page, (node) => node.props.key === 'move-group')).toBeUndefined()
   expect(toolDrag.props).toMatchObject({ group: 'mcp-groups', data: 'Tools', label: 'Tools' })
   coreDrop.props.onDrop({ data: 'Tools', placement: 'after' })
-  expect(calls).toEqual([['Tools', 'Core', 'after']])
+  coreDrop.props.onDrop({ data: 'Tools', placement: 'before' })
+  expect(calls).toEqual([
+    ['Tools', 'Core', 'inside', '@start'],
+    ['Tools', 'Core', 'before'],
+  ])
   expect(find(page, (node) => node.props.content === 'Work')).toBeUndefined()
 })
 
@@ -1984,6 +1988,14 @@ test('MCP rows show insertion edges, with destination labels confined to heading
 
     expect(groupGap.props.group).toBe('mcp-groups')
     groupGap.props.onDrop({ data: 'Tools', placement: 'inside' })
+    const head = zone(render(), 'drop-group-', 'Work/Core')
+
+    head.props.onDragOver({ placement: 'after' })
+    expect(find(render(), (n) => n.props.content === 'Subgroup of Core')).toBeDefined()
+    head.props.onDrop({ data: 'Tools', placement: 'after' })
+    const start = zone(render(), 'nest-first-', 'Work/Core')
+
+    start.props.onDrop({ data: 'Tools', placement: 'inside' })
     const nest = zone(render(), 'nest-after-', key)
 
     nest.props.onDragOver({ placement: 'after' })
@@ -1991,6 +2003,8 @@ test('MCP rows show insertion edges, with destination labels confined to heading
     nest.props.onDrop({ data: 'Tools', placement: 'after' })
     expect(calls).toEqual([
       ['Tools', 'Work', 'before'],
+      ['Tools', 'Work/Core', 'inside', '@start'],
+      ['Tools', 'Work/Core', 'inside', '@start'],
       ['Tools', 'Work/Core', 'inside', key],
     ])
     for (const source of ['Work', 'Work/Core', '@server/local', '@server/local/Tools']) {
@@ -2033,6 +2047,12 @@ test('a subgroup follows the exact MCP row in both surfaces and falls back when 
 
   expect(order(renderSettingsPage(view, runtime, ui))).toEqual(['Work', a, 'Work/Child', g, b])
   expect(order(renderPanel(view, runtime, ui))).toEqual(['Work', a, 'Work/Child', g, b])
+  Object.assign(runtime.state.prefs, { mcpGroupAfterRow: { 'Work/Child': '@start' } })
+  for (const page of [renderPanel(view, runtime, ui), renderSettingsPage(view, runtime, ui)]) {
+    expect(order(page)).toEqual(['Work', 'Work/Child', g, a, b])
+    expect(find(page, (node) => node.props.key === 'nest-first-Work')).toBeUndefined()
+  }
+  Object.assign(runtime.state.prefs, { mcpGroupAfterRow: { 'Work/Child': a } })
   parent.bucket.visibleItems = items.slice(1, 2)
   expect(order(renderPanel(view, runtime, ui))).toEqual(['Work', b, 'Work/Child', g])
 })

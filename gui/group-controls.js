@@ -1,5 +1,8 @@
 const { mcpGroupParent, mcpGroupPreferenceKey, parseServerGroupIdentity } = require('./mcp-logic')
 
+// Matches GROUP_START in the shared group layout. No MCP identity is needed.
+const GROUP_START = '@start'
+
 function dragDisabled(runtime) {
   const at = runtime.state
 
@@ -122,8 +125,6 @@ function gapKey(block) {
   return `gap-${block.kind}-${block.key || block.path}`
 }
 
-// Desktop supplies its own line or rectangle for each drop zone. Keep the
-// destination heading lit across those transitions, including over its rows.
 function headingStyle(runtime, block) {
   return runtime.state.dragging === 'mcp-rows' && runtime.state.dropTarget === block.path
     ? { fill: 'surface-selected', radius: 5 }
@@ -137,7 +138,7 @@ function groupServer(block) {
 function dropOnHeading(runtime, block, data, placement) {
   const server = groupServer(block)
   const group = block.kind === 'server' ? '' : block.path
-  const first = block.rows?.[0] ?? block.bucket?.visibleItems?.[0]
+  const first = firstRow(block)
 
   if (placement !== 'inside' && first && !runtime.state.collapsedGroups?.includes(block.path)) {
     const anchor = mcpGroupPreferenceKey(first.serverKey || runtime.state.target?.serverId, first.name)
@@ -152,11 +153,24 @@ function dropOnHeading(runtime, block, data, placement) {
   void runtime.dropMcpIntoGroup(data, server, group)
 }
 
+function firstRow(block) {
+  return block.rows?.[0] ?? block.bucket?.visibleItems?.[0]
+}
+
+function firstSlot(block) {
+  return `nest-first-${block.path}`
+}
+
 function groupDrop(view, ui, runtime, block, heading) {
   if (!block.path || typeof ui.dropZone !== 'function') return heading
 
   const path = block.path
   const key = block.key || path
+  const canPrepend = (placement, source) =>
+    placement === 'after' &&
+    firstRow(block) &&
+    !runtime.state.collapsedGroups?.includes(path) &&
+    canNestInGroup(source, path)
   const rows = ui.dropZone(
     {
       key: `drop-mcp-${key}`,
@@ -175,8 +189,17 @@ function groupDrop(view, ui, runtime, block, heading) {
       group: 'mcp-groups',
       w: 'full',
       disabled: dragDisabled(runtime),
-      onDragOver: view.Handler((event) => runtime.setDropTarget(event?.placement === 'before' ? gapKey(block) : '')),
-      onDrop: view.Handler((event) => void runtime.reorderGroup(event?.data, path, event?.placement ?? 'inside')),
+      onDragOver: view.Handler((event) => {
+        const placement = event?.placement
+
+        if (canPrepend(placement, runtime.state.dragSource)) runtime.setDropTarget(firstSlot(block))
+        else runtime.setDropTarget(placement === 'before' ? gapKey(block) : '')
+      }),
+      onDrop: view.Handler((event) => {
+        if (canPrepend(event?.placement, event?.data))
+          void runtime.reorderGroup(event.data, path, 'inside', GROUP_START)
+        else void runtime.reorderGroup(event?.data, path, event?.placement ?? 'inside')
+      }),
     },
     [rows],
   )
@@ -202,10 +225,10 @@ function rowGrip(view, ui, runtime, serverKey, name) {
 
 // Desktop paints a rectangle in the middle half of a drop zone. Clip each
 // target to its outer fifth so a row always shows the actual insertion edge.
-function insertionEdge(ui, placement, props) {
+function insertionEdge(ui, placement, props, grow = 1) {
   const edge = placement === 'before' ? 'top' : 'bottom'
 
-  return ui.box({ key: placement, clip: true, w: 'full', grow: 1, minH: 0 }, [
+  return ui.box({ key: placement, clip: true, w: 'full', grow, minH: 0 }, [
     ui.dropZone({ ...props, pin: { [edge]: 0, left: 0, right: 0 }, h: '500%' }, [ui.box({ w: 'full', h: 'full' })]),
   ])
 }
@@ -223,13 +246,18 @@ function groupContents(runtime, block, renderRows, renderChild) {
   for (const child of children) {
     const key = anchors[child.path]
 
+    if (key === GROUP_START) {
+      result.push(...renderChild(child))
+      continue
+    }
+
     if (!key) continue
 
     if (!byRow.has(key)) byRow.set(key, [])
 
     byRow.get(key).push(child)
   }
-  const pending = new Set(children)
+  const pending = new Set(children.filter((child) => anchors[child.path] !== GROUP_START))
   let start = 0
 
   for (const [index, row] of rows.entries()) {
@@ -256,7 +284,7 @@ function groupContents(runtime, block, renderRows, renderChild) {
   return result
 }
 
-function canNestAfterRow(source, parent) {
+function canNestInGroup(source, parent) {
   const scope = parseServerGroupIdentity(source)
 
   return (
@@ -268,14 +296,26 @@ function canNestAfterRow(source, parent) {
   )
 }
 
+function dropBeforeFirstRow(runtime, block, source) {
+  // The line above the first MCP may already follow one or more subgroups.
+  const anchors = runtime.state.prefs?.mcpGroupAfterRow
+  const previous = block.children?.findLast((child) => !child.notice && anchors?.[child.path] === GROUP_START)
+
+  if (previous) void runtime.reorderGroup(source, previous.path, 'after')
+  else void runtime.reorderGroup(source, block.path, 'inside', GROUP_START)
+}
+
 function groupRowDrop(view, ui, runtime, block, anchor, node) {
   const { dragSource, dropTarget } = runtime.state
   const path = block.path
 
-  if (!canNestAfterRow(dragSource, path)) return node
+  if (!canNestInGroup(dragSource, path)) return node
 
   const key = `nest-after-${anchor}`
-  const active = dropTarget === key
+  const first = firstRow(block)
+  const leading =
+    first && anchor === mcpGroupPreferenceKey(first.serverKey || runtime.state.target?.serverId, first.name)
+  const active = dropTarget === key || (leading && dropTarget === firstSlot(block))
   const hint = runtime.t('Subgroup of {{group}}', { group: block.title ?? block.name })
 
   return ui.col({ key: `row-${anchor}`, w: 'full', gap: 0, ...(active && { fill: 'surface-selected', radius: 5 }) }, [
@@ -287,12 +327,25 @@ function groupRowDrop(view, ui, runtime, block, anchor, node) {
         )
       : null,
     ui.col({ key: 'targets', pin: { left: 0, right: 0, top: 0, bottom: 0 }, gap: 0 }, [
-      insertionEdge(ui, 'after', {
-        key,
-        group: 'mcp-groups',
-        onDragOver: view.Handler(() => runtime.setDropTarget(key)),
-        onDrop: view.Handler((event) => void runtime.reorderGroup(event?.data, path, 'inside', anchor)),
-      }),
+      leading
+        ? insertionEdge(ui, 'before', {
+            key: firstSlot(block),
+            group: 'mcp-groups',
+            onDragOver: view.Handler(() => runtime.setDropTarget(firstSlot(block))),
+            onDrop: view.Handler((event) => dropBeforeFirstRow(runtime, block, event?.data)),
+          })
+        : null,
+      insertionEdge(
+        ui,
+        'after',
+        {
+          key,
+          group: 'mcp-groups',
+          onDragOver: view.Handler(() => runtime.setDropTarget(key)),
+          onDrop: view.Handler((event) => void runtime.reorderGroup(event?.data, path, 'inside', anchor)),
+        },
+        3,
+      ),
     ]),
   ])
 }
@@ -377,7 +430,13 @@ function groupGap(view, ui, runtime, block, height, end = false) {
     },
     [
       ui.box(
-        { key: 'target', center: true, w: 'full', h: height },
+        {
+          key: 'target',
+          center: true,
+          w: 'full',
+          h: Math.max(height, 12),
+          ...(height < 12 && { pin: { bottom: 0, left: 0, right: 0 } }),
+        },
         hint
           ? [
               ui.text(hint, {

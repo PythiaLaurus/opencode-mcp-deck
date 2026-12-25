@@ -1,4 +1,9 @@
-import { normalizeGroupStorageValue, parseServerGroupIdentity, scopedMcpIdentity } from './group-assignments'
+import {
+  GROUP_START,
+  normalizeGroupStorageValue,
+  parseServerGroupIdentity,
+  scopedMcpIdentity,
+} from './group-assignments'
 
 import type { PreferencesDocument } from './schema'
 
@@ -88,7 +93,8 @@ function moveAnchors(
 
   const row = placement ? anchors.get(placement.anchor) : afterRow
 
-  if (row) {
+  if (row === GROUP_START && to) anchors.set(destination, row)
+  else if (row) {
     const identity = scopedMcpIdentity(row)
 
     if (!identity || !to || (scope && identity[0] !== scope.serverKey)) throw new Error('MCP order is invalid')

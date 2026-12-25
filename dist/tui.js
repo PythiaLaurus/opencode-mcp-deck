@@ -1329,6 +1329,7 @@ const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===grou
 next[key]=canonical??group
 return next
 }
+var GROUP_START="@start"
 var SERVER_GROUP_PREFIX="@server/"
 var MAX_GROUP_NAME_LENGTH=64
 var MAX_GROUP_STORED_LENGTH=512
@@ -1765,6 +1766,8 @@ return paths.slice(0,500)
 }
 function parseGroupAfterRow(value){const entries=Object.entries(record(value)??{}).filter(([path,row])=>{if(typeof row!=="string"||!path.includes("/")||normalizeGroupStorageValue(path)!==path)
 return false
+if(row===GROUP_START)
+return true
 const identity=scopedMcpIdentity(row)
 const scope=parseServerGroupIdentity(path)
 return identity&&(!scope||scope.serverKey===identity[0])
