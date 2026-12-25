@@ -18,4 +18,6 @@ A native switch or selector commits immediately. Debounce timeout input and comm
 
 ## Packaging
 
+Generate remote installations with `scripts/create-peer.mjs` from the matching full package. A peer must expose the same server, RPC and TUI entry points, omit the GUI directory and export, and leave existing installations untouched. A standalone Desktop still requires a full local installation.
+
 Use the `./server`, `./rpc`, `./tui` and `./gui-experimental` exports for the full package. Retain the OpenCode 1.x (from 1.19.5) and 2.x terminal adapters. Check optional host capabilities at their API boundaries. Keep shared preference and MCP logic independent of UI rendering. See `verification.md` for packaged and live checks.

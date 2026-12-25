@@ -70,6 +70,18 @@ Merge the package entry with existing plugins rather than replacing the configur
 
 TUI and Desktop share the same MCP preferences on the connected server. If you use both OpenCode 1.x and 2.x, keep each installation's configuration compatible with the OpenCode version that loads it.
 
+### Multiple servers in one Desktop
+
+Enable the full package on Desktop's local server. On each remote server, use a **peer** copy of the same version. A peer keeps the server plugin, RPC and TUI. Desktop then uses the local interface for every connected server, even in a remote session. A full package on a remote server can take over the interface and limit **All servers** to that server alone.
+
+From the unpacked full package, create a new directory for the peer:
+
+```sh
+node scripts/create-peer.mjs ../mcp-deck-peer
+```
+
+Copy the resulting directory to the remote machine and set its global `plugins` entry for MCP Deck to that directory's absolute path. Replace any existing full MCP Deck entry on that peer. Keep unrelated plugins intact. Generate a fresh peer directory for each upgrade. A machine running its own standalone Desktop needs the full package to provide its own GUI.
+
 ### TUI corner font (optional)
 
 The TUI uses rounded multiline selections when Nerd Font mode is active. Install the bundled fallback font on the computer displaying the terminal, even when OpenCode runs over SSH:
@@ -115,7 +127,7 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 ### MCP groups and native configuration
 
-From **Home → Settings**, enable the local MCP Deck plugin to see the servers available to Desktop. If the page is missing, check **Settings → Extensions → Plugins** for a pending trust prompt on the local server. A remote session's plugin can be limited to its own server. The server filter changes which MCPs are shown. Separate OpenCode installations keep their own preferences unless you enable **Group sync**.
+**Home → Settings → MCP Deck** lists MCPs from all connected servers. A session opens with its own server selected. Choose **All servers** to see the full inventory. Returning Home or changing the Home server clears search and restores the full list. If servers are missing, check the local plugin's trust prompt in **Settings → Extensions → Plugins** and the remote installations under **Multiple servers in one Desktop**. Separate OpenCode installations keep their own preferences unless you enable **Group sync**.
 
 - **Server** badges identify automatic groups by server key, even when display names match. These groups hide while their whole subtree is empty. They can be reordered but cannot be deleted.
 - Use **+** to create a custom group or subgroup. Custom groups stay when emptied. Names are case-sensitive among siblings: `Core` and `core` can coexist, and a custom group may share a server's display name. `/` separates path segments.
