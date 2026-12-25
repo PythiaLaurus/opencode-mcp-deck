@@ -7,6 +7,17 @@ import { assertProvenance } from '../scripts/release/provenance'
 const contexts = requiredContexts()
 const success = contexts.map((name) => ({ name, app: { id: 15_368 }, status: 'completed', conclusion: 'success' }))
 
+test('CI, publication and registry verification use the same pinned npm CLI', () => {
+  const commands = ['ci', 'publish', 'release'].map((name) => {
+    const workflow = readFileSync(`.github/workflows/${name}.yml`, 'utf8')
+
+    return /npm install --global npm@(\S+)/u.exec(workflow)?.[1]
+  })
+
+  expect(commands[0]).toMatch(/^\d+\.\d+\.\d+$/u)
+  expect(new Set(commands).size).toBe(1)
+})
+
 test('both package variants are distinct required checks in the release workflow', () => {
   const workflow = Bun.YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as any
   const smoke = workflow.jobs['desktop-smoke']

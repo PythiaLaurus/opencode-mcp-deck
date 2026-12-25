@@ -4,7 +4,7 @@ Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle
 
 Check both npm tags in an isolated registry with OpenCode 2.6.7. Test `@^0.0.1-no-gui` across minor and major upgrades with a full build available and no manual update call. Reject a stable `0.0.1` release or changes to the reserved prefix. Switch from the full package to `@no-gui`, update to the next no-GUI build, and switch back. Verify a single global entry after each step, the active server/RPC/TUI features and the expected GUI presence. Publish both archives from one Git tag. Verify each npm tag, version, digest, signatures and provenance against that Git tag and Publish run. If only one archive published, retry the same Publish run to preserve its identity.
 
-Run all required CI checks on the exact main commit before publishing. Publish that commit without changing the source tree. Reject either archive if it contains unrelated runtime modules.
+Run all required CI checks on the exact main commit before publishing. Use the same pinned npm version for the main CI check, publishing and signature verification. Accept both npm 11 and 12 pack reports from local builds. Publish the checked commit without changing the source tree. Reject either archive if it contains unrelated runtime modules.
 
 ## Static checks
 

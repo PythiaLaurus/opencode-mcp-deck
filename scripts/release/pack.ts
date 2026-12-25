@@ -16,12 +16,20 @@ const npm = Bun.which('npm')
 const tar = Bun.which('tar')
 
 assert.ok(npm && tar)
-type PackResult = { filename: string; version: string; files: { path: string }[] }
+type PackResult = { name: string; filename: string; version: string; files: { path: string }[] }
 
 function pack(cwd: string): PackResult {
-  const [result] = JSON.parse(
+  // npm 11 returns an array; npm 12 keys each result by package name.
+  const results = JSON.parse(
     execFileSync(npm!, ['pack', '--ignore-scripts', '--pack-destination', output, '--json'], { cwd, encoding: 'utf8' }),
-  ) as PackResult[]
+  ) as PackResult[] | Record<string, PackResult>
+  const packages = Object.values(results)
+
+  assert.equal(packages.length, 1, 'Expected exactly one npm pack result')
+  const [result] = packages
+
+  assert.equal(result.name, 'opencode-mcp-deck')
+  assert.equal(result.filename, `${result.name}-${result.version}.tgz`)
 
   return result
 }

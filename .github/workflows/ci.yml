@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: 26.13.1
           package-manager-cache: false
+      - run: npm install --global npm@12.2.3
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
