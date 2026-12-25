@@ -138,7 +138,7 @@ function createRuntime(ctx) {
     groupFilter: undefined,
     hoveredGroup: '',
     collapsedGroups: [],
-    dragging: false,
+    dragging: '',
     dialog: {
       info: { name: '', status: '', error: '' },
       preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: '' },
@@ -1011,6 +1011,7 @@ function createRuntime(ctx) {
       state.settings.status = ''
       state.settings.statusError = false
       state.hoveredGroup = ''
+      state.dragging = ''
       filterEditor.SetText('')
       bulkGeneration++
 
@@ -1786,7 +1787,10 @@ function createRuntime(ctx) {
   }
 
   function setDragging(value) {
-    state.dragging = Boolean(value)
+    if (state.dragging === value) return
+
+    state.dragging = value
+    notify()
   }
 
   function toggleGroupCollapsed(key) {

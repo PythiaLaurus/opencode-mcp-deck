@@ -147,7 +147,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       groupFilter: undefined,
       hoveredGroup: '',
       collapsedGroups: [] as string[],
-      dragging: false,
+      dragging: '',
       nativeConfig: {
         loading: false,
         error: '',
@@ -230,7 +230,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     setHoveredGroup: (value: string) => {
       runtime.state.hoveredGroup = value
     },
-    setDragging: (value: boolean) => {
+    setDragging: (value: string) => {
       runtime.state.dragging = value
     },
     toggleGroupCollapsed: (key: string) => {
@@ -932,6 +932,33 @@ test('duplicate server display names stay distinct in server blocks and filter l
   expect(find(page, (node) => node.props.key === 'server-group-block-local')).toBeDefined()
   expect(find(page, (node) => node.props.key === 'server-group-block-ssh:a')).toBeDefined()
   expect(find(page, (node) => node.props.key === 'server-group-block-ssh:b')).toBeDefined()
+})
+
+test('the return hint only appears during row drags and the drop target keeps its height', () => {
+  const runtime = baseRuntime()
+  const ui = createUi()
+  const page = () => renderSettingsPage(view, runtime, ui)
+  const group = find(page(), (node) => node.type === 'dragItem' && node.props.group === 'mcp-groups')!
+  const row = find(page(), (node) => node.type === 'dragItem' && node.props.group === 'mcp-rows')!
+  const check = (visible: boolean) => {
+    for (const tree of [page(), renderPanel(view, runtime, ui)]) {
+      const zone = find(tree, (node) => node.props.key === 'drop-mcp-root')!
+
+      expect(zone.props.h).toBe(32)
+      expect(Boolean(find(zone, (node) => node.props.content === 'Drop here to return to the server group'))).toBe(
+        visible,
+      )
+    }
+  }
+
+  check(false)
+  group.props.onDragStart()
+  check(false)
+  group.props.onDragEnd()
+  row.props.onDragStart()
+  check(true)
+  row.props.onDragEnd()
+  check(false)
 })
 
 test('MCP rows expose a hover drag handle and no longer show a group selector', () => {

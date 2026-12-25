@@ -59,8 +59,8 @@ function dragHandle(view, ui, runtime, options) {
       shrink: false,
       w: 18,
       h: 24,
-      onDragStart: view.Handler(() => runtime.setDragging?.(true)),
-      onDragEnd: view.Handler(() => runtime.setDragging?.(false)),
+      onDragStart: view.Handler(() => runtime.setDragging(options.group)),
+      onDragEnd: view.Handler(() => runtime.setDragging('')),
     },
     [
       ui.box(
@@ -159,7 +159,7 @@ function groupDrop(view, ui, runtime, block, node) {
 function rootDrop(view, ui, runtime, key = 'drop-mcp-root', height = 32) {
   if (typeof ui.dropZone !== 'function') return null
 
-  const bottom = key === 'drop-mcp-root'
+  const showHint = key === 'drop-mcp-root' && runtime.state.dragging === 'mcp-rows'
 
   return ui.dropZone(
     {
@@ -175,7 +175,9 @@ function rootDrop(view, ui, runtime, key = 'drop-mcp-root', height = 32) {
     [
       ui.box(
         { key: 'target', center: true, w: 'full', h: height },
-        bottom ? [ui.text(runtime.t('Drop here to return to the server group'), { size: 11, color: 'text-weak' })] : [],
+        showHint
+          ? [ui.text(runtime.t('Drop here to return to the server group'), { size: 11, color: 'text-weak' })]
+          : [],
       ),
     ],
   )
