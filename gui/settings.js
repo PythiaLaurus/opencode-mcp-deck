@@ -1,4 +1,5 @@
 const {
+  headingStyle,
   groupDrop,
   groupGap,
   dropWarning,
@@ -592,6 +593,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
   const heading = ui.row(
     {
       key: 'heading',
+      ...headingStyle(runtime, block),
       gap: 6,
       align: 'center',
       justify: 'between',

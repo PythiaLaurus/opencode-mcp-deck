@@ -148,7 +148,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       hoveredGroup: '',
       collapsedGroups: [] as string[],
       dragging: '',
-      dropGap: '',
+      dropTarget: '',
       nativeConfig: {
         loading: false,
         error: '',
@@ -231,8 +231,8 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     setHoveredGroup: (value: string) => {
       runtime.state.hoveredGroup = value
     },
-    setDropGap: (key: string) => {
-      runtime.state.dropGap = key
+    setDropTarget: (key: string) => {
+      runtime.state.dropTarget = key
     },
     setDragging: (value: string) => {
       runtime.state.dragging = value
@@ -1332,6 +1332,10 @@ test('dropping an MCP row onto a group assigns it and server defaults clear over
     (node) => node.type === 'dropZone' && node.props.key === 'drop-mcp-root' && node.props.group === 'mcp-rows',
   )!
 
+  const serverGap = find(page, (node) => node.props.key === 'gap-server-server-group-block-local')!
+
+  expect(serverGap.props.disabled).toBe(true)
+  serverGap.props.onDrop({ data: payload })
   coreDrop.props.onDrop({ data: payload, placement: 'inside' })
   serverDrop.props.onDrop({ data: payload })
   expect(find(rootDrop, (node) => node.props.key === 'MCP groups')).toBeUndefined()
@@ -1880,7 +1884,7 @@ test('native MCP configuration dialog shows all fields directly and applies chan
   expect(changed).toEqual(['disabled', true])
 })
 
-test('MCP heading edges, center and whitespace are separate targets in both views', () => {
+test('MCP gap, heading and row highlight the same destination in both views', () => {
   const ui = createUi()
   const runtime = baseRuntime()
   const payload = JSON.stringify(['local', 'alpha'])
@@ -1936,21 +1940,29 @@ test('MCP heading edges, center and whitespace are separate targets in both view
     for (const placement of ['before', 'inside', 'after']) heading.props.onDrop({ data: payload, placement })
     const outer = zone(tree, 'gap-', 'Work')
 
-    expect(find(outer, (node) => node.props.content === 'Return to server group')).toBeUndefined()
+    expect(find(outer, (node) => node.props.content === 'Move into Work')).toBeUndefined()
     outer.props.onDragOver({ placement: 'inside' })
-    expect(
-      find(zone(render(), 'gap-', 'Work'), (node) => node.props.content === 'Return to server group'),
-    ).toBeDefined()
-    heading.props.onDragOver({ placement: 'inside' })
-    expect(find(render(), (node) => node.props.content === 'Return to server group')).toBeUndefined()
+    expect(find(zone(render(), 'gap-', 'Work'), (node) => node.props.content === 'Move into Work')).toBeDefined()
+    const row = zone(tree, 'drop-row-', key)
+
+    for (const target of [heading, row, zone(tree, 'gap-', 'Work/Core')]) {
+      target.props.onDragOver({ placement: 'before' })
+      const updated = render()
+
+      expect(find(zone(updated, 'drop-mcp-', 'Work/Core'), (node) => node.props.key === 'heading')?.props.fill).toBe(
+        'surface-selected',
+      )
+      expect(find(updated, (node) => node.props.content === 'Move into Core')).toBeDefined()
+      expect(find(updated, (node) => node.props.content === 'Move into Work')).toBeUndefined()
+    }
     outer.props.onDrop({ data: payload, placement: 'inside' })
     zone(tree, 'gap-', 'Work/Core').props.onDrop({ data: payload, placement: 'inside' })
     expect(calls).toEqual([
-      [payload, '', 'Work'],
+      [payload, '', 'Work/Core', key, 'before'],
       [payload, '', 'Work/Core'],
       [payload, '', 'Work/Core', key, 'before'],
-      [payload, '', ''],
       [payload, '', 'Work'],
+      [payload, '', 'Work/Core', key, 'before'],
     ])
     calls.length = 0
     Object.assign(runtime.state, { dragging: 'mcp-groups', dragSource: 'Tools' })

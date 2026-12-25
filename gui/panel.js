@@ -1,4 +1,5 @@
 const {
+  headingStyle,
   groupDrop,
   groupGap,
   dropWarning,
@@ -158,7 +159,16 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
   const collapseKey = panelCollapseKey(node, group)
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
   const heading = ui.row(
-    { key: 'heading', w: 'full', pb: 2, gap: 6, align: 'center', justify: 'between', hoverGroup: true },
+    {
+      key: 'heading',
+      ...headingStyle(runtime, node),
+      w: 'full',
+      pb: 2,
+      gap: 6,
+      align: 'center',
+      justify: 'between',
+      hoverGroup: true,
+    },
     [
       panelDragGrip(view, ui, runtime, node),
       panelCollapseButton(view, ui, runtime, collapseKey, title),

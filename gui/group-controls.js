@@ -118,42 +118,49 @@ function gapKey(block) {
   return `gap-${block.kind}-${block.key || block.path}`
 }
 
-// The native indicator is computed from the zone's own height. Restrict the
-// heading to its actual bounds so its edges never include the list below it.
+// Desktop supplies its own line or rectangle for each drop zone. Keep the
+// destination heading lit across those transitions, including over its rows.
+function headingStyle(runtime, block) {
+  return runtime.state.dragging === 'mcp-rows' && runtime.state.dropTarget === block.path
+    ? { fill: 'surface-selected', radius: 5 }
+    : {}
+}
+
+function groupServer(block) {
+  return block.serverKey || parseServerGroupIdentity(block.path)?.serverKey || ''
+}
+
+function dropOnHeading(runtime, block, data, placement) {
+  const server = groupServer(block)
+  const group = block.kind === 'server' ? '' : block.path
+  const first = block.rows?.[0] ?? block.bucket?.visibleItems?.[0]
+
+  if (placement !== 'inside' && first && !runtime.state.collapsedGroups?.includes(block.path)) {
+    const anchor = mcpGroupPreferenceKey(first.serverKey || runtime.state.target?.serverId, first.name)
+
+    if (anchor === data) return
+
+    void runtime.dropMcpIntoGroup(data, server, group, anchor, 'before')
+
+    return
+  }
+
+  void runtime.dropMcpIntoGroup(data, server, group)
+}
+
 function groupDrop(view, ui, runtime, block, heading) {
   if (!block.path || typeof ui.dropZone !== 'function') return heading
 
   const path = block.path
   const key = block.key || path
-  const server = block.serverKey || parseServerGroupIdentity(path)?.serverKey || ''
-  const group = block.kind === 'server' ? '' : path
-  const first = block.rows?.[0] ?? block.bucket?.visibleItems?.[0]
-  const headingOver = () =>
-    view.Handler((event) => runtime.setDropGap(event?.placement === 'before' ? gapKey(block) : ''))
   const rows = ui.dropZone(
     {
       key: `drop-mcp-${key}`,
       group: 'mcp-rows',
       w: 'full',
-      disabled: dragDisabled(runtime) || blocked(runtime, server),
-      onDragOver: headingOver(),
-      onDrop: view.Handler((event) => {
-        if (event?.placement === 'before') {
-          void runtime.dropMcpIntoGroup(event.data, server, mcpGroupParent(path))
-
-          return
-        }
-
-        if (event?.placement === 'after' && first && !runtime.state.collapsedGroups?.includes(path)) {
-          const anchor = mcpGroupPreferenceKey(first.serverKey || runtime.state.target?.serverId, first.name)
-
-          void runtime.dropMcpIntoGroup(event.data, server, group, anchor, 'before')
-
-          return
-        }
-
-        void runtime.dropMcpIntoGroup(event?.data, server, group)
-      }),
+      disabled: dragDisabled(runtime) || blocked(runtime, groupServer(block)),
+      onDragOver: view.Handler(() => runtime.setDropTarget(path)),
+      onDrop: view.Handler((event) => dropOnHeading(runtime, block, event?.data, event?.placement ?? 'inside')),
     },
     [heading],
   )
@@ -164,7 +171,7 @@ function groupDrop(view, ui, runtime, block, heading) {
       group: 'mcp-groups',
       w: 'full',
       disabled: dragDisabled(runtime),
-      onDragOver: headingOver(),
+      onDragOver: view.Handler((event) => runtime.setDropTarget(event?.placement === 'before' ? gapKey(block) : '')),
       onDrop: view.Handler((event) => void runtime.reorderGroup(event?.data, path, event?.placement ?? 'inside')),
     },
     [rows],
@@ -200,7 +207,7 @@ function rowDrop(view, ui, runtime, serverKey, name, path, node) {
       group: 'mcp-rows',
       w: 'full',
       disabled: dragDisabled(runtime) || blocked(runtime, parseServerGroupIdentity(path)?.serverKey),
-      onDragOver: view.Handler(() => runtime.setDropGap('')),
+      onDragOver: view.Handler(() => runtime.setDropTarget(path)),
       onDrop: view.Handler((event) => {
         void runtime.dropMcpIntoGroup(event?.data, '', path, anchor, event?.placement ?? 'inside')
       }),
@@ -209,19 +216,18 @@ function rowDrop(view, ui, runtime, serverKey, name, path, node) {
   )
 }
 
-// Give the entire gap one explicit destination, including its middle (which
-// Desktop always paints as a rectangle). Never infer nesting from a spacer.
+// A gap belongs to the custom group below it. Only the labeled footer can
+// clear an assignment without aiming directly at the MCP's own server group.
 function groupGap(view, ui, runtime, block, height, end = false) {
   if (typeof ui.dropZone !== 'function') return null
 
-  const { dragging, dragSource } = runtime.state
+  const { dragging, dragSource, dropTarget } = runtime.state
   const movingGroup = dragging === 'mcp-groups'
   const path = block.path
   const parent = mcpGroupParent(path)
-  const server = parseServerGroupIdentity(parent)?.serverKey || ''
   const key = end ? 'drop-mcp-root' : gapKey(block)
-  const active = runtime.state.dropGap === key
-  let hint = ''
+  const target = movingGroup || end ? key : path
+  const active = dropTarget === target
   const disabled =
     dragDisabled(runtime) ||
     (movingGroup
@@ -230,14 +236,16 @@ function groupGap(view, ui, runtime, block, height, end = false) {
         parent === dragSource ||
         parent.startsWith(`${dragSource}/`) ||
         parseServerGroupIdentity(mcpGroupParent(dragSource))?.root !== parseServerGroupIdentity(parent)?.root
-      : blocked(runtime, server))
+      : !end && (block.kind === 'favorites' || block.kind === 'server' || blocked(runtime, groupServer(block))))
+
+  let hint = ''
 
   if (!disabled && active && movingGroup) hint = runtime.t(end ? 'Move to end' : 'Move here')
 
-  if (!disabled && (active || end) && dragging === 'mcp-rows') {
-    const rootLabel = end ? 'Drop here to return to the server group' : 'Return to server group'
-
-    hint = runtime.t(parent ? 'Move to parent group' : rootLabel)
+  if (dragging === 'mcp-rows') {
+    if (end) hint = runtime.t('Drop here to return to the server group')
+    else if (active && block.kind !== 'favorites')
+      hint = runtime.t('Move into {{group}}', { group: block.title ?? block.name })
   }
 
   return ui.dropZone(
@@ -248,21 +256,42 @@ function groupGap(view, ui, runtime, block, height, end = false) {
       h: height,
       shrink: false,
       disabled,
-      onDragOver: view.Handler(() => runtime.setDropGap(key)),
+      onDragOver: view.Handler(() => runtime.setDropTarget(target)),
       onDrop: view.Handler((event) => {
+        if (disabled) return
+
         if (movingGroup) void runtime.reorderGroup(event?.data, path, end ? 'after' : 'before')
-        else void runtime.dropMcpIntoGroup(event?.data, server, parent)
+        else if (end) void runtime.dropMcpIntoGroup(event?.data, '', '')
+        else dropOnHeading(runtime, block, event?.data, 'before')
       }),
     },
     [
       ui.box(
         { key: 'target', center: true, w: 'full', h: height },
         hint
-          ? [ui.text(hint, { size: end ? 11 : 10, lineHeight: end ? 16 : 12, color: 'text-weak', noWrap: true })]
+          ? [
+              ui.text(hint, {
+                size: end ? 11 : 10,
+                lineHeight: end ? 16 : 12,
+                color: active ? 'text-interactive' : 'text-weak',
+                truncate: true,
+                noWrap: true,
+              }),
+            ]
           : [],
       ),
     ],
   )
 }
 
-module.exports = { groupDrop, groupGap, dropWarning, undoButton, groupGrip, rowDrop, rowGrip, serverBadge }
+module.exports = {
+  headingStyle,
+  groupDrop,
+  groupGap,
+  dropWarning,
+  undoButton,
+  groupGrip,
+  rowDrop,
+  rowGrip,
+  serverBadge,
+}

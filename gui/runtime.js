@@ -142,7 +142,7 @@ function createRuntime(ctx) {
     hoveredGroup: '',
     collapsedGroups: [],
     dragging: '',
-    dropGap: '',
+    dropTarget: '',
     dialog: {
       info: { name: '', status: '', error: '' },
       preset: { mode: 'menu', name: '', error: '', busy: false, targetKey: '' },
@@ -1905,16 +1905,16 @@ function createRuntime(ctx) {
   function setDragging(value, source) {
     if (state.dragging === value) return
 
-    state.dropGap = ''
+    state.dropTarget = ''
     state.dragSource = source
     state.dragging = value
     notify()
   }
 
-  function setDropGap(key) {
-    if (!state.dragging || state.dropGap === key) return
+  function setDropTarget(key) {
+    if (!state.dragging || state.dropTarget === key) return
 
-    state.dropGap = key
+    state.dropTarget = key
     notify()
   }
 
@@ -2259,7 +2259,7 @@ function createRuntime(ctx) {
     setGroupFilter,
     setHoveredGroup,
     setDragging,
-    setDropGap,
+    setDropTarget,
     toggleGroupCollapsed,
     dropMcpIntoGroup,
     reorderGroup,
