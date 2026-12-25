@@ -1221,7 +1221,6 @@ test('server groups show a Server badge, hide when empty and host scoped custom 
 
   expect(find(blocked, (node) => node.props.key === 'undo-group')?.props.text).toBe('Undo group change')
   expect(find(blocked, (node) => node.props.key === 'rename-group')?.props.text).toBe('Rename')
-  expect(find(blocked, (node) => node.props.key === 'move-group')?.props.text).toBe('Move')
 
   expect(find(blocked, (node) => node.props.content === 'Different server · Cannot drop')).toBeDefined()
   expect(find(blocked, (node) => node.props.key === 'drop-mcp-group-block-@server/local/Tools')?.props.disabled).toBe(
@@ -1484,6 +1483,7 @@ test('custom MCP groups expose drag and drop handlers wired to reordering', asyn
       node.type === 'dropZone' && node.props.group === 'mcp-groups' && node.props.key === 'drop-group-group-block-Core',
   )!
 
+  expect(find(page, (node) => node.props.key === 'move-group')).toBeUndefined()
   expect(toolDrag.props).toMatchObject({ group: 'mcp-groups', data: 'Tools', label: 'Tools' })
   coreDrop.props.onDrop({ data: 'Tools', placement: 'after' })
   expect(calls).toEqual([['Tools', 'Core', 'after']])
@@ -1746,8 +1746,7 @@ test('MCP settings list every server group once with paths, status, badges and e
   expect(find(page, (node) => node.props.content === 'Native MCP configuration')).toBeUndefined()
   expect(find(alphaRow, (node) => node.props.content === 'alpha')).toBeDefined()
   expect(find(alphaRow, (node) => node.props.content === '/synthetic/work/opencode.jsonc')).toBeDefined()
-  expect(find(alphaRow, (node) => node.props.content === 'Current folder: Connected')).toBeDefined()
-  expect(find(betaRow, (node) => node.props.content === 'Current folder: Turned off')).toBeDefined()
+  expect(find(page, (node) => node.props.key === 'connection-status')).toBeUndefined()
   expect(find(alphaRow, (node) => node.type === 'button')?.props.text).toBe('Edit')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.label).toBe('Edit alpha native MCP settings')
   expect(find(alphaRow, (node) => node.type === 'button')?.props.disabled).toBe(false)

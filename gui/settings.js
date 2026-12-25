@@ -13,7 +13,6 @@ const {
   collectMcpGroupPaths,
   compareGroupChildren,
   matchesFilter,
-  mcpStatusLabel,
   parseServerGroupIdentity,
   resolveMcpGroup,
   rowComparator,
@@ -82,21 +81,12 @@ function nativeDisabledBadge(ui, t, cjk) {
   )
 }
 
-function connectionStatus(row, t) {
-  if (!row.currentFolder || !row.runtime?.status) return ''
-
-  const status = row.runtime.status === 'disabled' ? t('Turned off') : mcpStatusLabel(row.runtime.status, t)
-
-  return t('Current folder: {{status}}', { status })
-}
-
 function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
   const source = row.editable && row.source ? row.source : t(row.reason || 'Read only')
   const description = showServer ? `${row.serverTitle} · ${source}` : source
-  const status = connectionStatus(row, t)
 
   return ui.row(
     {
@@ -117,13 +107,6 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
           [
             ui.text(row.name, { key: 'name', size: cjk ? 12 : 13, color: 'text-strong' }),
             row.fields?.disabled === true ? nativeDisabledBadge(ui, t, cjk) : null,
-            status
-              ? ui.text(status, {
-                  key: 'connection-status',
-                  size: 11,
-                  color: 'text-weak',
-                })
-              : null,
           ].filter(Boolean),
         ),
         ui.text(description, {
@@ -160,8 +143,6 @@ function createGroupRow(options) {
     type: options.type || 'unknown',
     reason: options.reason || '',
     fields: options.fields ?? {},
-    runtime: options.runtime,
-    currentFolder: options.currentFolder,
     override: resolveMcpGroup(options.assignments, options.serverKey, options.name),
   }
 }
@@ -178,7 +159,6 @@ function runtimeOnlyRows(rows, activeItems, base) {
         editable: false,
         reason: 'No editable configuration file defines this server.',
         fields: {},
-        runtime: item,
       }),
     )
 }
@@ -211,19 +191,11 @@ function buildServerEntry(group, context) {
       type: server.type,
       reason: server.reason,
       fields: server.fields,
-      runtime: server.runtime ?? undefined,
     }),
   )
   const activeForServer = context.activeTarget?.serverId === serverKey ? context.activeItems : []
-  const currentFolder = context.activeTarget?.serverId === serverKey && Boolean(context.activeTarget.directory)
-  const activeByName = new Map(activeForServer.map((item) => [item.name, item]))
-  const hydratedRows = rows.map((row) => ({
-    ...row,
-    runtime: currentFolder ? activeByName.get(row.name) : (row.runtime ?? activeByName.get(row.name)),
-    currentFolder,
-  }))
-  const allRows = [...hydratedRows, ...runtimeOnlyRows(hydratedRows, activeForServer, { ...base, currentFolder })].sort(
-    (left, right) => left.name.localeCompare(right.name),
+  const allRows = [...rows, ...runtimeOnlyRows(rows, activeForServer, base)].sort((left, right) =>
+    left.name.localeCompare(right.name),
   )
 
   return {
@@ -240,7 +212,6 @@ function buildFallbackEntry(activeTarget, activeItems, assignments, t) {
   const serverKey = String(activeTarget.serverId || '')
   const base = {
     serverKey,
-    currentFolder: Boolean(activeTarget.directory),
     serverTitle: activeTarget.isLocal ? t('Local') : serverKey,
     serverMeta: t(activeTarget.isLocal ? 'Local' : 'Remote'),
     assignments,
@@ -254,7 +225,6 @@ function buildFallbackEntry(activeTarget, activeItems, assignments, t) {
         editable: false,
         reason: 'No editable configuration file defines this server.',
         fields: {},
-        runtime: item,
       }),
     )
 
@@ -330,12 +300,10 @@ function customGroupBlocks(node, depth, orderMap, query, context = {}) {
   })
 }
 
-function rowMatchesQuery(row, query, t) {
+function rowMatchesQuery(row, query) {
   if (!query) return true
 
-  const status = connectionStatus(row, t)
-
-  return matchesFilter(query, row.name, row.serverTitle, row.source, row.reason, row.override, status)
+  return matchesFilter(query, row.name, row.serverTitle, row.source, row.reason, row.override)
 }
 
 function filteredServerEntries(runtime, prefs, options, context) {
@@ -365,7 +333,7 @@ function filteredServerEntries(runtime, prefs, options, context) {
 
     if (query && entry.rows.length === 0 && !matchesFilter(query, entry.title, entry.meta)) continue
 
-    const rows = entry.rows.filter((row) => rowMatchesQuery(row, query, runtime.t))
+    const rows = entry.rows.filter((row) => rowMatchesQuery(row, query))
 
     serverEntries.push({ ...entry, rows, empty: rows.length === 0 })
   }
@@ -380,7 +348,7 @@ function filteredServerEntries(runtime, prefs, options, context) {
     (!serverFilter || activeTarget.serverId === serverFilter)
   ) {
     const entry = buildFallbackEntry(activeTarget, activeItems, context.assignments, runtime.t)
-    const rows = entry.rows.filter((row) => rowMatchesQuery(row, query, runtime.t))
+    const rows = entry.rows.filter((row) => rowMatchesQuery(row, query))
 
     if (!query || rows.length > 0 || matchesFilter(query, entry.title, entry.meta))
       serverEntries.push({ ...entry, rows, empty: rows.length === 0 })
@@ -662,7 +630,6 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       ...(block.kind === 'custom' && block.path
         ? [
             ['rename-group', t('Rename'), t('Rename {{group}}', { group: displayPath }), runtime.renameGroup],
-            ['move-group', t('Move'), t('Move {{group}} to…', { group: displayPath }), runtime.promptMoveGroup],
             ['delete-group', t('Delete'), t('Delete {{group}}', { group: displayPath }), runtime.deleteGroup],
           ].map(([key, text, label, action]) =>
             ui.box({ key: `${key}-slot`, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) }, [

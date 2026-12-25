@@ -1747,35 +1747,6 @@ function createRuntime(ctx) {
     return editLayout('moveGroup', { group, destination, ...(anchor && { anchor, after }) })
   }
 
-  async function promptMoveGroup(group) {
-    const target = state.target
-    const root = parseServerGroupIdentity(group)?.root ?? ''
-    const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
-    const parents = [root, ...[...paths].sort()].filter(
-      (path) =>
-        path !== mcpGroupParent(group) &&
-        path !== group &&
-        !path.startsWith(`${group}/`) &&
-        (parseServerGroupIdentity(path)?.root ?? '') === root &&
-        !paths.has([path, mcpGroupSegment(group)].filter(Boolean).join('/')),
-    )
-
-    if (parents.length === 0) {
-      Toast.Show({ title: t('MCP groups'), description: t('No other parent group is available.') })
-
-      return false
-    }
-
-    const index = await Dialog.SelectAsync({
-      title: t('Move {{group}} to…', { group: displayGroupPath(group) }),
-      placeholder: t('Search groups'),
-      options: parents.map((path, i) => ({ value: String(i), label: path ? displayGroupPath(path) : t('Top level') })),
-    })
-
-    if (index == null || !sameTarget(target) || parents[index] === undefined) return false
-
-    return moveGroup(group, parents[index])
-  }
   async function promptNewGroup(parentPath = '', rename = '') {
     if (state.settings.busy) return false
 
@@ -2251,7 +2222,6 @@ function createRuntime(ctx) {
     dropMcpIntoGroup,
     reorderGroup,
     undoGroup,
-    promptMoveGroup,
     renameGroup: (group) => promptNewGroup(mcpGroupParent(group), group),
     panelView,
     openPanel,
