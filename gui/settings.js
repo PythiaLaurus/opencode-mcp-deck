@@ -73,13 +73,21 @@ function nativeDisabledBadge(ui, t, cjk) {
   )
 }
 
+function connectionStatus(row, t) {
+  if (!row.runtime?.status) return ''
+
+  const status = row.runtime.status === 'disabled' ? t('Turned off') : mcpStatusLabel(row.runtime.status, t)
+
+  return t(row.currentFolder ? 'Current folder: {{status}}' : 'Default folder: {{status}}', { status })
+}
+
 function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
   const source = row.editable && row.source ? row.source : t(row.reason || 'Read only')
   const description = showServer ? `${row.serverTitle} · ${source}` : source
-  const status = row.runtime?.status ? mcpStatusLabel(row.runtime.status, t) : ''
+  const status = connectionStatus(row, t)
 
   return ui.row(
     {
@@ -144,6 +152,7 @@ function createGroupRow(options) {
     reason: options.reason || '',
     fields: options.fields ?? {},
     runtime: options.runtime,
+    currentFolder: options.currentFolder,
     override: resolveMcpGroup(options.assignments, options.serverKey, options.name),
   }
 }
@@ -197,13 +206,15 @@ function buildServerEntry(group, context) {
     }),
   )
   const activeForServer = context.activeTarget?.serverId === serverKey ? context.activeItems : []
+  const currentFolder = context.activeTarget?.serverId === serverKey && Boolean(context.activeTarget.directory)
   const activeByName = new Map(activeForServer.map((item) => [item.name, item]))
   const hydratedRows = rows.map((row) => ({
     ...row,
-    runtime: row.runtime ?? activeByName.get(row.name),
+    runtime: currentFolder ? activeByName.get(row.name) : (row.runtime ?? activeByName.get(row.name)),
+    currentFolder,
   }))
-  const allRows = [...hydratedRows, ...runtimeOnlyRows(hydratedRows, activeForServer, base)].sort((left, right) =>
-    left.name.localeCompare(right.name),
+  const allRows = [...hydratedRows, ...runtimeOnlyRows(hydratedRows, activeForServer, { ...base, currentFolder })].sort(
+    (left, right) => left.name.localeCompare(right.name),
   )
 
   return {
@@ -220,6 +231,7 @@ function buildFallbackEntry(activeTarget, activeItems, assignments, t) {
   const serverKey = String(activeTarget.serverId || '')
   const base = {
     serverKey,
+    currentFolder: Boolean(activeTarget.directory),
     serverTitle: activeTarget.isLocal ? t('Local') : serverKey,
     serverMeta: t(activeTarget.isLocal ? 'Local' : 'Remote'),
     assignments,
@@ -312,7 +324,7 @@ function customGroupBlocks(node, depth, orderMap, query, context = {}) {
 function rowMatchesQuery(row, query, t) {
   if (!query) return true
 
-  const status = row.runtime?.status ? mcpStatusLabel(row.runtime.status, t) : ''
+  const status = connectionStatus(row, t)
 
   return matchesFilter(query, row.name, row.serverTitle, row.source, row.reason, row.override, status)
 }
@@ -595,7 +607,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
   const children = collapsed
     ? []
     : (block.children ?? []).map((child) => renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1))
-  const count = block.kind === 'custom' ? block.count : block.rows.length
+  const count = block.count
   const grip = groupGrip(view, ui, runtime, block)
   const heading = ui.row(
     { key: 'heading', gap: 6, align: 'center', justify: 'between', w: 'full', px: 2, hoverGroup: true },
@@ -623,9 +635,8 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
           block.kind === 'server' ? serverBadge(ui, t, cjk) : null,
         ].filter(Boolean),
       ),
-      block.kind === 'server'
-        ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' })
-        : ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
+      block.kind === 'server' ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' }) : null,
+      ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
       block.kind === 'custom' && block.path
         ? ui.box(
             { key: 'delete-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) },

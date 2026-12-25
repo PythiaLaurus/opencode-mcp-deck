@@ -142,55 +142,17 @@ function panelCollapseKey(node, group) {
 }
 
 function renderGroupNode(view, ui, runtime, node, depth = 0) {
-  if (!node.bucket) {
-    const cjk = runtime.isCjk?.()
-    const t = runtime.t
-    const collapseKey = panelCollapseKey(node, node.name)
-    const collapsed =
-      Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
-    const heading = ui.row(
-      { key: 'heading', gap: 6, align: 'center', hoverGroup: true },
-      [
-        panelDragGrip(view, ui, runtime, node),
-        panelCollapseButton(view, ui, runtime, collapseKey, node.name),
-        ui.row(
-          { key: 'title-row', gap: 6, align: 'center', grow: 1, minW: 0 },
-          [
-            ui.text(`${node.name} ${node.count}`, {
-              key: 'title',
-              size: cjk ? 11 : 12,
-              weight: 'semibold',
-              color: 'text-weak',
-              minW: 0,
-            }),
-            node.kind === 'server' ? serverBadge(ui, t, cjk) : null,
-          ].filter(Boolean),
-        ),
-      ].filter(Boolean),
-    )
-    const content = ui.col({ key: `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) }, [
-      heading,
-      ...(collapsed ? [] : node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1))),
-    ])
-
-    return wrapPanelDropZone(view, ui, runtime, node, content)
-  }
-
-  return renderGroup(view, ui, runtime, node, depth)
-}
-
-function renderGroup(view, ui, runtime, node, depth = 0) {
   const at = runtime.state
   const t = runtime.t
-  const group = node.bucket.name
+  const group = node.bucket?.name ?? node.path
   const buckets = node.bucket
-  const full = buckets.allItems
+  const full = node.members ?? buckets?.allItems ?? []
   const action = mcpGroupToggleAction(full)
   const bulkBusy = at.mcp.bulk?.status === 'running' && at.mcp.bulk.group === group
   const busy = bulkBusy || full.some((item) => at.mcp.pending.has(item.name))
   const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
   const checked = mcpGroupStatus(full, busy) === 'connected'
-  const title = node.custom || node.kind === 'server' ? node.name : panelGroupTitle(group, depth, t)
+  const title = !node.bucket || node.custom || node.kind === 'server' ? node.name : panelGroupTitle(group, depth, t)
   const collapseKey = panelCollapseKey(node, group)
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
   const heading = ui.row(
@@ -211,22 +173,26 @@ function renderGroup(view, ui, runtime, node, depth = 0) {
           node.kind === 'server' ? serverBadge(ui, t, runtime.isCjk?.()) : null,
         ].filter(Boolean),
       ),
-      pendingSwitch(view, ui, {
-        key: 'switch',
-        label: t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
-        checked,
-        busy,
-        disabled: disabled || !action,
-        t,
-        onChange: () => void runtime.toggleGroup(group, full),
-      }),
+      full.length > 0 &&
+        pendingSwitch(view, ui, {
+          key: 'switch',
+          label:
+            node.children.length > 0
+              ? t('{{group}} and all subgroups', { group: title })
+              : t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
+          checked,
+          busy,
+          disabled: disabled || !action,
+          t,
+          onChange: () => void runtime.toggleGroup(group, full),
+        }),
     ].filter(Boolean),
   )
   const content = ui.col(
-    { key: node.path ?? group, gap: 2, ...(depth > 0 && { pl: 12 }) },
+    { key: buckets ? (node.path ?? group) : `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) },
     [
       heading,
-      collapsed
+      collapsed || !buckets
         ? null
         : ui.col(
             { key: 'rows', gap: 1, pl: 10 },

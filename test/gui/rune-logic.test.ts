@@ -11,6 +11,7 @@ const logic = require('../../gui/mcp-logic.js') as {
     groups?: Record<string, string>
     query?: string
   }) => {
+    groupTree: { name: string; count: number; members: { name: string }[] }[]
     all: { name: string; bucket: string }[]
     filtered: { name: string }[]
     visible: { name: string }[]
@@ -185,4 +186,16 @@ test('preset matching, preview, capture and state transitions are deterministic'
     beta: 'disabled',
     broken: 'disabled',
   })
+})
+
+test('a filtered parent controls all descendants, excluding bookmarked rows', () => {
+  const tree = logic.buildPanelView({
+    items: ['a', 'hidden', 'star', 'match'].map((name) => ({ name, status: 'connected' })),
+    favorites: ['star'],
+    groups: { a: 'Work', hidden: 'Work/Other', star: 'Work', match: 'Work/Child' },
+    query: 'match',
+  }).groupTree
+
+  expect(tree[0].count).toBe(3)
+  expect(tree[0].members.map((item) => item.name).sort()).toEqual(['a', 'hidden', 'match'])
 })

@@ -547,12 +547,37 @@ function buildPanelView(options) {
     visibleItems: filtered.filter((item) => item.bucketPath === path),
   }))
 
+  // Build switch membership before filtering. A collapsed or hidden child
+  // contributes exactly once; bookmarked rows belong to Favorites.
+  const members = new Map()
+
+  for (const item of all) {
+    let path = item.bucketPath
+
+    while (path) {
+      if (!members.has(path)) members.set(path, [])
+
+      members.get(path).push(item)
+
+      path = path === FAVORITES_BUCKET_PATH ? '' : mcpGroupParent(path)
+    }
+  }
+  function attachMembers(nodes) {
+    for (const node of nodes) {
+      node.members = members.get(node.kind === 'favorites' ? FAVORITES_BUCKET_PATH : node.path) ?? []
+      node.count = node.members.length
+      attachMembers(node.children)
+    }
+
+    return nodes
+  }
+
   return {
     all,
     filtered,
     visible: filtered,
     buckets,
-    groupTree: buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath, paths),
+    groupTree: attachMembers(buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath, paths)),
   }
 }
 
