@@ -4167,7 +4167,7 @@ function openMcpSettings(api, preferences, mcp) {
       }, {
         title: "About MCP Deck",
         value: "version",
-        description: "2.0.0"
+        description: "2.0.1"
       }];
     },
     onSelect: ({

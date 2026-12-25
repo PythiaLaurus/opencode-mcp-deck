@@ -67,7 +67,7 @@ opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"
 
 For example, if Windows runs Desktop and connects to WSL and Ubuntu, install the full package on Windows and the no-GUI variant inside WSL and on Ubuntu.
 
-Keep `^0.0.1-no-gui` unchanged. It selects the no-GUI updates, including future major releases. In `opencode plugin list`, `0.0.1-no-gui.2.0.0` means MCP Deck **2.0.0**. The prefix is reserved for this variant.
+Keep `^0.0.1-no-gui` unchanged. It selects the no-GUI updates, including future major releases. In `opencode plugin list`, `0.0.1-no-gui.2.0.1` means MCP Deck **2.0.1**. The prefix is reserved for this variant.
 
 OpenCode adds the package to the global configuration. If you manage `~/.config/opencode/opencode.json` or `opencode.jsonc` directly, add the chosen package specifier to the existing `plugins` array. Desktop 2.6.0 or newer loads the full package's GUI from this configuration. Approve its `server-write` capability when prompted.
 

@@ -1,12 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.1] - 2026-12-25
 
 - Restore editing saved group defaults for MCPs absent from the current workspace. Server-specific assignments retain priority.
 - Restore non-drag MCP assignment in Desktop Settings. The **Group…** button opens a searchable picker with keyboard support, creation and return to the server default.
 - Align MCP rows and Edit buttons with the connection settings. Wrap long Windows and Unix paths and let users copy the complete path in the configuration dialog.
 - Align the remembered-settings scope with the other connection settings. Wrap long MCP names, alerts and preset controls in narrow windows.
 - Translate folder overrides, preference errors and configuration warnings in Desktop. Show the matching preset in Settings when the current session matches a saved preset.
+
+The full package is `opencode-mcp-deck@2.0.1`. The remote-only build is `opencode-mcp-deck@0.0.1-no-gui.2.0.1`. Existing `@latest` and `@^0.0.1-no-gui` installations keep their update channels.
 
 ## [2.0.0] - 2026-12-25
 
