@@ -623,21 +623,23 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
         onPress: view.Handler(() => runtime.toggleGroupCollapsed(collapseKey)),
       }),
       ui.row(
-        { key: 'title', gap: 6, align: 'center', grow: 1, minW: 0, wrap: true },
+        { key: 'title', gap: 6, align: 'center', grow: 1, minW: 0 },
         [
           ui.text(block.title, {
             key: 'name',
             size: cjk ? 12 : 13,
             weight: 'semibold',
             color: 'text-strong',
+            minW: 0,
+            shrink: true,
             wrap: true,
           }),
+          ui.text(String(count), { key: 'count', size: 11, color: 'text-weak', shrink: false }),
           block.kind === 'server' ? serverBadge(ui, t, cjk) : null,
         ].filter(Boolean),
       ),
       block.kind === 'server' ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' }) : null,
       dropWarning(ui, runtime, block.path),
-      ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
       ...(block.kind === 'custom' && block.path
         ? [
             ['rename-group', t('Rename'), t('Rename {{group}}', { group: displayPath }), runtime.renameGroup],

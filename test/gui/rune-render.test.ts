@@ -891,9 +891,14 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
   expect(find(work, (node) => node.props.content === 'Work')).toBeDefined()
   expect(find(core, (node) => node.props.content === 'Core')).toBeDefined()
   expect(find(deep, (node) => node.props.content === 'Deep')).toBeDefined()
-  expect(find(work, (node) => node.props.content === '2')).toBeDefined()
-  expect(find(core, (node) => node.props.content === '2')).toBeDefined()
-  expect(find(deep, (node) => node.props.content === '1')).toBeDefined()
+  for (const block of [work, core, deep, serverBlock]) {
+    const title = find(block, (node) => node.props.key === 'title')!
+
+    expect(title.children.slice(0, 2).map((node) => node.props.key)).toEqual(['name', 'count'])
+    expect(find(title, (node) => node.props.key === 'count')?.props.content).toBe(
+      block === work || block === core ? '2' : '1',
+    )
+  }
   expect(core.props.pl).toBe(28)
   expect(deep.props.pl).toBe(28)
   expect(find(deep, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
