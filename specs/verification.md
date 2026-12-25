@@ -1,6 +1,6 @@
 # Verification
 
-Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle size and formatting. For packaging or host changes, inspect `npm pack --dry-run --json --ignore-scripts` and exercise the installed entry points. `bun run test:e2e:gui` checks packaged GUI discovery and RPC with an isolated OpenCode server.
+Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle size and formatting. For packaging or host changes, inspect `npm pack --dry-run --json --ignore-scripts` and exercise the installed entry points. `bun run test:e2e:gui` checks the full archive in an isolated OpenCode server. Run `MCP_DECK_VARIANT=no-gui bun run test:e2e:gui` to verify the same MCP RPCs without a GUI manifest.
 
 Check both npm tags in an isolated registry with OpenCode 2.6.7. Test `@^0.0.1-no-gui` across minor and major upgrades with a full build available and no manual update call. Reject a stable `0.0.1` release or changes to the reserved prefix. Switch from the full package to `@no-gui`, update to the next no-GUI build, and switch back. Verify a single global entry after each step, the active server/RPC/TUI features and the expected GUI presence. Publish both archives from one Git tag. Verify each npm tag, version, digest, signatures and provenance against that Git tag and Publish run. If only one archive published, retry the same Publish run to preserve its identity.
 

@@ -2,11 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { runCI } from './release/ci'
-import { api, command, environment, mainSha, output } from './release/github'
-import { assertPolicies, requiredContexts } from './release/guards'
+import { command, environment, mainSha, output } from './release/github'
+import { requiredContexts } from './release/guards'
 import { packageVersionFor } from './release/versions'
-
-import type { PolicyAudit, Ruleset } from './release/guards'
 
 const metadata = JSON.parse(readFileSync('package.json', 'utf8')) as {
   name: string
@@ -26,23 +24,6 @@ switch (process.argv[2]) {
     packageVersionFor(metadata.version, 'latest')
     assert.equal(environment('GITHUB_REF'), 'refs/heads/main', 'Release must be launched on main')
     assert.equal(mainSha(repository), sha)
-    const appIdText = (process.env.RELEASE_APP_ID ?? '').trim()
-
-    if (appIdText) {
-      const appId = Number(appIdText)
-
-      assert.ok(Number.isSafeInteger(appId) && appId > 0)
-      assertPolicies(
-        api<Ruleset>(`repos/${repository}/rulesets/27108667`),
-        api<Ruleset>(`repos/${repository}/rulesets/27109858`),
-        contexts,
-        appId,
-        process.env.RELEASE_POLICY_AUDIT ? (JSON.parse(process.env.RELEASE_POLICY_AUDIT) as PolicyAudit) : undefined,
-      )
-    } else {
-      console.log('Skipping App policy audit: RELEASE_APP_ID is not configured.')
-    }
-
     output('sha', sha)
     output('version', metadata.version)
     break

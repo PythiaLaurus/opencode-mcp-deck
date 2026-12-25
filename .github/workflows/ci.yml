@@ -78,7 +78,7 @@ jobs:
 
   opencode-smoke-v2:
     # Stable ruleset context. The 2.x minimum is 2.6.0; both endpoints run this job.
-    name: OpenCode 2.x (2.2.6)
+    name: OpenCode 2.x (2.6.0)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -107,15 +107,15 @@ jobs:
       - run: uv run scripts/generate-corner-font.py --check
 
   desktop-smoke:
-    # Keep the two stable ruleset context names; both verify the packaged Rune
-    # manifest and server RPC surface through the isolated OpenCode server.
-    name: Packaged Desktop (${{ matrix.mode }})
+    name: Packaged MCP Deck (${{ matrix.variant }})
+    env:
+      MCP_DECK_VARIANT: ${{ matrix.variant }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        mode: [normal, quota]
+        variant: [full, no-gui]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -126,7 +126,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - name: Verify packed Rune GUI plugin in isolated OpenCode
+      - name: Verify the archive and its MCP RPCs in isolated OpenCode
         run: |
           bun run build
           latest=$(node scripts/published-host.mjs v2)

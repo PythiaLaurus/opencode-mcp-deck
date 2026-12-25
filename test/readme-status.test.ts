@@ -19,9 +19,6 @@ test('README documents only user-facing plugin information', async () => {
     'Unit coverage',
     'codecov',
     'Star History',
-    'RELEASE_APP_ID',
-    'RELEASE_APP_PRIVATE_KEY',
-    'Release App',
     '## Develop locally',
     '## Scripts',
   ]) {

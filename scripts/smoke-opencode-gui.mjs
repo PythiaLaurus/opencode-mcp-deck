@@ -10,6 +10,10 @@ import { createInterface } from 'node:readline'
 import { smokeHostVersion } from './host-versions.mjs'
 
 const root = process.cwd()
+const variant = process.env.MCP_DECK_VARIANT ?? 'full'
+
+assert.ok(['full', 'no-gui'].includes(variant))
+const full = variant === 'full'
 const endpoint = process.env.MCP_DECK_HOST_ENDPOINT ?? 'latest'
 const hostVersion = smokeHostVersion('v2', endpoint)
 // oxlint-disable-next-line sonarjs/publicly-writable-directories -- mkdtemp creates an isolated temporary smoke directory.
@@ -71,26 +75,40 @@ let child
 let failed = false
 
 try {
-  const packOutput = run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', artifacts], {
-    timeout: 120_000,
-  })
-  const [pack] = JSON.parse(packOutput)
-  const packedFiles = new Set(pack.files.map((file) => file.path))
+  const archives = join(artifacts, 'archives')
+  const filenames = run('bun', ['scripts/release/pack.ts', archives]).trim().split(/\s+/u)
 
+  assert.equal(filenames.length, 2)
+  const archive = join(archives, filenames[full ? 0 : 1])
+  const packedFiles = new Set(
+    run('tar', ['-tzf', archive])
+      .trim()
+      .split('\n')
+      .map((name) => name.slice('package/'.length)),
+  )
+
+  assert.equal(
+    [...packedFiles].some((name) => name.startsWith('gui/')),
+    full,
+  )
   for (const name of [
     'dist/tui.js',
     'dist/server.js',
     'dist/rpc.js',
-    'gui/plugin.toml',
-    'gui/init.js',
-    'gui/panel.js',
-    'gui/settings.js',
-    'gui/dialogs.js',
-    'gui/runtime.js',
-    'gui/rpc.js',
-    'gui/mcp-logic.js',
-    'gui/ui-helpers.js',
-    'gui/version.js',
+    ...(full
+      ? [
+          'gui/plugin.toml',
+          'gui/init.js',
+          'gui/panel.js',
+          'gui/settings.js',
+          'gui/dialogs.js',
+          'gui/runtime.js',
+          'gui/rpc.js',
+          'gui/mcp-logic.js',
+          'gui/ui-helpers.js',
+          'gui/version.js',
+        ]
+      : []),
   ]) {
     assert.ok(packedFiles.has(name), `The packed MCP Deck package is missing ${name}; build before packing.`)
   }
@@ -98,7 +116,7 @@ try {
   const installed = join(artifacts, 'plugin')
 
   await mkdir(installed, { recursive: true })
-  run('tar', ['-xzf', join(artifacts, pack.filename), '-C', installed, '--strip-components=1'])
+  run('tar', ['-xzf', archive, '-C', installed, '--strip-components=1'])
 
   const workspace = join(artifacts, 'workspace')
 
@@ -194,35 +212,38 @@ try {
   })
   const headers = { authorization, 'content-type': 'application/json' }
   const pluginID = 'opencode-mcp-deck.todo-server'
-  let manifest
 
-  for (let attempt = 0; attempt < 50; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    const response = await fetch(new URL(`/api/plugin/gui?id=${pluginID}`, url), { headers })
+  if (full) {
+    let manifest
 
-    if (response.ok) {
-      manifest = await response.json()
-      break
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const response = await fetch(new URL(`/api/plugin/gui?id=${pluginID}`, url), { headers })
+
+      if (response.ok) {
+        manifest = await response.json()
+        break
+      }
     }
-  }
-  assert.ok(manifest, `The packaged plugin did not expose a Psychoscript GUI manifest\n${stderr}`)
-  assert.equal(manifest.data.directory, join(installed, 'gui'))
-  assert.equal(manifest.data.manifest, join(installed, 'gui', 'plugin.toml'))
+    assert.ok(manifest, `The packaged plugin did not expose a Psychoscript GUI manifest\n${stderr}`)
+    assert.equal(manifest.data.directory, join(installed, 'gui'))
+    assert.equal(manifest.data.manifest, join(installed, 'gui', 'plugin.toml'))
 
-  // Desktop 2.6.6–2.6.7 reads local files directly and requests inline files from a peer.
-  if (hostVersion === '2.6.6' || hostVersion === '2.6.7') {
-    const response = await fetch(new URL(`/api/plugin/gui?id=${pluginID}&include=files`, url), { headers })
+    // Desktop 2.6.6–2.6.7 reads local files directly and requests inline files from a peer.
+    if (hostVersion === '2.6.6' || hostVersion === '2.6.7') {
+      const response = await fetch(new URL(`/api/plugin/gui?id=${pluginID}&include=files`, url), { headers })
 
-    assert.equal(response.status, 200)
-    const { data } = await response.json()
+      assert.equal(response.status, 200)
+      const { data } = await response.json()
 
-    assert.equal(data.filesError, undefined)
-    const files = new Map(data.files.map(({ path, content }) => [path, content]))
+      assert.equal(data.filesError, undefined)
+      const files = new Map(data.files.map(({ path, content }) => [path, content]))
 
-    for (const name of packedFiles) {
-      if (!name.startsWith('gui/')) continue
+      const guiFiles = [...packedFiles].filter((file) => file.startsWith('gui/'))
 
-      assert.equal(files.get(name.slice(4)), await readFile(join(installed, name), 'utf8'), name)
+      for (const name of guiFiles) {
+        assert.equal(files.get(name.slice(4)), await readFile(join(installed, name), 'utf8'), name)
+      }
     }
   }
 
@@ -240,7 +261,7 @@ try {
 
       if (response.ok) return JSON.parse(JSON.parse(last).output)
 
-      if (response.status !== 500) break
+      if (response.status !== 500 && !last.includes('rpc.unavailable')) break
 
       await new Promise((resolve) => setTimeout(resolve, 300))
     }
@@ -248,6 +269,12 @@ try {
   }
   const scope = { scopeKey: 'global', preferenceScope: 'global' }
   const initial = await rpc('state', scope)
+
+  if (!full) {
+    const response = await fetch(new URL(`/api/plugin/gui?id=${pluginID}`, url), { headers })
+
+    assert.equal(response.status, 404, await response.text())
+  }
 
   assert.deepEqual(initial.mcpServerGroups, {})
   assert.equal(initial.persistMcp, true)
@@ -269,7 +296,7 @@ try {
   assert.ok(Array.isArray(mcpBody.data))
 
   console.log(
-    `Packaged OpenCode ${hostVersion} Rune manifest and preferences smoke passed; plugin=${pluginID}; artifacts=${artifacts}`,
+    `Packaged OpenCode ${hostVersion} ${variant} archive and preferences smoke passed; plugin=${pluginID}; artifacts=${artifacts}`,
   )
 } catch (error) {
   failed = true

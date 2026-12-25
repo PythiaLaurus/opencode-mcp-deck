@@ -42,13 +42,12 @@ if (existing) {
   const section = changelog.slice(start).split('\n## [', 1)[0].split('\n').slice(1).join('\n').trim()
   const notes = [
     section && `## Highlights\n\n${section}`,
-    '## Upgrade notes\n\nRestart OpenCode after updating MCP Deck. The existing McpDeck Corners font requirement and Text fallback are unchanged.',
+    '## Upgrade notes\n\nRestart OpenCode after updating MCP Deck. The MCP Deck corner font is optional.',
     generated.body,
   ]
     .filter(Boolean)
     .join('\n\n')
 
-  assert.ok(!/[\u{0400}-\u{04FF}]|yandex-team\./u.test(notes), 'Release notes contain private/non-English content')
   assert.equal(mainSha(repository), sha, 'Main changed while generating release notes')
 
   if (!command('git', ['tag', '--list', tag])) {

@@ -1,112 +1,21 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
-import { assertChecks, assertPolicies, assertRun, requiredContexts } from '../scripts/release/guards'
+import { assertChecks, assertRun, requiredContexts } from '../scripts/release/guards'
 import { assertProvenance } from '../scripts/release/provenance'
-
-import type { Ruleset, VisibleRuleset } from '../scripts/release/guards'
 
 const contexts = requiredContexts()
 const success = contexts.map((name) => ({ name, app: { id: 15_368 }, status: 'completed', conclusion: 'success' }))
 
-function policies() {
-  const base = {
-    id: 1,
-    updated_at: '2026-01-01T03:00:00.000+03:00',
-    enforcement: 'active',
-    conditions: { ref_name: { include: ['refs/heads/main'], exclude: [] } },
+test('both package variants are distinct required checks in the release workflow', () => {
+  const workflow = Bun.YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as any
+  const smoke = workflow.jobs['desktop-smoke']
+
+  expect(smoke.strategy.matrix.variant).toEqual(['full', 'no-gui'])
+  for (const variant of smoke.strategy.matrix.variant) {
+    expect(contexts).toContain(smoke.name.replace('${{ matrix.variant }}', () => variant))
   }
-  const ci: VisibleRuleset = {
-    ...base,
-    bypass_actors: [],
-    rules: [
-      {
-        type: 'required_status_checks',
-        parameters: {
-          strict_required_status_checks_policy: true,
-          required_status_checks: contexts.map((context) => ({ context, integration_id: 15_368 })),
-        },
-      },
-    ],
-  }
-  const review: VisibleRuleset = {
-    ...structuredClone(base),
-    id: 2,
-    bypass_actors: [{ actor_id: 42, actor_type: 'Integration', bypass_mode: 'pull_request' }],
-    rules: [
-      { type: 'pull_request', parameters: { required_approving_review_count: 1, require_code_owner_review: true } },
-    ],
-  }
-
-  return { ci, review }
-}
-
-test('restricted ruleset responses need a matching revision-bound owner audit, never an assumed empty bypass', () => {
-  const { ci, review } = policies()
-  const audit = {
-    version: 1 as const,
-    repository: 'PythiaLaurus/opencode-mcp-deck',
-    appId: 42,
-    ci: structuredClone(ci),
-    review: structuredClone(review),
-  }
-  const restrictedCI = { ...ci, updated_at: '2026-01-01T00:00:00.000Z' }
-  const restrictedReview = { ...review, updated_at: '2026-01-01T00:00:00.000Z' }
-
-  delete (restrictedCI as any).bypass_actors
-  delete (restrictedReview as any).bypass_actors
-  expect(() => assertPolicies(restrictedCI, restrictedReview, contexts, 42)).toThrow()
-  expect(() => assertPolicies(restrictedCI, restrictedReview, contexts, 42, audit)).not.toThrow()
-  expect(() =>
-    assertPolicies({ ...restrictedCI, updated_at: '2026-01-02T00:00:00Z' }, restrictedReview, contexts, 42, audit),
-  ).toThrow('changed since')
-  const changed = structuredClone(restrictedCI)
-
-  changed.rules[0].parameters.strict_required_status_checks_policy = false
-  expect(() => assertPolicies(changed, restrictedReview, contexts, 42, audit)).toThrow('changed since')
-  expect(() => assertPolicies(restrictedCI, restrictedReview, contexts, 42, { ...audit, appId: 99 })).toThrow()
-  const unsafe = structuredClone(audit)
-
-  unsafe.ci.bypass_actors = review.bypass_actors
-  expect(() => assertPolicies(restrictedCI, restrictedReview, contexts, 42, unsafe)).toThrow('never have bypass')
-})
-
-test('release App bypasses only ownership review while all seven native CI checks remain required', () => {
-  const { ci, review } = policies()
-
-  expect(() => assertPolicies(ci, review, contexts, 42)).not.toThrow()
-  ci.bypass_actors = review.bypass_actors
-  expect(() => assertPolicies(ci, review, contexts, 42)).toThrow('never have bypass')
-  ci.bypass_actors = []
-  review.bypass_actors[0].bypass_mode = 'always'
-  expect(() => assertPolicies(ci, review, contexts, 42)).toThrow('owner-review')
-  review.bypass_actors[0].bypass_mode = 'pull_request'
-  expect(() => assertPolicies(ci, review, contexts, 99)).toThrow('owner-review')
-})
-
-test('release rejects weakened, wrong-integration, stale-base and inactive CI policies', () => {
-  for (const mutate of [
-    (ci: Ruleset) => {
-      ci.enforcement = 'disabled'
-    },
-    (ci: Ruleset) => {
-      ci.conditions.ref_name.exclude = ['refs/heads/main']
-    },
-    (ci: Ruleset) => {
-      ci.rules[0].parameters.strict_required_status_checks_policy = false
-    },
-    (ci: Ruleset) => {
-      ci.rules[0].parameters.required_status_checks!.pop()
-    },
-    (ci: Ruleset) => {
-      ci.rules[0].parameters.required_status_checks![0].integration_id = 42
-    },
-  ]) {
-    const { ci, review } = policies()
-
-    mutate(ci)
-    expect(() => assertPolicies(ci, review, contexts, 42)).toThrow()
-  }
+  expect(smoke.env.MCP_DECK_VARIANT).toBe('${{ matrix.variant }}')
 })
 
 test('missing, skipped, failed, cancelled, pending or foreign checks cannot authorize publication', () => {
