@@ -10,5 +10,3 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 | How do we verify a change? | `verification.md` | `bun run check` and live Desktop checks |
 
 A feature change must update the relevant contract and regression tests together. Record any deliberate removals in the changelog. A failed acceptance check is a regression to investigate. Keep the expected behavior intact until a change is explicitly agreed.
-
-Historical articles and audits under `docs/archive/` describe earlier implementations. Use the specifications above for current behavior.
