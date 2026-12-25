@@ -268,7 +268,7 @@ function groupContents(runtime, block, renderRows, renderChild) {
 
     if (!nested) continue
 
-    result.push(renderRows(rows.slice(start, index + 1), start))
+    result.push(renderRows(rows.slice(start, index + 1), start, result.length > 0))
     start = index + 1
     for (const child of nested) {
       result.push(...renderChild(child))
@@ -277,7 +277,7 @@ function groupContents(runtime, block, renderRows, renderChild) {
     byRow.delete(key)
   }
 
-  if (start < rows.length) result.push(renderRows(rows.slice(start), start))
+  if (start < rows.length) result.push(renderRows(rows.slice(start), start, result.length > 0))
 
   for (const child of pending) result.push(...renderChild(child))
 

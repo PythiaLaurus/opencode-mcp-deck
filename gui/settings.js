@@ -577,9 +577,9 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
     : groupContents(
         runtime,
         block,
-        (items, start) =>
+        (items, start, followsChild) =>
           ui.settingsList(
-            { key: start ? `list-${start}` : 'list', w: 'full' },
+            { key: start ? `list-${start}` : 'list', w: 'full', ...(followsChild && { mt: 4 }) },
             items.map((row) =>
               rowDrop(
                 view,

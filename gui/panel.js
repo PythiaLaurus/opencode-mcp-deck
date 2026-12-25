@@ -113,7 +113,6 @@ function groupSlot(view, ui, runtime, node, depth, gap) {
           truncate: true,
           noWrap: true,
           role: 'status',
-          help: label,
         }),
       ]),
     ]

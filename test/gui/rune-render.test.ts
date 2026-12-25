@@ -378,6 +378,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
 
   expect(find(notice, (node) => node.props.key === 'hidden-group')?.props.content).toBe('Tools hidden from sidebar')
   expect(find(notice, (node) => node.type === 'dropZone')).toBeUndefined()
+  expect(find(notice, (node) => node.props.key === 'hidden-group')?.props.help).toBeUndefined()
   expect(
     find(
       find(changed, (node) => node.props.key === 'header')!,
@@ -2047,6 +2048,7 @@ test('a subgroup follows the exact MCP row in both surfaces and falls back when 
 
   expect(order(renderSettingsPage(view, runtime, ui))).toEqual(['Work', a, 'Work/Child', g, b])
   expect(order(renderPanel(view, runtime, ui))).toEqual(['Work', a, 'Work/Child', g, b])
+  expect(find(renderSettingsPage(view, runtime, ui), (node) => node.props.key === 'list-1')?.props.mt).toBe(4)
   Object.assign(runtime.state.prefs, { mcpGroupAfterRow: { 'Work/Child': '@start' } })
   for (const page of [renderPanel(view, runtime, ui), renderSettingsPage(view, runtime, ui)]) {
     expect(order(page)).toEqual(['Work', 'Work/Child', g, a, b])
