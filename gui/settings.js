@@ -18,6 +18,7 @@ const {
   compareGroupChildren,
   matchingMcpPreset,
   matchesFilter,
+  namedGroupDefaults,
   parseServerGroupIdentity,
   resolveMcpGroup,
   rowComparator,
@@ -890,6 +891,26 @@ function renderGroups(view, ui, runtime, prefs) {
           )
         : null,
       ...content,
+      namedGroupDefaults(prefs.mcpServerGroups).length > 0
+        ? ui.settingsList({ key: 'defaults', w: 'full' }, [
+            ui.settingsRow(
+              {
+                key: 'group-defaults',
+                id: 'mcp-deck-group-defaults',
+                title: t('Saved group defaults'),
+                description: t('These defaults apply by MCP name. Server-specific assignments take priority.'),
+              },
+              ui.button({
+                key: 'edit-defaults',
+                size: 'small',
+                text: t('Edit'),
+                label: t('Edit saved group defaults'),
+                disabled: dragDisabled(runtime) || !runtime.canWrite(),
+                onPress: view.Handler(() => void runtime.editGroupDefaults()),
+              }),
+            ),
+          ])
+        : null,
       warnings.length > 0
         ? ui.col({ key: 'configuration-warnings', gap: cjk ? 4 : 2, w: 'full' }, [
             ui.text(t('Configuration warnings'), {

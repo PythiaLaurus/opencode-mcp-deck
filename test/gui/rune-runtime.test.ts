@@ -115,6 +115,7 @@ type Runtime = {
   deletePreset: (name: string) => Promise<void>
   selectGroup: (serverKey: string, name: string, value: string) => Promise<boolean>
   chooseMcpGroup: (serverKey: string, name: string) => Promise<boolean>
+  editGroupDefaults: () => Promise<boolean>
   deleteGroup: (path: string) => Promise<boolean>
   promptNewGroup: (parentPath?: string) => Promise<boolean>
   groupFilter: () => string
@@ -1328,6 +1329,30 @@ test('panel uses the server name as its default group and resolves server-scoped
   expect(panel.buckets.find((bucket) => bucket.name === 'WSL')?.allItems.map((item) => item.name)).toEqual(['alpha'])
   runtime.editors.filter.SetText('WSL')
   expect(runtime.panelView().filtered.map((item) => item.name)).toEqual(['alpha'])
+})
+
+test('saved name defaults remain editable when absent without rewriting per-server overrides', async () => {
+  const fixture = createFixture()
+  const { runtime, backend, calls } = fixture
+  const scoped = JSON.stringify(['other', 'offline'])
+
+  backend.mcpServerGroups = { offline: 'Work', [scoped]: '@server/other/Tools' }
+  backend.mcpGroupPaths = ['Empty', '@server/local/Private']
+  runtime.start()
+  await fixture.drain()
+  fixture.queuePrompt('offline')
+  fixture.queuePrompt('path:Empty')
+  expect(await runtime.editGroupDefaults()).toBe(true)
+  expect(calls.prompts.at(-2)?.options).toEqual([{ value: 'offline', label: 'offline', description: 'Work' }])
+  expect(JSON.stringify(calls.prompts.at(-1)?.options)).not.toContain('@server')
+  expect(backend.mcpServerGroups).toEqual({ offline: 'Empty', [scoped]: '@server/other/Tools' })
+  fixture.queuePrompt(scoped)
+  expect(await runtime.editGroupDefaults()).toBe(false)
+  fixture.queuePrompt('offline')
+  fixture.queuePrompt('default')
+  expect(await runtime.editGroupDefaults()).toBe(true)
+  expect(backend.mcpServerGroups).toEqual({ [scoped]: '@server/other/Tools' })
+  expect(await runtime.editGroupDefaults()).toBe(false)
 })
 
 test('the group picker retains server boundaries, empty groups, case, cancellation and atomic creation', async () => {

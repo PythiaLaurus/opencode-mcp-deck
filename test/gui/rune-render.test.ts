@@ -974,6 +974,27 @@ test('the return hint only appears during row drags and the drop target keeps it
   check(false)
 })
 
+test('name defaults have a separate settings action and never create phantom inventory rows', () => {
+  let opened = false
+  const runtime = baseRuntime({
+    editGroupDefaults: () => {
+      opened = true
+    },
+  })
+  const ui = createUi()
+  const page = () => renderSettingsPage(view, runtime, ui)
+  const scoped = { [JSON.stringify(['local', 'alpha'])]: 'Work' }
+
+  runtime.state.prefs.mcpServerGroups = { ...scoped, offline: 'Tools' }
+  const root = page()
+
+  expect(find(root, (node) => node.props.id === 'mcp-deck-group-local-offline')).toBeUndefined()
+  find(root, (node) => node.props.key === 'edit-defaults')!.props.onPress()
+  expect(opened).toBe(true)
+  runtime.state.prefs.mcpServerGroups = scoped
+  expect(find(page(), (node) => node.props.key === 'edit-defaults')).toBeUndefined()
+})
+
 test('MCP rows offer keyboard group assignment and Edit beside a hover grip without an inline select', () => {
   const ui = createUi()
   const choices: string[][] = []

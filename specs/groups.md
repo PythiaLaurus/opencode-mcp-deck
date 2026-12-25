@@ -4,6 +4,8 @@
 
 Use the pair `[serverKey, mcpName]` to identify a row. Read legacy bare names as a fallback. Use the server key for an automatic group, even if two servers or a custom group share its display name. Mark automatic groups with a server badge, hide empty ones, and allow reordering but no deletion.
 
+Show **Saved group defaults** when the layout has name-based assignments. Allow editing or clearing them even for absent MCPs, using only shared destinations. Keep server-specific overrides intact. Do not count absent MCPs in the live inventory.
+
 Custom paths use `/`. Sibling names are case-sensitive. Preserve empty paths independently of assignments. Keep shared custom groups separate from children of `@server/<encoded key>`. A server subtree accepts only its own MCPs. Reject cycles, collisions and moves between shared and server-specific trees before writing anything.
 
 Both Desktop views share sibling order, MCP order, subgroup positions and collapse state in one plugin instance. Filtering or moving visible items must preserve hidden siblings. Put child headings closer to their parent than top-level sections and indent each child subtree as a unit.

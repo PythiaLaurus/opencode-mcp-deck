@@ -4,6 +4,27 @@ function mcpGroupPreferenceKey(serverKey, name) {
   return JSON.stringify([String(serverKey || ''), String(name || '')])
 }
 
+// 1.x and the TUI store defaults by name. Match the server's scopedMcpIdentity
+// so a Desktop override can never be edited as a shared default.
+function namedGroupDefaults(assignments) {
+  return Object.keys(assignments ?? {}).filter((key) => {
+    if (!key.startsWith('[')) return true
+
+    try {
+      const pair = JSON.parse(key)
+
+      return !(
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        pair.every((part) => typeof part === 'string' && part) &&
+        mcpGroupPreferenceKey(pair[0], pair[1]) === key
+      )
+    } catch {
+      return true
+    }
+  })
+}
+
 function normalizeMcpGroupPath(value) {
   return String(value ?? '')
     .split('/')
@@ -594,6 +615,7 @@ function captureMcpPreset(items) {
 }
 
 module.exports = {
+  namedGroupDefaults,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_STORED_LENGTH,
   SERVER_GROUP_PREFIX,

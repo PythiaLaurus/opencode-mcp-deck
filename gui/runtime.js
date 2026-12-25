@@ -13,6 +13,7 @@ const {
   mcpPresetPreview,
   mcpRestoreAction,
   mcpToggleAction,
+  namedGroupDefaults,
   normalizeGroupStorageValue,
   normalizeMcpGroupPath,
   normalizeMcpItems,
@@ -1693,7 +1694,9 @@ function createRuntime(ctx) {
 
     const group = parsedTarget.group
     const target = state.target
-    const key = mcpGroupPreferenceKey(serverKey, name)
+    const key = serverKey === null ? name : mcpGroupPreferenceKey(serverKey, name)
+
+    if (serverKey === null && !namedGroupDefaults(state.prefs?.mcpServerGroups).includes(name)) return false
 
     try {
       const prefs = await changeGroups(target, 'setGroup', {
@@ -1706,7 +1709,7 @@ function createRuntime(ctx) {
 
       if (!sameTarget(target)) return false
 
-      if (serverKey === target?.serverId) applyPanelMembership(prefs, name)
+      if (serverKey === null || serverKey === target?.serverId) applyPanelMembership(prefs, name)
       else state.prefs = prefs
 
       notify()
@@ -2095,6 +2098,24 @@ function createRuntime(ctx) {
     return setGroup(serverKey, name, value)
   }
 
+  async function editGroupDefaults() {
+    const prefs = state.prefs
+    const names = namedGroupDefaults(prefs?.mcpServerGroups).sort()
+
+    if (names.length === 0 || !canWrite()) return false
+
+    const name = await Dialog.SelectAsync({
+      title: t('Saved group defaults'),
+      body: t('These defaults apply by MCP name. Server-specific assignments take priority.'),
+      placeholder: t('Search MCP'),
+      options: names.map((key) => ({ value: key, label: key, description: prefs.mcpServerGroups[key] })),
+    })
+
+    if (!names.includes(name) || prefs !== state.prefs) return false
+
+    return chooseMcpGroup(null, name)
+  }
+
   async function chooseMcpGroup(serverKey, name) {
     const prefs = state.prefs
     const target = state.target
@@ -2115,7 +2136,9 @@ function createRuntime(ctx) {
     const current = resolveMcpGroup(prefs.mcpServerGroups, serverKey, name)
     const paths = collectMcpGroupPaths(prefs.mcpServerGroups, prefs.mcpGroupPaths)
     const options = [
-      { value: 'default', label: serverTitleForGroup(serverKey), description: t('Server default group') },
+      serverKey === null
+        ? { value: 'default', label: t('Clear group default') }
+        : { value: 'default', label: serverTitleForGroup(serverKey), description: t('Server default group') },
     ]
 
     for (const path of [...paths].sort()) {
@@ -2350,6 +2373,7 @@ function createRuntime(ctx) {
     deletePreset,
     selectGroup,
     chooseMcpGroup,
+    editGroupDefaults,
     deleteGroup,
     promptNewGroup,
     groupFilter,

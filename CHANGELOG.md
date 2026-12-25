@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Restore editing saved group defaults for MCPs absent from the current workspace. Server-specific assignments retain priority.
 - Restore non-drag MCP assignment in Desktop Settings. The **Group…** button opens a searchable picker with keyboard support, creation and return to the server default.
 - Align MCP rows and Edit buttons with the connection settings. Wrap long Windows and Unix paths and let users copy the complete path in the configuration dialog.
 - Align the remembered-settings scope with the other connection settings. Wrap long MCP names, alerts and preset controls in narrow windows.
