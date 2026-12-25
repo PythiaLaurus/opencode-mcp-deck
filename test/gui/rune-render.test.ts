@@ -304,9 +304,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(presetTrigger?.props.label).toBe('Preset')
   expect(find(presetTrigger!, (node) => node.type === 'text' && node.props.content === 'Preset')?.props.size).toBe(12)
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')).toBeUndefined()
-  expect(
-    find(tree, (node) => node.type === 'text' && node.props.content === 'Applies to this folder only.'),
-  ).toBeDefined()
+  expect(find(tree, (node) => node.type === 'text' && node.props.content === 'Folder: work')).toBeDefined()
   const body = find(tree, (node) => node.type === 'col' && node.props.key === 'body')!
   const filterIndex = body.children.findIndex((node) => node.type === 'field' && node.props.key === 'filter')
   const hintIndex = body.children.findIndex((node) => node.type === 'text' && node.props.key === 'scope-hint')
@@ -365,6 +363,21 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].type).toBe('loader')
   expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].props.size).toBe(14)
 
+  Object.assign(idle.state, { groupUndo: 'latest' })
+  const changed = renderPanel(view, idle, ui)
+
+  expect(
+    find(
+      find(changed, (node) => node.props.key === 'header')!,
+      (node) => node.props.key === 'undo-group',
+    )?.props.text,
+  ).toBe('Undo')
+  expect(
+    find(
+      find(changed, (node) => node.props.key === 'body')!,
+      (node) => node.props.key === 'undo-group',
+    ),
+  ).toBeUndefined()
   const noSession = baseRuntime()
 
   noSession.state.target = undefined
@@ -373,9 +386,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(
     find(guidance, (node) => node.type === 'text' && node.props.content === 'Open a session to manage MCP servers.'),
   ).toBeDefined()
-  expect(
-    find(guidance, (node) => node.type === 'text' && node.props.content === 'Applies to this folder only.'),
-  ).toBeUndefined()
+  expect(find(guidance, (node) => node.type === 'text' && node.props.content === 'Folder: work')).toBeUndefined()
 
   const unavailable = baseRuntime()
 
@@ -797,6 +808,7 @@ test('server-scoped custom groups override server defaults and legacy groups rem
             type: 'remote',
             source: '/home/ubuntu/.config/opencode/opencode.json',
             editable: true,
+            runtime: { status: 'connected' },
             fields: { disabled: true },
             runtime: { name: 'alpha', status: 'disabled' },
           },
@@ -1495,7 +1507,7 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   const panel = renderPanel(view, runtime, ui)
   const panelJson = JSON.stringify(panel)
 
-  expect(panelJson).toContain('仅对当前文件夹生效。')
+  expect(panelJson).toContain('文件夹：work')
   expect(panelJson).toContain('搜索 MCP')
   expect(panelJson).toContain('搜索 MCP 或分组')
   expect(panelJson).toContain('刷新 MCP')
@@ -1710,6 +1722,7 @@ test('MCP settings list every server group once with paths, status, badges and e
             type: 'remote',
             source: '/home/ubuntu/.config/opencode/opencode.json',
             editable: true,
+            runtime: { status: 'connected' },
             fields: { disabled: true },
           },
         ],
@@ -1760,6 +1773,9 @@ test('MCP settings list every server group once with paths, status, badges and e
 
   expect(find(homePage, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
   expect(find(homePage, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-alpha')).toBeDefined()
+  expect(find(homePage, (node) => node.props.key === 'connection-status')).toBeUndefined()
+  expect(find(remoteRow, (node) => node.props.key === 'connection-status')).toBeUndefined()
+  expect(find(remoteRow, (node) => node.props.key === 'disabled-badge')).toBeDefined()
   expect(
     find(homePage, (node) => node.props.content === 'Open a session to edit native MCP configuration.'),
   ).toBeUndefined()

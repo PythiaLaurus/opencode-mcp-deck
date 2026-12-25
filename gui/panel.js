@@ -280,9 +280,8 @@ function renderBody(view, ui, runtime) {
       clearable: runtime.editors.filter.Text().length > 0,
       w: 'full',
     }),
-    undoButton(view, ui, runtime),
     runtime.folderPath()
-      ? ui.text(t('Applies to this folder only.'), {
+      ? ui.text(t('Folder: {{folder}}', { folder: runtime.folderName() }), {
           key: 'scope-hint',
           size: 11,
           color: 'text-weak',
@@ -347,7 +346,13 @@ function renderPanel(view, runtime, ui) {
     return ui.col({ key: 'panel', w: 'full', h: 'full', fill: 'bg-base' }, [
       ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: runtime.isCjk?.() ? 6 : 4, w: 'full' }, [
         ui.row({ key: 'top', gap: 4, align: 'center', justify: 'between' }, [
-          ui.text(t('MCP'), { weight: 'semibold', size: runtime.isCjk?.() ? 12 : 13 }),
+          ui.row(
+            { key: 'title', gap: 4, align: 'center', h: 24 },
+            [
+              ui.text(t('MCP'), { weight: 'semibold', size: runtime.isCjk?.() ? 12 : 13 }),
+              undoButton(view, ui, runtime, true),
+            ].filter(Boolean),
+          ),
           ui.row({ key: 'actions', gap: 4, align: 'center' }, [
             prefs
               ? presetTrigger(view, ui, runtime, matchingMcpPreset(mcp.items, prefs.mcpPresets) ?? t('Preset'))

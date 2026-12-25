@@ -84,11 +84,11 @@ function nativeDisabledBadge(ui, t, cjk) {
 }
 
 function connectionStatus(row, t) {
-  if (!row.runtime?.status) return ''
+  if (!row.currentFolder || !row.runtime?.status) return ''
 
   const status = row.runtime.status === 'disabled' ? t('Turned off') : mcpStatusLabel(row.runtime.status, t)
 
-  return t(row.currentFolder ? 'Current folder: {{status}}' : 'Default folder: {{status}}', { status })
+  return t('Current folder: {{status}}', { status })
 }
 
 function renderGroupControl(view, ui, runtime, row, showServer) {

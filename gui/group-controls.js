@@ -98,12 +98,14 @@ function dropWarning(ui, runtime, path) {
   })
 }
 
-function undoButton(view, ui, runtime) {
+function undoButton(view, ui, runtime, compact = false) {
   if (!runtime.state.groupUndo) return null
 
   return ui.button({
     key: 'undo-group',
-    text: runtime.t('Undo group change'),
+    text: runtime.t(compact ? 'Undo' : 'Undo group change'),
+    label: runtime.t('Undo group change'),
+    help: runtime.t('Undo group change'),
     size: 'small',
     variant: 'ghost-muted',
     disabled: dragDisabled(runtime),

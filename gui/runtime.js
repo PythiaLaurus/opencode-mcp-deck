@@ -1597,7 +1597,19 @@ function createRuntime(ctx) {
   async function changeGroups(target, method, input) {
     const prefs = await preferencesCall(Server, target, method, input)
 
-    if (sameTarget(target)) state.groupUndo = prefs.groupUndo
+    if (sameTarget(target)) {
+      const token = prefs.groupUndo
+
+      state.groupUndo = token
+
+      if (token)
+        task.delay(10, () => {
+          if (state.groupUndo !== token) return
+
+          state.groupUndo = undefined
+          notify()
+        })
+    }
 
     groupSync?.changed()
 
@@ -2103,7 +2115,6 @@ function createRuntime(ctx) {
       favorites: prefs?.favoriteMcpServers ?? [],
       groups: prefs?.mcpServerGroups ?? {},
       groupOrder: prefs?.mcpGroupOrder ?? {},
-      groupPaths: prefs?.mcpGroupPaths ?? [],
       rowOrder: prefs?.mcpRowOrder ?? [],
       query: filterEditor.Text(),
       serverKey,

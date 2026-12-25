@@ -991,7 +991,7 @@ test('language changes refresh runtime version and translated messages', async (
   expect(fixture.runtime.version()).toContain('zh')
   expect(fixture.runtime.isCjk()).toBe(true)
   expect(fixture.runtime.t('All folders')).toBe('所有文件夹')
-  expect(fixture.runtime.t('Applies to this folder only.')).toBe('仅对当前文件夹生效。')
+  expect(fixture.runtime.t('Folder: {{folder}}', { folder: 'work' })).toBe('文件夹：work')
 })
 
 test('preferences startup failures retry and restore remembered MCP states', async () => {
@@ -1726,7 +1726,8 @@ test('row and server moves preserve hidden siblings and share ordering with the 
   expect(await runtime.dropMcpIntoGroup(b, '', '@server/remote', a, 'before')).toBe(false)
   expect(await runtime.reorderGroup('@server/local', 'Empty', 'before')).toBe(true)
   expect(backend.mcpGroupOrder['']?.slice(0, 3)).toEqual(['@server/local', 'Empty', '@server/offline'])
-  expect(runtime.panelView().groupTree.map((node) => node.path)).toEqual(['@server/local', 'Empty'])
+  expect(runtime.panelView().groupTree.map((node) => node.path)).toEqual(['@server/local'])
+  expect(backend.mcpGroupPaths).toContain('Empty')
 })
 
 test('clearing a custom group sends one scoped mutation and preserves the legacy fallback for other servers', async () => {
@@ -2190,4 +2191,32 @@ test('native MCP configuration refreshes all groups on config.updated and stays 
   expect(runtime.state.dialog.nativeConfig.mode).toBe('edit')
   expect(runtime.state.dialog.nativeConfig.serverKey).toBe('local')
   expect(runtime.nativeConfigDialogState().blocked).toBe('')
+})
+
+test('10-second undo window restarts without an older timer hiding a newer edit', async () => {
+  const fixture = createFixture()
+  const { runtime, backend } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  const scheduler = (globalThis as unknown as { task: { delay: (seconds: number, cb: () => void) => void } }).task
+  const delay = scheduler.delay
+  const timers: (() => void)[] = []
+
+  try {
+    scheduler.delay = (seconds, cb) => {
+      expect(seconds).toBe(10)
+      timers.push(cb)
+    }
+    for (const groupUndo of ['first', 'second']) {
+      Object.assign(backend, { groupUndo })
+      expect(await runtime.selectGroup('local', 'beta', groupUndo)).toBe(true)
+    }
+    timers[0]()
+    expect(runtime.state).toMatchObject({ groupUndo: 'second' })
+    timers[1]()
+    expect(runtime.state).toMatchObject({ groupUndo: undefined })
+  } finally {
+    scheduler.delay = delay
+  }
 })

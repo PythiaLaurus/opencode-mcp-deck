@@ -406,7 +406,7 @@ function panelTreeNodes(node, parentPath, orderMap) {
   })
 }
 
-function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath = defaultGroup, paths = []) {
+function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath = defaultGroup) {
   const root = { children: new Map(), path: '', name: '' }
   const ensurePath = (start, basePath, segments, custom = true) => {
     let node = start
@@ -507,14 +507,6 @@ function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath =
     leaf.bucket = bucket
   }
 
-  for (const path of paths) {
-    const parsed = parseServerGroupIdentity(path)
-
-    if (!parsed) ensurePath(root, '', path.split('/'))
-    else if (parsed.root === defaultPath && root.children.has(['@internal/server', defaultPath].join('/')))
-      ensurePath(serverNode(), defaultPath, parsed.segments)
-  }
-
   return panelTreeNodes(root, '', orderMap)
 }
 
@@ -527,16 +519,12 @@ function buildPanelView(options) {
     serverKey = '',
     defaultGroup = 'Ungrouped',
     groupOrder = {},
-    groupPaths = [],
     rowOrder = [],
   } = options
   const defaultPath = serverKey ? serverGroupScopeKey(serverKey) : defaultGroup
   const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup, defaultPath, rowOrder })
   const filtered = all.filter((item) =>
     matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket, item.bucketPath),
-  )
-  const paths = [...collectMcpGroupPaths(groups, groupPaths)].filter(
-    (path) => !query.trim() || matchesFilter(query, path),
   )
   const bucketPaths = new Set(filtered.map((item) => item.bucketPath))
   const buckets = [...bucketPaths].map((path) => ({
@@ -577,7 +565,7 @@ function buildPanelView(options) {
     filtered,
     visible: filtered,
     buckets,
-    groupTree: attachMembers(buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath, paths)),
+    groupTree: attachMembers(buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath)),
   }
 }
 

@@ -121,8 +121,8 @@ From **Home → Settings**, enable the local MCP Deck plugin to see the servers 
 - Use **+** to create a custom group or subgroup. Custom groups stay when emptied. Names are case-sensitive among siblings: `Core` and `core` can coexist, and a custom group may share a server's display name. `/` separates path segments.
 - In Settings or the side panel, hover to reveal a grip. Drag an MCP to a row to place it before or after that row, or onto a heading to change groups. A server group and its children accept only that server's MCPs. Drop an MCP on its own server heading, between top-level groups, or on the strip under the last group (its label appears only while dragging an MCP) to return it to its server default.
 - In Settings, hover a custom group to rename it or choose a new parent. In either view, drag a group grip onto the middle of another heading to nest it, or onto the top or bottom edge to place it before or after that group. Keep a subtree within shared groups or within one server. Server roots can only be reordered.
-- **Undo group change** restores the last group edit, including a drag or confirmed deletion. Use it before another layout change, a session switch or a plugin reload. A conflicting change cancels undo. Other preferences are preserved.
-- The panel count and switch include all descendants, even collapsed and search-hidden members. Favorites are controlled separately. Both views share ordering and collapse state within the same plugin instance. The side panel shows the current session's MCPs, with favorites in a separate section. Settings also shows native configuration sources and **Edit** actions.
+- **Undo** appears beside the MCP title for 10 seconds after a group edit, drag or confirmed deletion. The same action is available in Settings. A new change starts a fresh 10-second window. Switching sessions or reloading the plugin clears it. A conflicting change cancels undo. Other preferences are preserved.
+- The panel count and switch include all descendants, even collapsed and search-hidden members. Favorites are controlled separately. Both views share ordering and collapse state within the same plugin instance. The side panel names the current folder and shows only groups with matching MCPs in that folder, including their ancestors. Favorites have a separate section. Empty groups remain available in Settings. Settings also shows native configuration sources and **Edit** actions.
 - Confirming deletion of a nested group moves its MCPs and child groups up one level. Deleting a top-level group removes its subtree and returns its MCPs to their own servers.
 
 ### Automatic group sync
@@ -135,7 +135,7 @@ In **Home → Settings → MCP Deck → Group sync**, turn on each trusted remot
 
 ### Connection labels
 
-**Off by default in config** means the native MCP entry sets `disabled: true`. **Current folder** reports the runtime for the active session's directory. **Default folder** reports a request to that server without a directory override. Sessions using the same server and directory share that runtime. A manual connection or a remembered preference can override the startup default. **Turned off** is the disabled state; failures, pending connections and authorization have their own statuses.
+**Off by default in config** means the native MCP entry sets `disabled: true`. **Current folder** reports the runtime for the active session's directory. Settings omits live status on Home and for other servers without an active folder. Sessions using the same server and directory share that runtime. A manual connection or a remembered preference can override the startup default. **Turned off** is the disabled state; failures, pending connections and authorization have their own statuses.
 
 ### Editing native configuration
 
