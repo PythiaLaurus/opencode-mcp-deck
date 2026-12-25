@@ -2230,10 +2230,18 @@ test('only empty sidebar groups get a short notice, even when searching and movi
     runtime.editors.filter.SetText('')
     expect(await runtime.dropMcpIntoGroup(b, '', 'Work')).toBe(true)
     expect(runtime.state).toMatchObject({ hiddenGroup: { name: 'Core' } })
+    expect(runtime.panelView().groupTree.find((node) => node.path === 'Work')?.children).toMatchObject([
+      { path: 'Work/Core', notice: 'Core', count: 0 },
+    ])
+    runtime.editors.filter.SetText('beta')
+    expect(runtime.panelView().groupTree[0]?.children).toEqual([])
+    runtime.editors.filter.SetText('')
     expect(await runtime.dropMcpIntoGroup(a, '', 'Work')).toBe(true)
     timers[0]()
     expect(runtime.state).toMatchObject({ hiddenGroup: { name: 'Tools' } })
+    expect(runtime.panelView().groupTree[0]).toMatchObject({ path: 'Tools', notice: 'Tools' })
     timers[1]()
+    expect(runtime.panelView().groupTree.map((node) => node.path)).not.toContain('Tools')
     expect(runtime.state).toMatchObject({ hiddenGroup: undefined })
   } finally {
     scheduler.delay = delay

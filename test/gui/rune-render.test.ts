@@ -356,6 +356,9 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].props.size).toBe(14)
 
   Object.assign(idle.state, { groupUndo: 'latest', undoOpacity: 0.5, hiddenGroup: { name: 'Tools' } })
+  const snapshot = idle.panelView()
+
+  idle.panelView = () => ({ ...snapshot, groupTree: [{ path: 'Tools', notice: 'Tools', children: [] }] })
   const changed = renderPanel(view, idle, ui)
 
   expect(
@@ -371,7 +374,16 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
     ),
   ).toBeUndefined()
   expect(find(changed, (node) => node.props.key === 'undo-group')?.props.opacity).toBe(0.5)
-  expect(find(changed, (node) => node.props.key === 'hidden-group')?.props.content).toBe('Tools hidden from sidebar')
+  const notice = find(changed, (node) => node.props.key === 'hidden-Tools')!
+
+  expect(find(notice, (node) => node.props.key === 'hidden-group')?.props.content).toBe('Tools hidden from sidebar')
+  expect(find(notice, (node) => node.type === 'dropZone')).toBeUndefined()
+  expect(
+    find(
+      find(changed, (node) => node.props.key === 'header')!,
+      (node) => node.props.key === 'hidden-group',
+    ),
+  ).toBeUndefined()
   expect(find(changed, (node) => node.props.key === 'scope-hint')).toBeUndefined()
   const still = renderPanel({ ...view, reducedMotion: true }, idle, ui)
 

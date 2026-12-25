@@ -514,10 +514,21 @@ function buildPanelView(options) {
       path = mcpGroupParent(path)
     }
   }
+  // Keep a transient placeholder in the same ordered tree, outside the
+  // real buckets and switch memberships. Empty ancestors share one notice.
+  const hidden = options.hiddenGroup
+  const showHidden = hidden && hidden.query === query && !members.has(hidden.path)
+  const treeBuckets = showHidden
+    ? [...buckets, { path: hidden.path, name: hidden.name, allItems: [], visibleItems: [] }]
+    : buckets
+
   function attachMembers(nodes) {
     for (const node of nodes) {
       node.members = members.get(node.path) ?? []
       node.count = node.members.length
+
+      if (showHidden && !node.count) node.notice = hidden.name
+
       attachMembers(node.children)
     }
 
@@ -529,7 +540,7 @@ function buildPanelView(options) {
     filtered,
     visible: filtered,
     buckets,
-    groupTree: attachMembers(buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath)),
+    groupTree: attachMembers(buildPanelGroupTree(treeBuckets, defaultGroup, groupOrder, defaultPath)),
   }
 }
 

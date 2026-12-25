@@ -1044,7 +1044,7 @@ function createRuntime(ctx) {
     if (panelView().all.some((item) => item.bucketPath === path || item.bucketPath.startsWith(`${path}/`))) return
 
     const label = previous.assignedGroup === path ? mcpGroupSegment(path) : previous.bucket
-    const hidden = { name: label }
+    const hidden = { name: label, path, query: filterEditor.Text() }
 
     state.hiddenGroup = hidden
     task.delay(2.2, () => {
@@ -2124,6 +2124,7 @@ function createRuntime(ctx) {
       groupOrder: prefs?.mcpGroupOrder ?? {},
       rowOrder: prefs?.mcpRowOrder ?? [],
       query: filterEditor.Text(),
+      hiddenGroup: state.hiddenGroup,
       serverKey,
       defaultGroup,
     })

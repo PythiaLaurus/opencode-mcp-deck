@@ -98,7 +98,31 @@ function panelCollapseKey(node, group) {
   return ['bucket', group].join(':')
 }
 
-function renderGroupNode(view, ui, runtime, node, depth = 0) {
+function groupSlot(view, ui, runtime, node, depth, gap) {
+  if (node.notice) {
+    const label = runtime.t('{{group}} hidden from sidebar', { group: node.notice })
+
+    return [
+      ui.box({ key: `hidden-${node.path}`, mt: gap, pl: depth ? 36 : 8, py: 5, w: 'full' }, [
+        ui.text(label, {
+          key: 'hidden-group',
+          size: 11,
+          color: 'text-weak',
+          minW: 0,
+          shrink: true,
+          truncate: true,
+          noWrap: true,
+          role: 'status',
+          help: label,
+        }),
+      ]),
+    ]
+  }
+
+  return [groupGap(view, ui, runtime, node, gap), renderGroupNode(view, ui, runtime, node, depth)]
+}
+
+function renderGroupNode(view, ui, runtime, node, depth) {
   const at = runtime.state
   const t = runtime.t
   const group = node.bucket?.name ?? node.path
@@ -175,7 +199,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
                 { key: start ? `rows-${start}` : 'rows', gap: 0, w: 'full' },
                 items.map((item) => renderRow(view, ui, runtime, item, node)),
               ),
-            (child) => [groupGap(view, ui, runtime, child, 6), renderGroupNode(view, ui, runtime, child, depth + 1)],
+            (child) => groupSlot(view, ui, runtime, child, depth + 1, 6),
           )),
     ].filter(Boolean),
   )
@@ -208,26 +232,6 @@ function errorNotice(view, ui, key, message, label, onAction) {
   )
 }
 
-function hiddenNotice(ui, runtime) {
-  const hidden = runtime.state.hiddenGroup
-
-  if (!hidden) return null
-
-  const label = runtime.t('{{group}} hidden from sidebar', { group: hidden.name })
-
-  return ui.text(label, {
-    key: 'hidden-group',
-    size: 11,
-    color: 'text-base',
-    minW: 0,
-    shrink: true,
-    truncate: true,
-    noWrap: true,
-    role: 'status',
-    help: label,
-  })
-}
-
 function renderBody(view, ui, runtime) {
   const at = runtime.state
   const t = runtime.t
@@ -247,6 +251,8 @@ function renderBody(view, ui, runtime) {
       kind: bucket.kind,
       parentPath: '',
     }))
+
+  const lastGroup = groupNodes.findLast((node) => !node.notice)
 
   return ui.col({ key: 'body', gap: 0, w: 'full' }, [
     runtime.canWrite()
@@ -281,11 +287,8 @@ function renderBody(view, ui, runtime) {
       : ui.col(
           { key: 'groups', w: 'full', gap: 0 },
           [
-            ...groupNodes.flatMap((node) => [
-              groupGap(view, ui, runtime, node, gap),
-              renderGroupNode(view, ui, runtime, node),
-            ]),
-            groupGap(view, ui, runtime, groupNodes.at(-1), 32, true),
+            ...groupNodes.flatMap((node) => groupSlot(view, ui, runtime, node, 0, gap)),
+            lastGroup ? groupGap(view, ui, runtime, lastGroup, 32, true) : null,
           ].filter(Boolean),
         ),
   ])
@@ -318,7 +321,6 @@ function renderPanel(view, runtime, ui) {
             { key: 'title', gap: 5, align: 'center', h: 24, grow: 1, minW: 0, shrink: true },
             [
               ui.text(t('MCP'), { shrink: false, weight: 'semibold', size: runtime.isCjk?.() ? 12 : 13 }),
-              hiddenNotice(ui, runtime),
               undoButton(view, ui, runtime, true),
             ].filter(Boolean),
           ),
