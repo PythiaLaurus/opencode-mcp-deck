@@ -1004,7 +1004,11 @@ test('preferences startup failures retry and restore remembered MCP states', asy
   expect(
     fixture.calls.rpc.filter((call) => call.id === 'opencode-mcp-deck.preferences' && call.method === 'state'),
   ).toHaveLength(3)
-  expect(fixture.calls.events).toEqual([['mcp.status.changed'], ['config.updated']])
+  expect(fixture.calls.events).toEqual([
+    ['rpc.opencode-mcp-deck.preferences.groupsChanged'],
+    ['mcp.status.changed'],
+    ['config.updated'],
+  ])
   expect(fixture.runtime.state.prefsError).toBe('')
   expect(fixture.runtime.state.prefsLoading).toBe(false)
   expect(fixture.calls.posts.map((post) => `${post.name}:${post.action}`).sort()).toEqual([

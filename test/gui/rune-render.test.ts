@@ -1125,6 +1125,28 @@ test('MCP groups filter by server with current-session annotation and search row
   expect(homeFilter.props.value).toBe('all')
   expect(find(homePage, (node) => node.props.key === 'group-owner')?.props.content).toBe('Groups saved on WSL')
   expect(homeFilter.props.options).toContainEqual({ value: 'local', label: 'WSL' })
+  const selections: unknown[] = []
+  const syncPage = renderSettingsPage(
+    view,
+    {
+      ...home,
+      groupSync: {
+        peers: { Get: () => ['ssh-ubuntu'] },
+        ready: { Get: () => ['ssh-ubuntu'] },
+        setEnabled: (...args: unknown[]) => selections.push(args),
+      },
+    },
+    ui,
+  )
+  const switches = findAll(
+    syncPage,
+    (node) => node.type === 'switch' && String(node.props.label).startsWith('Sync groups with'),
+  )
+
+  expect(switches).toHaveLength(1)
+  expect(switches[0].props.checked).toBe(true)
+  switches[0].props.onChange({ checked: false })
+  expect(selections).toEqual([['ssh-ubuntu', false]])
 })
 
 test('server groups show a Server badge, hide when empty and host scoped custom subgroups', async () => {

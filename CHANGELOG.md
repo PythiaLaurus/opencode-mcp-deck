@@ -2,6 +2,7 @@
 
 ## [1.1.0] - 2026-12-24
 
+- Add opt-in Desktop group sync across selected servers. Merge custom groups, per-server assignments, ordering and deletions on the local Desktop and resume when peers reconnect. Show the return-to-server hint only during MCP row drags.
 - Keep empty custom groups, including groups from older assignments. Share MCP row ordering, server group ordering, and centered grips across Desktop settings and the side panel. Limit return-to-server drops to local gaps and a bottom target. Show which server stores the layout, and preserve other servers' legacy assignments on reset or deletion.
 
 - Add Desktop native MCP configuration editing for existing OpenCode MCP server fields (enabled state, Code Mode, connection pool, protocol, and timeouts) directly in source JSON/JSONC files, preserving comments, formatting, and credentials.

@@ -32,6 +32,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
   process.env.XDG_STATE_HOME = stateHome
 
   const handlers: Record<string, Handler> = {}
+  const events: string[] = []
   let directory = workspace
   let disposed = false
   const host = {
@@ -44,6 +45,11 @@ test('the preferences RPC shares the private store and enforces scope, preset an
         Object.assign(handlers, value)
 
         return {
+          events: {
+            emit: async (name: string) => {
+              events.push(name)
+            },
+          },
           dispose: async () => {
             disposed = true
           },
@@ -70,6 +76,8 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       'createGroup',
       'deleteGroup',
       'deletePreset',
+      'groupLayout',
+      'mergeGroups',
       'renamePreset',
       'savePreset',
       'setDesiredMcpState',
@@ -355,6 +363,28 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(stored.user.mcpPresets).toBeUndefined()
     expect(stored.worktrees).toBeDefined()
 
+    const server = 'wsl'
+    const before = await call('groupLayout', { server })
+
+    expect(Object.keys(before)).toEqual(['groups', 'paths', 'order', 'rows'])
+    const expected = JSON.stringify(before)
+    const layout = JSON.stringify({ ...before, paths: [...before.paths, 'ZZSync'].sort() })
+
+    events.length = 0
+    const result = await call('groupLayout', { server, expected, layout })
+
+    expect(result.paths).toContain('ZZSync')
+    expect(events).toEqual(['groupsChanged'])
+    await Promise.resolve(
+      expect(call('groupLayout', { server, expected, layout: expected })).rejects.toThrow('changed during sync'),
+    )
+    const synced = await call('mergeGroups', { server, layout, base: expected })
+
+    expect(JSON.parse(synced.layout).paths).toContain('ZZSync')
+    const idle = await call('mergeGroups', { server, layout: synced.layout, base: synced.layout })
+
+    expect(idle.changed).toBe(false)
+    expect((await call('state', scoped)).favoriteMcpServers).toEqual(['alpha'])
     directory = '/synthetic/stale'
     await Promise.resolve(
       expect(

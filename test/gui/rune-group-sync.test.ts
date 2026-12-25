@@ -1,0 +1,198 @@
+import { expect, test } from 'bun:test'
+import { createRequire } from 'node:module'
+
+import {
+  applyGroupLayout,
+  groupLayout,
+  mergeGroupLayouts,
+  parseGroupLayout,
+} from '../../src/entities/preferences/model/group-sync'
+import { applyPreferencesUpdate } from '../../src/entities/preferences/model/reducer'
+import { emptyPreferencesDocument } from '../../src/entities/preferences/model/schema'
+
+const require = createRequire(import.meta.url)
+// oxlint-disable-next-line typescript/no-require-imports
+const { startGroupSync } = require('../../gui/group-sync.js') as {
+  startGroupSync: (ctx: unknown, scheduler: unknown, repeat: unknown) => void
+}
+
+const server = 'wsl'
+const root = '@server/wsl'
+const a = JSON.stringify([server, 'a'])
+const b = JSON.stringify([server, 'b'])
+const other = JSON.stringify(['local', 'a'])
+const empty = groupLayout(emptyPreferencesDocument(), server, false)
+
+test('initial merge isolates server identities and preserves hidden rows, empty groups and private settings', () => {
+  const desktop = emptyPreferencesDocument()
+
+  desktop.user = {
+    mcpServerGroups: { a: 'Home', [other]: 'Home', [a]: 'Core' },
+    mcpServerGroupPaths: ['@server/local/Private', 'Empty'],
+    mcpServerGroupOrder: { '': ['Core', '@server/local', 'Home'], '@server/local': ['Private'] },
+    mcpRowOrder: [a, other, b],
+    favoriteMcpServers: ['a'],
+  }
+  const remote = emptyPreferencesDocument()
+
+  remote.user = { mcpServerGroups: { a: 'core', b: `${root}/Tools` }, mcpServerGroupPaths: ['Empty/Child'] }
+  const local = groupLayout(desktop, server, false)
+  const peer = groupLayout(remote, server, true)
+  const base = mergeGroupLayouts(local, peer, undefined, server)
+
+  expect(base.paths).toEqual(['@server/wsl/Tools', 'Core', 'Empty', 'Empty/Child', 'Home', 'core'])
+  expect(base.groups).toEqual({ [a]: 'Core', [b]: `${root}/Tools` })
+  expect(base.rows).toEqual([a, b])
+  expect(base.order).toEqual({ '': ['Core', 'Home'] })
+  const first = applyGroupLayout(desktop, server, false, base)
+  const second = applyGroupLayout(remote, server, true, base)
+
+  expect(groupLayout(first, server, false)).toEqual(base)
+  expect(groupLayout(second, server, true)).toEqual(base)
+  expect(applyGroupLayout(first, server, false, base)).toBe(first)
+  expect(second.user.favoriteMcpServers).toBeUndefined()
+  expect(second.user.mcpServerGroups?.[other]).toBeUndefined()
+  expect(first.user.favoriteMcpServers).toEqual(['a'])
+  const changed = mergeGroupLayouts(
+    base,
+    { ...base, rows: [b, a], order: { '': ['Home', root, 'Core'] } },
+    base,
+    server,
+  )
+  const updated = applyGroupLayout(first, server, false, changed)
+
+  expect(updated.user.mcpRowOrder).toEqual([b, other, a])
+  expect(updated.user.mcpServerGroupOrder).toEqual({
+    '': ['Home', '@server/local', root, 'Core'],
+    '@server/local': ['Private'],
+  })
+  expect(updated.user.mcpServerGroups?.[other]).toBe('Home')
+})
+
+test('offline changes merge by identity, and deletion promotes other members without resurrecting empty groups', () => {
+  const desktop = emptyPreferencesDocument()
+
+  desktop.user = {
+    mcpServerGroups: { [a]: 'Work/Core', [b]: 'Work', [other]: 'Work/Core/Tools' },
+    mcpServerGroupPaths: ['Empty'],
+  }
+  const base = groupLayout(desktop, server, false)
+  const peer = applyGroupLayout(emptyPreferencesDocument(), server, true, base)
+  const deleted = applyPreferencesUpdate(peer, { user: { mcpServerGroupDelete: { path: 'Work/Core' } } })
+  const remote = applyPreferencesUpdate(deleted, { user: { mcpServerGroupCreate: { name: 'New' } } })
+  const local = applyPreferencesUpdate(desktop, {
+    user: { mcpServerGroupDelete: { path: 'Empty' }, mcpServerGroup: { name: b, group: 'Second' } },
+  })
+  const merged = mergeGroupLayouts(groupLayout(local, server, false), groupLayout(remote, server, true), base, server)
+  const result = applyGroupLayout(local, server, false, merged)
+
+  expect(merged.paths).toEqual(['New', 'Second', 'Work', 'Work/Tools'])
+  expect(result.user.mcpServerGroups).toEqual({ [a]: 'Work', [b]: 'Second', [other]: 'Work/Tools' })
+  const removed = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path: 'Work' } } })
+  const next = mergeGroupLayouts(groupLayout(removed, server, false), merged, merged, server)
+
+  expect(next.paths).toEqual(['New', 'Second'])
+  expect(next.groups[a]).toBe(root)
+  expect(mergeGroupLayouts(next, next, next, server)).toEqual(next)
+})
+
+test('reject foreign IDs, unknown fields, and lossy normalization before a sync can remove anything', () => {
+  for (const packet of [
+    { groups: { [other]: 'X' }, paths: ['X'] },
+    { order: { '': ['@server/local'] } },
+    { paths: ['@server/local/Hidden'] },
+    { rows: [other] },
+    { groups: { a: 'Work' } },
+    { paths: ['Work/Child'] },
+    { mcpPresets: {} },
+    { paths: ['a', 'a'] },
+  ]) {
+    expect(() => parseGroupLayout(JSON.stringify({ ...empty, ...packet }), server)).toThrow()
+  }
+})
+
+test('a deleted ancestor stays deleted after a competing offline addition, while unrelated edits survive', () => {
+  const base = { ...empty, paths: ['Work', 'Work/Core'] }
+  const local = { ...empty, paths: ['Other'] }
+  const peer = { ...empty, paths: ['New', 'Work', 'Work/Core', 'Work/Core/Tools'], groups: { [a]: 'Work/Core/Tools' } }
+  const merged = mergeGroupLayouts(local, peer, base, server)
+
+  expect(merged.paths).toEqual(['New', 'Other'])
+  expect(merged.groups).toEqual({ [a]: root })
+})
+
+test('a synchronized sibling order leaves an unmodified legacy TUI assignment editable', () => {
+  const remote = emptyPreferencesDocument()
+
+  remote.user.mcpServerGroups = { a: 'Work' }
+  const before = groupLayout(remote, server, true)
+  const after = applyGroupLayout(remote, server, true, { ...before, order: { '': ['Work'] } })
+
+  expect(after.user.mcpServerGroups).toEqual({ a: 'Work' })
+  expect(groupLayout(after, server, true).groups).toEqual({ [a]: 'Work' })
+})
+
+test('the Desktop coordinator only advances the baseline after acknowledgement and retries stale writes on reconnect', async () => {
+  const listeners: (() => void)[] = []
+  const tasks: (() => Promise<void>)[] = []
+  const enqueue = (job: () => Promise<void>) => tasks.push(job)
+
+  async function drain() {
+    while (tasks.length > 0) await tasks.shift()?.()
+  }
+  const values = new Map<string, unknown>()
+  const value = (name: string, fallback: unknown) => ({
+    Get: () => values.get(name) ?? fallback,
+    Set: (next: unknown) => values.set(name, next),
+    Changed: { Connect: () => {} },
+  })
+  const list = [
+    { key: 'local', isLocal: true, state: 'ready' },
+    { key: server, isLocal: false, state: 'failed' },
+  ]
+  const calls: string[] = []
+  const layout = JSON.stringify({ ...empty, paths: ['Work'] })
+  let reject = true
+  const services = {
+    Servers: { List: () => list, Changed: { Connect: (f: () => void) => listeners.push(f) } },
+    Store: { Value: value, Memory: value },
+    Server: {
+      OnEvent: () => ({ Connect: () => {} }),
+      RpcAsync: async (_id: string, method: string, input: Record<string, string>, target: { server: string }) => {
+        calls.push(`${target.server}:${method}`)
+
+        if (method === 'mergeGroups') return { ok: true, json: JSON.stringify({ layout, changed: false }) }
+
+        if (!input.layout) return { ok: true, json: JSON.stringify(empty) }
+
+        if (reject) return { ok: false, status: 409 }
+
+        return { ok: true, json: input.layout }
+      },
+    },
+  }
+  const ctx = { GetService: (name: keyof typeof services) => services[name] }
+
+  startGroupSync(ctx, { spawn: enqueue, defer: enqueue }, () => {})
+  await drain()
+  expect(calls).toEqual([])
+  values.set('groupSyncPeers', [server])
+  listeners[0]()
+  await drain()
+  expect(calls).toEqual([])
+  list[1].state = 'ready'
+  listeners[0]()
+  await drain()
+  expect(calls).toEqual(['wsl:groupLayout', 'local:mergeGroups', 'wsl:groupLayout'])
+  expect(values.has('groupSyncBase:wsl')).toBe(false)
+  reject = false
+  listeners[0]()
+  await drain()
+  expect(values.get('groupSyncBase:wsl')).toBe(layout)
+  expect(values.get('groupSyncReady')).toEqual([server])
+  values.set('groupSyncPeers', [])
+  listeners[0]()
+  await drain()
+  expect(values.get('groupSyncReady')).toEqual([])
+  expect(calls).toHaveLength(6)
+})

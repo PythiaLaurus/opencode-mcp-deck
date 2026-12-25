@@ -29,6 +29,7 @@ const {
   nativeConfigValidation,
   nativeTimeoutText,
 } = require('./native-config')
+const { GROUP_EVENT, groupSyncControls } = require('./group-sync')
 const { createTranslator } = require('./i18n')
 const {
   errorMessage,
@@ -86,6 +87,7 @@ function createRuntime(ctx) {
   const Theme = ctx.GetService('Theme')
   const I18n = ctx.GetService('I18n')
   const t = createTranslator(I18n)
+  const groupSync = ctx.services?.Store && groupSyncControls(ctx.services.Store)
   const changed = ctx.CreateSignal()
   const filterEditor = ctx.CreateEditor('')
   const groupSearchEditor = ctx.CreateEditor('')
@@ -1591,6 +1593,14 @@ function createRuntime(ctx) {
     })
   }
 
+  async function changeGroups(target, method, input) {
+    const prefs = await preferencesCall(Server, target, method, input)
+
+    groupSync?.changed()
+
+    return prefs
+  }
+
   async function setGroup(serverKey, name, value, order) {
     const parsedTarget = readGroupTarget(value)
 
@@ -1609,7 +1619,7 @@ function createRuntime(ctx) {
     const key = mcpGroupPreferenceKey(serverKey, name)
 
     try {
-      const prefs = await preferencesCall(Server, target, 'setGroup', {
+      const prefs = await changeGroups(target, 'setGroup', {
         ...(order && { order: JSON.stringify(order) }),
         ...contextFor(target),
         server: key,
@@ -1740,7 +1750,7 @@ function createRuntime(ctx) {
       }
 
       try {
-        const prefs = await preferencesCall(Server, target, 'createGroup', {
+        const prefs = await changeGroups(target, 'createGroup', {
           ...contextFor(target),
           ...(parent && { parent }),
           name: candidate.name,
@@ -1902,7 +1912,7 @@ function createRuntime(ctx) {
     const target = state.target
 
     try {
-      const prefs = await preferencesCall(Server, target, 'setGroupOrder', {
+      const prefs = await changeGroups(target, 'setGroupOrder', {
         ...contextFor(target),
         parent: parentPath,
         order: JSON.stringify(next),
@@ -1955,7 +1965,7 @@ function createRuntime(ctx) {
     if (!sameTarget(target)) return false
 
     try {
-      const prefs = await preferencesCall(Server, target, 'deleteGroup', {
+      const prefs = await changeGroups(target, 'deleteGroup', {
         ...contextFor(target),
         group,
       })
@@ -2044,6 +2054,14 @@ function createRuntime(ctx) {
         if (!focused) flushNativeTimeoutApply()
       })
     }
+    groupSync?.peers.Changed.Connect(notify)
+    groupSync?.ready.Changed.Connect(notify)
+    groupSync?.revision.Changed.Connect(() => task.spawn(() => reloadPreferences()))
+    Server.OnEvent(GROUP_EVENT).Connect((event) => {
+      if (event.serverId !== (state.target?.serverId ?? 'local')) return
+
+      task.spawn(() => reloadPreferences())
+    })
     Sessions.RoutedChanged.Connect(() => syncTarget())
     Sessions.Changed.Connect(() => syncTarget())
     Tabs.Changed.Connect(() => syncTarget())
@@ -2077,6 +2095,7 @@ function createRuntime(ctx) {
     state,
     t,
     isCjk,
+    groupSync,
     editors: {
       filter: filterEditor,
       groupSearch: groupSearchEditor,

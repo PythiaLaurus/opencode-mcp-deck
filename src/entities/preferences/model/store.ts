@@ -27,7 +27,10 @@ function delay(milliseconds: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
 }
 
-export function createPreferencesStore(stateDirectory: string): PreferencesStore {
+export function createPreferencesStore(stateDirectory: string): PreferencesStore & {
+  snapshot(): Promise<PreferencesDocument>
+  transform(change: (current: PreferencesDocument) => PreferencesDocument): Promise<PreferencesDocument>
+} {
   // Migrate earlier directory names into the canonical MCP Deck state directory.
   const directory = join(stateDirectory, PLUGIN_ID)
   const file = join(directory, 'preferences.json')
@@ -297,15 +300,33 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     return result
   }
 
+  function load() {
+    return withLock(async () => {
+      await migrateLegacy()
+      await normalizeLegacyFields()
+
+      return (await read()) ?? emptyPreferencesDocument()
+    })
+  }
+
   return {
-    load() {
+    // Preference writes use atomic rename. Background sync checks can read an
+    // existing snapshot without creating a lock file on every idle tick.
+    async snapshot() {
+      return (await read()) ?? load()
+    },
+    transform(change) {
       return withLock(async () => {
         await migrateLegacy()
-        await normalizeLegacyFields()
+        const current = (await read()) ?? emptyPreferencesDocument()
+        const next = change(current)
 
-        return (await read()) ?? emptyPreferencesDocument()
+        if (next !== current) await write(next)
+
+        return next
       })
     },
+    load,
     update(update: PreferencesUpdate) {
       return enqueue(() =>
         withLock(async () => {

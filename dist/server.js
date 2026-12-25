@@ -1401,13 +1401,6 @@ if(!normalized)
 return ""
 return canonicalGroupSegments(normalized).join("/")
 }
-function normalizePresetName(value){const name=value.trim()
-if(!name)
-throw new Error("Enter a preset name")
-if(name.length>64)
-throw new Error("Preset names can contain at most 64 characters")
-return name
-}
 function codexBindingKey(target){return JSON.stringify([target.providerID,target.connectionID?{connectionID:target.connectionID}:null])
 }
 function legacyKey(key){try{const value=JSON.parse(key)
@@ -1727,94 +1720,6 @@ order=[...layer.layout.order]
 Object.assign(desiredMcpStates,layer.desiredMcpStates)
 }
 return{behavior,layout:{sections,expanded,order},desiredMcpStates}}
-import {randomUUID as randomUUID2} from "crypto"
-import {lstat,mkdir,readFile as readFile2,rename,rmdir,unlink,writeFile as writeFile2} from "fs/promises"
-import {dirname,join as join2} from "path"
-function errno(error,code){return error instanceof Error&&"code" in error&&error.code===code
-}
-async function exists(path){try{await lstat(path)
-return true
-} catch(error){if(errno(error,"ENOENT"))
-return false
-throw error
-}}
-async function migrateFile(legacy,target){if(await exists(target))
-return
-const info=await lstat(legacy).catch((error)=>{if(errno(error,"ENOENT"))
-return
-throw error
-})
-if(!info)
-return
-if(info.isSymbolicLink()||!info.isFile())
-throw new Error(`Legacy settings must be a regular file: ${legacy}`)
-const source=await readFile2(legacy,"utf8")
-const directory=dirname(target)
-await mkdir(directory,{recursive:true,mode:448})
-const temporary=`${target}.${process.pid}.${randomUUID2()}.tmp`
-try{await writeFile2(temporary,source,{flag:"wx",mode:384})
-await rename(temporary,target)
-} finally{await unlink(temporary).catch((error)=>{if(!errno(error,"ENOENT"))
-throw error
-})
-}
-await unlink(legacy)
-await rmdir(dirname(legacy)).catch((error)=>{if(!errno(error,"ENOENT")&&!errno(error,"ENOTEMPTY")&&!errno(error,"EEXIST"))
-throw error
-})
-}
-function userSettingsPath(configRoot){return join2(configRoot,USER_SETTINGS_DIRECTORY,USER_SETTINGS_FILENAME)
-}
-async function migrateUserSettingsFile(configRoot){const target=userSettingsPath(configRoot)
-for(const directory of LEGACY_USER_SETTINGS_DIRECTORIES){await migrateFile(join2(configRoot,directory,USER_SETTINGS_FILENAME),target)
-}
-return target
-}
-function projectSettingsPath(root){return join2(root,PROJECT_SETTINGS_FILE)
-}
-async function migrateProjectSettingsFile(root){const target=projectSettingsPath(root)
-for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join2(root,file),target)
-}
-return target
-}
-function record2(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return
-return value
-}
-function present(value){return value&&Object.keys(value).length>0
-}
-function parseConfiguredDefaults(value){const input=record2(value)
-if(!input)
-throw new Error("Expected a JSON object")
-const behavior=parsePluginSettings(input.behavior)
-const layout=parseSectionLayout(input.layout)
-const desiredMcpStates=parseDesiredMcpStates(input.mcp??input.desiredMcpStates)
-const layoutPresets=parseLayoutPresets(input.layoutPresets)
-const mcpPresets=parseMcpPresets(input.mcpPresets)
-const workspaceProfiles=parseWorkspaceProfiles(input.workspaceProfiles)
-const mcpServerGroups=parseMcpServerGroups(input.mcpServerGroups)
-return{...present(behavior)&&{behavior},...layout&&{layout},...present(desiredMcpStates)&&{desiredMcpStates},...present(layoutPresets)&&{layoutPresets},...present(mcpPresets)&&{mcpPresets},...present(workspaceProfiles)&&{workspaceProfiles},...present(mcpServerGroups)&&{mcpServerGroups}}}
-function mergeRecords(left,right){const result={...left}
-for(const [key,value] of Object.entries(right)){const previous=record2(result[key])
-const next=record2(value)
-result[key]=previous&&next?mergeRecords(previous,next):value
-}
-return result
-}
-function mergeConfiguredDefaults(...layers){let merged={}
-for(const layer of layers){if(layer)
-merged=mergeRecords(merged,layer)
-}
-return parseConfiguredDefaults(merged)
-}
-function legacyDefaults(config){const{sections,sectionOrder,...behavior}=config
-return{behavior,layout:{sections,expanded:{},...sectionOrder&&{order:sectionOrder}}}}
-function configuredDefaultsFromPluginOptions(options){return mergeConfiguredDefaults(legacyDefaults(pluginConfig(options)),parseConfiguredDefaults(options??{}))
-}
-var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previous,"favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastMcpDeckVersion","previousMcpDeckVersion","worktrees","user"]);
-import {randomUUID as randomUUID3} from "crypto"
-import {link,mkdir as mkdir2,readFile as readFile3,readdir,rename as rename2,rm,unlink as unlink2,writeFile as writeFile3} from "fs/promises"
-import {join as join3} from "path"
 function parseSkillConfirmations(value){if(!Array.isArray(value))
 return []
 return [...new Set(value.filter((item)=>typeof item==="string"&&item.length>0))].sort()
@@ -2147,6 +2052,228 @@ return{global:globalScope,worktrees,user:{...skippedSkillConfirmations.size>0&&{
 },...pendingResetAttempt&&{pendingResetAttempt},...typeof (update.user?.autoApprovePermissions??current.user.autoApprovePermissions)==="boolean"&&{autoApprovePermissions:update.user?.autoApprovePermissions??current.user.autoApprovePermissions
 }}}}
 function targetForLegacyScope(scope){return scope==="global"?{kind:"global"}:{kind:"worktree",key:scope}}
+function same(left,right){return JSON.stringify(left)===JSON.stringify(right)
+}
+function sorted(entries){return Object.fromEntries(entries.sort(([a],[b])=>Number(a>b)-Number(a<b)))
+}
+function visible(path,server){const scope=parseServerGroupIdentity(path)
+return !scope||scope.serverKey===server
+}
+function ancestors(paths){const result=new Set
+for(const path of paths){const scope=parseServerGroupIdentity(path)
+let parent=scope?.root??""
+const parts=scope?.segments??path.split("/")
+for(const part of parts){parent=parent?`${parent}/${part}`:part
+result.add(parent)
+}}
+return [...result].sort()
+}
+function groupLayout({user},server,peer){const assignments=user.mcpServerGroups??{}
+const groups=new Map
+const paths=[...user.mcpServerGroupPaths??[],...Object.values(assignments)]
+for(const [key,value] of Object.entries(assignments)){if(!visible(value,server))
+continue
+const identity=scopedMcpIdentity(key)
+if(identity?.[0]===server)
+groups.set(key,value)
+else if(peer&&!identity){const scoped=JSON.stringify([server,key])
+if(!Object.hasOwn(assignments,scoped))
+groups.set(scoped,value)
+}}
+const order=Object.entries(user.mcpServerGroupOrder??{}).flatMap(([parent,list])=>{if(!visible(parent,server))
+return []
+const names=list.filter((name)=>visible(name,server))
+return names.length>0?[[parent,names]]:[]
+})
+return{groups:sorted([...groups]),paths:ancestors(paths.filter((path)=>visible(path,server))),order:sorted(order),rows:(user.mcpRowOrder??[]).filter((key)=>scopedMcpIdentity(key)?.[0]===server)
+}}
+function parseGroupLayout(source,server){const value=JSON.parse(source)
+const layout={groups:parseMcpServerGroups(value.groups),paths:parseMcpGroupPaths(value.paths),order:parseMcpGroupOrder(value.order),rows:parseMcpRowOrder(value.rows)
+}
+if(!same(layout,value)||!same(ancestors([...layout.paths,...Object.values(layout.groups)]),layout.paths)||Object.keys(layout.groups).some((key)=>scopedMcpIdentity(key)?.[0]!==server)||layout.rows.some((key)=>scopedMcpIdentity(key)?.[0]!==server)||[...layout.paths,...Object.values(layout.groups),...Object.keys(layout.order),...Object.values(layout.order).flat()].some((path)=>!visible(path,server)))
+throw new Error("Invalid or foreign MCP group layout")
+return layout
+}
+function union(left,right){return [...new Set([...left,...right])]
+}
+function mergeOrder(local,remote,base){if(base&&same(local,base))
+return remote
+if(base&&same(remote,base))
+return local
+return union(local,remote)
+}
+function mergeGroupLayouts(local,remote,base,server){const left=new Set(local.paths)
+const right=new Set(remote.paths)
+const deleted=new Set(base?.paths.filter((path)=>!left.has(path)||!right.has(path)))
+const paths=new Set(union(local.paths,remote.paths).filter((path)=>ancestors([path]).every((parent)=>!deleted.has(parent))))
+const root=serverGroupScopeKey(server)
+const groups=new Map
+const identities=union(Object.keys(local.groups),Object.keys(remote.groups))
+for(const key of identities){const a=local.groups[key]
+const b=remote.groups[key]
+const unchanged=a===base?.groups[key]
+const chosen=unchanged?b:a
+if(chosen&&(chosen===root||paths.has(chosen)))
+groups.set(key,chosen)
+else if(a||b)
+groups.set(key,root)
+}
+const order=new Map
+const parents=union(Object.keys(local.order),Object.keys(remote.order))
+for(const parent of parents){if(parent&&parent!==root&&!paths.has(parent))
+continue
+const list=mergeOrder(local.order[parent]??[],remote.order[parent]??[],base?.order[parent]??[]).filter((name)=>name===root||paths.has(parent?`${parent}/${name}`:name))
+if(list.length>0)
+order.set(parent,list)
+}
+return parseGroupLayout(JSON.stringify({groups:sorted([...groups]),paths:ancestors([...paths]),order:sorted([...order]),rows:mergeOrder(local.rows,remote.rows,base?.rows)
+}),server)
+}
+function spliceOrder(original,incoming,included){let index=0
+const result=original.flatMap((value)=>{if(!included(value))
+return [value]
+return index<incoming.length?[incoming[index++]]:[]
+})
+return [...result,...incoming.slice(index)]
+}
+function applyGroupLayout(document,server,peer,next){const current=groupLayout(document,server,peer)
+if(same(current,next))
+return document
+const kept=new Set(next.paths)
+let result=document
+for(const path of current.paths){if(kept.has(path))
+continue
+if(!groupLayout(result,server,peer).paths.includes(path))
+continue
+result=applyPreferencesUpdate(result,{user:{mcpServerGroupDelete:{path}}})
+}
+const user={...result.user}
+const assignments={...user.mcpServerGroups}
+for(const key of Object.keys(assignments)){if(scopedMcpIdentity(key)?.[0]===server)
+delete assignments[key]
+}
+const order={...user.mcpServerGroupOrder}
+const parents=union(Object.keys(order),Object.keys(next.order))
+for(const parent of parents){if(!visible(parent,server))
+continue
+const names=spliceOrder(order[parent]??[],next.order[parent]??[],(value)=>visible(value,server))
+if(names.length>0)
+order[parent]=names
+else
+delete order[parent]
+}
+const paths=[...(user.mcpServerGroupPaths??[]).filter((path)=>!visible(path,server)),...next.paths]
+if(paths.length>500)
+throw new Error("Too many MCP groups to synchronize")
+for(const [key,group] of Object.entries(next.groups)){const identity=scopedMcpIdentity(key)
+if(peer&&identity&&!Object.hasOwn(user.mcpServerGroups??{},key)&&assignments[identity[1]]===group)
+continue
+assignments[key]=group
+}
+user.mcpServerGroups=assignments
+user.mcpServerGroupPaths=paths
+user.mcpServerGroupOrder=order
+user.mcpRowOrder=spliceOrder(user.mcpRowOrder??[],next.rows,(key)=>scopedMcpIdentity(key)?.[0]===server)
+const updated={...result,user}
+if(!same(groupLayout(updated,server,peer),next))
+throw new Error("MCP group layout changed during sync")
+return updated
+}
+function normalizePresetName(value){const name=value.trim()
+if(!name)
+throw new Error("Enter a preset name")
+if(name.length>64)
+throw new Error("Preset names can contain at most 64 characters")
+return name
+}
+import {randomUUID as randomUUID2} from "crypto"
+import {lstat,mkdir,readFile as readFile2,rename,rmdir,unlink,writeFile as writeFile2} from "fs/promises"
+import {dirname,join as join2} from "path"
+function errno(error,code){return error instanceof Error&&"code" in error&&error.code===code
+}
+async function exists(path){try{await lstat(path)
+return true
+} catch(error){if(errno(error,"ENOENT"))
+return false
+throw error
+}}
+async function migrateFile(legacy,target){if(await exists(target))
+return
+const info=await lstat(legacy).catch((error)=>{if(errno(error,"ENOENT"))
+return
+throw error
+})
+if(!info)
+return
+if(info.isSymbolicLink()||!info.isFile())
+throw new Error(`Legacy settings must be a regular file: ${legacy}`)
+const source=await readFile2(legacy,"utf8")
+const directory=dirname(target)
+await mkdir(directory,{recursive:true,mode:448})
+const temporary=`${target}.${process.pid}.${randomUUID2()}.tmp`
+try{await writeFile2(temporary,source,{flag:"wx",mode:384})
+await rename(temporary,target)
+} finally{await unlink(temporary).catch((error)=>{if(!errno(error,"ENOENT"))
+throw error
+})
+}
+await unlink(legacy)
+await rmdir(dirname(legacy)).catch((error)=>{if(!errno(error,"ENOENT")&&!errno(error,"ENOTEMPTY")&&!errno(error,"EEXIST"))
+throw error
+})
+}
+function userSettingsPath(configRoot){return join2(configRoot,USER_SETTINGS_DIRECTORY,USER_SETTINGS_FILENAME)
+}
+async function migrateUserSettingsFile(configRoot){const target=userSettingsPath(configRoot)
+for(const directory of LEGACY_USER_SETTINGS_DIRECTORIES){await migrateFile(join2(configRoot,directory,USER_SETTINGS_FILENAME),target)
+}
+return target
+}
+function projectSettingsPath(root){return join2(root,PROJECT_SETTINGS_FILE)
+}
+async function migrateProjectSettingsFile(root){const target=projectSettingsPath(root)
+for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join2(root,file),target)
+}
+return target
+}
+function record2(value){if(!value||typeof value!=="object"||Array.isArray(value))
+return
+return value
+}
+function present(value){return value&&Object.keys(value).length>0
+}
+function parseConfiguredDefaults(value){const input=record2(value)
+if(!input)
+throw new Error("Expected a JSON object")
+const behavior=parsePluginSettings(input.behavior)
+const layout=parseSectionLayout(input.layout)
+const desiredMcpStates=parseDesiredMcpStates(input.mcp??input.desiredMcpStates)
+const layoutPresets=parseLayoutPresets(input.layoutPresets)
+const mcpPresets=parseMcpPresets(input.mcpPresets)
+const workspaceProfiles=parseWorkspaceProfiles(input.workspaceProfiles)
+const mcpServerGroups=parseMcpServerGroups(input.mcpServerGroups)
+return{...present(behavior)&&{behavior},...layout&&{layout},...present(desiredMcpStates)&&{desiredMcpStates},...present(layoutPresets)&&{layoutPresets},...present(mcpPresets)&&{mcpPresets},...present(workspaceProfiles)&&{workspaceProfiles},...present(mcpServerGroups)&&{mcpServerGroups}}}
+function mergeRecords(left,right){const result={...left}
+for(const [key,value] of Object.entries(right)){const previous=record2(result[key])
+const next=record2(value)
+result[key]=previous&&next?mergeRecords(previous,next):value
+}
+return result
+}
+function mergeConfiguredDefaults(...layers){let merged={}
+for(const layer of layers){if(layer)
+merged=mergeRecords(merged,layer)
+}
+return parseConfiguredDefaults(merged)
+}
+function legacyDefaults(config){const{sections,sectionOrder,...behavior}=config
+return{behavior,layout:{sections,expanded:{},...sectionOrder&&{order:sectionOrder}}}}
+function configuredDefaultsFromPluginOptions(options){return mergeConfiguredDefaults(legacyDefaults(pluginConfig(options)),parseConfiguredDefaults(options??{}))
+}
+var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previous,"favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastMcpDeckVersion","previousMcpDeckVersion","worktrees","user"]);
+import {randomUUID as randomUUID3} from "crypto"
+import {link,mkdir as mkdir2,readFile as readFile3,readdir,rename as rename2,rm,unlink as unlink2,writeFile as writeFile3} from "fs/promises"
+import {join as join3} from "path"
 var LOCK_TIMEOUT_MS=3000
 function errno2(error,code){return error instanceof Error&&"code" in error&&error.code===code
 }
@@ -2313,11 +2440,20 @@ function enqueue(operation){const result=writes.then(operation)
 writes=result.catch(()=>{})
 return result
 }
-return{load(){return withLock(async ()=>{await migrateLegacy()
+function load(){return withLock(async ()=>{await migrateLegacy()
 await normalizeLegacyFields()
 return await read()??emptyPreferencesDocument()
 })
-},update(update){return enqueue(()=>withLock(async ()=>{await migrateLegacy()
+}
+return{async snapshot(){return await read()??load()
+},transform(change){return withLock(async ()=>{await migrateLegacy()
+const current=await read()??emptyPreferencesDocument()
+const next=change(current)
+if(next!==current)
+await write(next)
+return next
+})
+},load,update(update){return enqueue(()=>withLock(async ()=>{await migrateLegacy()
 const current=await read()??emptyPreferencesDocument()
 await write(applyPreferencesUpdate(current,update))
 }))
@@ -2335,13 +2471,15 @@ var preferenceContext={sessionID:text2,scopeKey:{type:"string",minLength:1,maxLe
 var preferencesInput=(properties={})=>({type:"object",properties:{...preferenceContext,...properties},additionalProperties:false
 })
 var preferencesOutput={type:"string",maxLength:1e6}
-var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,order:text2,group:{type:"string",minLength:1,maxLength:1024}}),output:preferencesOutput
+var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},groupLayout:{input:preferencesInput({server:text2,expected:text2,layout:text2}),output:preferencesOutput
+},mergeGroups:{input:preferencesInput({server:text2,base:text2,layout:text2}),output:preferencesOutput
+},toggleFavorite:{input:preferencesInput({server:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,order:text2,group:{type:"string",minLength:1,maxLength:1024}}),output:preferencesOutput
 },createGroup:{input:preferencesInput({parent:{type:"string",maxLength:1024},name:text2}),output:preferencesOutput
 },deleteGroup:{input:preferencesInput({group:text2}),output:preferencesOutput
 },setGroupOrder:{input:preferencesInput({parent:{type:"string",maxLength:1024},order:text2}),output:preferencesOutput
 },setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},savePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text2,next:text2}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text2}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text2,server:text2,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
 },setDesiredMcpStates:{input:preferencesInput({scope:text2,states:text2}),output:preferencesOutput
-}},events:{}};
+}},events:{groupsChanged:{schema:{type:"object",properties:{},additionalProperties:false}}}};
 import {readFile as readFile4} from "fs/promises"
 import {homedir as homedir2} from "os"
 import {join as join4} from "path"
@@ -2432,6 +2570,33 @@ return states
 function requireText(value,label){if(typeof value!=="string"||!value.trim())
 throw new Error(`${label} is required`)
 return value
+}
+async function groupLayoutRequest(input){const server=requireText(input.server,"Server key")
+const store=createPreferencesStore(stateRoot())
+if(input.layout===undefined&&input.expected===undefined)
+return JSON.stringify(groupLayout(await store.snapshot(),server,true))
+const expected=parseGroupLayout(requireText(input.expected,"Previous layout"),server)
+const layout=parseGroupLayout(requireText(input.layout,"Group layout"),server)
+const saved=await store.transform((current)=>{if(JSON.stringify(groupLayout(current,server,true))!==JSON.stringify(expected))
+throw new Error("MCP groups changed during sync")
+return applyGroupLayout(current,server,true,layout)
+})
+return JSON.stringify(groupLayout(saved,server,true))
+}
+async function mergeGroupsRequest(input){const server=requireText(input.server,"Server key")
+const remote=parseGroupLayout(requireText(input.layout,"Group layout"),server)
+const base=input.base===undefined?undefined:parseGroupLayout(input.base,server)
+const store=createPreferencesStore(stateRoot())
+const previous=JSON.stringify(groupLayout(await store.snapshot(),server,false))
+if(previous===input.layout&&previous===input.base)
+return JSON.stringify({changed:false,layout:previous})
+let changed=false
+const saved=await store.transform((current)=>{const layout=mergeGroupLayouts(groupLayout(current,server,false),remote,base,server)
+const next=applyGroupLayout(current,server,false,layout)
+changed=next!==current
+return next
+})
+return JSON.stringify({changed,layout:JSON.stringify(groupLayout(saved,server,false))})
 }
 async function stateRequest(host,input){return snapshot(host,input)
 }
@@ -2617,7 +2782,14 @@ async function setDesiredMcpStatesRequest(host,input){const scope=requireText(in
 const states=parseDesiredMcpStates(presetStates(requireText(input.states,"Preset states")))
 return apply(host,input,()=>({target:targetForScope(scope),mcp:{states}}))
 }
-async function setupMcpDeckPreferencesServer(host){const rpc=await host.rpc.register(McpDeckPreferencesRpc,{state:(input)=>stateRequest(host,input),toggleFavorite:(input)=>toggleFavoriteRequest(host,input),setGroup:(input)=>setGroupRequest(host,input),createGroup:(input)=>createGroupRequest(host,input),deleteGroup:(input)=>deleteGroupRequest(host,input),setGroupOrder:(input)=>setGroupOrderRequest(host,input),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
+async function setupMcpDeckPreferencesServer(host){async function changed(result,check){const output=await result
+if(!check||check(output))
+await rpc.events?.emit("groupsChanged",{}).catch(()=>{})
+return output
+}
+const rpc=await host.rpc.register(McpDeckPreferencesRpc,{groupLayout:(input)=>{const request=input
+return request.layout===undefined?groupLayoutRequest(request):changed(groupLayoutRequest(request))
+},mergeGroups:(input)=>changed(mergeGroupsRequest(input),(output)=>JSON.parse(output).changed),state:(input)=>stateRequest(host,input),toggleFavorite:(input)=>toggleFavoriteRequest(host,input),setGroup:(input)=>changed(setGroupRequest(host,input)),createGroup:(input)=>changed(createGroupRequest(host,input)),deleteGroup:(input)=>changed(deleteGroupRequest(host,input)),setGroupOrder:(input)=>changed(setGroupOrderRequest(host,input)),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
 })
 return()=>rpc.dispose()
 }

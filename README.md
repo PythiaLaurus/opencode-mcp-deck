@@ -115,13 +115,23 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 ### MCP groups and native configuration
 
-From **Home → Settings**, enable the local MCP Deck plugin to see the servers available to Desktop. If the page is missing, check **Settings → Extensions → Plugins** for a pending trust prompt on the local server. A remote session's plugin can be limited to its own server. **Groups saved on** identifies the server storing the layout. The server filter changes which MCPs are shown. Separate OpenCode installations keep their own preferences.
+From **Home → Settings**, enable the local MCP Deck plugin to see the servers available to Desktop. If the page is missing, check **Settings → Extensions → Plugins** for a pending trust prompt on the local server. A remote session's plugin can be limited to its own server. **Groups saved on** identifies the server storing the layout. The server filter changes which MCPs are shown. Separate OpenCode installations keep their own preferences unless you enable **Group sync**.
 
 - **Server** badges identify automatic groups by server key, even when display names match. These groups hide while their whole subtree is empty. They can be reordered but cannot be deleted.
 - Use **+** to create a custom group or subgroup. Custom groups stay when emptied. Names are case-sensitive among siblings: `Core` and `core` can coexist, and a custom group may share a server's display name. `/` separates path segments.
-- In Settings or the side panel, hover to reveal a grip. Drag an MCP to a row to place it before or after that row, or onto a heading to change groups. A server group and its children accept only that server's MCPs. Drop an MCP on its own server heading, between top-level groups, or on the strip under the last group to return it to its server default.
+- In Settings or the side panel, hover to reveal a grip. Drag an MCP to a row to place it before or after that row, or onto a heading to change groups. A server group and its children accept only that server's MCPs. Drop an MCP on its own server heading, between top-level groups, or on the strip under the last group (its label appears only while dragging an MCP) to return it to its server default.
 - Drag group grips to reorder siblings. Both views share ordering and collapse state within the same plugin instance. The side panel shows the current session's MCPs, with favorites in a separate section. Settings also shows native configuration sources and **Edit** actions.
 - Confirming deletion of a nested group moves its MCPs and child groups up one level. Deleting a top-level group removes its subtree and returns its MCPs to their own servers.
+
+### Automatic group sync
+
+In **Home → Settings → MCP Deck → Group sync**, turn on each trusted remote server you want to include. Install and enable this version of MCP Deck on the local and remote servers. New servers start disconnected from group sync. Use one Desktop as the coordinator.
+
+- Desktop shares custom group paths (including empty groups), sibling order and deletions. Each server exchanges only its own server groups, MCP assignments and row order with Desktop. A `browse` on one server can belong to a different group from a `browse` on another. Favorites, connection settings, credentials, presets and native configuration stay on their original servers.
+- On the first sync, Desktop combines paths from both sides. Explicit Desktop assignments take precedence over conflicting remote ones. After that it compares both layouts with the last confirmed version. Independent edits merge. When both sides change the same assignment or ordering, Desktop takes priority. Deletions propagate, including changes made while a peer was disconnected.
+- The local Desktop plugin coordinates sync over existing OpenCode connections. When only a remote session plugin is active, changes stay on that server until the local plugin runs again. Returning to **Home** resumes sync automatically. **Waiting for sync** means the peer has not confirmed the layout yet. Turning off a server pauses updates and keeps the last layout on both machines.
+
+### Editing native configuration
 
 - Only existing MCP server entries are edited. Adding, replacing, and deleting servers is not part of this editor.
 - Only the changed native fields are written to the server's highest-precedence source entry in that file. JSONC comments, formatting, credentials, environment variables, headers, and other servers are preserved.

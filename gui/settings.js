@@ -884,6 +884,50 @@ function renderGroups(view, ui, runtime, prefs) {
   return groupsSection
 }
 
+function renderGroupSync(view, ui, runtime, cjk) {
+  const sync = runtime.groupSync
+  const groups = runtime.state.nativeConfig?.groups ?? []
+
+  if (!sync || groups.every((group) => !group.isLocal)) return null
+
+  const t = runtime.t
+  const counts = serverOptionCounts(groups, t)
+  const peers = groups.filter((group) => !group.isLocal)
+
+  if (peers.length === 0) return null
+
+  return section(
+    ui,
+    t,
+    'Group sync',
+    peers.map((group) => {
+      const name = serverOptionLabel(group, '', counts, t)
+      const enabled = sync.peers.Get().includes(group.key)
+      const synced = sync.ready.Get().includes(group.key)
+      const status = synced ? 'Synced' : 'Waiting for sync. Check the connection and plugin version.'
+
+      return ui.settingsRow(
+        {
+          key: group.key,
+          id: `mcp-group-sync-${safeSegment(group.key)}`,
+          title: name,
+          description: enabled ? t(status) : undefined,
+        },
+        ui.switch({
+          key: 'switch',
+          label: t('Sync groups with {{server}}', { server: name }),
+          checked: enabled,
+          onChange: view.Handler((event) => sync.setEnabled(group.key, Boolean(event.checked))),
+        }),
+      )
+    }),
+    t(
+      'Share custom groups, order and deletions. Each server syncs only its own MCPs. Return to Home to sync changes from remote sessions.',
+    ),
+    cjk,
+  )
+}
+
 function renderScopeCard(view, ui, runtime, prefs) {
   const at = runtime.state
   const t = runtime.t
@@ -1187,6 +1231,7 @@ function renderSettingsPage(view, runtime, ui) {
     return ui.col({ key: 'settings', gap: cjk ? 24 : 20, w: 'full', minW: 0 }, [
       renderStatus(ui, at),
       renderGroups(view, ui, runtime, prefs),
+      renderGroupSync(view, ui, runtime, cjk),
       renderConnectionPreferences(view, ui, runtime, prefs),
       renderPresets(view, ui, runtime, prefs),
       section(

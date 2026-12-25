@@ -2867,11 +2867,20 @@ function enqueue(operation){const result=writes.then(operation)
 writes=result.catch(()=>{})
 return result
 }
-return{load(){return withLock(async ()=>{await migrateLegacy()
+function load(){return withLock(async ()=>{await migrateLegacy()
 await normalizeLegacyFields()
 return await read()??emptyPreferencesDocument()
 })
-},update(update){return enqueue(()=>withLock(async ()=>{await migrateLegacy()
+}
+return{async snapshot(){return await read()??load()
+},transform(change){return withLock(async ()=>{await migrateLegacy()
+const current=await read()??emptyPreferencesDocument()
+const next=change(current)
+if(next!==current)
+await write(next)
+return next
+})
+},load,update(update){return enqueue(()=>withLock(async ()=>{await migrateLegacy()
 const current=await read()??emptyPreferencesDocument()
 await write(applyPreferencesUpdate(current,update))
 }))

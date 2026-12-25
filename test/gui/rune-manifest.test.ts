@@ -21,6 +21,7 @@ test('the package exports the Psychoscript GUI manifest and ships the GUI folder
   expect(manifestValue(manifest, 'id')).toBe('"opencode-mcp-deck"')
   expect(manifestValue(manifest, 'version')).toBe(JSON.stringify(metadata.version))
   expect(manifestValue(manifest, 'contract')).toBe('"1.21"')
+  expect(manifestValue(manifest, 'app')).toBe('"app.js"')
   expect(manifestValue(manifest, 'capabilities')).toBe('["server-write"]')
   expect(manifestValue(manifest, 'license')).toBe(JSON.stringify(metadata.license))
   expect(manifestValue(manifest, 'homepage')).toBe(JSON.stringify(metadata.homepage))

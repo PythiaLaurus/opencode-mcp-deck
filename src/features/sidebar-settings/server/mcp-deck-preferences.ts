@@ -8,13 +8,17 @@ import {
   type PreferencesDocument,
   type PreferencesUpdate,
   SERVER_GROUP_PREFIX,
+  applyGroupLayout,
   builtInPreferences,
   canonicalGroupStoragePath,
   createPreferencesStore,
+  groupLayout,
   groupPathKey,
+  mergeGroupLayouts,
   normalizeMcpGroupPath,
   normalizePresetName,
   parseDesiredMcpStates,
+  parseGroupLayout,
   parseServerGroupIdentity,
   resolvePreferences,
   scopedMcpIdentity,
@@ -176,6 +180,51 @@ function requireText(value: unknown, label: string) {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is required`)
 
   return value
+}
+
+type GroupSyncInput = { server?: string; expected?: string; base?: string; layout?: string }
+
+async function groupLayoutRequest(input: GroupSyncInput) {
+  const server = requireText(input.server, 'Server key')
+  const store = createPreferencesStore(stateRoot())
+
+  if (input.layout === undefined && input.expected === undefined)
+    return JSON.stringify(groupLayout(await store.snapshot(), server, true))
+
+  const expected = parseGroupLayout(requireText(input.expected, 'Previous layout'), server)
+  const layout = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
+
+  const saved = await store.transform((current) => {
+    if (JSON.stringify(groupLayout(current, server, true)) !== JSON.stringify(expected))
+      throw new Error('MCP groups changed during sync')
+
+    return applyGroupLayout(current, server, true, layout)
+  })
+
+  return JSON.stringify(groupLayout(saved, server, true))
+}
+
+async function mergeGroupsRequest(input: GroupSyncInput) {
+  const server = requireText(input.server, 'Server key')
+  const remote = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
+  const base = input.base === undefined ? undefined : parseGroupLayout(input.base, server)
+  const store = createPreferencesStore(stateRoot())
+  const previous = JSON.stringify(groupLayout(await store.snapshot(), server, false))
+
+  if (previous === input.layout && previous === input.base) return JSON.stringify({ changed: false, layout: previous })
+
+  let changed = false
+
+  const saved = await store.transform((current) => {
+    const layout = mergeGroupLayouts(groupLayout(current, server, false), remote, base, server)
+    const next = applyGroupLayout(current, server, false, layout)
+
+    changed = next !== current
+
+    return next
+  })
+
+  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server, false)) })
 }
 
 async function stateRequest(host: Context, input: PreferenceInput) {
@@ -505,15 +554,31 @@ async function setDesiredMcpStatesRequest(host: Context, input: PreferenceInput 
 }
 
 export async function setupMcpDeckPreferencesServer(host: Context) {
+  async function changed(result: Promise<string>, check?: (output: string) => boolean) {
+    const output = await result
+
+    if (!check || check(output)) await rpc.events?.emit('groupsChanged', {}).catch(() => {})
+
+    return output
+  }
+
   const rpc = await host.rpc.register(McpDeckPreferencesRpc, {
+    groupLayout: (input) => {
+      const request = input as GroupSyncInput
+
+      return request.layout === undefined ? groupLayoutRequest(request) : changed(groupLayoutRequest(request))
+    },
+    mergeGroups: (input) =>
+      changed(mergeGroupsRequest(input as GroupSyncInput), (output) => JSON.parse(output).changed),
     state: (input) => stateRequest(host, input as PreferenceInput),
     toggleFavorite: (input) => toggleFavoriteRequest(host, input as PreferenceInput & { server?: string }),
     setGroup: (input) =>
-      setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string; order?: string }),
-    createGroup: (input) => createGroupRequest(host, input as PreferenceInput & { parent?: string; name?: string }),
-    deleteGroup: (input) => deleteGroupRequest(host, input as PreferenceInput & { group?: string }),
+      changed(setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string; order?: string })),
+    createGroup: (input) =>
+      changed(createGroupRequest(host, input as PreferenceInput & { parent?: string; name?: string })),
+    deleteGroup: (input) => changed(deleteGroupRequest(host, input as PreferenceInput & { group?: string })),
     setGroupOrder: (input) =>
-      setGroupOrderRequest(host, input as PreferenceInput & { parent?: string; order?: string }),
+      changed(setGroupOrderRequest(host, input as PreferenceInput & { parent?: string; order?: string })),
     setPersistMcp: (input) => setPersistMcpRequest(host, input as PreferenceInput & { value?: boolean }),
     savePreset: (input) => savePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
     updatePreset: (input) => updatePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),

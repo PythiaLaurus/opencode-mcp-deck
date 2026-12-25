@@ -63,6 +63,14 @@ export const McpDeckPreferencesRpc = {
   id: 'opencode-mcp-deck.preferences',
   methods: {
     state: { input: preferencesInput(), output: preferencesOutput },
+    groupLayout: {
+      input: preferencesInput({ server: text, expected: text, layout: text }),
+      output: preferencesOutput,
+    },
+    mergeGroups: {
+      input: preferencesInput({ server: text, base: text, layout: text }),
+      output: preferencesOutput,
+    },
     toggleFavorite: { input: preferencesInput({ server: text }), output: preferencesOutput },
     setGroup: {
       input: preferencesInput({
@@ -103,5 +111,5 @@ export const McpDeckPreferencesRpc = {
       output: preferencesOutput,
     },
   },
-  events: {},
+  events: { groupsChanged: { schema: { type: 'object', properties: {}, additionalProperties: false } } },
 } as const satisfies Rpc.PortableDefinition

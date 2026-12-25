@@ -48,7 +48,8 @@ boundary rather than by version.
 
 | Capability | Published Desktop contract | MCP Deck integration constraint |
 | --- | --- | --- |
-| GUI loading | `./gui-experimental` resolves to `plugin.toml`; CommonJS window half loaded from `gui/init.js` | Load from global server configuration; a CLI-only plugin entry does not enable Desktop. Request only `server-write` and keep the server plugin's historical identity. |
+| GUI loading | `./gui-experimental` resolves to `plugin.toml`; CommonJS window half loaded from `gui/init.js` and app half from `gui/app.js` | Load from global server configuration; a CLI-only plugin entry does not enable Desktop. Request only `server-write` and keep the server plugin's historical identity. |
+| Group sync | The local app half uses `Servers.List`, targeted `Server.RpcAsync` calls and `Server.OnEvent` to reconcile selected peers. `Store.Value` holds the opt-in list and each peer's last acknowledged layout for three-way comparison. | Each server's preference file remains authoritative for its own data. Restrict each exchange to shared paths and one server key. Check the remote snapshot under the write lock. A remote-only plugin cannot coordinate other servers; resume automatically on Home. |
 | Data and requests | `Server.RequestAsync` for MCP status/connect/disconnect and `Server.RpcAsync` for preferences | Resolve the selected session's server and directory on every operation; pass them as request options and reject stale results. |
 | Session identity | Host session keys include server identity; location can be unavailable during reconnect | Partition domain state and reject stale actions by server/session/location; never put credentials in cache keys. |
 | Layout | Native side panels, host-controlled placement, narrow drawers, panel width | Use native `AddPanel`/`ui.*` containers and host controls; do not invent detached windows. |
