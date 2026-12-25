@@ -189,7 +189,7 @@ function wrapPanelDropZone(view, ui, runtime, node, content) {
 
   return ui.dropZone(
     {
-      key: 'drop',
+      key: ['drop-group', node.path].join('-'),
       group: 'mcp-groups',
       disabled: !panelNodeDraggable(runtime),
       onDrop: view.Handler((event) => {
@@ -406,8 +406,10 @@ function renderBody(view, ui, runtime) {
   ])
 }
 
+// Drop zones must be rebuilt on every surface render: Rune prunes registrations that sit behind
+// a cached view.Memo subtree, which would silently disable live drag-and-drop.
 function renderPanel(view, runtime, ui) {
-  return view.Memo('mcp-panel', runtime.version(), () => {
+  return (() => {
     const at = runtime.state
     const t = runtime.t
     const mcp = at.mcp
@@ -450,7 +452,7 @@ function renderPanel(view, runtime, ui) {
       ]),
       ui.col({ key: 'content', grow: 1, minH: 0, scrollY: true, px: 12, pb: 12 }, [body]),
     ])
-  })
+  })()
 }
 
 module.exports = { renderPanel }

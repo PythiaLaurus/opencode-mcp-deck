@@ -626,7 +626,7 @@ function groupMcpDropWrapper(view, ui, runtime, block, node) {
 
   return ui.dropZone(
     {
-      key: 'drop-mcp',
+      key: ['drop-mcp', block.key || block.path || block.serverKey].join('-'),
       group: 'mcp-rows',
       disabled: busy(runtime),
       onDrop: view.Handler((event) => {
@@ -642,7 +642,7 @@ function groupDropWrapper(view, ui, runtime, block, node) {
 
   return ui.dropZone(
     {
-      key: 'drop',
+      key: ['drop-group', block.key || block.path].join('-'),
       group: 'mcp-groups',
       disabled: busy(runtime),
       onDrop: view.Handler((event) => {
@@ -1260,8 +1260,10 @@ function renderPresets(view, ui, runtime, prefs) {
   return section(ui, t, 'MCP presets', rows, undefined, cjk)
 }
 
+// Drop zones must be rebuilt on every surface render: Rune prunes registrations that sit behind
+// a cached view.Memo subtree, which would silently disable live drag-and-drop.
 function renderSettingsPage(view, runtime, ui) {
-  return view.Memo('mcp-settings', runtime.version(), () => {
+  return (() => {
     const at = runtime.state
     const t = runtime.t
 
@@ -1310,7 +1312,7 @@ function renderSettingsPage(view, runtime, ui) {
         cjk,
       ),
     ])
-  })
+  })()
 }
 
 function renderSettingsActions(view, runtime, ui) {

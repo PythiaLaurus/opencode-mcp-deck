@@ -547,6 +547,21 @@ test('panel wraps custom group headings with drag and drop handlers', async () =
   expect(calls).toEqual([['Work/Core', 'Work', 'before']])
 })
 
+test('settings and panels register drop zones on every render instead of caching them in view.Memo', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const strictView = {
+    Handler: view.Handler,
+    Memo: () => {
+      throw new Error('Drop-zone surfaces must not rely on view.Memo or Rune prunes their zones')
+    },
+  }
+  const page = renderSettingsPage(strictView, runtime, ui)
+
+  expect(findAll(page, (node) => node.type === 'dropZone').length).toBeGreaterThan(0)
+  expect(() => renderPanel(strictView, runtime, ui)).not.toThrow()
+})
+
 test('settings pages expose groups, connection preferences, presets, scope and reload actions', () => {
   const ui = createUi()
   const runtime = baseRuntime()
@@ -1137,7 +1152,8 @@ test('server groups show a Server badge, hide when empty and host scoped custom 
     page,
     (node) =>
       node.type === 'dropZone' &&
-      node.props.key === 'drop-mcp' &&
+      node.props.group === 'mcp-rows' &&
+      node.props.key !== 'drop-mcp-root' &&
       node.children.some((child) => child.props.key === 'group-block-@server/local/Tools'),
   )!
   const dropCalls: unknown[][] = []
@@ -1218,17 +1234,15 @@ test('dropping an MCP row onto a group assigns it and server defaults clear over
     page,
     (node) =>
       node.type === 'dropZone' &&
-      node.props.key === 'drop-mcp' &&
       node.props.group === 'mcp-rows' &&
-      Boolean(find(node, (child) => child.props.key === 'group-block-Core')),
+      node.children.some((child) => child.props.key === 'group-block-Core'),
   )!
   const serverDrop = find(
     page,
     (node) =>
       node.type === 'dropZone' &&
-      node.props.key === 'drop-mcp' &&
       node.props.group === 'mcp-rows' &&
-      Boolean(find(node, (child) => child.props.key === 'server-group-block-local')),
+      node.children.some((child) => child.props.key === 'server-group-block-local'),
   )!
 
   const rootDrop = find(
