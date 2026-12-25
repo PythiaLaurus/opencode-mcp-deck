@@ -299,7 +299,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
 
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Search MCP')
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.placeholder).toBe(
-    'Search in “work”',
+    'Search in work',
   )
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.w).toBe('full')
   expect(find(tree, (node) => node.props.key === 'preset')).toBeUndefined()
@@ -1527,7 +1527,7 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(panelJson).not.toContain('文件夹：work')
   expect(find(panel, (node) => node.props.key === 'scope-hint')).toBeUndefined()
   expect(panelJson).toContain('搜索 MCP')
-  expect(panelJson).toContain('在“work”中搜索')
+  expect(panelJson).toContain('在 work 中搜索')
   expect(panelJson).toContain('刷新 MCP')
   expect(find(panel, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(16)
   expect(panelJson).not.toContain('预设')

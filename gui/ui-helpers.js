@@ -63,7 +63,7 @@ function bookmarkAction(view, ui, props) {
 function searchField(ui, runtime, key, editor, folder = '') {
   const t = runtime.t
   const scale = 0.9
-  const placeholder = folder ? t('Search in “{{folder}}”', { folder }) : t('Search MCP servers or groups')
+  const placeholder = folder ? t('Search in {{folder}}', { folder }) : t('Search MCP servers or groups')
 
   return ui.col({ key: `${key}-slot`, grow: 1, minW: 0, ...(key === 'filter' && { w: 'full', grow: 0 }) }, [
     ui.col({ key: 'scaled', w: `${100 / scale}%`, scale, origin: { x: 0, y: 0.5 } }, [
