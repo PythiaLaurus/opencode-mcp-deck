@@ -9,4 +9,4 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 | Which server handles each request? | `host.md` | `test/gui/rune-runtime.test.ts`, `test/gui/rune-preferences-rpc.test.ts`, `scripts/smoke-opencode-gui.mjs` |
 | How do we verify a change? | `verification.md` | `bun run check` and live Desktop checks |
 
-A feature change must update the relevant contract and regression tests together. Record any deliberate removals in the changelog. A failed acceptance check is a regression to investigate. Keep the expected behavior intact until a change is explicitly agreed.
+A feature change must update the relevant contract and regression tests together. Preserve existing behavior and entry points. Only an explicit user request authorizes removal. Record each authorized removal in the changelog. Treat a failed acceptance check as a regression to investigate.

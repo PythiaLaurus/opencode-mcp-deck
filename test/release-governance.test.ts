@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
-import { assertChecks, assertRun, requiredContexts } from '../scripts/release/guards'
+import {
+  assertChecks,
+  assertReview,
+  assertRun,
+  requiredContexts,
+  reviewStep,
+  reviewedRelease,
+} from '../scripts/release/guards'
 import { assertProvenance } from '../scripts/release/provenance'
 
 const contexts = requiredContexts()
@@ -101,6 +108,69 @@ test('registry provenance binds the package digest to the tag, commit and origin
   ]) {
     expect(() => assertProvenance(statement, { ...expected, ...changed })).toThrow()
   }
+})
+
+test('review must cover the exact commit, existing features and every shipped locale', () => {
+  const sha = 'a'.repeat(40)
+  const locales = ['en', 'zh']
+  const passed = `${sha} features:pass en:pass zh:pass`
+
+  expect(() => assertReview(passed, sha, locales)).not.toThrow()
+  expect(() => assertReview(passed, 'b'.repeat(40), locales)).toThrow()
+  expect(() => assertReview(passed, sha, [...locales, 'fr'])).toThrow()
+  expect(() => assertReview(`${passed} fr:pass`, sha, [...locales, 'fr'])).not.toThrow()
+  for (const input of [
+    '',
+    `${sha} en:pass zh:pass`,
+    `${sha} features:pass en:pass`,
+    `${passed} zh:pass`,
+    passed.replace('zh:pass', 'zh:skipped'),
+    passed.replace('en:pass', 'en:fail'),
+  ]) {
+    expect(() => assertReview(input, sha, locales)).toThrow()
+  }
+})
+
+test('npm publication requires a successful review and source checks from one Release run', () => {
+  const step = { name: reviewStep, conclusion: 'success' }
+  const preflight = { name: 'preflight', conclusion: 'success', steps: [step] }
+  const ci = { name: 'source-ci', conclusion: 'success' }
+
+  expect(reviewedRelease([preflight, ci])).toBe(true)
+  expect(reviewedRelease([preflight])).toBe(false)
+  expect(reviewedRelease([ci])).toBe(false)
+  expect(reviewedRelease([{ ...preflight, steps: [] }, ci])).toBe(false)
+  for (const conclusion of ['failure', 'skipped', 'cancelled', null]) {
+    expect(reviewedRelease([{ ...preflight, steps: [{ ...step, conclusion }] }, ci])).toBe(false)
+    expect(reviewedRelease([{ ...preflight, conclusion }, ci])).toBe(false)
+    expect(reviewedRelease([preflight, { ...ci, conclusion }])).toBe(false)
+  }
+})
+
+test('Release records manual review before source CI and both Publish triggers enforce it', () => {
+  const workflow = Bun.YAML.parse(readFileSync('.github/workflows/release.yml', 'utf8')) as any
+  const publish = Bun.YAML.parse(readFileSync('.github/workflows/publish.yml', 'utf8')) as any
+
+  expect(workflow.on.workflow_dispatch.inputs.review).toEqual(
+    expect.objectContaining({ type: 'string', required: true }),
+  )
+  expect(workflow.on.workflow_dispatch.inputs.review).not.toHaveProperty('default')
+  const review = workflow.jobs.preflight.steps.find((step: { name?: string }) => step.name === reviewStep)
+
+  expect(review).toEqual({
+    name: reviewStep,
+    env: { RELEASE_REVIEW: '${{ inputs.review }}' },
+    run: 'bun scripts/release/review.ts record',
+  })
+  expect(publish.on).toHaveProperty('workflow_dispatch')
+  expect(publish.on.release.types).toEqual(['published'])
+  const steps = publish.jobs.npm.steps as { run?: string }[]
+  const verification = steps.findIndex((step) => step.run === 'bun scripts/release/review.ts verify')
+
+  expect(verification).toBeGreaterThanOrEqual(0)
+  expect(verification).toBeLessThan(steps.findIndex((step) => step.run?.includes('npm publish ')))
+  expect(steps[verification]).not.toHaveProperty('if')
+  expect(steps[verification]).not.toHaveProperty('continue-on-error')
 })
 
 test('single Release launch orders all stages without environments, reviews or owner credentials', () => {

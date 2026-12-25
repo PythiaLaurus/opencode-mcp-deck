@@ -13,12 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - name: Require reviewed Release and source CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release/review.ts verify
       - uses: actions/setup-node@v6
         with:
           node-version: 26.13.1

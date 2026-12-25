@@ -3,6 +3,11 @@ run-name: Release from ${{ github.sha }}
 
 on:
   workflow_dispatch:
+    inputs:
+      review:
+        description: 'After live review per specs/verification.md: <full commit SHA> features:pass en:pass zh:pass (include every locale)'
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -26,6 +31,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - name: Verify feature preservation and Desktop visual review
+        env:
+          RELEASE_REVIEW: ${{ inputs.review }}
+        run: bun scripts/release/review.ts record
       - name: Verify main and package version
         id: target
         env:

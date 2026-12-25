@@ -8,6 +8,8 @@ Run all required CI checks on the exact main commit before publishing. Use the s
 
 ## Static checks
 
+`bun run test:gui` checks Desktop message use in the source, including conditional branches, known message tables, static RPC errors, placeholders and untranslated labels. Render tests exercise the shipped catalogs, including folder overrides, preset matches, the remote-only notice and recovery. `bun run check` runs these checks before publishing. Package tests retain the public MCP methods and events in both archives.
+
 Use the project TypeScript compiler and the shared Oxlint and Oxfmt presets. Keep TUI JSX separate from HTML accessibility rules. Document narrow exceptions alongside their configuration in `oxlint.config.ts`. Run `bun run test:coverage` to check coverage for both surfaces. Record compiler or preset changes against the actual checks in `package.json` and CI.
 
 ## Live Desktop acceptance
@@ -24,3 +26,16 @@ Manually check each new Desktop feature in a live window. Automated fixtures can
 If Desktop restricts the active plugin, verify the single-server disclosure, remote editing target and recovery after selecting a local project. Record the restricted full-package results separately. A restricted list with no-GUI peers fails acceptance. A package smoke test or a fixture with three servers cannot establish that Desktop loaded the local GUI.
 
 Use disposable fixtures for destructive tests. Restore test-only changes, filters and the original session. Preserve concurrent user edits and the original service environment. Report any skipped checks and concrete blockers.
+
+## Required review before every release
+
+Use the exact candidate commit. Compare the previous release and current specifications against the candidate. Exercise existing and new features, entry points, keyboard and pointer controls, saved preferences and upgrades in the TUI and Desktop. Check both variants and the live multi-server cases above. A missing action, indication or way to access a feature blocks release unless the user explicitly requested its removal. Record the request and change in the review and changelog.
+
+For each catalog in `gui/locales`, select that language in the real Desktop window. Verify that the language changed. Repeat the checks below at normal and narrow widths, with default and enlarged display scaling:
+
+1. Inspect Home and session settings, sidebar, search and filters, group tree and drag feedback, sync status, connection settings in both scopes, presets and previews, native configuration, dialogs, menus, tooltips, toasts and every new or changed feature.
+2. Exercise empty, loading, disabled, hover, focus, error, pending, undo and recovery states. Include long folder paths, group, server and preset names, mixed scripts and same-name MCPs. Check translations, punctuation, variables and missing glyphs.
+3. Compare adjacent controls and equivalent components across screens. Check font family, size, weight, line height, text contrast, hierarchy, margins, alignment, whitespace, borders and icon sizes. Verify consistent heading styles and native setting rows. Check wrapping, clipping, overlaps, unintended ellipses, scrolling, accessible actions and movement on hover. Review the overall visual balance in light and dark themes.
+4. Record the candidate SHA, Desktop version, platforms, widths, scaling, themes, per-language results and feature comparisons in the release report. Restore the previous language and display settings. Fix defects and repeat on the new commit. Block release for unavailable, incomplete or failed checks. Render fixtures cannot establish the appearance of a real window.
+
+Only after this review, enter the full reviewed SHA followed by `features:pass` and one `<locale>:pass` for every catalog in the Release workflow's `review` input. The current format is `<full SHA> features:pass en:pass zh:pass`. This is a manual declaration. Never generate it from test outcomes. Release records the reviewer and results in its job summary. Both npm Publish triggers verify that one Release run for this commit passed review and source CI.

@@ -1,5 +1,34 @@
 import assert from 'node:assert/strict'
 
+export const reviewStep = 'Verify feature preservation and Desktop visual review'
+
+export function assertReview(input: string, sha: string, locales: string[]) {
+  const [commit, ...results] = input.trim().split(/\s+/u)
+
+  assert.match(sha, /^[a-f\d]{40}$/u)
+  assert.equal(commit, sha, 'Review must cover the exact release commit')
+  assert.ok(locales.includes('en') && locales.includes('zh'), 'Missing required Desktop catalog')
+  assert.deepEqual(
+    results.sort(),
+    ['features:pass', ...locales.map((locale) => `${locale}:pass`)].sort(),
+    'Confirm feature preservation and live visual review for every Desktop locale',
+  )
+}
+
+type ReleaseJob = { name: string; conclusion: string | null; steps?: { name: string; conclusion: string | null }[] }
+
+export function reviewedRelease(jobs: ReleaseJob[]) {
+  return (
+    jobs.some((job) => job.name === 'source-ci' && job.conclusion === 'success') &&
+    jobs.some(
+      (job) =>
+        job.name === 'preflight' &&
+        job.conclusion === 'success' &&
+        job.steps?.some((step) => step.name === reviewStep && step.conclusion === 'success'),
+    )
+  )
+}
+
 export type CheckRun = {
   name: string
   status: string
