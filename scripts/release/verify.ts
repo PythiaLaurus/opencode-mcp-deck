@@ -9,6 +9,7 @@ import { api, environment, waitFor } from './github'
 import { assertRun } from './guards'
 import { assertProvenance } from './provenance'
 import { registryAsset, registryManifest } from './registry'
+import { packageVersionFor } from './versions'
 
 import type { ProvenanceStatement } from './provenance'
 
@@ -48,7 +49,7 @@ const registryDeadline = Date.now() + 20 * 60_000
 const registryMinutes = () => Math.max(0, (registryDeadline - Date.now()) / 60_000)
 
 for (const distTag of ['no-gui', 'latest'] as const) {
-  const packageVersion = distTag === 'latest' ? version : `${version}-no-gui`
+  const packageVersion = packageVersionFor(version, distTag)
   const manifest = await waitFor(
     `${name}@${distTag} availability (do not republish)`,
     () => registryManifest(name, packageVersion, distTag),

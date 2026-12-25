@@ -51,21 +51,23 @@ Use `.opencode/tui.json` for a project installation or `~/.config/opencode/tui.j
 
 ### OpenCode 2.x TUI and Desktop
 
-Starting with MCP Deck 2.0.0, choose **one variant per OpenCode server**. Run the command on the machine hosting that server. Both variants of the same npm package include the TUI, server plugin and RPCs, and use the same preferences.
+Choose **one variant per OpenCode server**. Both come from the same npm package and share the TUI, server plugin, RPCs and preferences. The following commands enable automatic updates on OpenCode 2.6.7.
 
-**Full package (default)** — install on the computer running Desktop, including standalone installations. Also choose this if the machine sometimes runs its own Desktop.
-
-```sh
-opencode plugin add opencode-mcp-deck
-```
-
-**No-GUI variant** — install on each remote-only server if you want one Desktop to manage all connected servers. If you open Desktop on that machine, it will have no local MCP Deck panel or settings page.
+**Full package** — run this on the computer running Desktop, including standalone installations. Also choose this if the machine sometimes runs its own Desktop.
 
 ```sh
-opencode plugin add opencode-mcp-deck@no-gui
+opencode plugin add opencode-mcp-deck@latest
 ```
 
-For example, if Windows runs Desktop and connects to WSL and Ubuntu, install the full package on Windows and use `@no-gui` inside WSL and on Ubuntu. Both tags come from the same release: for example, `2.0.0` and `2.0.0-no-gui`.
+**No-GUI variant** — run this on each remote-only server to keep one Desktop in control of all connected servers. A Desktop running directly on that machine will have no local MCP Deck panel or settings page.
+
+```sh
+opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"
+```
+
+For example, if Windows runs Desktop and connects to WSL and Ubuntu, install the full package on Windows and the no-GUI variant inside WSL and on Ubuntu.
+
+Keep `^0.0.1-no-gui` unchanged. It selects the no-GUI updates, including future major releases. In `opencode plugin list`, `0.0.1-no-gui.2.0.0` means MCP Deck **2.0.0**. The prefix is reserved for this variant.
 
 OpenCode adds the package to the global configuration. If you manage `~/.config/opencode/opencode.json` or `opencode.jsonc` directly, add the chosen package specifier to the existing `plugins` array. Desktop 2.6.0 or newer loads the full package's GUI from this configuration. Approve its `server-write` capability when prompted.
 
@@ -73,25 +75,23 @@ OpenCode adds the package to the global configuration. If you manage `~/.config/
 
 **Since OpenCode Desktop 2.6.6 (confirmed through 2.6.7)**, [Desktop prefers the active server's GUI when plugin IDs match](https://github.com/anomalyco/opencode/issues/74678). With the full package on both servers, switching to the remote server limits MCP Deck to that server. Other MCPs are still configured. To see them again, select a local project on Home and reopen **Settings → MCP Deck**. The no-GUI package keeps the local GUI in control across server switches.
 
-**Switching:** on OpenCode 2.6.7, run the other install command on that server. For npm entries in the global `plugins` array, OpenCode replaces the existing selection by package name. Keep just one entry.
+**Switching:** on OpenCode 2.6.7, run the desired install command on that server. For npm entries in the global `plugins` array, OpenCode replaces the existing selection by package name. Keep just one entry.
 
 Check `opencode plugin list` on each server and enable the local plugin in **Settings → Extensions → Plugins**. On Home, **Settings → MCP Deck → All servers** should list the connected servers.
 
-### Updating on OpenCode 2.6.7
+### Manual updates on OpenCode 2.6.7
 
-Both install commands above keep the installed version until you request an update. Run `opencode plugin update` on each server to update **all outdated plugins** there. OpenCode keeps the selected MCP Deck variant.
-
-To update **only MCP Deck**, use the command matching the installed entry:
+[OpenCode automatically follows an explicit `@latest` or a version range](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/util/src/npm.ts#L128-L138). If you prefer to initiate updates yourself, choose one of these commands instead:
 
 ```sh
 # Full package
-opencode plugin update opencode-mcp-deck
+opencode plugin add opencode-mcp-deck
 
 # No-GUI variant
-opencode plugin update opencode-mcp-deck@no-gui
+opencode plugin add opencode-mcp-deck@no-gui
 ```
 
-For automatic updates of the full package, install with `opencode plugin add opencode-mcp-deck@latest`. [OpenCode 2.6.7 follows an explicit `@latest` or a version range automatically](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/util/src/npm.ts#L128-L138). It does not automatically follow a bare package name or a custom tag such as `@no-gui`. Switching a remote-only server to `@latest` installs the full GUI.
+Run `opencode plugin update` on each server to update **all outdated plugins** there. To update only MCP Deck, pass its configured specifier, for example `opencode plugin update opencode-mcp-deck@no-gui`. OpenCode keeps the selected variant.
 
 ### TUI corner font (optional)
 

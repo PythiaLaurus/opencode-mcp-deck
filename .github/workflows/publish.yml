@@ -44,5 +44,6 @@ jobs:
               *) echo "Registry lookup failed ($status)" >&2; return 1 ;;
             esac
           }
-          publish "$version-no-gui" no-gui
+          remote=$(bun -e 'import { packageVersionFor } from "./scripts/release/versions"; console.log(packageVersionFor(process.argv[1], "no-gui"))' "$version")
+          publish "$remote" no-gui
           publish "$version" latest

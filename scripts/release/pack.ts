@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
+import { packageVersionFor } from './versions'
+
 const destination = process.argv[2]
 
 if (!destination) throw new Error('Usage: bun scripts/release/pack.ts <new-directory>')
@@ -26,6 +28,7 @@ function pack(cwd: string): PackResult {
 
 await mkdir(output)
 const full = pack(process.cwd())
+const noGuiVersion = packageVersionFor(full.version, 'no-gui')
 const files = full.files.map((entry) => entry.path)
 
 for (const name of ['gui/plugin.toml', 'dist/server.js', 'dist/rpc.js', 'dist/tui.js']) {
@@ -41,7 +44,7 @@ try {
 
   assert.equal(metadata.name, 'opencode-mcp-deck')
   assert.equal(metadata.exports['./gui-experimental'], './gui/plugin.toml')
-  metadata.version = `${full.version}-no-gui`
+  metadata.version = noGuiVersion
   metadata.publishConfig.tag = 'no-gui'
   metadata.description = 'MCP Deck for remote OpenCode servers and the TUI, without the Desktop GUI'
   delete metadata.exports['./gui-experimental']
@@ -50,7 +53,7 @@ try {
   await writeFile(manifest, `${JSON.stringify(metadata, null, 2)}\n`)
   const remote = pack(staging)
 
-  assert.equal(remote.version, `${full.version}-no-gui`)
+  assert.equal(remote.version, noGuiVersion)
   assert.deepEqual(
     remote.files.map((entry) => entry.path).sort(),
     files.filter((path) => !path.startsWith('gui/')).sort(),

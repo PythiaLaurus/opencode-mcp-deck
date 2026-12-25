@@ -5,6 +5,7 @@ import { runCI } from './release/ci'
 import { api, command, environment, mainSha, output } from './release/github'
 import { assertPolicies, requiredContexts } from './release/guards'
 import { mergeScreenshots } from './release/screenshots'
+import { packageVersionFor } from './release/versions'
 
 import type { PolicyAudit, Ruleset } from './release/guards'
 
@@ -23,6 +24,7 @@ assert.equal(command('git', ['rev-parse', 'HEAD']), sha, 'Checkout does not matc
 
 switch (process.argv[2]) {
   case 'preflight': {
+    packageVersionFor(metadata.version, 'latest')
     assert.equal(environment('GITHUB_REF'), 'refs/heads/main', 'Release must be launched on main')
     assert.equal(mainSha(repository), sha)
     const appIdText = (process.env.RELEASE_APP_ID ?? '').trim()

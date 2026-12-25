@@ -108,9 +108,11 @@ test('OpenCode 2 updates the current package target and rejects local MCP Deck s
   await updater.mcpDeck(target)
   expect(updates).toEqual([{ location: '/workspace', targets: ['opencode-mcp-deck'] }])
 
-  spec = 'opencode-mcp-deck@no-gui'
-  await updater.mcpDeck(target)
-  expect(updates.at(-1)).toEqual({ location: '/workspace', targets: ['opencode-mcp-deck@no-gui'] })
+  for (const selector of ['opencode-mcp-deck@no-gui', 'opencode-mcp-deck@^0.0.1-no-gui', 'opencode-mcp-deck@latest']) {
+    spec = selector
+    await updater.mcpDeck(target)
+    expect(updates.at(-1)).toEqual({ location: '/workspace', targets: [selector] })
+  }
 
   source = 'local'
   await Promise.resolve(expect(updater.mcpDeck(target)).rejects.toThrow('Unrecognized local MCP Deck source'))

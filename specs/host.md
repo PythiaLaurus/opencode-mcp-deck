@@ -18,7 +18,7 @@ A native switch or selector commits immediately. Debounce timeout input and comm
 
 ## Packaging
 
-Publish one npm package name with two dist-tags from the same build. `latest` points to `X.Y.Z`, `no-gui` to `X.Y.Z-no-gui`. Install one variant per server through OpenCode. The default `opencode-mcp-deck` includes the Desktop GUI. The optional `opencode-mcp-deck@no-gui` omits the GUI directory and export to keep the local GUI active on remote-only deployments. Preserve identical TUI, server and RPC code, plugin IDs and storage. Updates must preserve the selected tag. Never infer roles from platform, directory or environment, mutate installations after install or require special trust settings.
+Publish one npm package name with two dist-tags from the same build. `latest` points to `X.Y.Z`, `no-gui` to `0.0.1-no-gui.X.Y.Z`. Reserve the entire `0.0.1` base permanently: a stable `0.0.1` would match the no-GUI update range. Keep `X.Y.Z` as the displayed product version and Git release. Install one variant per server through OpenCode. The default `opencode-mcp-deck` includes the Desktop GUI. The optional `opencode-mcp-deck@no-gui` omits the GUI directory and export to keep the local GUI active on remote-only deployments. Preserve identical TUI, server and RPC code, plugin IDs and storage. For automatic updates use `@latest` and `@^0.0.1-no-gui`; the bare name and `@no-gui` allow user-initiated updates. Preserve the configured specifier during updates. Never infer roles from platform, directory or environment, mutate installations after install or require special trust settings.
 
 ### Desktop compatibility
 

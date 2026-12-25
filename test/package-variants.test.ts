@@ -5,6 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import metadata from '../package.json'
+import { packageVersionFor } from '../scripts/release/versions'
+
+test('the no-GUI update range never receives a stable 0.0.1 or changes its prefix', () => {
+  expect(() => packageVersionFor('0.0.1', 'latest')).toThrow('reserved')
+  expect(() => packageVersionFor('0.0.1-other', 'latest')).toThrow()
+  expect(packageVersionFor('3.1.4', 'no-gui')).toBe('0.0.1-no-gui.3.1.4')
+  expect(packageVersionFor('3.1.4', 'latest')).toBe('3.1.4')
+})
 
 test('both install commands resolve to one package with matching builds and distinct GUI exports', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-packages-'))
@@ -15,7 +23,7 @@ test('both install commands resolve to one package with matching builds and dist
     execFileSync(process.execPath, ['scripts/release/pack.ts', output])
     for (const tag of ['latest', 'no-gui']) {
       const full = tag === 'latest'
-      const version = full ? metadata.version : `${metadata.version}-no-gui`
+      const version = full ? metadata.version : `0.0.1-no-gui.${metadata.version}`
       const installed = join(directory, tag)
 
       await mkdir(installed)
@@ -51,6 +59,8 @@ test('both install commands resolve to one package with matching builds and dist
 
       expect(text).toMatch(/opencode plugin add opencode-mcp-deck(?:`|\n)/u)
       expect(text).toContain('opencode plugin add opencode-mcp-deck@no-gui')
+      expect(text).toContain('opencode plugin add opencode-mcp-deck@latest')
+      expect(text).toContain('opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"')
       expect(text).toContain('2.6.6')
       expect(text).toContain('2.6.7')
     }

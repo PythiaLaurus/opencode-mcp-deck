@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 
+import { packageVersionFor } from './versions'
+
 export type ProvenanceStatement = {
   subject: { name: string; digest: { sha512: string } }[]
   predicate: {
@@ -24,7 +26,7 @@ export function assertProvenance(
     repository: string
   },
 ) {
-  const packageVersion = expected.distTag === 'no-gui' ? `${expected.version}-no-gui` : expected.version
+  const packageVersion = packageVersionFor(expected.version, expected.distTag)
 
   assert.ok(
     statement.subject.some(

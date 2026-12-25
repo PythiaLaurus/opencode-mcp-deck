@@ -242,7 +242,7 @@ test('registry provenance binds the package digest to the tag, commit and origin
   const remote = { ...expected, distTag: 'no-gui' as const }
   const remoteStatement = {
     ...statement,
-    subject: [{ name: 'pkg:npm/opencode-mcp-deck@1.2.3-no-gui', digest: { sha512: 'digest' } }],
+    subject: [{ name: 'pkg:npm/opencode-mcp-deck@0.0.1-no-gui.1.2.3', digest: { sha512: 'digest' } }],
   }
 
   expect(() => assertProvenance(remoteStatement, remote)).not.toThrow()

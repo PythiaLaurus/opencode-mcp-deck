@@ -4,14 +4,16 @@
 
 ### Installation (OpenCode 2.x)
 
-Choose one variant of the same npm package per server:
+Choose one variant of the same npm package per server. For automatic updates on OpenCode 2.6.7:
 
-- **Desktop or standalone:** `opencode plugin add opencode-mcp-deck` (full package).
-- **Remote-only server:** `opencode plugin add opencode-mcp-deck@no-gui` (TUI, server and RPCs; no local Desktop panel or settings).
+- **Desktop or standalone:** `opencode plugin add opencode-mcp-deck@latest` (full package).
+- **Remote-only server:** `opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"` (TUI, server and RPCs; no local Desktop panel or settings).
 
-[OpenCode Desktop started preferring the active server's GUI in 2.6.6](https://github.com/anomalyco/opencode/pull/73713). [The restriction is still present in 2.6.7](https://github.com/anomalyco/opencode/issues/74678). With two full installations, activating the remote server hides the other servers from MCP Deck. Select a local project on Home to recover the full view, or switch the remote-only server to the no-GUI package to keep that view across server switches.
+Keep `^0.0.1-no-gui` unchanged. It follows the no-GUI variant across releases, including major versions. The npm version `0.0.1-no-gui.2.0.0` corresponds to MCP Deck **2.0.0**.
 
-On OpenCode 2.6.7, run the other install command to switch an existing global npm entry. Both commands above require user-initiated updates. Run `opencode plugin update` on each server to update all outdated plugins while keeping the selected variant. To update only the no-GUI variant, use `opencode plugin update opencode-mcp-deck@no-gui`. An explicit `@latest` opts into automatic updates of the full package, including its GUI.
+[OpenCode Desktop started preferring the active server's GUI in 2.6.6](https://github.com/anomalyco/opencode/pull/73713). [The restriction is still present in 2.6.7](https://github.com/anomalyco/opencode/issues/74678). With two full installations, activating the remote server hides the other servers from MCP Deck. Select a local project on Home to recover the full view, or switch the remote-only server to the no-GUI variant.
+
+On OpenCode 2.6.7, run the desired install command to switch an existing global npm entry. For manual updates, install with `opencode plugin add opencode-mcp-deck` or `opencode plugin add opencode-mcp-deck@no-gui`. Run `opencode plugin update` on each server to update all outdated plugins while keeping the selected variant.
 
 ### Changes
 
