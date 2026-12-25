@@ -1,0 +1,31 @@
+# Desktop groups
+
+## Identity and ordering
+
+Use the pair `[serverKey, mcpName]` to identify a row. Read legacy bare names as a fallback. Use the server key for an automatic group, even if two servers or a custom group share its display name. Mark automatic groups with a server badge, hide empty ones, and allow reordering but no deletion.
+
+Custom paths use `/`. Sibling names are case-sensitive. Preserve empty paths independently of assignments. Keep shared custom groups separate from children of `@server/<encoded key>`. A server subtree accepts only its own MCPs. Reject cycles, collisions and moves between shared and server-specific trees before writing anything.
+
+Both Desktop views share sibling order, MCP order, subgroup positions and collapse state in one plugin instance. Filtering or moving visible items must preserve hidden siblings. Put child headings closer to their parent than top-level sections and indent each child subtree as a unit.
+
+## Drop targets
+
+| Drag | Destination | Result |
+| --- | --- | --- |
+| MCP | Custom heading or gap immediately above it | Join that group. A heading edge or gap inserts before its first visible MCP when expanded. |
+| MCP | Upper or lower half of an MCP | Insert at the indicated line, above or below. No nesting highlight. |
+| MCP | Own server's group or labeled bottom return strip | Return to the server group. |
+| Group | Top edge of a heading or gap above it | Place before that sibling at its depth. |
+| Group | Middle of another group's heading | Become a child of that group. |
+| Group | Between an expanded heading and its first MCP | Insert at the start of the parent's contents. The first row's upper quarter inserts directly before that row, after any existing leading children. |
+| Group | Rest of the first MCP or another MCP | Become a child of the row's group immediately below the indicated MCP. Show the parent and insertion line. |
+| Group | Bottom strip | Move to the end of the top-level list when permitted. |
+
+Register all drop zones on every render. Preserve each leading position as `@start` in `mcpGroupAfterRow`; other values are scoped row identities. When a row is filtered out, its anchored children remain visible in sibling order if they match. Inserting an MCP on the line immediately above an anchored subgroup leaves that subgroup below the inserted MCP.
+
+## Edits, undo and synchronization
+
+- Rename and move the entire subtree atomically, including assignments and ordering. Confirm deletion. Deleting a nested group lifts its members and children one level. Deleting a top-level group removes its subtree and returns members to their own server defaults.
+- Offer undo for the latest edit for 10 seconds, including a final 0.4-second fade unless reduced motion is requested. Clear on target change. The 2.2-second empty-group notice never displaces undo. Check the expected layout under the write lock. Preserve unrelated settings and reject conflicting edits.
+- Group sync is opt-in per peer. The local Desktop coordinates shared paths, sibling order and shared positions. Exchange a peer's own assignments, scoped groups, row anchors and order only with that peer. Never sync connection choices, credentials, native definitions or presets as part of group sync.
+- Combine independent edits against the last confirmed layout. Prefer the Desktop edit in a conflict. Carry moves and deletions across reconnects. Preserve local layouts when disabled. Show pending status and errors until the peer confirms the write. Keep at most 16 shared path transitions and 32 in-memory undo entries.

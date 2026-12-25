@@ -1,0 +1,21 @@
+# Features and scope
+
+## Desktop settings
+
+- **Global inventory.** Home → Settings → MCP Deck opens with all connected OpenCode servers in one list. Selecting a different Home server or closing the last session must preserve that inventory. No session or project is required. Each MCP appears once per server and gives its source server and configuration path when available.
+- **Filtering.** From a session, the server filter can default to that session's server. “All servers” must restore the same inventory available from Home. A server selection narrows the list; it never changes the owner of a row. Search matches name, server, source and group. Group counts reflect matching MCPs including descendants. Clearing the filters restores the list.
+- **Group management.** Show counts beside names. Keep the group heading free of storage-location notices. Expose create, rename, delete, collapse, drag, undo and optional synchronization as specified in `groups.md`.
+- **Native configuration.** Show the source path, Edit action and startup-disabled badge when applicable. The badge means the native definition sets `disabled: true`. Settings omits live connection labels. Read-only and failed sources retain their reason. Editing covers existing definitions only; see `host.md`.
+- **Connection settings.** Support remembering state, clearing remembered choices and choosing all folders or the current folder. Home offers all folders only. A folder override takes precedence and cannot leak to another folder or server.
+- **Presets.** Save, preview, apply, update, rename and delete named sets of connection states in Settings. Applying a confirmed preview changes live connections. Remember the result only when persistence is enabled. Deleting a preset leaves live connections alone. Reload reads changes saved by other clients.
+
+## Desktop session panel
+
+- Show only the routed server and folder's MCPs. The search placeholder includes the folder name with spaces around it in Chinese. Keep refresh, settings and transient undo in the header. Keep presets in Settings and omit Desktop favorite controls and special favorite buckets.
+- Provide individual and subtree switches, pending state, connection errors, details and retry for failed bulk operations. Search and collapse affect visibility only. A parent switch acts on each member exactly once, including hidden descendants.
+- Hide groups with no members in this folder; retain populated ancestors. Preserve empty custom groups in Settings. Display a short notice in place of a group that loses its last member. A search that hides a populated group must not trigger this notice.
+- Support English and Simplified Chinese with an English fallback. Hover controls must not move names, counts or undo when they appear or disappear.
+
+## Terminal
+
+Support the OpenCode 1.x and 2.x TUI entry points. Keep keyboard navigation, search, individual and group connection actions, favorites, groups, presets and remembered connection settings. Desktop changes must preserve terminal favorites and existing user preferences. Keep the optional corner font independent of MCP management.

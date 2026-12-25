@@ -2,7 +2,7 @@
 
 ## Source of Truth
 
-Treat `specs/` as the architectural source of truth. Prefer root `Justfile` recipes over ad hoc commands.
+Start with `specs/README.md`. Treat `specs/` as the architectural and feature source of truth. Use the root `package.json` scripts for validation.
 
 Keep shared specifications at the workspace root. Member documentation should reference shared contracts rather than duplicate them.
 

@@ -37,9 +37,7 @@
     "scripts/snapshot-verifier.mjs",
     "scripts/save-project-profile.mjs",
     "README.md",
-    "PROVIDERS.md",
-    "HOST_API.md",
-    "LINT_COVERAGE.md",
+    "specs",
     "CHANGELOG.md",
     "LICENSE"
   ],

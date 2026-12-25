@@ -1,0 +1,20 @@
+# Verification
+
+Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle size and formatting. For packaging or host changes, inspect `npm pack --dry-run --json --ignore-scripts` and exercise the installed entry points. `bun run test:e2e:gui` checks packaged GUI discovery and RPC with an isolated OpenCode server.
+
+## Static checks
+
+Use the project TypeScript compiler and the shared Oxlint and Oxfmt presets. Keep TUI JSX separate from HTML accessibility rules. Document narrow exceptions alongside their configuration in `oxlint.config.ts`. Run `bun run test:coverage` to check coverage for both surfaces. Record compiler or preset changes against the actual checks in `package.json` and CI.
+
+## Live Desktop acceptance
+
+Manually check each new Desktop feature in a live window. Automated fixtures can supply all servers even when the real host exposes only one. Record the active Home server, selected filter, expected identities and observed counts.
+
+1. Connect a local server and two peers. Include an MCP with the same name on all three. Confirm that each peer exposes the expected server plugin and that the Desktop GUI is trusted.
+2. Select each server on Home in turn. Open Settings → MCP Deck without a session. With an empty query and All servers selected, the same three identities must appear each time. Check both the filter options and the actual rows. Expand and collapse groups and check counts beside names.
+3. Filter to one server, search, clear and switch back to All servers. Check the same-name rows independently. Open Edit and verify the selected source. Do not save a real configuration change for this check.
+4. Open a remote session. Confirm the panel shows only that folder. Open Settings, verify the current-server filter and select All servers. Return Home and check that session filtering has not narrowed the global inventory.
+5. For layout changes, exercise both surfaces and each affected target in `groups.md`. Verify persistence, nesting, empty groups, case distinctions, invalid drops, undo and a filtered subtree switch. Compare undo coordinates before and after the notice disappears.
+6. With sync enabled, verify propagation, undo, a disconnected peer and reconnection. Check that independent edits and unrelated settings survive. Confirm success on both peers.
+
+Use disposable fixtures for destructive tests. Restore test-only changes, filters and the original session. Preserve concurrent user edits and the original service environment. Report any skipped checks and concrete blockers.
