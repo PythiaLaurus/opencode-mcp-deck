@@ -46,7 +46,6 @@ cleanup() {
     for log in ghostty import opencode openbox picom xvfb; do
       if [[ -f "/tmp/$log.log" ]]; then cp "/tmp/$log.log" "/out/$scene-$log.log"; fi
     done
-    if [[ -f /tmp/native-todo-diagnostic.json ]]; then cp /tmp/native-todo-diagnostic.json "/out/$scene-diagnostic.json"; fi
   fi
   exit "$status"
 }
@@ -68,9 +67,6 @@ ghostty_pid=$!
 window_id=$(timeout 30s xdotool search --sync --onlyvisible --limit 1 --class org.opencode.mcpDeck.screenshot)
 capture_width=1440
 capture_height=900
-if [[ "$scene" == "sidebar-shortcuts-narrow" ]]; then capture_width=480; fi
-if [[ "$scene" == "toolbar-narrow" ]]; then capture_width=760; fi
-if [[ "$scene" == "setup-short" ]]; then capture_width=900; capture_height=400; fi
 xdotool windowsize "$window_id" "$capture_width" "$capture_height"
 xdotool windowmove "$window_id" 0 0
 if ! timeout 80s bash -c 'until [[ -e /tmp/mcp-deck-fixture.ready ]]; do if [[ -e /tmp/mcp-deck-fixture.error ]]; then cat /tmp/mcp-deck-fixture.error >&2; exit 1; fi; sleep 0.05; done'; then
@@ -82,35 +78,11 @@ fi
 sleep 1
 
 case "$scene" in
-  search-skills | search-subagents | search-mcp | search-actions) sleep 1 ;;
-  limits-ready | limits-credits | limits-confirmation | limits-count-only | limits-unavailable | limits-text | limits-link) ;;
-  sidebar-shortcuts | sidebar-shortcuts-text | sidebar-shortcuts-narrow) ;;
-  todo-native) ;;
-  code-mode-activity | code-mode-payloads) ;;
-  native-todo-disabled | native-todo-file-picker | native-todo-enable-preview | native-todo-config-error | native-todo-enabled-empty) ;;
-  host-usage-budgets | host-usage-go | host-usage-auth | host-usage-failure) ;;
-  toolbar-content | toolbar-content-wrap | toolbar-appearance) ;;
-  settings-about | settings-about-update | settings-about-error | settings-about-checking | settings-about-text | changelog-versions | changelog-version | bug-report-editor | bug-report-confirmation | bug-report-browser | bug-report-error | toolbar-hint | toolbar-hint-wrap) ;;
-  toolbar-off | toolbar-on | toolbar-manager | toolbar-pin | toolbar-picker | toolbar-overflow | toolbar-wrap | toolbar-text | toolbar-narrow) ;;
-  hero | todo-active | todo-finished | subagents-all | subagents-errors | sidebar-skills | sidebar-actions-lsp | sidebar-mcp | search-skills | search-subagents | search-mcp | search-actions | settings-sections | settings-scope | settings-presets | settings-behavior | settings-defaults | settings-portability | settings-trusted-skills | settings-skill-groups | settings-mcp-groups | settings-limits-refresh | settings-control-hover | quick-actions-settings | layout-preset-menu | layout-preset-preview | mcp-presets | mcp-preset-actions | mcp-preset-preview | mcp-error | skill-confirmation | keyboard-help | text-fallback) ;;
-  settings-import-preview)
-    sleep 1
-    xdotool type --clearmodifiers --delay 5 '{"format":"opencode-mcp-deck/settings","version":1,"layout":{"sections":{"todo":false,"skills":true},"expanded":{"mcp":true},"order":["mcp","todo","future"]},"mcp":{"docs":"disabled","metrics":"enabled"},"futureCategory":true}'
-    xdotool key Return
-    sleep 1
-    ;;
-  setup-tour | setup-sections | setup-monitoring | setup-search-skills | setup-actions-lsp | setup-mcp | setup-customization | setup-short | setup-v2-monitoring | setup-v2-actions) sleep 1 ;;
-  *)
-    printf 'Unknown screenshot scene: %s\n' "$scene" >&2
-    exit 2
-    ;;
+  hero | mcp-error | sidebar-mcp | settings-scope | mcp-presets | mcp-preset-actions | mcp-preset-preview | text-fallback | settings-mcp-groups | settings-mcp | mcp-assignment | mcp-clear) ;;
+  *) printf 'Unknown screenshot scene: %s\n' "$scene" >&2; exit 2 ;;
 esac
 
-if [[ "$scene" == "settings-control-hover" ]]; then
-  xdotool mousemove 1385 32
-else
-  xdotool mousemove 1599 999
-fi
+xdotool mousemove 1599 999
 sleep 0.25
 import -display "$DISPLAY" -window root -crop "${capture_width}x${capture_height}+0+0" /tmp/capture.png
 convert /tmp/capture.png +repage -alpha off -strip PNG24:/out/"$output"

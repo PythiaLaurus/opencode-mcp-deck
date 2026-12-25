@@ -31,6 +31,17 @@ test('every screenshot scene has an output filename and a registered container c
     }),
   )
 
+  expect(scenes).toEqual(
+    expect.arrayContaining([
+      'settings-mcp',
+      'settings-mcp-groups',
+      'mcp-assignment',
+      'mcp-error',
+      'mcp-preset-preview',
+      'no-corner-mcp-preview',
+    ]),
+  )
+  expect(manifest).not.toContain('rm -f "$output"/*.png')
   expect(scenes.length).toBeGreaterThan(10)
   expect(new Set(scenes).size).toBe(scenes.length)
   for (const scene of scenes) {

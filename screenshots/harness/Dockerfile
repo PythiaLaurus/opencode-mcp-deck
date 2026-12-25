@@ -2,7 +2,6 @@ FROM --platform=linux/arm64 oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e
 
 FROM --platform=linux/arm64 ubuntu:26.04@sha256:e03767b4dc7cb87fc57b1f119d40d9a997ecc5570dc6e22d57d6b7e333bbe78c
 
-ARG CA_CERTIFICATES_VERSION=20260816ubuntu0.26.04.2
 ARG GHOSTTY_VERSION=1.3.0~us1-0ubuntu1.1
 ARG GHOSTTY_SNAPSHOT=20261120T000000Z
 ARG GHOSTTY_SHA256=5f0f2e1041bd609358fba5ddb15cebfcbbde299a41d1d68276701281ef8115b6
@@ -16,7 +15,7 @@ ARG NERD_FONT_SHA256=ef552a3e638f25125c6ad4c51176a6adcdce295ab1d2ffacf0db060caf8
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update --error-on=any \
-    && apt-get install -y --no-install-recommends ca-certificates="$CA_CERTIFICATES_VERSION" curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && curl --fail --show-error --silent --location --retry 3 --connect-timeout 20 --max-time 180 \
       --output /tmp/ghostty.deb \
       "https://snapshot.ubuntu.com/ubuntu/${GHOSTTY_SNAPSHOT}/pool/universe/g/ghostty/ghostty_${GHOSTTY_VERSION}_arm64.deb" \

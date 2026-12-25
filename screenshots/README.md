@@ -1,5 +1,17 @@
 # Screenshot Gallery
 
+## MCP Deck 2.0
+
+The release workflow captures 13 terminal scenes in Ghostty with synthetic MCP servers and compares each PNG byte for byte with a second capture. Run `bun run screenshots` and `bun run screenshots:verify` on an ARM64 Docker host to reproduce them.
+
+- Sidebar: `01-hero-sidebar.png`, `08-mcp-sidebar.png`, `28-text-fallback.png`, `32-mcp-error.png`
+- Settings and groups: `99-mcp-settings.png`, `14-settings-scope.png`, `31-mcp-groups.png`, `100-mcp-assignment.png`, `101-mcp-clear.png`
+- Presets: `21-mcp-presets.png`, `22-mcp-preset-actions.png`, `23-mcp-preset-preview.png`, `36-no-corner-font-mcp-preview.png`
+
+## Historical gallery
+
+The remaining images and descriptions below record the earlier project. Only the files listed above are refreshed for MCP Deck 2.0.
+
 The terminal captures render the real OpenCode TUI through Ghostty.
 Every task, session, workspace, path, skill, server, error, and preset is synthetic.
 
