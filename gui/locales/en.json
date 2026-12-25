@@ -154,6 +154,7 @@
   "Maximum time to establish and initialize the MCP server.": "Maximum time to establish and initialize the MCP server.",
   "Maximum time to wait for MCP discovery requests such as tools/list.": "Maximum time to wait for MCP discovery requests such as tools/list.",
   "Maximum time to wait for MCP tool and prompt execution.": "Maximum time to wait for MCP tool and prompt execution.",
+  "Move": "Move",
   "Move the group within the same server or shared groups.": "Move the group within the same server or shared groups.",
   "Move {{group}} to…": "Move {{group}} to…",
   "Native MCP configuration": "Native MCP configuration",

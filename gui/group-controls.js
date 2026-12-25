@@ -93,7 +93,7 @@ function dropWarning(ui, runtime, path) {
   return ui.text(runtime.t('Different server · Cannot drop'), {
     key: 'blocked',
     size: 11,
-    color: 'text-critical',
+    color: 'status-danger-strong',
     noWrap: true,
   })
 }
@@ -103,13 +103,14 @@ function undoButton(view, ui, runtime) {
 
   return ui.button({
     key: 'undo-group',
-    label: runtime.t('Undo group change'),
+    text: runtime.t('Undo group change'),
     size: 'small',
     variant: 'ghost-muted',
     disabled: dragDisabled(runtime),
     onPress: view.Handler(() => void runtime.undoGroup()),
   })
 }
+
 function groupMcpDropWrapper(view, ui, runtime, block, node) {
   if (typeof ui.dropZone !== 'function') return node
 

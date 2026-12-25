@@ -154,6 +154,7 @@
   "Maximum time to establish and initialize the MCP server.": "建立并初始化 MCP 服务器的最大时间。",
   "Maximum time to wait for MCP discovery requests such as tools/list.": "等待 tools/list 等 MCP 发现请求的最大时间。",
   "Maximum time to wait for MCP tool and prompt execution.": "等待 MCP 工具和提示执行的最大时间。",
+  "Move": "移动",
   "Move the group within the same server or shared groups.": "分组只能在同一服务器内或共享分组之间移动。",
   "Move {{group}} to…": "将 {{group}} 移动到…",
   "Native MCP configuration": "原生 MCP 配置",

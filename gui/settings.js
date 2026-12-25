@@ -650,43 +650,24 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
       ...(block.kind === 'custom' && block.path
         ? [
-            ['rename-group', 'pencil', t('Rename {{group}}', { group: displayPath }), runtime.renameGroup],
-            ['move-group', 'folder-input', t('Move {{group}} to…', { group: displayPath }), runtime.promptMoveGroup],
-          ].map(([key, icon, label, action]) =>
-            ui.box(
-              { key: `${key}-slot`, w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) },
-              [
-                ui.iconButton({
-                  key,
-                  icon,
-                  label,
-                  help: label,
-                  size: 'small',
-                  variant: 'ghost-muted',
-                  disabled: !hoverVisible || busy(runtime),
-                  onPress: view.Handler(() => void action(block.path)),
-                }),
-              ],
-            ),
-          )
-        : []),
-      block.kind === 'custom' && block.path
-        ? ui.box(
-            { key: 'delete-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) },
-            [
-              ui.iconButton({
-                key: 'delete-group',
-                icon: 'trash-2',
-                label: t('Delete {{group}}', { group: displayPath }),
-                help: t('Delete {{group}}', { group: displayPath }),
+            ['rename-group', t('Rename'), t('Rename {{group}}', { group: displayPath }), runtime.renameGroup],
+            ['move-group', t('Move'), t('Move {{group}} to…', { group: displayPath }), runtime.promptMoveGroup],
+            ['delete-group', t('Delete'), t('Delete {{group}}', { group: displayPath }), runtime.deleteGroup],
+          ].map(([key, text, label, action]) =>
+            ui.box({ key: `${key}-slot`, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) }, [
+              ui.button({
+                key,
+                text,
+                label,
+                help: label,
                 size: 'small',
                 variant: 'ghost-muted',
                 disabled: !hoverVisible || busy(runtime),
-                onPress: view.Handler(() => void runtime.deleteGroup(block.path)),
+                onPress: view.Handler(() => void action(block.path)),
               }),
-            ],
+            ]),
           )
-        : null,
+        : []),
       hoverPath
         ? ui.box({ key: 'add-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) }, [
             ui.iconButton({

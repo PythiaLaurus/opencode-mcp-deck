@@ -1196,8 +1196,16 @@ test('server groups show a Server badge, hide when empty and host scoped custom 
 
   expect(find(serverHeading, (node) => node.props.key === 'delete-group')).toBeUndefined()
 
-  Object.assign(runtime.state, { dragSource: JSON.stringify(['other', 'alpha']), dragging: 'mcp-rows' })
+  Object.assign(runtime.state, {
+    groupUndo: 'token',
+    dragSource: JSON.stringify(['other', 'alpha']),
+    dragging: 'mcp-rows',
+  })
   const blocked = renderSettingsPage(view, runtime, ui)
+
+  expect(find(blocked, (node) => node.props.key === 'undo-group')?.props.text).toBe('Undo group change')
+  expect(find(blocked, (node) => node.props.key === 'rename-group')?.props.text).toBe('Rename')
+  expect(find(blocked, (node) => node.props.key === 'move-group')?.props.text).toBe('Move')
 
   expect(find(blocked, (node) => node.props.content === 'Different server · Cannot drop')).toBeDefined()
   expect(find(blocked, (node) => node.props.key === 'drop-mcp-group-block-@server/local/Tools')?.props.disabled).toBe(
@@ -1220,9 +1228,9 @@ test('server groups show a Server badge, hide when empty and host scoped custom 
   }
   scopedDrop.props.onDrop({ data: JSON.stringify(['local', 'alpha']) })
   expect(dropCalls).toEqual([[JSON.stringify(['local', 'alpha']), 'local', '@server/local/Tools']])
-  expect(
-    find(scopedBlock, (node) => node.type === 'iconButton' && node.props.key === 'delete-group')?.props.label,
-  ).toBe('Delete WSL/Tools')
+  expect(find(scopedBlock, (node) => node.type === 'button' && node.props.key === 'delete-group')?.props.label).toBe(
+    'Delete WSL/Tools',
+  )
 
   runtime.state.hoveredGroup = '@server/local'
   const hovered = renderSettingsPage(view, runtime, ui)
@@ -1414,12 +1422,11 @@ test('custom groups expose a delete action but server default groups do not', as
   const page = renderSettingsPage(view, runtime, ui)
   const deleteButton = find(
     page,
-    (node) =>
-      node.type === 'iconButton' && node.props.key === 'delete-group' && node.props.label === 'Delete Work/Core',
+    (node) => node.type === 'button' && node.props.key === 'delete-group' && node.props.label === 'Delete Work/Core',
   )!
   const serverBlock = find(page, (node) => node.props.key === 'server-group-block-local')!
 
-  expect(deleteButton.props.icon).toBe('trash-2')
+  expect(deleteButton.props.text).toBe('Delete')
   expect(deleteButton.props.disabled).toBe(false)
   expect(find(serverBlock, (node) => node.props.key === 'delete-group')).toBeUndefined()
   await deleteButton.props.onPress()
