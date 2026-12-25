@@ -1,5 +1,19 @@
 const { translate } = require('./i18n')
 
+// Desktop can treat a whole Windows path as one word even with wrap enabled.
+// Allow breaks at directory boundaries and within very long components without
+// adding invisible characters to the path.
+function sourceText(ui, path, props) {
+  if (path.length <= 32) return ui.text(path, props)
+
+  const parts = path.match(/[^/\\]{0,20}[/\\]|[^/\\]{1,20}/gu) ?? [path]
+
+  return ui.row(
+    { key: props.key, w: 'full', minW: 0, gap: 0, wrap: true, label: path },
+    parts.map((part, index) => ui.text(part, { ...props, key: String(index) })),
+  )
+}
+
 function pendingSwitch(view, ui, props) {
   const { key, label, checked, busy, disabled, onChange, t = translate } = props
   const child = busy
@@ -60,6 +74,7 @@ function searchField(ui, runtime, key, editor, folder = '') {
 }
 
 module.exports = {
+  sourceText,
   searchField,
   iconAction,
   pendingSwitch,

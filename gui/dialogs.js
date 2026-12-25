@@ -1,5 +1,6 @@
 const { mcpStatusHint, mcpStatusLabel } = require('./mcp-logic')
 const { nativeErrorMessage, nativeFieldExplicit, nativeFieldHasValue } = require('./native-config')
+const { iconAction, sourceText } = require('./ui-helpers')
 
 const changeLabels = {
   connect: 'Connect',
@@ -294,25 +295,32 @@ function nativeScopeLabel(scope, t) {
   return ''
 }
 
-function nativeSourceRow(ui, dialog, t, path) {
+function nativeSourceRow(view, ui, runtime, dialog) {
+  const t = runtime.t
+  const path = dialog.source
   const scopeLabel = nativeScopeLabel(dialog.scope, t)
   const serverName = dialog.serverName || dialog.serverKey || ''
-  const parts = [
-    serverName ? ui.text(serverName, { key: 'server', size: 11, weight: 'semibold', color: 'text-weak' }) : null,
-    serverName ? ui.text('·', { key: 'separator-server', size: 11, color: 'text-weak' }) : null,
-    scopeLabel ? ui.text(scopeLabel, { key: 'scope', size: 11, color: 'text-weak' }) : null,
-    scopeLabel ? ui.text('·', { key: 'separator-scope', size: 11, color: 'text-weak' }) : null,
-    ui.text(path, {
-      key: 'path',
-      size: 11,
-      color: 'text-weak',
-      wrap: true,
-      selectable: true,
-      grow: 1,
-    }),
-  ]
+  const text = { size: 12, lineHeight: 17, color: 'text-base', wrap: true }
 
-  return ui.row({ key: 'source', gap: 6, align: 'center', wrap: true, w: 'full' }, parts)
+  return ui.col({ key: 'source', gap: 2, w: 'full' }, [
+    ui.row(
+      { key: 'meta', gap: 6, align: 'center', w: 'full', wrap: true },
+      [
+        serverName ? ui.text(serverName, { ...text, key: 'server', weight: 'semibold' }) : null,
+        serverName && scopeLabel ? ui.text('·', { ...text, key: 'separator' }) : null,
+        scopeLabel ? ui.text(scopeLabel, { ...text, key: 'scope' }) : null,
+        path
+          ? iconAction(view, ui, {
+              key: 'copy-path',
+              icon: 'copy',
+              label: t('Copy configuration path'),
+              onPress: () => runtime.copyPath(path),
+            })
+          : null,
+      ].filter(Boolean),
+    ),
+    sourceText(ui, path, { ...text, key: 'path', selectable: true }),
+  ])
 }
 
 function nativeErrorText(errors, t) {
@@ -353,7 +361,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
       title: t('Configure {{name}}', { name: dialog.server }),
     }),
     ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 10 : 8, minH: 0, shrink: true, w: 'full' }, [
-      nativeSourceRow(ui, dialog, t, dialog.source),
+      nativeSourceRow(view, ui, runtime, dialog),
       errorText ? noticeBox(ui, 'error', errorTitle, errorText, { error: true, cjk }) : null,
       ui.col({ key: 'fields', gap: 0, minH: 0, shrink: true, scrollY: true, w: 'full' }, [
         ui.settingsList({ key: 'list', w: 'full' }, [

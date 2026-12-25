@@ -2267,6 +2267,7 @@ function createRuntime(ctx) {
     version,
     folderPath,
     folderName,
+    copyPath: (path) => ctx.GetService('System').CopyText(path),
     scopeLabel,
     start,
     checkSettingsServer,

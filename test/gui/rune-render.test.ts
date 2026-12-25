@@ -97,6 +97,10 @@ function findAll(node: Node, predicate: (node: Node) => boolean, matches: Node[]
   return matches
 }
 
+function textContent(node: Node): string {
+  return node.type === 'text' ? String(node.props.content) : node.children.map((child) => textContent(child)).join('')
+}
+
 function baseRuntime(overrides: Record<string, unknown> = {}) {
   const prefs = {
     scopeKey: '/synthetic/work',
@@ -835,9 +839,9 @@ test('server-scoped custom groups override server defaults and legacy groups rem
   expect(find(local, (node) => node.props.content === 'WSL')).toBeDefined()
   expect(find(remoteRow, (node) => node.props.content === 'alpha')).toBeDefined()
   expect(find(remoteRow, (node) => node.props.content === 'Off by default in config')).toBeDefined()
-  expect(
-    find(remoteRow, (node) => node.props.content === 'ubuntu · /home/ubuntu/.config/opencode/opencode.json'),
-  ).toBeDefined()
+  expect(textContent(find(remoteRow, (node) => node.props.key === 'description')!)).toBe(
+    'ubuntu · /home/ubuntu/.config/opencode/opencode.json',
+  )
   expect(find(remoteRow, (node) => node.type === 'dragItem')?.props.data).toBe(JSON.stringify(['ssh-ubuntu', 'alpha']))
   expect(find(localRow, (node) => node.type === 'dragItem')?.props.data).toBe(JSON.stringify(['local', 'alpha']))
   expect(
@@ -1648,7 +1652,22 @@ for (const locale of desktopLocales()) {
       label: t('All servers'),
     })
     for (const server of ['local', 'wsl']) {
-      expect(find(restored, (node) => node.props.id === `mcp-deck-group-${server}-alpha`)).toBeDefined()
+      const row = find(restored, (node) => node.props.id === `mcp-deck-group-${server}-alpha`)!
+      const text = { size: 13, lineHeight: 18, wrap: true }
+
+      expect(find(row, (node) => node.props.key === 'name')?.props).toMatchObject({
+        ...text,
+        weight: 'medium',
+        color: 'text-strong',
+      })
+      const description = find(row, (node) => node.props.key === 'description')!
+      const parts = findAll(description, (node) => node.type === 'text')
+
+      expect(parts.length).toBeGreaterThan(0)
+      for (const part of parts) expect(part.props).toMatchObject({ ...text, color: 'text-base' })
+      expect(find(row, (node) => node.props.key === 'control')?.props.shrink).toBe(false)
+      expect(find(row, (node) => node.type === 'dragItem')).toBeDefined()
+      expect(find(row, (node) => node.props.key === 'edit')?.props.text).toBe(t('Edit'))
     }
 
     runtime.state.dialog.nativeConfig.mode = 'edit'
@@ -1915,7 +1934,9 @@ test('MCP settings list every server group once with paths, status, badges and e
     find(gammaRow, (node) => node.props.content === 'No editable configuration file defines this server.'),
   ).toBeDefined()
   expect(find(gammaRow, (node) => node.type === 'button')?.props.disabled).toBe(true)
-  expect(find(remoteRow, (node) => node.props.content === '/home/ubuntu/.config/opencode/opencode.json')).toBeDefined()
+  expect(textContent(find(remoteRow, (node) => node.props.key === 'description')!)).toBe(
+    '/home/ubuntu/.config/opencode/opencode.json',
+  )
   expect(find(remoteRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
 
   const home = baseRuntime()
@@ -2025,6 +2046,37 @@ test('native MCP configuration dialog shows all fields directly and applies chan
   }
   find(edit, (node) => node.type === 'switch')?.props.onChange?.({ checked: false })
   expect(changed).toEqual(['disabled', true])
+})
+
+test('long configuration paths wrap and copy verbatim, including separators and Unicode', () => {
+  const copied: string[] = []
+  const runtime = baseRuntime({ copyPath: (path: string) => copied.push(path) })
+  const ui = createUi()
+  const paths = [
+    String.raw`C:\Users\文件夹\long component with spaces and 🛠️\config\opencode.jsonc`,
+    `//server/folder/${'a'.repeat(90)}/opencode.json`,
+    '/short/path.json',
+  ]
+
+  for (const source of paths) {
+    Object.assign(runtime.state.dialog.nativeConfig, { mode: 'edit', source })
+    const edit = renderNativeConfigDialog(view, runtime, ui)
+    const path = find(edit, (node) => node.props.key === 'path')!
+
+    expect(textContent(path)).toBe(source)
+    expect(path.props.wrap).toBe(true)
+
+    if (source.length > 32) {
+      expect(path.props.label).toBe(source)
+      expect(path.children.length).toBeGreaterThan(1)
+    }
+
+    const parts = findAll(path, (node) => node.type === 'text')
+
+    for (const part of parts) expect(part.props.selectable).toBe(true)
+    find(edit, (node) => node.props.key === 'copy-path')!.props.onPress()
+  }
+  expect(copied).toEqual(paths)
 })
 
 test('MCP rows show insertion edges, with destination labels confined to headings and gaps', () => {

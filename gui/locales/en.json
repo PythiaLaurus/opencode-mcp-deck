@@ -53,6 +53,7 @@
   "Connections updated. Remembered for this folder: {{folder}}.": "Connections updated. Remembered for this folder: {{folder}}.",
   "Could not apply this preset.": "Could not apply this preset.",
   "Could not load MCP configuration": "Could not load MCP configuration",
+  "Copy configuration path": "Copy configuration path",
   "Could not load native MCP configuration": "Could not load native MCP configuration",
   "Could not load native MCP configuration.": "Could not load native MCP configuration.",
   "Could not merge the layouts.": "Could not merge the layouts.",

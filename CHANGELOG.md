@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Align MCP rows and Edit buttons with the connection settings. Wrap long Windows and Unix paths and let users copy the complete path in the configuration dialog.
 - Align the remembered-settings scope with the other connection settings. Wrap long MCP names, alerts and preset controls in narrow windows.
 - Translate folder overrides, preference errors and configuration warnings in Desktop. Show the matching preset in Settings when the current session matches a saved preset.
 

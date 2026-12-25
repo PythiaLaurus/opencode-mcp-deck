@@ -11,7 +11,7 @@ const {
   serverBadge,
 } = require('./group-controls')
 const version = require('./version')
-const { searchField } = require('./ui-helpers')
+const { searchField, sourceText } = require('./ui-helpers')
 const {
   collectMcpGroupPaths,
   compareGroupChildren,
@@ -89,39 +89,42 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
-  const reason = row.reason ? nativeErrorMessage(row.reason, t) : t('Read only')
-  const source = row.editable && row.source ? row.source : reason
+  const path = row.editable && row.source
+  const source = path || nativeErrorMessage(row.reason, t) || t('Read only')
   const description = showServer ? `${row.serverTitle} · ${source}` : source
+  const details = { key: 'description', size: 13, lineHeight: 18, color: 'text-base', wrap: true }
 
   return ui.row(
     {
       key: `${row.serverKey}:${row.name}`,
       id: mcpGroupRowId(row.serverKey, row.name),
       w: 'full',
-      pr: 16,
-      py: 12,
+      py: 19,
       gap: 4,
       align: 'center',
       hoverGroup: true,
     },
     [
       rowGrip(view, ui, runtime, row.serverKey, row.name),
-      ui.col({ key: 'info', gap: 2, grow: 1, minW: 0 }, [
+      ui.col({ key: 'info', gap: 4, grow: 1, minW: 0, shrink: true }, [
         ui.row(
           { key: 'name-row', gap: 8, align: 'center', wrap: true },
           [
-            ui.text(row.name, { key: 'name', minW: 0, wrap: true, size: cjk ? 12 : 13, color: 'text-strong' }),
+            ui.text(row.name, {
+              key: 'name',
+              minW: 0,
+              wrap: true,
+              size: 13,
+              lineHeight: 18,
+              weight: 'medium',
+              color: 'text-strong',
+            }),
             row.fields?.disabled === true ? nativeDisabledBadge(ui, t, cjk) : null,
           ].filter(Boolean),
         ),
-        ui.text(description, {
-          key: 'description',
-          size: 11,
-          color: 'text-weak',
-          wrap: true,
-        }),
+        path ? sourceText(ui, description, details) : ui.text(description, details),
       ]),
-      ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end', wrap: true }, [
+      ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end', shrink: false, wrap: true }, [
         ui.button({
           key: 'edit',
           size: 'small',

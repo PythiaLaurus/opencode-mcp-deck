@@ -53,6 +53,7 @@
   "Connections updated. Remembered for this folder: {{folder}}.": "连接已更新，并记住到此文件夹：{{folder}}。",
   "Could not apply this preset.": "无法应用此预设。",
   "Could not load MCP configuration": "无法加载 MCP 配置",
+  "Copy configuration path": "复制配置文件路径",
   "Could not load native MCP configuration": "无法加载原生 MCP 配置",
   "Could not load native MCP configuration.": "无法加载原生 MCP 配置。",
   "Could not merge the layouts.": "无法合并分组。",

@@ -2,7 +2,7 @@
 
 ## Desktop presentation
 
-Use the same native settings list and row components for scope, persistence and clearing remembered choices. Keep like headings, descriptions, badges and actions consistent in size, weight, contrast, alignment and spacing. Preserve long paths, localized notices and actions in narrow windows. Check both the Home and in-session layouts in every shipped locale.
+Use the same native settings list and row components for scope, persistence and clearing remembered choices. Keep like headings, descriptions, badges and actions consistent in size, weight, contrast, alignment and spacing. Preserve long paths, localized notices and actions in narrow windows. Allow copying the complete configuration path without any inserted line breaks. Check both the Home and in-session layouts in every shipped locale.
 
 ## Desktop settings
 
