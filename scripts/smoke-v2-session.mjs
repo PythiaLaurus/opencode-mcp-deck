@@ -67,7 +67,10 @@ try {
     await delay(100, undefined, { signal: controller.signal })
   }
 
-  assert.ok(Array.isArray(state.favoriteMcpServers), `Unexpected preferences state: ${last}`)
+  assert.deepEqual(state.mcpServerGroups, { docs: 'Documentation' })
+  assert.deepEqual(state.mcpPresets, { Work: { docs: 'enabled' } })
+  assert.equal(state.persistMcp, false)
+  assert.ok(Array.isArray(state.mcpGroupPaths), `Unexpected group paths: ${last}`)
   assert.ok(Array.isArray(state.warnings), `Unexpected preferences warnings: ${last}`)
 
   const mcp = await fetch(new URL(`/api/mcp?location[directory]=${encodeURIComponent(workspace)}`, url), {
