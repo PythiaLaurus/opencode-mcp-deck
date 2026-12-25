@@ -106,6 +106,7 @@ function createRuntime(ctx) {
   let nativeTimeoutTimer
   let nativeSettingEditors = false
   let scopeFolderKey = ''
+  let homeServer
   let initialized = false
   let localeRevision = 0
 
@@ -985,10 +986,18 @@ function createRuntime(ctx) {
 
   function syncTarget(force = false) {
     const next = resolveTarget()
-    const changedTarget = targetKey(next) !== targetKey(state.target)
+    const nextHomeServer = next ? undefined : Servers.Current()
+    const changedHome = homeServer !== nextHomeServer
+    const changedTarget = changedHome || targetKey(next) !== targetKey(state.target)
 
     if (!changedTarget && !force) return
 
+    if (changedHome || Boolean(next) !== Boolean(state.target)) {
+      state.groupFilter = undefined
+      groupSearchEditor.SetText('')
+    }
+
+    homeServer = nextHomeServer
     state.target = next
 
     if (state.preferenceScope === 'worktree' && (!hasFolderTarget(next) || next.scopeKey !== scopeFolderKey)) {

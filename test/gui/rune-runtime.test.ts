@@ -620,7 +620,7 @@ function createFixture(
   }
   const backend = state.prefs
   const nativePreviews = new Map<string, FixtureNativePreview>()
-  const runtimeSignals = { server: signal(), sessions: signal(), tabs: signal(), servers: signal(), theme: signal() }
+  const runtimeSignals = { server: signal(), sessions: signal(), tabs: signal(), theme: signal() }
 
   function snapshot(input: Record<string, unknown>) {
     return {
@@ -824,7 +824,7 @@ function createFixture(
   const servers = {
     List: () => state.servers,
     Current: () => state.routed?.serverId ?? state.servers.find((entry) => entry.current)?.key ?? state.servers[0]?.key,
-    Changed: runtimeSignals.servers,
+    Changed: signals.serversChanged,
   }
   const layout = {
     OpenPanel: (id: string, panelOptions: unknown) => calls.openedPanels.push({ id, options: panelOptions }),
@@ -1350,6 +1350,45 @@ test('MCP group filter follows the active session server by default and can be o
   expect(runtime.groupFilter()).toBe('all')
 
   runtime.state.groupFilter = undefined
+  expect(runtime.groupFilter()).toBe('ssh:ubuntu')
+})
+
+test('Home clears session filters and resets them only when the Home server changes', async () => {
+  const fixture = createFixture({
+    session: { id: 'ses_remote', serverId: 'ssh:ubuntu', directory: '/srv/work' },
+    servers: [
+      { key: 'local', name: 'Windows', isLocal: true, current: false },
+      { key: 'ssh:ubuntu', name: 'Ubuntu', isLocal: false, current: true },
+    ],
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  runtime.setGroupFilter('local')
+  runtime.editors.groupSearch.SetText('alpha')
+  fixture.setSession(undefined)
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('all')
+  expect(runtime.editors.groupSearch.Text()).toBe('')
+
+  runtime.setGroupFilter('ssh:ubuntu')
+  runtime.editors.groupSearch.SetText('beta')
+  fixture.signals.serversChanged.Fire()
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('ssh:ubuntu')
+  expect(runtime.editors.groupSearch.Text()).toBe('beta')
+
+  for (const server of fixture.state.servers) server.current = server.isLocal
+  fixture.signals.serversChanged.Fire()
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('all')
+  expect(runtime.editors.groupSearch.Text()).toBe('')
+  expect(runtime.state.nativeConfig.groups.map((group) => group.key)).toEqual(['local', 'ssh:ubuntu'])
+
+  runtime.setGroupFilter('local')
+  fixture.setSession({ id: 'ses_remote', serverId: 'ssh:ubuntu', directory: '/srv/work' })
+  await fixture.drain()
   expect(runtime.groupFilter()).toBe('ssh:ubuntu')
 })
 
