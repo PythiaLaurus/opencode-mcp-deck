@@ -36,15 +36,6 @@ export type PolicyAudit = {
   review: VisibleRuleset
 }
 
-export type ScreenshotPull = {
-  state: string
-  merged: boolean
-  merge_commit_sha: string | null
-  user: { login: string; type: string }
-  head: { sha: string; ref: string; repo: { full_name: string } }
-  base: { sha: string; ref: string; repo: { full_name: string } }
-}
-
 export function requiredContexts() {
   return [
     'check',
@@ -106,29 +97,6 @@ export function assertChecks(checks: CheckRun[], contexts: string[]) {
       matching.every((check) => check.status === 'completed' && check.conclusion === 'success'),
       `Required check is not successful: ${context}`,
     )
-  }
-}
-
-export function assertScreenshotPull(
-  pull: ScreenshotPull,
-  expected: { repository: string; base: string; head: string; branch: string; bot: string },
-) {
-  assert.equal(pull.user.type, 'Bot')
-  assert.equal(pull.user.login, expected.bot)
-  assert.equal(pull.base.repo.full_name, expected.repository)
-  assert.equal(pull.head.repo.full_name, expected.repository)
-  assert.equal(pull.base.ref, 'main')
-  assert.equal(pull.base.sha, expected.base, 'Screenshot PR base changed; start a new release')
-  assert.equal(pull.head.ref, expected.branch)
-  assert.equal(pull.head.sha, expected.head, 'Screenshot PR head changed')
-  assert.ok(pull.state === 'open' || pull.merged, 'Screenshot PR was closed without merging')
-}
-
-export function assertScreenshotFiles(files: { filename: string; status: string }[]) {
-  assert.ok(files.length > 0, 'Screenshot PR is empty')
-  for (const file of files) {
-    assert.match(file.filename, /^screenshots\/(?:gui\/)?[^/]+\.png$/u)
-    assert.ok(['added', 'modified'].includes(file.status), 'Screenshot removal or rename needs a separate reviewed PR')
   }
 }
 

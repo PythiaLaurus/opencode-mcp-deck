@@ -4,7 +4,6 @@ coveragePathIgnorePatterns = [
   "**/node_modules/**",
   "**/test/**",
   "**/dist/**",
-  "**/screenshots/**",
   "**/scripts/**",
   "**/vibe/**",
   "**/*.config.*",

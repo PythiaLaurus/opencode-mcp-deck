@@ -74,8 +74,6 @@
     "lint": "oxlint . --deny-warnings",
     "lint:fix": "oxlint . --fix --deny-warnings && bun run format",
     "prepublishOnly": "bun run check",
-    "screenshots": "bash scripts/capture-screenshots.sh",
-    "screenshots:verify": "bash scripts/capture-screenshots.sh --verify",
     "test": "bun run build && bun test --preload @opentui/solid/preload ./test/*.test.ts ./test/*.test.tsx",
     "test:e2e": "bun run build && bash scripts/smoke-opencode.sh && bash scripts/smoke-opencode-v2.sh",
     "test:e2e:v1": "bun run build && bash scripts/smoke-opencode.sh",

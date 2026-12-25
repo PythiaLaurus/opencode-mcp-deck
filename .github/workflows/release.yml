@@ -55,44 +55,8 @@ jobs:
           RELEASE_PHASE: source
         run: bun scripts/release.ts ci
 
-  screenshots:
-    needs: [preflight, source-ci]
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: write
-      checks: read
-    uses: ./.github/workflows/prepare-release.yml
-    with:
-      source-sha: ${{ needs.preflight.outputs.sha }}
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
-  final-ci:
-    needs: screenshots
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.screenshots.outputs.sha }}
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - name: Run all seven checks on the final main commit
-        id: ci
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.screenshots.outputs.sha }}
-          RELEASE_PHASE: final
-        run: bun scripts/release.ts ci
-
   publish:
-    needs: [preflight, screenshots, final-ci]
+    needs: [preflight, source-ci]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -101,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.screenshots.outputs.sha }}
+          ref: ${{ needs.preflight.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
@@ -116,7 +80,7 @@ jobs:
       - name: Publish the exact GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.screenshots.outputs.sha }}
+          RELEASE_SHA: ${{ needs.preflight.outputs.sha }}
         run: bun scripts/release/publish.ts
       - name: Dispatch npm Publish workflow at the release tag
         env:
@@ -127,5 +91,5 @@ jobs:
       - name: Wait for npm Publish and verify registry signatures and provenance
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.screenshots.outputs.sha }}
+          RELEASE_SHA: ${{ needs.preflight.outputs.sha }}
         run: bun scripts/release/verify.ts

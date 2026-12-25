@@ -1,17 +1,10 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
-import {
-  assertChecks,
-  assertPolicies,
-  assertRun,
-  assertScreenshotFiles,
-  assertScreenshotPull,
-  requiredContexts,
-} from '../scripts/release/guards'
+import { assertChecks, assertPolicies, assertRun, requiredContexts } from '../scripts/release/guards'
 import { assertProvenance } from '../scripts/release/provenance'
 
-import type { Ruleset, ScreenshotPull, VisibleRuleset } from '../scripts/release/guards'
+import type { Ruleset, VisibleRuleset } from '../scripts/release/guards'
 
 const contexts = requiredContexts()
 const success = contexts.map((name) => ({ name, app: { id: 15_368 }, status: 'completed', conclusion: 'success' }))
@@ -116,7 +109,7 @@ test('release rejects weakened, wrong-integration, stale-base and inactive CI po
   }
 })
 
-test('missing, skipped, failed, cancelled, pending or foreign checks cannot authorize screenshot merge', () => {
+test('missing, skipped, failed, cancelled, pending or foreign checks cannot authorize publication', () => {
   expect(() => assertChecks(success, contexts)).not.toThrow()
   expect(() => assertChecks(success.slice(1), contexts)).toThrow('Missing')
   for (const conclusion of ['failure', 'cancelled', 'skipped', 'neutral', null]) {
@@ -130,76 +123,6 @@ test('missing, skipped, failed, cancelled, pending or foreign checks cannot auth
       contexts,
     ),
   ).toThrow('Missing')
-})
-
-const target = {
-  repository: 'synthetic/mcpDeck',
-  base: 'base',
-  head: 'head',
-  branch: 'automation/screenshots',
-  bot: 'release[bot]',
-}
-
-function screenshotPull(): ScreenshotPull {
-  return {
-    state: 'open',
-    merged: false,
-    merge_commit_sha: null,
-    user: { login: target.bot, type: 'Bot' },
-    head: { sha: target.head, ref: target.branch, repo: { full_name: target.repository } },
-    base: { sha: target.base, ref: 'main', repo: { full_name: target.repository } },
-  }
-}
-
-test('screenshot merge rejects foreign authors/repos and changed source/head identities', () => {
-  expect(() => assertScreenshotPull(screenshotPull(), target)).not.toThrow()
-  for (const mutate of [
-    (pull: ScreenshotPull) => {
-      pull.user.login = 'another[bot]'
-    },
-    (pull: ScreenshotPull) => {
-      pull.user.type = 'User'
-    },
-    (pull: ScreenshotPull) => {
-      pull.head.repo.full_name = 'foreign/mcpDeck'
-    },
-    (pull: ScreenshotPull) => {
-      pull.head.sha = 'new-head'
-    },
-    (pull: ScreenshotPull) => {
-      pull.base.sha = 'new-base'
-    },
-    (pull: ScreenshotPull) => {
-      pull.state = 'closed'
-    },
-  ]) {
-    const pull = screenshotPull()
-
-    mutate(pull)
-    expect(() => assertScreenshotPull(pull, target)).toThrow()
-  }
-})
-
-test('only added/modified PNGs in the two public screenshot directories can merge autonomously', () => {
-  expect(() =>
-    assertScreenshotFiles([
-      { filename: 'screenshots/sidebar.png', status: 'modified' },
-      { filename: 'screenshots/gui/limits.png', status: 'added' },
-    ]),
-  ).not.toThrow()
-  expect(() => assertScreenshotFiles([])).toThrow('empty')
-  for (const filename of [
-    '.github/workflows/ci.yml',
-    'screenshots/../source.png',
-    'screenshots/gui/deep/file.png',
-    'screenshots/file.svg',
-  ]) {
-    expect(() => assertScreenshotFiles([{ filename, status: 'modified' }])).toThrow()
-  }
-
-  for (const status of ['removed', 'renamed']) {
-    expect(() => assertScreenshotFiles([{ filename: 'screenshots/file.png', status }])).toThrow()
-  }
 })
 
 test('dispatched CI and npm Publish must complete successfully on the exact release commit', () => {
@@ -267,26 +190,13 @@ test('single Release launch orders all stages without environments, reviews or o
   expect(workflow.on).toHaveProperty('workflow_dispatch')
   expect(workflow.concurrency['cancel-in-progress']).toBe(false)
   expect(workflow.jobs['source-ci'].needs).toBe('preflight')
-  expect(workflow.jobs.screenshots.needs).toEqual(['preflight', 'source-ci'])
-  expect(workflow.jobs['final-ci'].needs).toBe('screenshots')
-  expect(workflow.jobs.publish.needs).toEqual(['preflight', 'screenshots', 'final-ci'])
+  expect(workflow.jobs.publish.needs).toEqual(['preflight', 'source-ci'])
+  expect(workflow.jobs.publish.steps[0].with.ref).toBe('${{ needs.preflight.outputs.sha }}')
+  expect(source).not.toContain('pull-requests: write')
   expect(source).not.toContain('environment:')
   expect(source).not.toContain('OWNER_TOKEN')
   expect(source).not.toContain('gh pr review')
   expect(source).toContain('bun scripts/release/verify.ts')
-  const prepare = readFileSync('.github/workflows/prepare-release.yml', 'utf8')
-
-  expect(prepare).toContain('workflow_call:')
-  expect(prepare).not.toContain('workflow_dispatch:')
-  expect(prepare.indexOf('bun run screenshots:verify')).toBeLessThan(
-    prepare.indexOf('actions/create-github-app-token@'),
-  )
-  expect(prepare).toContain('persist-credentials: false')
-  const merge = readFileSync('scripts/release/screenshots.ts', 'utf8')
-
-  expect(merge.indexOf("'--auto'")).toBeLessThan(merge.indexOf('await runCI('))
-  expect(merge.indexOf('assertScreenshotFiles(pages')).toBeLessThan(merge.indexOf("'PUT'"))
-  expect(merge).not.toContain('review')
 })
 
 test('all repository paths retain the sole designated code owner', () => {

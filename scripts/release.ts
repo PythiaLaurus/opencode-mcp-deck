@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs'
 import { runCI } from './release/ci'
 import { api, command, environment, mainSha, output } from './release/github'
 import { assertPolicies, requiredContexts } from './release/guards'
-import { mergeScreenshots } from './release/screenshots'
 import { packageVersionFor } from './release/versions'
 
 import type { PolicyAudit, Ruleset } from './release/guards'
@@ -57,10 +56,6 @@ switch (process.argv[2]) {
     break
   }
 
-  case 'screenshots': {
-    await mergeScreenshots(repository, sha, contexts)
-    break
-  }
   default: {
     throw new Error('Unknown release operation')
   }

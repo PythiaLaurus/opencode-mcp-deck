@@ -135,19 +135,6 @@ const config = defineConfig({
       rules: { 'import-x-js/extensions': 'off', 'import-x-js/no-unresolved': 'off' },
     },
     {
-      files: ['screenshots/harness/*.mjs'],
-      rules: {
-        // Synthetic container scenes use /tmp and a container-only bundle path.
-        'import-x-js/extensions': 'off',
-        'import-x-js/no-unresolved': 'off',
-        'sonarjs/no-nested-conditional': 'off',
-        'sonarjs/publicly-writable-directories': 'off',
-        'unicorn-js/consistent-function-scoping': 'off',
-        'unicorn-js/prefer-else-if': 'off',
-        'unicorn/no-nested-ternary': 'off',
-      },
-    },
-    {
       files: ['scripts/pty-frame.mjs'],
       // This synthetic terminal decoder intentionally matches ANSI ESC/BEL bytes.
       rules: { 'eslint/no-control-regex': 'off' },
