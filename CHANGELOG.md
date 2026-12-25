@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.0.0] - 2026-12-25
+
+- Make Desktop parent switches cover the same subtree as their counts. Distinguish the native startup default from the current or default folder's live connection state.
+- Add rename, move, nested drag targets, cross-server drop warnings and guarded undo for group edits. Report pending sync, failure reasons and the last confirmed sync time.
+
 ## [1.1.0] - 2026-12-24
 
 - Add opt-in Desktop group sync across selected servers. Merge custom groups, per-server assignments, ordering and deletions on the local Desktop and resume when peers reconnect. Show the return-to-server hint only during MCP row drags.
