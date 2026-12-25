@@ -373,11 +373,9 @@ async function setGroupOrderRequest(host: Context, input: PreferenceInput & { pa
 
     if (!name || name.length > 64 || name.includes('/')) throw new Error('Group order is invalid')
 
-    const key = name.toLocaleLowerCase()
+    if (seen.has(name)) continue
 
-    if (seen.has(key)) continue
-
-    seen.add(key)
+    seen.add(name)
     order.push(name)
   }
 

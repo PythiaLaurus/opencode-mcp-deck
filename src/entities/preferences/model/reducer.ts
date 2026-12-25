@@ -59,10 +59,7 @@ function groupSegments(path: string) {
 }
 
 function sameRelativePrefix(candidate: string[], target: string[]) {
-  return (
-    candidate.length >= target.length &&
-    target.every((segment, index) => candidate[index].toLocaleLowerCase() === segment.toLocaleLowerCase())
-  )
+  return candidate.length >= target.length && target.every((segment, index) => candidate[index] === segment)
 }
 
 function addMcpGroupPath(paths: Set<string>, path: string) {
@@ -91,11 +88,10 @@ function parseGroupSegmentOrder(value: readonly string[]) {
 
   for (const raw of value) {
     const name = typeof raw === 'string' ? raw.trim() : ''
-    const key = name.toLocaleLowerCase()
 
-    if (!name || name.length > 64 || name.includes('/') || seen.has(key)) continue
+    if (!name || name.length > 64 || name.includes('/') || seen.has(name)) continue
 
-    seen.add(key)
+    seen.add(name)
     order.push(name)
   }
 
@@ -137,11 +133,9 @@ function uniqueOrderNames(names: readonly string[]) {
   const result: string[] = []
 
   for (const name of names) {
-    const lower = name.toLocaleLowerCase()
+    if (seen.has(name)) continue
 
-    if (seen.has(lower)) continue
-
-    seen.add(lower)
+    seen.add(name)
     result.push(name)
   }
 
@@ -200,10 +194,8 @@ function rewriteDeletedGroupOrder(
 
   const parentEntry = grouped.get(parentKey) ?? { key: canonicalGroupPath(parentPath), list: [] }
   const parentList = [...parentEntry.list]
-  const children = parentPath
-    ? uniqueOrderNames(deletedChildren.filter((name) => name.toLocaleLowerCase() !== segment.toLocaleLowerCase()))
-    : []
-  const index = parentList.findIndex((name) => name.toLocaleLowerCase() === segment.toLocaleLowerCase())
+  const children = parentPath ? uniqueOrderNames(deletedChildren.filter((name) => name !== segment)) : []
+  const index = parentList.indexOf(segment)
 
   if (index === -1) parentList.push(...children)
   else parentList.splice(index, 1, ...children)

@@ -439,11 +439,10 @@ function fixtureGroupReplacement(
   directReplacement: string,
 ) {
   const normalized = value.trim()
-  const lower = normalized.toLocaleLowerCase()
 
-  if (lower === target) return directReplacement
+  if (normalized === target) return directReplacement
 
-  if (lower.length > target.length && lower.slice(0, target.length) === target && lower.charAt(target.length) === '/') {
+  if (normalized.length > target.length && normalized.startsWith(`${target}/`)) {
     const suffix = normalized.slice(targetPath.length + 1)
 
     return parentPath ? `${parentPath}/${suffix}` : ''
@@ -463,21 +462,19 @@ function fixtureRewriteGroupOrder(
   let parentKey = parentPath
 
   for (const [key] of oldEntries) {
-    if (key.toLocaleLowerCase() === parentPath.toLocaleLowerCase()) parentKey = key
+    if (key === parentPath) parentKey = key
   }
 
   let children: string[] = []
   const nextOrder: Record<string, string[]> = {}
 
   for (const [key, list] of oldEntries) {
-    const lower = key.toLocaleLowerCase()
-
-    if (lower === target) {
+    if (key === target) {
       children = list
       continue
     }
 
-    if (lower.startsWith(`${target}/`)) {
+    if (key.startsWith(`${target}/`)) {
       if (!parentPath) continue
 
       const nextKey = `${parentPath}/${key.slice(targetPath.length + 1)}`
@@ -490,8 +487,8 @@ function fixtureRewriteGroupOrder(
   }
 
   const parentList = [...(nextOrder[parentKey] ?? [])]
-  const moved = parentPath ? children.filter((name) => name.toLocaleLowerCase() !== segment.toLocaleLowerCase()) : []
-  const index = parentList.findIndex((name) => name.toLocaleLowerCase() === segment.toLocaleLowerCase())
+  const moved = parentPath ? children.filter((name) => name !== segment) : []
+  const index = parentList.indexOf(segment)
 
   if (index === -1) parentList.push(...moved)
   else parentList.splice(index, 1, ...moved)
@@ -511,7 +508,7 @@ function applyBackendDeleteGroup(
   group: string,
 ) {
   const targetPath = group.trim()
-  const target = targetPath.toLocaleLowerCase()
+  const target = targetPath
   const slash = targetPath.lastIndexOf('/')
   const parentPath = slash === -1 ? '' : targetPath.slice(0, slash)
   const parentScope = fixtureServerScope(parentPath)
@@ -1480,14 +1477,14 @@ test('creating groups under a server uses its unique key and checks duplicate na
     input: { parent: '@server/ssh%3Aother', name: 'Core' },
   })
 
+  fixture.queuePrompt('Core')
   fixture.queuePrompt('core')
-  fixture.queuePrompt('Other')
   expect(await runtime.promptNewGroup('@server/local')).toBe(true)
   expect(fixture.calls.prompts.at(-1)).toMatchObject({ body: 'A group with this name already exists.' })
   expect(fixture.backend.mcpGroupPaths).toEqual([
     '@server/local/Core',
     '@server/ssh%3Aother/Core',
-    '@server/local/Other',
+    '@server/local/core',
   ])
 
   fixture.queuePrompt('@server')

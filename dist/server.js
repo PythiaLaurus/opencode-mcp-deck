@@ -1353,14 +1353,7 @@ if(!parsed)
 return normalized.split("/").filter(Boolean)
 return [parsed.root,...parsed.segments]
 }
-function groupPathKey(value){const normalized=normalizeMcpGroupPath(value)
-if(!normalized)
-return ""
-const parsed=parseServerGroupIdentity(normalized)
-if(parsed){const relative=parsed.segments.join("/").toLocaleLowerCase()
-return relative?[parsed.root,relative].join("/"):parsed.root
-}
-return normalized.toLocaleLowerCase()
+function groupPathKey(value){return canonicalGroupStoragePath(value)
 }
 function normalizeGroupStorageValue(value,allowScopeRoot=false){const normalized=normalizeMcpGroupPath(value)
 if(!normalized)
@@ -1613,10 +1606,9 @@ const order=[]
 for(const raw of value){if(typeof raw!=="string")
 continue
 const name=raw.trim()
-const key=name.toLocaleLowerCase()
-if(!name||name.length>64||name.includes("/")||seen.has(key))
+if(!name||name.length>64||name.includes("/")||seen.has(name))
 continue
-seen.add(key)
+seen.add(name)
 order.push(name)
 }
 return order
@@ -1819,7 +1811,7 @@ const parsed=parseServerGroupIdentity(canonical)
 if(parsed)
 return{scoped:true,root:parsed.root,relative:parsed.segments}
 return{scoped:false,root:"",relative:canonical.split("/").filter(Boolean)}}
-function sameRelativePrefix(candidate,target){return candidate.length>=target.length&&target.every((segment,index)=>candidate[index].toLocaleLowerCase()===segment.toLocaleLowerCase())
+function sameRelativePrefix(candidate,target){return candidate.length>=target.length&&target.every((segment,index)=>candidate[index]===segment)
 }
 function addMcpGroupPath(paths,path){const canonical=canonicalGroupPath(path)
 if(!canonical)
@@ -1834,10 +1826,9 @@ for(let index=1;index<=segments.relative.length; index += 1){paths.add(segments.
 function parseGroupSegmentOrder(value){const seen=new Set
 const order=[]
 for(const raw of value){const name=typeof raw==="string"?raw.trim():""
-const key=name.toLocaleLowerCase()
-if(!name||name.length>64||name.includes("/")||seen.has(key))
+if(!name||name.length>64||name.includes("/")||seen.has(name))
 continue
-seen.add(key)
+seen.add(name)
 order.push(name)
 }
 return order
@@ -1862,10 +1853,9 @@ return parentPath?[canonicalGroupPath(parentPath),...suffix].join("/"):""
 }
 function uniqueOrderNames(names){const seen=new Set
 const result=[]
-for(const name of names){const lower=name.toLocaleLowerCase()
-if(seen.has(lower))
+for(const name of names){if(seen.has(name))
 continue
-seen.add(lower)
+seen.add(name)
 result.push(name)
 }
 return result
@@ -1900,8 +1890,8 @@ addEntry(key,list)
 }
 const parentEntry=grouped.get(parentKey)??{key:canonicalGroupPath(parentPath),list:[]}
 const parentList=[...parentEntry.list]
-const children=parentPath?uniqueOrderNames(deletedChildren.filter((name)=>name.toLocaleLowerCase()!==segment.toLocaleLowerCase())):[]
-const index=parentList.findIndex((name)=>name.toLocaleLowerCase()===segment.toLocaleLowerCase())
+const children=parentPath?uniqueOrderNames(deletedChildren.filter((name)=>name!==segment)):[]
+const index=parentList.indexOf(segment)
 if(index===-1)
 parentList.push(...children)
 else
@@ -2540,10 +2530,9 @@ throw new Error("Group order is invalid")
 const name=item.trim()
 if(!name||name.length>64||name.includes("/"))
 throw new Error("Group order is invalid")
-const key=name.toLocaleLowerCase()
-if(seen.has(key))
+if(seen.has(name))
 continue
-seen.add(key)
+seen.add(name)
 order.push(name)
 }
 const rawParent=typeof input.parent==="string"?input.parent:""

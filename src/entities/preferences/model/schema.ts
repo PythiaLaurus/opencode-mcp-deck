@@ -297,11 +297,10 @@ function parseGroupOrderNames(value: unknown) {
     if (typeof raw !== 'string') continue
 
     const name = raw.trim()
-    const key = name.toLocaleLowerCase()
 
-    if (!name || name.length > 64 || name.includes('/') || seen.has(key)) continue
+    if (!name || name.length > 64 || name.includes('/') || seen.has(name)) continue
 
-    seen.add(key)
+    seen.add(name)
     order.push(name)
   }
 

@@ -382,10 +382,10 @@ test('MCP group assignments merge concurrently and can be removed without droppi
     ])
     const groups = (await first.load()).user.mcpServerGroups!
 
-    expect(groups.wiki.toLocaleLowerCase()).toBe('docs')
-    expect(groups['absent-server']).toBe(groups.wiki)
+    expect(groups.wiki).toBe('Docs')
+    expect(groups['absent-server']).toBe('docs')
     await second.update({ user: { mcpServerGroup: { name: 'wiki' } } })
-    expect((await first.load()).user.mcpServerGroups).toEqual({ 'absent-server': groups.wiki })
+    expect((await first.load()).user.mcpServerGroups).toEqual({ 'absent-server': 'docs' })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

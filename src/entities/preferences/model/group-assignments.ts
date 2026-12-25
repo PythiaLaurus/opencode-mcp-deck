@@ -67,19 +67,7 @@ function canonicalGroupSegments(normalized: string) {
 }
 
 export function groupPathKey(value?: string) {
-  const normalized = normalizeMcpGroupPath(value)
-
-  if (!normalized) return ''
-
-  const parsed = parseServerGroupIdentity(normalized)
-
-  if (parsed) {
-    const relative = parsed.segments.join('/').toLocaleLowerCase()
-
-    return relative ? [parsed.root, relative].join('/') : parsed.root
-  }
-
-  return normalized.toLocaleLowerCase()
+  return canonicalGroupStoragePath(value)
 }
 
 export function normalizeGroupStorageValue(value: string | undefined, allowScopeRoot = false) {

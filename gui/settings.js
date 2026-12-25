@@ -321,7 +321,7 @@ function ensureCustomGroupNode(root, segments, explicit = false) {
   let node = root
 
   for (const segment of segments) {
-    const key = segment.toLocaleLowerCase()
+    const key = segment
     let child = node.children.get(key)
 
     if (!child) {

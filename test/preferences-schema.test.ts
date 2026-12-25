@@ -189,8 +189,8 @@ describe('preferences schema', () => {
         },
       }).user,
     ).toMatchObject({
-      mcpServerGroupPaths: ['Work', 'Work/Core', 'Bad'],
-      mcpServerGroupOrder: { '': ['Tools', 'Core'], Work: ['Core'] },
+      mcpServerGroupPaths: ['Work', 'Work/Core', 'work', 'Bad'],
+      mcpServerGroupOrder: { '': ['Tools', 'Core', 'tools'], Work: ['Core', 'core'] },
     })
   })
 

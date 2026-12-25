@@ -58,19 +58,7 @@ function canonicalGroupStoragePath(value) {
 }
 
 function groupPathKey(value) {
-  const normalized = normalizeMcpGroupPath(value)
-
-  if (!normalized) return ''
-
-  const parsed = parseServerGroupIdentity(normalized)
-
-  if (parsed) {
-    const relative = parsed.segments.join('/').toLocaleLowerCase()
-
-    return relative ? [parsed.root, relative].join('/') : parsed.root
-  }
-
-  return normalized.toLocaleLowerCase()
+  return canonicalGroupStoragePath(value)
 }
 
 function normalizeGroupStorageValue(value, allowScopeRoot = false) {
@@ -162,10 +150,8 @@ function collectMcpGroupPaths(assignments, explicitPaths = []) {
 
 function compareGroupChildren(left, right, parentPath, orderMap = {}) {
   const order = Array.isArray(orderMap?.[parentPath]) ? orderMap[parentPath] : []
-  const leftKey = left.toLocaleLowerCase()
-  const rightKey = right.toLocaleLowerCase()
-  const leftIndex = order.findIndex((item) => item.toLocaleLowerCase() === leftKey)
-  const rightIndex = order.findIndex((item) => item.toLocaleLowerCase() === rightKey)
+  const leftIndex = order.indexOf(left)
+  const rightIndex = order.indexOf(right)
 
   if (leftIndex !== -1 || rightIndex !== -1) {
     if (leftIndex === -1) return 1
@@ -397,7 +383,7 @@ function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath =
     let currentPath = basePath
 
     for (const segment of segments) {
-      const key = segment.toLocaleLowerCase()
+      const key = segment
       let child = node.children.get(key)
 
       if (child) {

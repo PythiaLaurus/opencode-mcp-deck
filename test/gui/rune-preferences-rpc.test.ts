@@ -179,8 +179,23 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       '@server/ssh%3Aubuntu/Tools',
     ])
     await Promise.resolve(
-      expect(call('createGroup', { ...scoped, parent: serverRoot, name: 'tools' })).rejects.toThrow(),
+      expect(call('createGroup', { ...scoped, parent: serverRoot, name: 'Tools' })).rejects.toThrow(),
     )
+    const caseVariant = await call('createGroup', { ...scoped, parent: serverRoot, name: 'tools' })
+
+    expect(caseVariant.mcpGroupPaths).toEqual([
+      '@server/local/Tools',
+      '@server/local/Tools/Deep',
+      '@server/ssh%3Aubuntu/Tools',
+      '@server/local/tools',
+    ])
+    const caseVariantDeleted = await call('deleteGroup', { ...scoped, group: '@server/local/tools' })
+
+    expect(caseVariantDeleted.mcpGroupPaths).toEqual([
+      '@server/local/Tools',
+      '@server/local/Tools/Deep',
+      '@server/ssh%3Aubuntu/Tools',
+    ])
     await Promise.resolve(expect(call('createGroup', { ...scoped, name: '@server' })).rejects.toThrow())
     const sameAsServer = await call('createGroup', { ...scoped, name: 'local' })
 
