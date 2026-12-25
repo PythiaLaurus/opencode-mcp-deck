@@ -12,7 +12,7 @@ const {
   serverBadge,
 } = require('./group-controls')
 const version = require('./version')
-const { searchField, sourceText } = require('./ui-helpers')
+const { pathParts, searchField, sourceText } = require('./ui-helpers')
 const {
   collectMcpGroupPaths,
   compareGroupChildren,
@@ -977,10 +977,13 @@ function renderScopeRow(view, ui, runtime, prefs) {
 
   if (canUseFolder) {
     const note = prefs.folderOverrides?.persistMcp ? t('This folder has its own remembered settings.') : ''
+    // Native descriptions only accept strings. Give the renderer soft breaks
+    // while keeping the actual path in the tooltip and scope unchanged.
+    const displayPath = folder.length > 32 ? pathParts(folder).join('\u{200B}') : folder
 
     description =
       scope === 'worktree'
-        ? withNote(t('Applies only to this folder.'), t('Folder: {{folder}}', { folder }))
+        ? withNote(t('Applies only to this folder.'), t('Folder: {{folder}}', { folder: displayPath }))
         : withNote(t('Applies to every folder.'), note)
   }
 
@@ -988,6 +991,8 @@ function renderScopeRow(view, ui, runtime, prefs) {
     ? ui.select({
         key: 'scope',
         label: title,
+        maxW: 172,
+        help: folder,
         value: scope,
         options: [
           { value: 'global', label: t('All folders') },

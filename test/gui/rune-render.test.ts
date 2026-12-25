@@ -1582,8 +1582,17 @@ for (const locale of desktopLocales()) {
       expect(list.children.map((child) => child.props.title)).toEqual(
         ['Remembered settings scope', 'Remember MCP states', 'Remembered MCP states'].map((key) => t(key)),
       )
-      expect(scope.props.description).toContain(t('Folder: {{folder}}', { folder: runtime.state.target.directory }))
-      expect(find(scope, (node) => node.type === 'select')?.props.value).toBe('worktree')
+      expect(String(scope.props.description).replaceAll('\u{200B}', '')).toContain(
+        t('Folder: {{folder}}', { folder: runtime.state.target.directory }),
+      )
+      expect(scope.props.description).toContain('\u{200B}')
+      const picker = find(scope, (node) => node.type === 'select')!
+
+      expect(picker.props).toMatchObject({ value: 'worktree', maxW: 172, help: runtime.state.target.directory })
+      expect(picker.props.options).toContainEqual({
+        value: 'worktree',
+        label: t('This folder — {{name}}', { name: longFolder }),
+      })
       expect(row(root, 'persist').props.description).toContain(
         t(override ? 'Overrides All folders.' : 'Uses the All folders value.'),
       )
