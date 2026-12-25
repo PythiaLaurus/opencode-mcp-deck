@@ -367,7 +367,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].type).toBe('loader')
   expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].props.size).toBe(14)
 
-  Object.assign(idle.state, { groupUndo: 'latest' })
+  Object.assign(idle.state, { groupUndo: 'latest', undoOpacity: 0.5, hiddenGroup: { name: 'Tools' } })
   const changed = renderPanel(view, idle, ui)
 
   expect(
@@ -382,6 +382,12 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
       (node) => node.props.key === 'undo-group',
     ),
   ).toBeUndefined()
+  expect(find(changed, (node) => node.props.key === 'undo-group')?.props.opacity).toBe(0.5)
+  expect(find(changed, (node) => node.props.key === 'hidden-group')?.props.content).toBe('Tools hidden from sidebar')
+  expect(find(changed, (node) => node.props.key === 'scope-hint')).toBeUndefined()
+  const still = renderPanel({ ...view, reducedMotion: true }, idle, ui)
+
+  expect(find(still, (node) => node.props.key === 'undo-group')?.props.opacity).toBe(1)
   const noSession = baseRuntime()
 
   noSession.state.target = undefined

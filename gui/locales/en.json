@@ -323,6 +323,7 @@
   "{{enabled}} of {{total}} servers enabled": "{{enabled}} of {{total}} servers enabled",
   "{{group}} MCP group": "{{group}} MCP group",
   "{{group}} and all subgroups": "{{group}} and all subgroups",
+  "{{group}} hidden from sidebar": "{{group}} hidden from sidebar",
   "{{server}} (current)": "{{server}} (current)",
   "{{server}} group": "{{server}} group",
   "{{total}} servers": "{{total}} servers",

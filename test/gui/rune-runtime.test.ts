@@ -2205,7 +2205,11 @@ test('10-second undo window restarts without an older timer hiding a newer edit'
 
   try {
     scheduler.delay = (seconds, cb) => {
-      expect(seconds).toBe(10)
+      if (Math.round(seconds * 1000) === 2200) return
+
+      if (timers.length < 2) expect(seconds).toBeCloseTo(9.6)
+      else expect(seconds).toBeCloseTo((timers.length - 1) / 30)
+
       timers.push(cb)
     }
     for (const groupUndo of ['first', 'second']) {
@@ -2215,7 +2219,46 @@ test('10-second undo window restarts without an older timer hiding a newer edit'
     timers[0]()
     expect(runtime.state).toMatchObject({ groupUndo: 'second' })
     timers[1]()
+    expect(timers).toHaveLength(14)
+    timers[7]()
+    expect(runtime.state).toMatchObject({ groupUndo: 'second', undoOpacity: 0.5 })
+    timers[13]()
     expect(runtime.state).toMatchObject({ groupUndo: undefined })
+  } finally {
+    scheduler.delay = delay
+  }
+})
+
+test('only empty sidebar groups get a short notice, even when searching and moving between nested groups', async () => {
+  const fixture = createFixture()
+  const { runtime, backend } = fixture
+  const a = JSON.stringify(['local', 'alpha'])
+  const b = JSON.stringify(['local', 'beta'])
+
+  backend.favoriteMcpServers = []
+  backend.mcpServerGroups = { [a]: 'Work', [b]: 'Work/Core' }
+  runtime.start()
+  await fixture.drain()
+  const scheduler = (globalThis as unknown as { task: { delay: (seconds: number, cb: () => void) => void } }).task
+  const delay = scheduler.delay
+  const timers: (() => void)[] = []
+
+  try {
+    scheduler.delay = (seconds, cb) => {
+      expect(seconds).toBeCloseTo(2.2)
+      timers.push(cb)
+    }
+    runtime.editors.filter.SetText('alpha')
+    expect(await runtime.dropMcpIntoGroup(a, '', 'Tools')).toBe(true)
+    expect(timers).toHaveLength(0)
+    runtime.editors.filter.SetText('')
+    expect(await runtime.dropMcpIntoGroup(b, '', 'Work')).toBe(true)
+    expect(runtime.state).toMatchObject({ hiddenGroup: { name: 'Core' } })
+    expect(await runtime.dropMcpIntoGroup(a, '', 'Work')).toBe(true)
+    timers[0]()
+    expect(runtime.state).toMatchObject({ hiddenGroup: { name: 'Tools' } })
+    timers[1]()
+    expect(runtime.state).toMatchObject({ hiddenGroup: undefined })
   } finally {
     scheduler.delay = delay
   }

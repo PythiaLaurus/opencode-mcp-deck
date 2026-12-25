@@ -323,6 +323,7 @@
   "{{enabled}} of {{total}} servers enabled": "已启用 {{enabled}}/{{total}} 台服务器",
   "{{group}} MCP group": "{{group}} MCP 分组",
   "{{group}} and all subgroups": "{{group}} 和所有子组",
+  "{{group}} hidden from sidebar": "「{{group}}」已从侧边栏隐藏",
   "{{server}} (current)": "{{server}}（当前）",
   "{{server}} group": "{{server}} 分组",
   "{{total}} servers": "{{total}} 台服务器",

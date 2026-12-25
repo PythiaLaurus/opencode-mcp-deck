@@ -1,4 +1,5 @@
 const {
+  FAVORITES_BUCKET_PATH,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_STORED_LENGTH,
   buildPanelView,
@@ -999,6 +1000,7 @@ function createRuntime(ctx) {
 
     if (changedTarget) {
       state.groupUndo = undefined
+      state.hiddenGroup = undefined
       prefsGeneration++
       state.prefs = undefined
       state.prefsError = ''
@@ -1031,6 +1033,31 @@ function createRuntime(ctx) {
     void loadAll(next)
   }
 
+  // Search and collapsed descendants must not make a populated group look empty.
+  function applyPanelMembership(prefs, name) {
+    const previous = panelView().visible.find((item) => item.name === name)
+
+    state.prefs = prefs
+    state.hiddenGroup = undefined
+
+    if (!previous) return
+
+    const path = previous.bucketPath
+
+    if (panelView().all.some((item) => item.bucketPath === path || item.bucketPath.startsWith(`${path}/`))) return
+
+    const label = previous.assignedGroup === path ? mcpGroupSegment(path) : previous.bucket
+    const hidden = { name: path === FAVORITES_BUCKET_PATH ? t('Favorites') : label }
+
+    state.hiddenGroup = hidden
+    task.delay(2.2, () => {
+      if (state.hiddenGroup !== hidden) return
+
+      state.hiddenGroup = undefined
+      notify()
+    })
+  }
+
   async function toggleFavorite(name) {
     const target = state.target
 
@@ -1043,7 +1070,7 @@ function createRuntime(ctx) {
 
       if (!sameTarget(target)) return
 
-      state.prefs = prefs
+      applyPanelMembership(prefs, name)
       showWarnings(prefs.warnings)
     } catch (error) {
       Toast.Show({ title: t('MCP Deck'), description: errorMessage(error), variant: 'error' })
@@ -1601,15 +1628,28 @@ function createRuntime(ctx) {
     if (sameTarget(target)) {
       const token = prefs.groupUndo
 
+      state.hiddenGroup = undefined
       state.groupUndo = token
+      state.undoOpacity = 1
 
-      if (token)
-        task.delay(10, () => {
+      if (token) {
+        task.delay(9.6, () => {
           if (state.groupUndo !== token) return
 
-          state.groupUndo = undefined
-          notify()
+          // Schedule the frames together so a slow render cannot extend the undo window.
+          for (let frame = 1; frame <= 12; frame++) {
+            task.delay(frame / 30, () => {
+              if (state.groupUndo !== token) return
+
+              state.undoOpacity = 1 - frame / 12
+
+              if (frame === 12) state.groupUndo = undefined
+
+              notify()
+            })
+          }
         })
+      }
     }
 
     groupSync?.changed()
@@ -1644,7 +1684,9 @@ function createRuntime(ctx) {
 
       if (!sameTarget(target)) return false
 
-      state.prefs = prefs
+      if (serverKey === target?.serverId) applyPanelMembership(prefs, name)
+      else state.prefs = prefs
+
       notify()
 
       return true

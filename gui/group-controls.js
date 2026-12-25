@@ -103,6 +103,7 @@ function undoButton(view, ui, runtime, compact = false) {
 
   return ui.button({
     key: 'undo-group',
+    opacity: view.reducedMotion ? 1 : (runtime.state.undoOpacity ?? 1),
     text: runtime.t(compact ? 'Undo' : 'Undo group change'),
     label: runtime.t('Undo group change'),
     help: runtime.t('Undo group change'),

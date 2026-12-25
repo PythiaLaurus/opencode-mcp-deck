@@ -619,6 +619,7 @@ function captureMcpPreset(items) {
 }
 
 module.exports = {
+  FAVORITES_BUCKET_PATH,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_STORED_LENGTH,
   SERVER_GROUP_PREFIX,

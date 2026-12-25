@@ -244,6 +244,25 @@ function errorNotice(view, ui, key, message, label, onAction) {
   )
 }
 
+function renderScopeHint(ui, runtime) {
+  const hidden = runtime.state.hiddenGroup
+  const t = runtime.t
+
+  if (!hidden && !runtime.folderPath()) return null
+
+  const label = hidden
+    ? t('{{group}} hidden from sidebar', { group: hidden.name })
+    : t('Folder: {{folder}}', { folder: runtime.folderName() })
+
+  return ui.text(label, {
+    key: hidden ? 'hidden-group' : 'scope-hint',
+    size: 11,
+    color: hidden ? 'text-base' : 'text-weak',
+    ...(hidden ? { role: 'status', truncate: true } : { wrap: true }),
+    ...(runtime.isCjk?.() && { lineHeight: 16 }),
+  })
+}
+
 function renderBody(view, ui, runtime) {
   const at = runtime.state
   const t = runtime.t
@@ -283,15 +302,7 @@ function renderBody(view, ui, runtime) {
       clearable: runtime.editors.filter.Text().length > 0,
       w: 'full',
     }),
-    runtime.folderPath()
-      ? ui.text(t('Folder: {{folder}}', { folder: runtime.folderName() }), {
-          key: 'scope-hint',
-          size: 11,
-          color: 'text-weak',
-          wrap: true,
-          ...(runtime.isCjk?.() && { lineHeight: 16 }),
-        })
-      : null,
+    renderScopeHint(ui, runtime),
     mcp.error ? errorNotice(view, ui, 'error', mcp.error, t('Retry'), () => void runtime.refreshAll()) : null,
     mcp.bulk?.status === 'error'
       ? errorNotice(
