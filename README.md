@@ -73,9 +73,25 @@ OpenCode adds the package to the global configuration. If you manage `~/.config/
 
 **Since OpenCode Desktop 2.6.6 (confirmed through 2.6.7)**, [Desktop prefers the active server's GUI when plugin IDs match](https://github.com/anomalyco/opencode/issues/74678). With the full package on both servers, switching to the remote server limits MCP Deck to that server. Other MCPs are still configured. To see them again, select a local project on Home and reopen **Settings → MCP Deck**. The no-GUI package keeps the local GUI in control across server switches.
 
-**Switching:** on OpenCode 2.6.7, run the other install command on that server. For npm entries in the global `plugins` array, OpenCode replaces the existing selection by package name. Keep just one entry. To upgrade a remote-only server, use `opencode plugin update opencode-mcp-deck@no-gui`. The custom tag requires an explicit update.
+**Switching:** on OpenCode 2.6.7, run the other install command on that server. For npm entries in the global `plugins` array, OpenCode replaces the existing selection by package name. Keep just one entry.
 
 Check `opencode plugin list` on each server and enable the local plugin in **Settings → Extensions → Plugins**. On Home, **Settings → MCP Deck → All servers** should list the connected servers.
+
+### Updating on OpenCode 2.6.7
+
+Both install commands above keep the installed version until you request an update. Run `opencode plugin update` on each server to update **all outdated plugins** there. OpenCode keeps the selected MCP Deck variant.
+
+To update **only MCP Deck**, use the command matching the installed entry:
+
+```sh
+# Full package
+opencode plugin update opencode-mcp-deck
+
+# No-GUI variant
+opencode plugin update opencode-mcp-deck@no-gui
+```
+
+For automatic updates of the full package, install with `opencode plugin add opencode-mcp-deck@latest`. [OpenCode 2.6.7 follows an explicit `@latest` or a version range automatically](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/util/src/npm.ts#L128-L138). It does not automatically follow a bare package name or a custom tag such as `@no-gui`. Switching a remote-only server to `@latest` installs the full GUI.
 
 ### TUI corner font (optional)
 
