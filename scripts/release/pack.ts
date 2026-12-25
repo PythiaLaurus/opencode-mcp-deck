@@ -31,6 +31,16 @@ const full = pack(process.cwd())
 const noGuiVersion = packageVersionFor(full.version, 'no-gui')
 const files = full.files.map((entry) => entry.path)
 
+assert.deepEqual(files.filter((path) => path.startsWith('dist/')).sort(), [
+  'dist/rpc.js',
+  'dist/server.js',
+  'dist/tui.js',
+])
+assert.deepEqual(
+  files.filter((path) => path.startsWith('scripts/')),
+  ['scripts/install-font.mjs'],
+)
+
 for (const name of ['gui/plugin.toml', 'dist/server.js', 'dist/rpc.js', 'dist/tui.js']) {
   assert.ok(files.includes(name), `Missing ${name}; build before packing`)
 }

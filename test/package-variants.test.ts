@@ -36,6 +36,14 @@ test('both install commands resolve to one package with matching builds and dist
       ])
       const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
 
+      const rpc = await import(join(installed, 'dist/rpc.js'))
+
+      expect(Object.keys(rpc).sort()).toEqual(['McpDeckDefaultsRpc', 'McpDeckPreferencesRpc', 'NativeMcpConfigRpc'])
+      expect(rpc.McpDeckDefaultsRpc.id).toBe('opencode-mcp-deck.defaults')
+      expect(rpc.McpDeckPreferencesRpc.id).toBe('opencode-mcp-deck.preferences')
+      expect(rpc.NativeMcpConfigRpc.id).toBe('opencode-mcp-deck.native-config')
+      expect(Object.keys(rpc.McpDeckDefaultsRpc.methods)).toEqual(['defaults'])
+      expect(Object.keys(pkg.bin)).toEqual(['opencode-mcp-deck-font'])
       expect(pkg.name).toBe(metadata.name)
       expect(pkg.version).toBe(version)
       expect(pkg.private).not.toBe(true)
@@ -51,7 +59,12 @@ test('both install commands resolve to one package with matching builds and dist
       for (const entry of ['tui', 'rpc', 'server']) {
         const file = join('dist', `${entry}.js`)
 
-        expect(await readFile(join(installed, file))).toEqual(await readFile(file))
+        const bundle = await readFile(join(installed, file), 'utf8')
+
+        expect(bundle).toEqual(await readFile(file, 'utf8'))
+        expect(bundle.replace('opencode-mcp-deck.todo-server', '')).not.toMatch(
+          /todo|subagent|skill|quota|copilot|codex|navigator|toolbar|quickAction|onboarding|projectProfile|codeModeActivity/iu,
+        )
       }
     }
     for (const doc of ['README.md', 'CHANGELOG.md']) {

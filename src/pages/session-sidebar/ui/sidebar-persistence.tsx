@@ -1,7 +1,6 @@
 import { createEffect, createMemo, onCleanup, untrack } from 'solid-js'
 
 import { type PreferencesController, preferencesScope } from '../../../entities/preferences'
-import { showFirstRunWizard } from '../../../features/sidebar-settings'
 import { currentLocation } from '../../../shared/lib/location'
 
 import type { McpController } from '../../../entities/mcp'
@@ -38,19 +37,6 @@ export function PreferencesPersistence(props: { api: TuiPluginApi; controller: P
       ),
     )
     void props.controller.load()
-  })
-
-  return <box />
-}
-
-export function FirstRunWizardPersistence(props: { api: TuiPluginApi; preferences: PreferencesController }) {
-  let isChecked = false
-
-  createEffect(() => {
-    if (isChecked) return
-
-    isChecked = true
-    void showFirstRunWizard(props.api, props.preferences).catch(() => {})
   })
 
   return <box />

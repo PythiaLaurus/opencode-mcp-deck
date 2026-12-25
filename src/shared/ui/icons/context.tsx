@@ -1,16 +1,6 @@
 import { type Accessor, type JSX, createContext, useContext } from 'solid-js'
 
-import {
-  type IconStyle,
-  type SectionIconName,
-  type SettingsTab,
-  type UiIcon,
-  keyHint,
-  quickActionIcon,
-  sectionIcon,
-  settingsTabIcon,
-  uiIcon,
-} from './icons'
+import { type IconStyle, type SectionIconName, type UiIcon, keyHint, sectionIcon, uiIcon } from './icons'
 
 function createIcons(style: Accessor<IconStyle>, multilineCorners: Accessor<boolean> = () => true) {
   return {
@@ -19,8 +9,6 @@ function createIcons(style: Accessor<IconStyle>, multilineCorners: Accessor<bool
     icon: (name: UiIcon) => uiIcon(name, style()),
     key: (keys: string) => keyHint(keys, style()),
     section: (section: SectionIconName) => sectionIcon(section, style()),
-    tab: (tab: SettingsTab) => settingsTabIcon(tab, style()),
-    action: (command: string) => quickActionIcon(command, style()),
   }
 }
 

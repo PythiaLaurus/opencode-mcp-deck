@@ -3,36 +3,9 @@ import { createMemo } from 'solid-js'
 import { mcpPresetPreview } from '../../../shared/lib/preset-preview'
 
 import type { McpController } from '../../../entities/mcp/model'
-import type { DesiredMcpStates, PreferencesController, SectionLayoutDefault } from '../../../entities/preferences/model'
+import type { DesiredMcpStates, PreferencesController } from '../../../entities/preferences/model'
 
 const alwaysCurrent = () => true
-
-export function createLayoutPresetPreview(preferences: PreferencesController, name: string) {
-  const scope = preferences.selectedScopeKey()
-  const valid = () => preferences.selectedScopeKey() === scope
-  const preset = createMemo<SectionLayoutDefault | undefined>(() => preferences.layoutPresets()[name])
-  const preview = createMemo(() => {
-    const value = preset()
-
-    return value ? preferences.previewLayoutPreset(value) : undefined
-  })
-
-  return {
-    valid,
-    preview,
-    scope: preferences.preferenceScopeLabel,
-    blocked: () => (preset() ? '' : 'Preset no longer exists.'),
-    apply() {
-      const value = preset()
-
-      if (!valid() || !value) return false
-
-      preferences.applyLayoutPreset(value)
-
-      return true
-    },
-  }
-}
 
 export function createMcpPresetPreview(
   controller: Pick<McpController, 'target' | 'list' | 'state' | 'mutating' | 'refresh' | 'applyPreset'>,

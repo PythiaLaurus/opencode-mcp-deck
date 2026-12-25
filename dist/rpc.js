@@ -1,21 +1,141 @@
-var item={type:"object",properties:{content:{type:"string",minLength:1,maxLength:512},status:{type:"string",enum:["pending","in_progress","completed","cancelled"]},priority:{type:"string",enum:["high","medium","low"]}},required:["content","status"],additionalProperties:false
-}
-var todos={type:"array",items:item,maxItems:100}
-var sessionID={type:"string",minLength:1}
-var output={type:"object",properties:{todos,guidance:{type:"boolean"}},required:["todos","guidance"],additionalProperties:false
-}
-var McpDeckTodoRpc={id:"opencode-mcp-deck.todo",methods:{list:{input:{type:"object",properties:{sessionID},required:["sessionID"],additionalProperties:false},output
-},replace:{input:{type:"object",properties:{sessionID,todos},required:["sessionID","todos"],additionalProperties:false
-},output
-},guidance:{input:{type:"object",properties:{sessionID,enabled:{type:"boolean"}},required:["sessionID","enabled"],additionalProperties:false
-},output
-}},events:{updated:{schema:{type:"object",properties:{sessionID,todos,guidance:{type:"boolean"}},required:["sessionID","todos","guidance"],additionalProperties:false
-}}}};
-var LegacyTodoArchiveRpc={id:McpDeckTodoRpc.id,methods:{list:McpDeckTodoRpc.methods.list},events:{}};
-var text={type:"string",minLength:1,maxLength:512}
-var model={type:"object",properties:{providerID:text,modelID:text,sessionID:text,connectionID:text,variant:text,force:{type:"boolean"}},required:["providerID","modelID","sessionID"],additionalProperties:false
-}
-var McpDeckQuotaRpc={id:"opencode-mcp-deck.quotas",methods:{read:{input:model,output:{type:"object",additionalProperties:true}},capabilities:{input:{type:"object",additionalProperties:false},output:{type:"array",items:{type:"object",additionalProperties:true}}}},events:{updated:{schema:{type:"object",properties:{providerID:text,modelID:text},required:["providerID","modelID"],additionalProperties:false
-}}}}
-export{McpDeckQuotaRpc,McpDeckTodoRpc
-}
+// @bun
+// src/features/sidebar-settings/rpc.ts
+var text = { type: "string", minLength: 1, maxLength: 1e6 };
+var McpDeckDefaultsRpc = {
+  id: "opencode-mcp-deck.defaults",
+  methods: {
+    defaults: {
+      input: { type: "object", properties: { sessionID: text }, additionalProperties: false },
+      output: { type: "string", maxLength: 1e6 }
+    }
+  },
+  events: {}
+};
+var preferenceScope = { type: "string", enum: ["global", "worktree"] };
+var preferenceContext = {
+  sessionID: text,
+  scopeKey: { type: "string", minLength: 1, maxLength: 4096 },
+  preferenceScope
+};
+var preferencesInput = (properties = {}) => ({
+  type: "object",
+  properties: { ...preferenceContext, ...properties },
+  additionalProperties: false
+});
+var preferencesOutput = { type: "string", maxLength: 1e6 };
+var McpDeckPreferencesRpc = {
+  id: "opencode-mcp-deck.preferences",
+  methods: {
+    state: { input: preferencesInput(), output: preferencesOutput },
+    groupLayout: {
+      input: preferencesInput({ server: text, expected: text, layout: text }),
+      output: preferencesOutput
+    },
+    mergeGroups: {
+      input: preferencesInput({ server: text, base: text, layout: text }),
+      output: preferencesOutput
+    },
+    moveGroup: {
+      input: preferencesInput({
+        group: text,
+        destination: text,
+        anchor: text,
+        afterRow: text,
+        after: { type: "boolean" }
+      }),
+      output: preferencesOutput
+    },
+    undoGroup: { input: preferencesInput({ token: text }), output: preferencesOutput },
+    setGroup: {
+      input: preferencesInput({
+        server: text,
+        order: text,
+        afterRow: text,
+        group: { type: "string", minLength: 1, maxLength: 1024 }
+      }),
+      output: preferencesOutput
+    },
+    createGroup: {
+      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, name: text }),
+      output: preferencesOutput
+    },
+    deleteGroup: {
+      input: preferencesInput({ group: text }),
+      output: preferencesOutput
+    },
+    setGroupOrder: {
+      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, order: text }),
+      output: preferencesOutput
+    },
+    setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
+    savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+    updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+    renamePreset: { input: preferencesInput({ name: text, next: text }), output: preferencesOutput },
+    deletePreset: { input: preferencesInput({ name: text }), output: preferencesOutput },
+    clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
+    setDesiredMcpState: {
+      input: preferencesInput({
+        scope: text,
+        server: text,
+        state: { type: "string", enum: ["enabled", "disabled"] }
+      }),
+      output: preferencesOutput
+    },
+    setDesiredMcpStates: {
+      input: preferencesInput({ scope: text, states: text }),
+      output: preferencesOutput
+    }
+  },
+  events: { groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } } }
+};
+// src/features/native-mcp-config/rpc.ts
+var text2 = { type: "string", minLength: 1, maxLength: 1e6 };
+var sessionText = { type: "string", maxLength: 1e6 };
+var NativeMcpConfigRpc = {
+  id: "opencode-mcp-deck.native-config",
+  methods: {
+    state: {
+      input: {
+        type: "object",
+        properties: { sessionID: sessionText, entries: text2 },
+        required: ["entries"],
+        additionalProperties: false
+      },
+      output: text2
+    },
+    preview: {
+      input: {
+        type: "object",
+        properties: { sessionID: sessionText, path: text2, server: text2, changes: text2 },
+        required: ["path", "server", "changes"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: { token: text2, path: text2 },
+        required: ["token", "path"],
+        additionalProperties: false
+      }
+    },
+    save: {
+      input: {
+        type: "object",
+        properties: { sessionID: sessionText, token: text2 },
+        required: ["token"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: { file: text2 },
+        required: ["file"],
+        additionalProperties: false
+      }
+    }
+  },
+  events: {}
+};
+export {
+  McpDeckDefaultsRpc,
+  McpDeckPreferencesRpc,
+  NativeMcpConfigRpc
+};

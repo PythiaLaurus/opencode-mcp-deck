@@ -1,2 +1,2 @@
 export { createPreferencesController } from '../tui'
-export type { PreferencesController, McpPreferencesAccess } from './preferences-controller'
+export type { PreferencesController } from './preferences-controller'

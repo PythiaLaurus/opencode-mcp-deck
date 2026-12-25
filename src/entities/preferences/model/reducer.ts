@@ -1,6 +1,4 @@
-import { changeCodexBinding } from './codex-account-bindings'
 import {
-  assignGroup,
   assignMcpGroup,
   canonicalGroupStoragePath,
   groupPathKey,
@@ -12,35 +10,18 @@ import {
 import {
   type McpServerGroups,
   type PreferencesDocument,
-  type SkillGroups,
-  type WorkspaceProfiles,
-  parseCodexAccountBindings,
   parseDesiredMcpStates,
-  parseFavoriteQuickActions,
   parseGroupAfterRow,
   parseGroupOrderNames,
-  parseLayoutPresets,
   parseMcpGroupOrder,
   parseMcpGroupPaths,
   parseMcpPresets,
   parseMcpRowOrder,
   parseMcpServerGroups,
   parsePluginSettings,
-  parseRecentQuickActions,
-  parseRecentSkills,
-  parseSectionLayout,
-  parseSkillGroups,
-  parseWorkspaceProfiles,
 } from './schema'
-import { changeToolbarPins } from './toolbar-pins'
 
 import type { PreferenceTarget, PreferencesUpdate } from './updates'
-
-function parseSkillConfirmations(value: unknown) {
-  if (!Array.isArray(value)) return []
-
-  return [...new Set(value.filter((item): item is string => typeof item === 'string' && item.length > 0))].sort()
-}
 
 function targetPreferences(document: PreferencesDocument, target: PreferenceTarget) {
   return target.kind === 'global' ? document.global : (document.worktrees[target.key] ?? {})
@@ -262,46 +243,12 @@ function removeDeletedGroup(
   rewriteDeletedGroupOrder(order, target, parentPath, segment)
 }
 
-function retargetProfileMcp(profiles: WorkspaceProfiles, previous: string, next?: string) {
-  for (const layout of Object.keys(profiles)) {
-    if (profiles[layout].toLocaleLowerCase() !== previous.toLocaleLowerCase()) continue
-
-    if (next) profiles[layout] = next
-    else delete profiles[layout]
-  }
-}
-
-// Keep the ordered, independent mutations together as one atomic document update.
-// oxlint-disable-next-line sonarjs/cognitive-complexity
-export function applyPreferencesUpdate(current: PreferencesDocument, update: PreferencesUpdate): PreferencesDocument {
+function updateScopes(current: PreferencesDocument, update: PreferencesUpdate) {
   const target =
     update.target ?? (update.mcp?.scope ? targetForLegacyScope(update.mcp.scope) : { kind: 'global' as const })
   const existing = targetPreferences(current, target)
 
-  if (
-    update.expectedScope &&
-    update.expectedScope !== JSON.stringify({ layout: existing.layout, mcp: existing.mcp, behavior: existing.behavior })
-  ) {
-    throw new Error('Settings changed after this preview; reopen the import preview')
-  }
-
-  const behavior = {
-    ...(!update.clearBehavior && existing.behavior),
-    ...parsePluginSettings(update.behavior),
-  }
-  const sectionItemLimits = {
-    ...(!update.clearBehavior && existing.behavior?.sectionItemLimits),
-    ...parsePluginSettings(update.behavior).sectionItemLimits,
-  }
-
-  if (Object.keys(sectionItemLimits).length > 0) behavior.sectionItemLimits = sectionItemLimits
-
-  const quickActionVisibility = {
-    ...(!update.clearBehavior && existing.behavior?.quickActionVisibility),
-    ...parsePluginSettings(update.behavior).quickActionVisibility,
-  }
-
-  if (Object.keys(quickActionVisibility).length > 0) behavior.quickActionVisibility = quickActionVisibility
+  const behavior = { ...existing.behavior, ...parsePluginSettings(update.behavior) }
 
   const mcpUpdate = {
     ...update.mcp?.states,
@@ -313,9 +260,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
   })
   const scope = {
     ...(Object.keys(behavior).length > 0 && { behavior }),
-    ...((update.layout ?? (!update.clearLayout && existing.layout)) && {
-      layout: parseSectionLayout(update.layout ?? existing.layout),
-    }),
+    ...(existing.layout && { layout: existing.layout }),
     ...(Object.keys(mcp).length > 0 && { mcp }),
   }
   const worktrees = { ...current.worktrees }
@@ -347,34 +292,10 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     globalScope = rest
   }
 
-  const skippedSkillConfirmations = new Set(
-    update.user?.skippedSkillConfirmations
-      ? parseSkillConfirmations(update.user.skippedSkillConfirmations)
-      : current.user.skippedSkillConfirmations,
-  )
-  const skillConfirmation = update.user?.skillConfirmation
+  return { global: globalScope, worktrees }
+}
 
-  if (update.user?.clearSkillConfirmations) skippedSkillConfirmations.clear()
-
-  if (skillConfirmation?.location) {
-    if (skillConfirmation.skipped) skippedSkillConfirmations.add(skillConfirmation.location)
-    else skippedSkillConfirmations.delete(skillConfirmation.location)
-  }
-
-  const layoutPresets = { ...(update.user?.layoutPresets ?? current.user.layoutPresets) }
-  const presetUpdate = update.user?.layoutPreset
-
-  if (presetUpdate) {
-    if (presetUpdate.previousName) delete layoutPresets[presetUpdate.previousName]
-
-    const name = presetUpdate.name.trim().slice(0, 64)
-    const layout = parseSectionLayout(presetUpdate.layout)
-
-    if (name && layout) layoutPresets[name] = layout
-    else if (name) delete layoutPresets[name]
-  }
-
-  const parsedLayoutPresets = parseLayoutPresets(layoutPresets)
+function updatePresets(current: PreferencesDocument, update: PreferencesUpdate) {
   const mcpPresets = { ...(update.user?.mcpPresets ?? current.user.mcpPresets) }
   const mcpPresetUpdate = update.user?.mcpPreset
 
@@ -412,39 +333,10 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     if (mcpPresetUpdate.operation === 'delete' && existingName) delete mcpPresets[existingName]
   }
 
-  const parsedMcpPresets = parseMcpPresets(mcpPresets)
-  const workspaceProfiles: WorkspaceProfiles = { ...current.user.workspaceProfiles }
-  const profileUpdate = update.user?.workspaceProfile
+  return parseMcpPresets(mcpPresets)
+}
 
-  if (presetUpdate?.previousName && workspaceProfiles[presetUpdate.previousName]) {
-    workspaceProfiles[presetUpdate.name] = workspaceProfiles[presetUpdate.previousName]
-    delete workspaceProfiles[presetUpdate.previousName]
-  } else if (presetUpdate && !presetUpdate.layout) delete workspaceProfiles[presetUpdate.name]
-
-  const renamedMcp =
-    mcpPresetUpdate?.operation === 'rename'
-      ? Object.keys(parsedMcpPresets).find(
-          (name) => name.toLocaleLowerCase() === mcpPresetUpdate.name.trim().toLocaleLowerCase(),
-        )
-      : undefined
-
-  if (mcpPresetUpdate?.operation === 'rename' && renamedMcp) {
-    retargetProfileMcp(workspaceProfiles, mcpPresetUpdate.previousName, renamedMcp)
-  } else if (
-    mcpPresetUpdate?.operation === 'delete' &&
-    Object.keys(parsedMcpPresets).every((name) => name.toLocaleLowerCase() !== mcpPresetUpdate.name.toLocaleLowerCase())
-  ) {
-    retargetProfileMcp(workspaceProfiles, mcpPresetUpdate.name)
-  }
-
-  if (profileUpdate?.layout) {
-    const layout = profileUpdate.layout.trim().slice(0, 64)
-    const mcpName = profileUpdate.mcp?.trim().slice(0, 64)
-
-    if (layout && mcpName) workspaceProfiles[layout] = mcpName
-    else if (layout) delete workspaceProfiles[layout]
-  }
-
+function updateFavorites(current: PreferencesDocument, update: PreferencesUpdate) {
   const favoriteMcpServers = new Set(current.user.favoriteMcpServers)
   const mcpFavorite = update.user?.favoriteMcpServer
 
@@ -453,22 +345,10 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     else favoriteMcpServers.delete(mcpFavorite.name)
   }
 
-  const favoriteQuickActions = new Set(current.user.favoriteQuickActions)
-  const quickActionFavorite = update.user?.favoriteQuickAction
+  return favoriteMcpServers
+}
 
-  if (quickActionFavorite) {
-    if (quickActionFavorite.favorite) favoriteQuickActions.add(quickActionFavorite.id)
-    else favoriteQuickActions.delete(quickActionFavorite.id)
-  }
-
-  const recentSkills = parseRecentSkills([
-    ...(update.user?.recentSkill ? [update.user.recentSkill] : []),
-    ...(current.user.recentSkills ?? []),
-  ])
-  const recentQuickActions = parseRecentQuickActions([
-    ...(update.user?.recentQuickAction ? [update.user.recentQuickAction] : []),
-    ...(current.user.recentQuickActions ?? []),
-  ])
+function updateGroups(current: PreferencesDocument, update: PreferencesUpdate) {
   const mcpServerGroups: McpServerGroups = assignMcpGroup(
     current.user.mcpServerGroups,
     update.user?.mcpServerGroup?.name,
@@ -500,6 +380,28 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     if (!move.group) maskLegacyAssignment(mcpServerGroups, move.name)
   }
 
+  createGroup(groupPaths, update)
+  const mcpServerGroupOrder = updateOrder(current, update)
+  const groupDelete = update.user?.mcpServerGroupDelete
+
+  if (groupDelete?.path) {
+    removeDeletedGroup(groupPaths, mcpServerGroups, mcpServerGroupOrder, groupDelete.path)
+    const deleted = canonicalGroupPath(groupDelete.path)
+    const parent = deleted.slice(0, Math.max(0, deleted.lastIndexOf('/')))
+
+    for (const [path, row] of Object.entries(anchors)) {
+      if (path !== deleted && !path.startsWith(`${deleted}/`)) continue
+
+      delete anchors[path]
+
+      if (path !== deleted && parent) anchors[parent + path.slice(deleted.length)] = row
+    }
+  }
+
+  return { mcpServerGroups, mcpRowOrder, anchors, groupPaths, mcpServerGroupOrder }
+}
+
+function createGroup(groupPaths: Set<string>, update: PreferencesUpdate) {
   const groupCreate = update.user?.mcpServerGroupCreate
 
   if (groupCreate?.name) {
@@ -514,8 +416,9 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
       if (stored) addMcpGroupPath(groupPaths, stored)
     }
   }
+}
 
-  const groupDelete = update.user?.mcpServerGroupDelete
+function updateOrder(current: PreferencesDocument, update: PreferencesUpdate) {
   const mcpServerGroupOrder: Record<string, string[]> = {
     ...parseMcpGroupOrder(current.user.mcpServerGroupOrder),
   }
@@ -535,98 +438,19 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     }
   }
 
-  if (groupDelete?.path) {
-    removeDeletedGroup(groupPaths, mcpServerGroups, mcpServerGroupOrder, groupDelete.path)
-    const deleted = canonicalGroupPath(groupDelete.path)
-    const parent = deleted.slice(0, Math.max(0, deleted.lastIndexOf('/')))
+  return mcpServerGroupOrder
+}
 
-    for (const [path, row] of Object.entries(anchors)) {
-      if (path !== deleted && !path.startsWith(`${deleted}/`)) continue
-
-      delete anchors[path]
-
-      if (path !== deleted && parent) anchors[parent + path.slice(deleted.length)] = row
-    }
-  }
-
-  const skillGroups: SkillGroups = assignGroup(
-    current.user.skillGroups,
-    update.user?.skillGroup?.location,
-    update.user?.skillGroup?.group,
-  )
-  const binding = update.user?.codexAccountBinding
-  const legacyBindingKey =
-    binding?.providerID && binding.modelID ? JSON.stringify([binding.providerID, binding.modelID]) : undefined
-  const codexAccountBindings =
-    binding?.providerID && !binding.modelID
-      ? changeCodexBinding(current.user.codexAccountBindings, binding, binding.accountID)
-      : assignGroup(current.user.codexAccountBindings, legacyBindingKey, binding?.accountID)
-  const pendingUpdate = update.user?.pendingResetAttempt
-  const currentAttempt = current.user.pendingResetAttempt
-
-  if (pendingUpdate && currentAttempt && currentAttempt.idempotencyKey !== pendingUpdate.idempotencyKey) {
-    throw new Error('Another reset attempt is still unresolved')
-  }
-
-  if (
-    update.user?.clearPendingResetAttempt &&
-    currentAttempt?.idempotencyKey !== update.user.clearPendingResetAttempt
-  ) {
-    throw new Error('Reset attempt changed; refresh before retrying')
-  }
-
-  const pendingResetAttempt = update.user?.clearPendingResetAttempt ? undefined : (pendingUpdate ?? currentAttempt)
-
-  const favoriteSkills = update.user?.favoriteSkills
-    ? parseSkillConfirmations(update.user.favoriteSkills)
-    : [...(current.user.favoriteSkills ?? [])]
-  const favoriteSkill = update.user?.favoriteSkill
-
-  if (favoriteSkill?.location) {
-    const index = favoriteSkills.indexOf(favoriteSkill.location)
-
-    if (favoriteSkill.favorite && index === -1) favoriteSkills.push(favoriteSkill.location)
-
-    if (!favoriteSkill.favorite && index !== -1) favoriteSkills.splice(index, 1)
-
-    favoriteSkills.sort()
-  }
-
-  const onboardingCompleted =
-    typeof update.user?.onboardingCompleted === 'boolean'
-      ? update.user.onboardingCompleted
-      : current.user.onboardingCompleted
-  const toolbarPins = update.user?.toolbarPin
-    ? changeToolbarPins(current.user.toolbarPins, update.user.toolbarPin)
-    : current.user.toolbarPins
+export function applyPreferencesUpdate(current: PreferencesDocument, update: PreferencesUpdate): PreferencesDocument {
+  const parsedMcpPresets = updatePresets(current, update)
+  const favoriteMcpServers = updateFavorites(current, update)
+  const { mcpServerGroups, mcpRowOrder, anchors, groupPaths, mcpServerGroupOrder } = updateGroups(current, update)
 
   return {
-    global: globalScope,
-    worktrees,
+    ...updateScopes(current, update),
     user: {
-      ...(skippedSkillConfirmations.size > 0 && {
-        skippedSkillConfirmations: [...skippedSkillConfirmations].sort(),
-      }),
-      ...(typeof onboardingCompleted === 'boolean' && { onboardingCompleted }),
-      ...(toolbarPins?.length && { toolbarPins }),
-      ...((update.user?.lastMcpDeckVersion ?? current.user.lastMcpDeckVersion) && {
-        lastMcpDeckVersion: update.user?.lastMcpDeckVersion ?? current.user.lastMcpDeckVersion,
-      }),
-      ...((update.user?.previousMcpDeckVersion ?? current.user.previousMcpDeckVersion) && {
-        previousMcpDeckVersion: update.user?.previousMcpDeckVersion ?? current.user.previousMcpDeckVersion,
-      }),
-      ...(Object.keys(parsedLayoutPresets).length > 0 && { layoutPresets: parsedLayoutPresets }),
       ...(Object.keys(parsedMcpPresets).length > 0 && { mcpPresets: parsedMcpPresets }),
-      ...(Object.keys(workspaceProfiles).length > 0 && {
-        workspaceProfiles: parseWorkspaceProfiles(workspaceProfiles),
-      }),
-      ...(favoriteSkills.length > 0 && { favoriteSkills }),
       ...(favoriteMcpServers.size > 0 && { favoriteMcpServers: [...favoriteMcpServers].sort() }),
-      ...(favoriteQuickActions.size > 0 && {
-        favoriteQuickActions: parseFavoriteQuickActions([...favoriteQuickActions]),
-      }),
-      ...(recentSkills.length > 0 && { recentSkills }),
-      ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) }),
       ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
       ...(Object.keys(anchors).length > 0 && { mcpGroupAfterRow: anchors }),
@@ -634,14 +458,6 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
       ...(groupPaths.size > 0 && { mcpServerGroupPaths: parseMcpGroupPaths([...groupPaths]) }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && {
         mcpServerGroupOrder: parseMcpGroupOrder(mcpServerGroupOrder),
-      }),
-      ...(Object.keys(skillGroups).length > 0 && { skillGroups: parseSkillGroups(skillGroups) }),
-      ...(Object.keys(codexAccountBindings).length > 0 && {
-        codexAccountBindings: parseCodexAccountBindings(codexAccountBindings),
-      }),
-      ...(pendingResetAttempt && { pendingResetAttempt }),
-      ...(typeof (update.user?.autoApprovePermissions ?? current.user.autoApprovePermissions) === 'boolean' && {
-        autoApprovePermissions: update.user?.autoApprovePermissions ?? current.user.autoApprovePermissions,
       }),
     },
   }

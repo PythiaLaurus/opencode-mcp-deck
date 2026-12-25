@@ -1,11 +1,9 @@
 import { type MouseEvent, type Renderable, ScrollBoxRenderable } from '@opentui/core'
 import { createSignal } from 'solid-js'
 
-import { openKeyboardHelp } from '../../../features/keyboard-help'
 import { FOCUS_COMMAND, PLUGIN_ID } from '../../../shared/config'
-import { supportsSidebarSection } from '../../../shared/lib/host-capabilities'
 
-import type { SidebarSection } from '../../../entities/sidebar-layout'
+import type { SidebarSection } from '../../../shared/config'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export type SidebarPosition = {
@@ -26,15 +24,7 @@ function position(descriptor: SidebarNavigationDescriptor) {
   return typeof descriptor.position === 'function' ? descriptor.position() : descriptor.position
 }
 
-const SECTION_COMMANDS: readonly { section: SidebarSection; title: string }[] = [
-  { section: 'limits', title: 'Focus Limits' },
-  { section: 'todo', title: 'Focus Todo' },
-  { section: 'subagents', title: 'Focus Subagents' },
-  { section: 'skills', title: 'Focus Skills' },
-  { section: 'quick_actions', title: 'Focus Quick Actions' },
-  { section: 'lsp', title: 'Focus LSP' },
-  { section: 'mcp', title: 'Focus MCP' },
-]
+const SECTION_COMMANDS: readonly { section: SidebarSection; title: string }[] = [{ section: 'mcp', title: 'Focus MCP' }]
 
 function belongsTo(renderable: Renderable | null | undefined, ancestor: Renderable | undefined) {
   if (!renderable || !ancestor) return false
@@ -58,14 +48,13 @@ export function isEffectivelyVisible(renderable: Renderable | null | undefined) 
 
 export function createSidebarInteraction(
   api: TuiPluginApi,
-  showHelp: () => void = () => openKeyboardHelp(api),
+  showHelp: () => void = () => {},
   sections?: readonly SidebarSection[],
 ) {
   const descriptors = new Map<string, SidebarNavigationDescriptor>()
   const [selectedId, setSelectedId] = createSignal<string>()
   const [focusWithin, setFocusWithin] = createSignal(false)
   const [revision, setRevision] = createSignal(0)
-  let titleRoot: Renderable | undefined
   let contentRoot: Renderable | undefined
   let targetedRoot: Renderable | undefined
   let unregisterTargeted: (() => void) | undefined
@@ -143,7 +132,7 @@ export function createSidebarInteraction(
 
   function syncFocus() {
     const focused = api.renderer.currentFocusedRenderable
-    const isNext = belongsTo(focused, titleRoot) || belongsTo(focused, contentRoot)
+    const isNext = belongsTo(focused, contentRoot)
 
     setFocusWithin(isNext)
 
@@ -155,13 +144,7 @@ export function createSidebarInteraction(
   api.renderer.on('focused_renderable', onFocusedRenderable)
 
   function rememberReturnTarget(candidate: Renderable | null | undefined) {
-    if (
-      !candidate?.parent ||
-      !isEffectivelyVisible(candidate) ||
-      belongsTo(candidate, titleRoot) ||
-      belongsTo(candidate, contentRoot)
-    )
-      return
+    if (!candidate?.parent || !isEffectivelyVisible(candidate) || belongsTo(candidate, contentRoot)) return
 
     savedReturnTarget = candidate
   }
@@ -304,7 +287,7 @@ export function createSidebarInteraction(
 
     const focused = api.renderer.currentFocusedRenderable
 
-    if (belongsTo(focused, titleRoot) || belongsTo(focused, contentRoot)) focused?.blur()
+    if (belongsTo(focused, contentRoot)) focused?.blur()
     else contentRoot?.blur()
 
     syncFocus()
@@ -370,12 +353,6 @@ export function createSidebarInteraction(
     }, 50)
 
     focusTimers.add(timer)
-  }
-
-  function dispatchFromReturnTarget(command: string) {
-    const target = savedReturnTarget?.parent && isEffectivelyVisible(savedReturnTarget) ? savedReturnTarget : null
-
-    return api.keymap.dispatchCommand(command, { focused: target, target })
   }
 
   function register(descriptor: SidebarNavigationDescriptor) {
@@ -452,15 +429,11 @@ export function createSidebarInteraction(
 
   return {
     selectedId,
-    savedReturnTarget: () => savedReturnTarget,
     pendingFocus: () => isPendingFocus,
     available,
     ownsFocus,
     syncFocus,
     isSelected: (id: string) => selectedId() === id,
-    setTitleRoot(root: Renderable | undefined) {
-      titleRoot = root
-    },
     setContentRoot,
     register,
     select,
@@ -474,7 +447,6 @@ export function createSidebarInteraction(
     registerFilter,
     focusSection,
     fulfillPendingFocus,
-    dispatchFromReturnTarget,
     mouseSelect(id: string, event?: MouseEvent) {
       event?.preventDefault()
       select(id)
@@ -496,16 +468,16 @@ export function createSidebarInteraction(
           enabled: () => api.route.current.name === 'session' && !api.ui?.dialog?.open,
           run: () => deferFocus(),
         },
-        ...SECTION_COMMANDS.filter(
-          ({ section }) => (!sections || sections.includes(section)) && supportsSidebarSection(api, section),
-        ).map(({ section, title }) => ({
-          name: `${PLUGIN_ID}.focus.${section}`,
-          title,
-          category: 'MCP Deck',
-          namespace: 'palette',
-          enabled: () => api.route.current.name === 'session' && !api.ui?.dialog?.open,
-          run: () => deferFocus(section),
-        })),
+        ...SECTION_COMMANDS.filter(({ section }) => !sections || sections.includes(section)).map(
+          ({ section, title }) => ({
+            name: `${PLUGIN_ID}.focus.${section}`,
+            title,
+            category: 'MCP Deck',
+            namespace: 'palette',
+            enabled: () => api.route.current.name === 'session' && !api.ui?.dialog?.open,
+            run: () => deferFocus(section),
+          }),
+        ),
       ]
     },
     dispose() {

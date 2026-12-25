@@ -13,7 +13,7 @@ export function openMcpPresets(api: TuiPluginApi, controller: McpController, pre
   const target = controller.target()
   const dialogs = createDialogStack(
     api,
-    preferences.lspIconStyle,
+    preferences.iconStyle,
     () => {
       const current = controller.target()
 

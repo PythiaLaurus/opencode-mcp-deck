@@ -1,1 +1,1 @@
-export { McpDeckTodoRpc } from './dist/rpc.js'
+export { McpDeckDefaultsRpc, McpDeckPreferencesRpc, NativeMcpConfigRpc } from './dist/rpc.js'

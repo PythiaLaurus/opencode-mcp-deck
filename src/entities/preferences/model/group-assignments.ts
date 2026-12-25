@@ -6,27 +6,6 @@ export function normalizeMcpGroupPath(value?: string) {
     .join('/')
 }
 
-export function assignGroup(groups: Readonly<Record<string, string>> | undefined, key?: string, value?: string) {
-  const next = { ...groups }
-
-  if (!key) return next
-
-  const group = value?.trim().slice(0, 64)
-
-  if (!group) {
-    delete next[key]
-
-    return next
-  }
-
-  const canonical = Object.values(next).find((item) => item.toLocaleLowerCase() === group.toLocaleLowerCase())
-
-  next[key] = canonical ?? group
-
-  return next
-}
-
-// Unlike scoped row identities, this position belongs to the parent on every server.
 export const GROUP_START = '@start'
 export const SERVER_GROUP_PREFIX = '@server/'
 export const MAX_GROUP_NAME_LENGTH = 64

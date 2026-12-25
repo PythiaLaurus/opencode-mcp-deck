@@ -4,15 +4,14 @@ import { testRender, useRenderer } from '@opentui/solid'
 import { expect, test } from 'bun:test'
 import { type JSX, Show, createSignal } from 'solid-js'
 
-import { pluginConfig } from '../src/config'
-import { type PreferencesController, createPreferencesController } from '../src/controllers/preferences'
-import { createDialogStack, useDialogState, useDialogs } from '../src/dialogs/context'
-import { openMcpPresets } from '../src/dialogs/mcp-presets'
-import { openSettings } from '../src/dialogs/settings'
-import { emptyPreferencesDocument } from '../src/preferences-schema'
-import { applyPreferencesUpdate } from '../src/preferences-store'
+import { type PreferencesController, createPreferencesController } from '../src/entities/preferences'
+import { emptyPreferencesDocument } from '../src/entities/preferences/model/schema'
+import { applyPreferencesUpdate } from '../src/entities/preferences/model/store'
+import { openMcpPresets } from '../src/features/sidebar-settings'
+import { pluginConfig } from '../src/shared/config'
+import { createDialogStack, useDialogState, useDialogs } from '../src/shared/ui'
 
-import type { McpController } from '../src/controllers/mcp'
+import type { McpController } from '../src/entities/mcp'
 import type { TuiDialogPromptProps, TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 async function harness(height = 40) {
@@ -140,18 +139,6 @@ async function harness(height = 40) {
   }
 }
 
-async function waitForDialog(h: Awaited<ReturnType<typeof harness>>, label: string) {
-  for (let attempt = 0; attempt < 30; attempt++) {
-    await h.flush()
-
-    if (h.captureCharFrame().includes(label)) return
-
-    await Bun.sleep(5)
-  }
-
-  expect(h.captureCharFrame(), JSON.stringify(h.toasts)).toContain(label)
-}
-
 test('dialog stack restores frame state and size, handles native closes, and unregisters modal bindings', async () => {
   const h = await harness()
   const stack = createDialogStack(h.api)
@@ -202,95 +189,6 @@ test('dialog stack restores frame state and size, handles native closes, and unr
     await h.escape()
     expect(h.modal()).toBeUndefined()
     expect(h.layers()).toBe(1)
-  } finally {
-    h.renderer.destroy()
-  }
-})
-
-test('settings preserve their tab through nested preset actions, rename cancellation and prompt validation', async () => {
-  const h = await harness()
-  const chooseRename = async () => {
-    const lines = h.captureCharFrame().split('\n')
-    const row = lines.findIndex((line) => line.includes('Rename'))
-
-    await h.mockMouse.click(lines[row].indexOf('Rename'), row)
-  }
-
-  try {
-    h.preferences.saveLayoutPreset('Work')
-    openSettings(h.api, h.preferences, 'preset:custom:Work')
-    await waitForDialog(h, 'MCP Deck settings')
-    await h.flush()
-    h.mockInput.pressEnter()
-    await waitForDialog(h, 'Update from current')
-    expect(h.captureCharFrame()).toContain('Update from current')
-    await chooseRename()
-    await h.flush()
-    expect(h.prompt().title).toBe('Rename layout preset')
-    h.prompt().onCancel?.()
-    await h.flush()
-    expect(h.captureCharFrame()).toContain('Update from current')
-    await h.mockMouse.moveTo(99, 39)
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.prompt().onConfirm?.('')
-    await h.flush()
-    expect(h.captureCharFrame()).toContain('Rename layout preset')
-    await h.escape()
-    expect(h.captureCharFrame()).toContain('Work')
-    await h.escape()
-    expect(h.captureCharFrame()).toContain('Save as…')
-    expect(h.size()).toBe('xlarge')
-    h.mockInput.pressEnter()
-    await waitForDialog(h, 'Update from current')
-    expect(h.captureCharFrame()).toContain('Update from current')
-    await h.escape()
-    await h.escape()
-    expect(h.modal()).toBeUndefined()
-    expect(h.layers()).toBe(1)
-  } finally {
-    h.renderer.destroy()
-  }
-})
-
-test('portable settings preview skipped fields and apply only after confirmation', async () => {
-  const h = await harness()
-
-  try {
-    openSettings(h.api, h.preferences, 'import_settings')
-    await waitForDialog(h, 'MCP Deck settings')
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    for (let attempt = 0; attempt < 20 && !h.prompt(); attempt++) {
-      await Bun.sleep(5)
-      await h.flush()
-    }
-    expect(h.prompt().title).toBe('Import portable settings')
-    h.prompt().onConfirm?.(
-      JSON.stringify({
-        format: 'opencode-mcp-deck/settings',
-        version: 1,
-        layout: { sections: { todo: false }, expanded: { mcp: true } },
-        mcp: { wiki: 'disabled' },
-        future: true,
-      }),
-    )
-    await h.flush()
-    const preview = h.captureCharFrame()
-
-    expect(preview).toContain('Settings import preview')
-    expect(preview).toContain('Layout · CHANGED')
-    expect(preview).toContain('Unsupported field · SKIPPED')
-    expect(preview).toContain('/future')
-    expect(h.preferences.selectedSections().todo).toBe(true)
-    for (let index = 0; index < 3; index++) h.mockInput.pressArrow('down')
-    h.mockInput.pressEnter()
-    await Promise.resolve()
-    await h.flush()
-    expect(h.preferences.selectedSections().todo).toBe(false)
-    expect(h.preferences.desiredMcpState('global', 'wiki')).toBe('disabled')
-    expect(h.captureCharFrame()).toContain('MCP Deck settings')
   } finally {
     h.renderer.destroy()
   }
@@ -386,184 +284,6 @@ test('MCP preset update and delete actions require confirmation', async () => {
     expect(h.captureCharFrame()).toContain('Save current')
     expect(h.preferences.mcpPresets()).toEqual({})
     expect(cleared).toEqual(['Work'])
-  } finally {
-    h.renderer.destroy()
-  }
-})
-
-test('layout presets are previewed without mutation and only applied after confirmation', async () => {
-  const h = await harness()
-
-  try {
-    h.preferences.toggleSelectedSection('mcp')
-    h.preferences.saveLayoutPreset('Focus')
-    h.preferences.toggleSelectedSection('mcp')
-    openSettings(h.api, h.preferences, 'preset:custom:Focus')
-    await waitForDialog(h, 'MCP Deck settings')
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    expect(h.captureCharFrame()).toContain('Layout preview: Focus')
-    expect(h.captureCharFrame()).toContain('visible -> hidden')
-    expect(h.captureCharFrame()).toContain('CHANGED')
-    expect(h.captureCharFrame()).toContain('UNCHANGED')
-    expect(h.preferences.selectedSections().mcp).toBe(true)
-    await h.escape()
-    expect(h.captureCharFrame()).toContain('Preview & apply')
-    expect(h.preferences.selectedSections().mcp).toBe(true)
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    expect(h.preferences.selectedSections().mcp).toBe(false)
-    expect(h.captureCharFrame()).toContain('MCP Deck settings')
-    expect(h.size()).toBe('xlarge')
-  } finally {
-    h.renderer.destroy()
-  }
-})
-
-test('workspace profiles preview and apply linked layout and MCP presets together', async () => {
-  const h = await harness()
-  const calls: string[] = []
-  const target = { key: 'repo', scope: '/repo', routing: { directory: '/repo' } }
-  const controller = {
-    target: () => target,
-    list: () => [{ name: 'wiki', status: 'disabled' }],
-    state: () => ({ status: 'ready' }),
-    mutating: () => false,
-    persist: () => false,
-    refresh: async () => [],
-    applyPreset: async (name: string) => {
-      calls.push(name)
-    },
-  } as unknown as McpController
-
-  try {
-    h.preferences.toggleSelectedSection('mcp')
-    h.preferences.saveLayoutPreset('Focus')
-    h.preferences.toggleSelectedSection('mcp')
-    h.preferences.saveMcpPreset('Work', { wiki: 'enabled' })
-    h.preferences.linkWorkspaceProfile('Focus', 'Work')
-    openSettings(h.api, h.preferences, 'preset:custom:Focus', controller)
-    await waitForDialog(h, 'MCP Deck settings')
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    const frame = h.captureCharFrame()
-
-    expect(frame).toContain('Workspace profile: Focus')
-    expect(frame).toContain('visible -> hidden')
-    expect(h.preferences.selectedSections().mcp).toBe(true)
-    expect(calls).toEqual([])
-    for (let index = 0; index < 12; index++) h.mockInput.pressArrow('down')
-    await h.flush()
-    expect(h.captureCharFrame()).toContain('CONNECT')
-    await h.escape()
-    expect(h.captureCharFrame()).toContain('profile · Work')
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    expect(h.preferences.selectedSections().mcp).toBe(false)
-    expect(calls).toEqual(['Work'])
-    expect(h.modal()).toBeUndefined()
-  } finally {
-    h.renderer.destroy()
-  }
-})
-
-test('layout preset actions link and unlink an MCP preset through the profile prompt', async () => {
-  const h = await harness()
-  const controller = { target: () => ({ key: 'repo' }) } as McpController
-
-  try {
-    h.preferences.saveLayoutPreset('Focus')
-    h.preferences.saveMcpPreset('Work', { wiki: 'enabled' })
-    openSettings(h.api, h.preferences, 'preset:custom:Focus', controller)
-    await waitForDialog(h, 'MCP Deck settings')
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    for (let index = 0; index < 3; index++) h.mockInput.pressArrow('down')
-    h.mockInput.pressEnter()
-    await h.flush()
-    expect(h.prompt().title).toBe('Link MCP · Focus')
-    h.prompt().onConfirm?.('Work')
-    await h.flush()
-    expect(h.preferences.workspaceProfiles()).toEqual({ Focus: 'Work' })
-    expect(h.captureCharFrame()).toContain('profile · Work')
-    h.mockInput.pressEnter()
-    await h.flush()
-    for (let index = 0; index < 3; index++) h.mockInput.pressArrow('down')
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.prompt().onConfirm?.('')
-    expect(h.preferences.workspaceProfiles()).toEqual({})
-  } finally {
-    h.renderer.destroy()
-  }
-})
-
-test('preset preview keeps its actions visible in a 24-row terminal', async () => {
-  const h = await harness(24)
-
-  try {
-    h.preferences.saveLayoutPreset('Focus')
-    openSettings(h.api, h.preferences, 'preset:custom:Focus')
-    await waitForDialog(h, 'MCP Deck settings')
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    const frame = h.captureCharFrame()
-    const titleRow = frame.split('\n').findIndex((line) => line.includes('Layout preview: Focus'))
-
-    expect(frame).toContain('Cancel')
-    expect(frame).toContain('Apply')
-    expect(titleRow).toBeGreaterThanOrEqual(0)
-    expect(titleRow).toBeLessThanOrEqual(4)
-  } finally {
-    h.renderer.destroy()
-  }
-})
-
-test('layout preview disables a removed preset and closes when its preference scope changes', async () => {
-  const h = await harness()
-
-  async function open() {
-    openSettings(h.api, h.preferences, 'preset:custom:Focus')
-    await waitForDialog(h, 'MCP Deck settings')
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-    h.mockInput.pressEnter()
-    await h.flush()
-  }
-  try {
-    h.preferences.saveLayoutPreset('Focus')
-    await open()
-    h.preferences.deleteLayoutPreset('Focus')
-    await h.flush()
-    expect(h.captureCharFrame()).toContain('Preset no longer exists')
-    h.mockInput.pressEnter()
-    await h.flush()
-    expect(h.modal()).toBeDefined()
-    await h.escape()
-    await h.escape()
-    await h.escape()
-    h.preferences.saveLayoutPreset('Focus')
-    await open()
-    h.preferences.setActiveScope('/repo')
-    h.preferences.setPreferenceScope('worktree')
-    await h.flush()
-    expect(h.modal()).toBeUndefined()
-    expect(h.layers()).toBe(1)
   } finally {
     h.renderer.destroy()
   }

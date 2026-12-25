@@ -5,6 +5,6 @@ version = "2.0.0"
 contract = "1.21"
 app = "app.js"
 capabilities = ["server-write"]
-authors = ["St1ggy"]
+authors = ["PythiaLaurus"]
 homepage = "https://github.com/PythiaLaurus/opencode-mcp-deck#readme"
 license = "MIT"

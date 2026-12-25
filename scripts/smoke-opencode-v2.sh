@@ -70,9 +70,7 @@ cat >"$cli_config" <<JSON
       "package": "$plugin_package",
       "options": {
         "persist_mcp": false,
-        "focus_key": "ctrl+shift+f",
-        "search_key": "alt+y",
-        "toggle_key": "ctrl+shift+b"
+        "focus_key": "ctrl+shift+f"
       }
     }
   ],
@@ -84,12 +82,11 @@ cat >"$cli_config" <<JSON
 JSON
 
 cat >"$temporary/config/opencode/opencode.json" <<JSON
-// Synthetic configuration comment preserved by native Todo setup.
 {
   "\$schema": "https://opencode.ai/config.json",
   "plugin": ["$root"],
   "policies": [{ "action": "provider.use", "resource": "*", "effect": "deny" }],
-  "experimental": { "todo": false, "schedules": false }
+  "experimental": { "schedules": false }
 }
 JSON
 export OPENCODE_V2_SMOKE_SERVER_CONFIG="$temporary/config/opencode/opencode.json"
@@ -98,9 +95,7 @@ cat >"$temporary/workspace/.opencode/mcp-deck.json" <<'JSON'
 {
   "behavior": {
     "persistMcp": false,
-    "focusKey": "ctrl+shift+f",
-    "searchKey": "alt+y",
-    "toggleKey": "ctrl+shift+b"
+    "focusKey": "ctrl+shift+f"
   },
   "mcpServerGroups": { "docs": "Documentation" },
   "mcpPresets": { "Work": { "docs": "enabled" } }

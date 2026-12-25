@@ -5,7 +5,7 @@ import { SelectionBox, useIcons } from '../../../shared/ui'
 import { SectionHeaderControl } from './section-header-control'
 import { useSidebarItem } from './sidebar-item'
 
-import type { SidebarSection } from '../../../entities/sidebar-layout'
+import type { SidebarSection } from '../../../shared/config'
 import type { SidebarInteraction } from '../model/sidebar-interaction'
 import type { SectionHeaderAction } from './section-header-control'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'

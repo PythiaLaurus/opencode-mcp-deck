@@ -1,10 +1,4 @@
-import {
-  type DesiredMcpStates,
-  type SectionLayoutDefault,
-  type SectionVisibility,
-  type SidebarSection,
-  parseSectionLayout,
-} from '../../config'
+import { type DesiredMcpStates } from '../../config'
 
 function mcpToggleAction(status: string): 'connect' | 'disconnect' | undefined {
   if (status === 'disabled') return 'connect'
@@ -19,29 +13,6 @@ function mcpToggleAction(status: string): 'connect' | 'disconnect' | undefined {
     return 'disconnect'
 
   return undefined
-}
-
-export function layoutPresetPreview(
-  current: { sections: SectionVisibility; expanded: SectionVisibility; order: SidebarSection[] },
-  preset: SectionLayoutDefault,
-) {
-  const parsed = parseSectionLayout(preset)
-
-  if (!parsed) throw new Error('Invalid layout preset')
-
-  const next = {
-    sections: { ...current.sections, ...parsed.sections },
-    expanded: { ...current.expanded, ...parsed.expanded },
-    order: parsed.order ?? [...current.order],
-  }
-  const rows = next.order.map((section, index) => ({
-    section,
-    visibility: [current.sections[section], next.sections[section]] as const,
-    expansion: [current.expanded[section], next.expanded[section]] as const,
-    position: [current.order.indexOf(section) + 1, index + 1] as const,
-  }))
-
-  return { next, rows }
 }
 
 export function mcpPresetPreview(items: readonly { name: string; status: string }[], states: DesiredMcpStates) {

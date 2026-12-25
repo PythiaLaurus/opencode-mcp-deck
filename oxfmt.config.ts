@@ -5,12 +5,5 @@ export default defineConfig({
   ...common,
   // Preserve existing exclusions: generated artifacts, and prose.
   // Private local planning/configuration must also stay outside formatter writes.
-  ignorePatterns: [
-    ...(common.ignorePatterns ?? []),
-    'bun.lock',
-    'dist/**',
-    '**/*.md',
-    'vibe/**',
-    '.opencode/**',
-  ],
+  ignorePatterns: [...(common.ignorePatterns ?? []), 'bun.lock', 'dist/**', '**/*.md', 'vibe/**', '.opencode/**'],
 })

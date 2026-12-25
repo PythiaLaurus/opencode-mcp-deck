@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 test('README documents only user-facing plugin information', async () => {
   const readme = await readFile('README.md', 'utf8')
 
-  expect(readme).toContain('[OpenCode Navigator](https://github.com/St1ggy/opencode-navigator)')
+  expect(readme).toContain('Original work copyright © 2026 St1ggy')
   expect(readme).toContain('OpenCode 1.x')
   expect(readme).toContain('OpenCode 2.x')
   expect(readme).toContain('OpenCode Desktop')

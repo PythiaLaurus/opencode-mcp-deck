@@ -18,22 +18,10 @@ function invalidLayerImport(file: string, target: string) {
 }
 
 export const HEADLESS_ENTRIES = [
-  'src/entities/skill/model.ts',
   'src/entities/mcp/model.ts',
-  'src/entities/subagent/model.ts',
-  'src/entities/todo/model.ts',
   'src/entities/preferences/model.ts',
-  'src/entities/provider-limit/model.ts',
-  'src/entities/quick-action/model.ts',
-  'src/entities/mcp-deck-release/model.ts',
-  'src/features/search-everything/model.ts',
   'src/features/sidebar-settings/model.ts',
-  'src/features/provider-limits/model.ts',
-  'src/features/code-mode/model.ts',
-  'src/pages/mcp-deck/model.ts',
-  'src/features/native-todo-setup/model.ts',
-  'src/features/pinned-toolbar/model.ts',
-  'src/shared/lib/location/identity.ts',
+  'src/features/native-mcp-config/model.ts',
   'src/shared/lib/lifecycle/index.ts',
 ]
 

@@ -2,7 +2,7 @@
 
 OpenCode MCP Deck is an MCP-only plugin for OpenCode TUI and OpenCode Desktop. It provides a focused place to review, organize, connect, disconnect, and save the state of your MCP servers.
 
-The project is derived from [OpenCode Navigator](https://github.com/St1ggy/opencode-navigator). Existing MCP Deck preferences, group assignments, presets, and remembered MCP states are retained across updates.
+Existing MCP Deck preferences, group assignments, presets, and remembered MCP states are retained across updates.
 
 See the [changelog](CHANGELOG.md) for release notes.
 
@@ -107,7 +107,7 @@ Fully quit and reopen the terminal after installing. Keep your existing Nerd Fon
 npx --yes --package=opencode-mcp-deck opencode-mcp-deck-font --uninstall
 ```
 
-If you prefer not to install the font, turn off **Multiline corner font** in MCP Deck TUI settings and restart the terminal.
+If you prefer not to install the font, set `behavior.cornerFont` to `false` in the optional MCP Deck settings file.
 
 ## Using MCP Deck
 
@@ -175,7 +175,6 @@ In **Home → Settings → MCP Deck → Group sync**, turn on each trusted remot
 Open the MCP Deck sidebar and use the MCP section to filter, connect, disconnect, and favorite servers. In MCP settings you can manage groups, remembered states, and presets.
 
 - Press `Ctrl+Shift+F` to focus the MCP Deck sidebar, then use arrow keys or `j`/`k` to navigate.
-- Press `Ctrl+Shift+B` for the shortcut bar, where `h` toggles the sidebar and `m` focuses the MCP section.
 - Press `Ctrl+,` to open MCP Deck settings directly.
 - When the MCP filter has focus, typing edits the query and `Escape` returns to sidebar navigation.
 
@@ -217,6 +216,7 @@ MCP-related configuration can define:
 - `mcp` maps MCP server names to `"enabled"` or `"disabled"`.
 - `mcpPresets` maps preset names to server state maps.
 - `mcpServerGroups` maps MCP server preference keys to group paths. Desktop scoped assignments use a JSON `[serverKey, mcpName]` key and may target plain custom groups or custom groups nested under a server group (`@server/<encoded server key>/<group>`); legacy bare MCP-name assignments remain as fallback.
+- `behavior.iconStyle` selects `nerd` or `text` for TUI icons.
 - `behavior.persistMcp` sets the default for remembering MCP states.
 
 Malformed or unknown values are ignored safely. The Desktop settings page saves changes immediately to OpenCode's MCP Deck preferences store. Use the reload button on the Desktop settings page to read changes saved by another client without restarting.
@@ -227,4 +227,4 @@ MCP Deck stores preferences in OpenCode's state directory under `opencode-mcp-de
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. Original work copyright © 2026 St1ggy. See [LICENSE](LICENSE).

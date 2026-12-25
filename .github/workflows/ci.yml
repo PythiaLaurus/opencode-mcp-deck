@@ -74,7 +74,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun test --preload @opentui/solid/preload test/headless-boundaries.test.ts test/host-port-contracts.test.ts test/lease-pool.test.ts test/monitoring-runtime.test.ts
+      - run: bun test --preload @opentui/solid/preload test/headless-boundaries.test.ts test/host-port-contracts.test.ts test/request-state.test.ts test/mcp-controller.test.ts test/native-mcp-config.test.ts
 
   opencode-smoke-v2:
     # Stable ruleset context. The 2.x minimum is 2.6.0; both endpoints run this job.

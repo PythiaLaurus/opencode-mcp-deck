@@ -1,2 +1,2 @@
-export { McpDeckTodoRpc } from './entities/todo/server'
-export { McpDeckQuotaRpc } from './entities/provider-limit/server'
+export { McpDeckDefaultsRpc, McpDeckPreferencesRpc } from './features/sidebar-settings/rpc'
+export { NativeMcpConfigRpc } from './features/native-mcp-config/rpc'

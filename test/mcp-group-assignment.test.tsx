@@ -4,9 +4,9 @@ import { expect, test } from 'bun:test'
 import { createSignal } from 'solid-js'
 
 import { McpGroupAssignmentDialog } from '../src/features/sidebar-settings/ui/mcp-group-assignment-dialog'
-import { IconProvider } from '../src/icons/context'
+import { IconProvider } from '../src/shared/ui'
 
-import type { PreferencesController } from '../src/controllers/preferences'
+import type { PreferencesController } from '../src/entities/preferences'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 function setup() {

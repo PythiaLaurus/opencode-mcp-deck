@@ -88,7 +88,7 @@ async function setupMcp(
     onCleanup(() => interaction.setContentRoot(undefined))
 
     return (
-      <IconProvider style={preferences.lspIconStyle} multilineCorners={preferences.cornerFont}>
+      <IconProvider style={preferences.iconStyle} multilineCorners={preferences.cornerFont}>
         <box
           ref={(node: BoxRenderable) => interaction.setContentRoot(node)}
           id={`${PLUGIN_ID}.root`}
@@ -119,7 +119,7 @@ async function setupMcp(
     order: 100,
     slots: {
       app: () => (
-        <IconProvider style={preferences.lspIconStyle} multilineCorners={preferences.cornerFont}>
+        <IconProvider style={preferences.iconStyle} multilineCorners={preferences.cornerFont}>
           <PreferencesPersistence api={api} controller={preferences} />
           <McpPersistence api={api} controller={mcp} />
           <SidebarFocusBinding api={api} preferences={preferences} interaction={interaction} />
@@ -136,7 +136,7 @@ export const setupOpenCodeV1: TuiPlugin = async (api, options) => {
 
     if (!api.client?.file?.read || !directory) return Promise.resolve(undefined)
 
-    return readProjectSettings(directory, async (path) => {
+    return readProjectSettings(async (path) => {
       const result = await api.client.file.read({ directory, path })
 
       if (result.error) {
@@ -151,13 +151,13 @@ export const setupOpenCodeV1: TuiPlugin = async (api, options) => {
 }
 
 export const setupOpenCodeV2: OpenCodeV2Plugin.Definition['setup'] = async (context) => {
-  const adapter = createOpenCodeV2Api(context, true)
+  const adapter = createOpenCodeV2Api(context)
 
   await setupMcp(
     adapter.api,
     context.options as never,
     () =>
-      readProjectSettings(context.location?.directory, async (path) => {
+      readProjectSettings(async (path) => {
         if (!context.client.file?.read) return
 
         return new TextDecoder().decode(await context.client.file.read({ location: context.location, path }))

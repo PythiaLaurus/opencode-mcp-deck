@@ -1,23 +1,18 @@
 import { expect, test } from 'bun:test'
 
-import packageJSON from '../package.json' with { type: 'json' }
-
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 test('the built plugin registers its lifecycle and sidebar slots', async () => {
   // @ts-expect-error The package intentionally publishes JavaScript without declarations.
-  const { default: plugin } = await import('../dist/tui.js')
+  const entry = await import('../dist/tui.js')
+  const plugin = entry.default
+
+  expect(Object.keys(entry)).toEqual(['default'])
   const disposers: (() => void | Promise<void>)[] = []
   const subscriptions: string[] = []
   const rendererSubscriptions: string[] = []
   const registrations: { order: number; slots: Record<string, unknown> }[] = []
-  const originalFetch = globalThis.fetch
-
-  globalThis.fetch = Object.assign(() => Promise.resolve(Response.json({ version: packageJSON.version })), {
-    preconnect() {},
-  })
   const api = {
-    app: { version: packageJSON.devDependencies['@opencode-ai/plugin'] },
     state: { path: { state: '/tmp/opencode-mcp-deck-test' } },
     event: {
       on(name: string) {
@@ -55,6 +50,6 @@ test('the built plugin registers its lifecycle and sidebar slots', async () => {
     expect(registrations.map((registration) => Object.keys(registration.slots))).toEqual([['app', 'sidebar_content']])
     expect(disposers.length).toBeGreaterThan(0)
   } finally {
-    globalThis.fetch = originalFetch
+    for (let index = disposers.length - 1; index >= 0; index--) await disposers[index]()
   }
 })

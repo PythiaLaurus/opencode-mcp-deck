@@ -10,7 +10,7 @@ const font = new URL('../assets/OpenCodeMCPDeckCorners.ttf', import.meta.url)
 test('font installer works outside the package directory and only replaces its own font', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-font-'))
   const destination = join(directory, 'OpenCodeMCPDeckCorners.ttf')
-  const legacyFont = join(directory, 'OpenCodeNavigatorCorners.ttf')
+  const unrelatedFont = join(directory, 'UnrelatedCorners.ttf')
   const otherFont = join(directory, 'UserFont.ttf')
   const run = async (...args: string[]) => {
     const child = Bun.spawn([process.execPath, installer, '--directory', directory, ...args], {
@@ -29,7 +29,7 @@ test('font installer works outside the package directory and only replaces its o
 
   try {
     await Bun.write(otherFont, 'existing user font')
-    await Bun.write(legacyFont, 'legacy user font')
+    await Bun.write(unrelatedFont, 'legacy user font')
     const help = await run('--help')
 
     expect(help.code).toBe(0)
@@ -40,7 +40,7 @@ test('font installer works outside the package directory and only replaces its o
     expect(installed.code, installed.stderr).toBe(0)
     expect(installed.stdout).toContain('Installed')
     expect(await Bun.file(destination).arrayBuffer()).toEqual(await Bun.file(font).arrayBuffer())
-    expect(await Bun.file(legacyFont).exists()).toBe(false)
+    expect(await Bun.file(unrelatedFont).text()).toBe('legacy user font')
     const failed = await run('--source', join(directory, 'missing.ttf'))
 
     expect(failed.code).not.toBe(0)

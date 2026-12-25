@@ -4,9 +4,7 @@ import { testRender } from '@opentui/solid'
 import { expect, test } from 'bun:test'
 import { createSignal } from 'solid-js'
 
-import { IconProvider } from '../src/icons/context'
-import { type IconStyle, uiIcon } from '../src/icons/ui'
-import { SelectionBox } from '../src/shared/ui'
+import { IconProvider, type IconStyle, SelectionBox, uiIcon } from '../src/shared/ui'
 
 test('rounded selections preserve layout, clicks, backdrop colors and live text fallback', async () => {
   const [style, setStyle] = createSignal<IconStyle>('nerd')
@@ -187,7 +185,7 @@ test('two-line selections keep a continuous background under all corner masks', 
     () => (
       <box backgroundColor="#16161e" padding={1}>
         <SelectionBox width={18} height={2} backgroundColor="#292e42">
-          <text>Skill</text>
+          <text>Tools</text>
           <text>Description</text>
         </SelectionBox>
       </box>

@@ -5,6 +5,5 @@ coverage/
 .opencode/cli.json
 *.tgz
 .DS_Store
-ARTICLE-ATUSHKA.md
 session-*.md
 vibe/

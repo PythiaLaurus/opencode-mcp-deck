@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import {
   type ConfiguredDefaults,
@@ -7,30 +7,14 @@ import {
   mergeConfiguredDefaults,
   parseConfiguredDefaults,
 } from '../entities/preferences'
-import { migrateProjectSettingsFile, migrateUserSettingsFile } from '../entities/preferences/server'
-import { LEGACY_PROJECT_SETTINGS_FILES, PROJECT_SETTINGS_FILE } from '../shared/config'
+import { PROJECT_SETTINGS_FILE, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME } from '../shared/config'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 type ProjectReader = () => Promise<string | undefined>
 
-export async function readProjectSettings(
-  root: string | undefined,
-  read: (path: string) => Promise<string | undefined>,
-): Promise<string | undefined> {
-  if (root) await migrateProjectSettingsFile(root).catch(() => {})
-
-  const current = await read(PROJECT_SETTINGS_FILE)
-
-  if (current !== undefined) return current
-
-  for (const legacy of LEGACY_PROJECT_SETTINGS_FILES) {
-    const source = await read(legacy)
-
-    if (source !== undefined) return source
-  }
-
-  return await Promise.resolve(void 0)
+export function readProjectSettings(read: (path: string) => Promise<string | undefined>) {
+  return read(PROJECT_SETTINGS_FILE)
 }
 
 function isMissing(error: unknown) {
@@ -85,7 +69,7 @@ export async function loadConfiguredDefaults(
     safe(
       configRoot
         ? (async () => {
-            const userPath = await migrateUserSettingsFile(configRoot)
+            const userPath = join(configRoot, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME)
 
             return readSource(userPath, () => readFile(userPath, 'utf8'))
           })()

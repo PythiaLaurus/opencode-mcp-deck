@@ -1,7 +1,7 @@
 import type { TuiThemeCurrent } from '@opencode-ai/plugin/tui'
 import type { Plugin } from '@opencode/plugin/tui'
 
-export function legacyTheme(theme: Plugin.Context['theme']): TuiThemeCurrent {
+export function legacyTheme(theme: Plugin.Context['theme']) {
   return {
     primary: theme.hue.interactive[200],
     secondary: theme.categorical[0]?.[200] ?? theme.hue.accent[200],
@@ -20,41 +20,5 @@ export function legacyTheme(theme: Plugin.Context['theme']): TuiThemeCurrent {
     border: theme.border.base,
     borderActive: theme.scrollbar.base,
     borderSubtle: theme.hue.neutral[500],
-    diffAdded: theme.diff.text.added,
-    diffRemoved: theme.diff.text.removed,
-    diffContext: theme.diff.text.context,
-    diffHunkHeader: theme.diff.text.hunkHeader,
-    diffHighlightAdded: theme.diff.highlight.added,
-    diffHighlightRemoved: theme.diff.highlight.removed,
-    diffAddedBg: theme.diff.background.added,
-    diffRemovedBg: theme.diff.background.removed,
-    diffContextBg: theme.diff.background.context,
-    diffLineNumber: theme.diff.lineNumber.text,
-    diffAddedLineNumberBg: theme.diff.lineNumber.background.added,
-    diffRemovedLineNumberBg: theme.diff.lineNumber.background.removed,
-    markdownText: theme.markdown.text,
-    markdownHeading: theme.markdown.heading,
-    markdownLink: theme.markdown.link,
-    markdownLinkText: theme.markdown.linkText,
-    markdownCode: theme.markdown.code,
-    markdownBlockQuote: theme.markdown.blockQuote,
-    markdownEmph: theme.markdown.emphasis,
-    markdownStrong: theme.markdown.strong,
-    markdownHorizontalRule: theme.markdown.horizontalRule,
-    markdownListItem: theme.markdown.listItem,
-    markdownListEnumeration: theme.markdown.listEnumeration,
-    markdownImage: theme.markdown.image,
-    markdownImageText: theme.markdown.imageText,
-    markdownCodeBlock: theme.markdown.codeBlock,
-    syntaxComment: theme.syntax.comment,
-    syntaxKeyword: theme.syntax.keyword,
-    syntaxFunction: theme.syntax.function,
-    syntaxVariable: theme.syntax.variable,
-    syntaxString: theme.syntax.string,
-    syntaxNumber: theme.syntax.number,
-    syntaxType: theme.syntax.type,
-    syntaxOperator: theme.syntax.operator,
-    syntaxPunctuation: theme.syntax.punctuation,
-    thinkingOpacity: 0.6,
-  }
+  } satisfies Partial<TuiThemeCurrent>
 }

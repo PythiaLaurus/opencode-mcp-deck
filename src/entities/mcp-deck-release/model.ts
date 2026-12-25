@@ -1,5 +1,0 @@
-export { parseChangelog, changesSince } from './model/changelog-data'
-export type { ChangelogEntry } from './model/changelog-data'
-export { updateProgressView } from './model/update-progress'
-export type { UpdateProgress } from './model/update-progress'
-export { mcpDeckUpdateAction } from './model/update-action'

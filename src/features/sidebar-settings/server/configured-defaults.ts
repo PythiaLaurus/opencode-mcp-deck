@@ -7,12 +7,7 @@ import {
   mergeConfiguredDefaults,
   parseConfiguredDefaults,
 } from '../../../entities/preferences/configuration'
-import {
-  migrateProjectSettingsFile,
-  migrateUserSettingsFile,
-  projectSettingsPath,
-  userSettingsPath,
-} from '../../../entities/preferences/server'
+import { PROJECT_SETTINGS_FILE, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME } from '../../../shared/config'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -36,28 +31,9 @@ export async function readServerConfiguredDefaults(host: Context, project: boole
 
   const configRoot = process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')
   const projectRoot = project && !host.location.workspaceID ? host.location.directory : undefined
-  const migrate = async (label: string, task: () => Promise<string>, fallback: string) => {
-    try {
-      return await task()
-    } catch {
-      warnings.push(
-        `${label} could not be migrated from its legacy location. Check permissions, then reload MCP Deck preferences.`,
-      )
-
-      return fallback
-    }
-  }
   const [user, local] = await Promise.all([
-    migrate('User MCP Deck defaults', () => migrateUserSettingsFile(configRoot), userSettingsPath(configRoot)).then(
-      (path) => read(path, 'User MCP Deck defaults'),
-    ),
-    projectRoot
-      ? migrate(
-          'Project MCP Deck defaults',
-          () => migrateProjectSettingsFile(projectRoot),
-          projectSettingsPath(projectRoot),
-        ).then((path) => read(path, 'Project MCP Deck defaults'))
-      : undefined,
+    read(join(configRoot, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME), 'User MCP Deck defaults'),
+    projectRoot ? read(join(projectRoot, PROJECT_SETTINGS_FILE), 'Project MCP Deck defaults') : undefined,
   ])
 
   return {

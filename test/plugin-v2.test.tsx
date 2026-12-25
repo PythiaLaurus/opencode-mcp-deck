@@ -8,9 +8,6 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { onCleanup } from 'solid-js'
 
-import packageJSON from '../package.json' with { type: 'json' }
-import { hostVersion } from '../scripts/host-versions.mjs'
-
 import type { Plugin } from '@opencode/plugin/tui'
 import type { JSX } from '@opentui/solid'
 
@@ -125,11 +122,6 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     location: { directory: '/workspace' },
   }
   let context!: Plugin.Context
-  const originalFetch = globalThis.fetch
-
-  globalThis.fetch = Object.assign(() => Promise.resolve(Response.json({ version: packageJSON.version })), {
-    preconnect() {},
-  })
 
   function Harness() {
     const renderer = useRenderer()
@@ -139,7 +131,6 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     context = {
       options: {},
       location: { directory: '/workspace' },
-      app: { version: hostVersion('v2'), channel: 'stable' },
       renderer: Object.assign(renderer, {
         on(name: string, listener: (...args: any[]) => void) {
           rendererSubscriptions.push(name)
@@ -150,38 +141,7 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
       client: {
         file: { read: async () => new TextEncoder().encode('{}') },
         experimental: {
-          file: { write: async () => {} },
           mcp: { connect: async () => {}, disconnect: async () => {} },
-        },
-        config: {
-          get: async () => [
-            { type: 'document', path: '/workspace/opencode.jsonc', info: { experimental: { todo: false } } },
-          ],
-        },
-        rpc: () => ({
-          list: async () => {
-            throw { type: 'rpc.unavailable', message: 'RPC is unavailable: opencode-mcp-deck.todo' }
-          },
-          events: { on: () => () => {} },
-        }),
-        session: {
-          list: async () => ({ data: [], cursor: {} }),
-          active: async () => ({}),
-          skill: async () => {},
-        },
-        skill: {
-          list: async () => ({
-            location: { directory: '/workspace' },
-            data: [
-              {
-                id: 'skill-1',
-                name: 'review',
-                description: 'Review changes',
-                path: '/workspace/.opencode/skills/review.md',
-                content: '# Review',
-              },
-            ],
-          }),
         },
         mcp: {
           list: async () => ({
@@ -200,23 +160,9 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
           get: (sessionID: string) => (sessionID === session.id ? session : undefined),
           status: () => 'idle',
           sync: async () => {},
-          message: { list: () => [], sync: async () => {} },
         },
         location: {
           default: () => ({ directory: '/workspace' }),
-          skill: {
-            list: () => [
-              {
-                id: 'skill-1',
-                name: 'review',
-                description: 'Review changes',
-                path: '/workspace/.opencode/skills/review.md',
-                content: '# Review',
-              },
-            ],
-            sync: async () => {},
-            invalidate() {},
-          },
           mcp: {
             server: {
               list: () => [{ name: 'docs', status: { status: 'connected' } }],
@@ -226,7 +172,6 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
           },
         },
       },
-      attention: {},
       theme,
       themeMode: 'dark',
       markdown: {},
@@ -241,13 +186,11 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
             .find((command) => command.id === id)
             ?.run()
         },
-        shortcuts: () => [],
         commands: () => [...layers].flatMap((factory) => factory().commands ?? []),
         pending: () => [],
         active: () => [],
         mode: { current: () => 'base', push: () => () => {} },
       },
-      storage: {},
       ui: {
         dialog: {
           show: () => {
@@ -262,7 +205,6 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
           current: () => ({ type: 'session', sessionID: session.id }),
           navigate: () => {},
         },
-        model: { current: () => ({ providerID: 'synthetic-provider', modelID: 'synthetic-model' }) },
         slot(claim: Claim) {
           claims.push(claim)
 
@@ -321,7 +263,6 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     if (previousStateHome === undefined) delete process.env.XDG_STATE_HOME
     else process.env.XDG_STATE_HOME = previousStateHome
 
-    globalThis.fetch = originalFetch
     sidebar?.renderer.destroy()
     app?.renderer.destroy()
     bootstrap.renderer.destroy()

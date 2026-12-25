@@ -1,27 +1,15 @@
 import {
   type DesiredMcpState,
   type DesiredMcpStates,
-  LEGACY_VERSION_FIELDS,
-  type LayoutPresets,
   type McpPresets,
   type McpServerGroups,
   type PluginSettings,
-  QUICK_ACTION_IDS,
-  type QuickActionId,
   type SectionLayoutDefault,
   type SectionVisibility,
-  type SidebarSection,
-  type SkillGroups,
-  parseLimitsRefreshMinutes,
-  parseQuickActionOrder,
-  parseQuickActionVisibility,
   parseSectionItemLimits,
   parseSectionLayout,
-  parseSectionOrder,
-  parseSectionPreferences,
 } from '../../../shared/config'
 
-import { migrateCodexAccountBindings as parseCodexAccountBindings } from './codex-account-bindings'
 import {
   GROUP_START,
   groupPathKey,
@@ -32,32 +20,21 @@ import {
   validGroupOrderName,
 } from './group-assignments'
 import { type GroupTransition, transitions } from './group-edit'
-import { type ToolbarPin, parseToolbarPins } from './toolbar-pins'
 
 export type {
   DesiredMcpState,
   DesiredMcpStates,
-  LayoutPresets,
   McpPresets,
   McpServerGroups,
   PluginSettings,
-  QuickActionId,
-  QuickActionVisibility,
   SectionItemLimits,
   SectionLayoutDefault,
   SectionVisibility,
   SidebarRowDensity,
   SidebarSection,
-  SkillGroups,
 } from '../../../shared/config'
 
-export {
-  parseSectionItemLimits,
-  parseSectionLayout,
-  parseSectionOrder,
-  parseSectionPreferences,
-  preferencesScope,
-} from '../../../shared/config'
+export { parseSectionItemLimits, parseSectionLayout, preferencesScope } from '../../../shared/config'
 
 export type PreferenceValues = {
   behavior?: Partial<PluginSettings>
@@ -69,48 +46,21 @@ export type PreferencesDocument = {
   global: ScopedPreferences
   worktrees: Record<string, ScopedPreferences>
   user: {
-    skippedSkillConfirmations?: string[]
-    onboardingCompleted?: boolean
-    lastMcpDeckVersion?: string
-    previousMcpDeckVersion?: string
-    layoutPresets?: LayoutPresets
     mcpPresets?: McpPresets
-    workspaceProfiles?: WorkspaceProfiles
-    favoriteSkills?: string[]
     favoriteMcpServers?: string[]
-    favoriteQuickActions?: QuickActionId[]
-    recentSkills?: string[]
-    recentQuickActions?: QuickActionId[]
     mcpServerGroups?: McpServerGroups
     mcpRowOrder?: string[]
     mcpGroupAfterRow?: Record<string, string>
     mcpGroupEdits?: GroupTransition[]
     mcpServerGroupPaths?: string[]
     mcpServerGroupOrder?: Record<string, string[]>
-    skillGroups?: SkillGroups
-    autoApprovePermissions?: boolean
-    toolbarPins?: ToolbarPin[]
-    codexAccountBindings?: Record<string, string>
-    pendingResetAttempt?: PendingResetAttempt
   }
 }
-export type PendingResetAttempt = {
-  providerID: string
-  modelID: string
-  accountID: string
-  creditID?: string
-  idempotencyKey: string
-  createdAt: number
-  connectionID?: string
-}
-export type WorkspaceProfiles = Record<string, string>
 
 export type ResolvedPreferences = {
   behavior: PluginSettings
   layout: {
-    sections: SectionVisibility
     expanded: SectionVisibility
-    order: SidebarSection[]
   }
   desiredMcpStates: DesiredMcpStates
 }
@@ -127,71 +77,26 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>
 }
 
-function versionField(input: Record<string, unknown> | undefined, key: string, legacyKey: string) {
-  const current = input?.[key]
-
-  if (typeof current === 'string') return current
-
-  const legacy = input?.[legacyKey]
-
-  return typeof legacy === 'string' ? legacy : undefined
-}
-
 export function parsePluginSettings(value: unknown): Partial<PluginSettings> {
   const input = record(value)
 
   if (!input) return {}
 
+  // The first MCP Deck release used this key for all terminal icons.
+  const iconStyle = input.iconStyle ?? input.lspIconStyle
+
   return {
-    ...(typeof input.toggleKey === 'string' && input.toggleKey.trim() && { toggleKey: input.toggleKey.trim() }),
     ...(typeof input.focusKey === 'string' && input.focusKey.trim() && { focusKey: input.focusKey.trim() }),
-    ...(typeof input.searchKey === 'string' && input.searchKey.trim() && { searchKey: input.searchKey.trim() }),
     ...(typeof input.persistMcp === 'boolean' && { persistMcp: input.persistMcp }),
-    ...((input.codeModePlacement === 'mcp' || input.codeModePlacement === 'section') && {
-      codeModePlacement: input.codeModePlacement,
-    }),
-    ...(parseLimitsRefreshMinutes(input.limitsRefreshMinutes) !== undefined && {
-      limitsRefreshMinutes: parseLimitsRefreshMinutes(input.limitsRefreshMinutes),
-    }),
-    ...(typeof input.startInChat === 'boolean' && { startInChat: input.startInChat }),
-    ...((input.toolbarOverflow === 'menu' || input.toolbarOverflow === 'wrap') && {
-      toolbarOverflow: input.toolbarOverflow,
-    }),
-    ...(typeof input.showSessionTitle === 'boolean' && { showSessionTitle: input.showSessionTitle }),
-    ...(typeof input.showSessionDate === 'boolean' && { showSessionDate: input.showSessionDate }),
     ...(typeof input.cornerFont === 'boolean' && { cornerFont: input.cornerFont }),
-    ...((input.lspIconStyle === 'nerd' || input.lspIconStyle === 'text') && { lspIconStyle: input.lspIconStyle }),
+    ...((iconStyle === 'nerd' || iconStyle === 'text') && { iconStyle }),
     ...((input.rowDensity === 'compact' || input.rowDensity === 'comfortable') && {
       rowDensity: input.rowDensity,
     }),
     ...(Object.keys(parseSectionItemLimits(input.sectionItemLimits)).length > 0 && {
       sectionItemLimits: parseSectionItemLimits(input.sectionItemLimits),
     }),
-    ...(parseQuickActionOrder(input.quickActionOrder) && {
-      quickActionOrder: parseQuickActionOrder(input.quickActionOrder),
-    }),
-    ...(Object.keys(parseQuickActionVisibility(input.quickActionVisibility)).length > 0 && {
-      quickActionVisibility: parseQuickActionVisibility(input.quickActionVisibility),
-    }),
   }
-}
-
-export function parseLayoutPresets(value: unknown): LayoutPresets {
-  const input = record(value)
-
-  if (!input) return {}
-
-  const presets: LayoutPresets = {}
-  const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right))
-
-  for (const [candidate, preset] of entries) {
-    const name = candidate.trim().slice(0, 64)
-    const layout = parseSectionLayout(preset)
-
-    if (name && layout && Object.keys(presets).length < 50) presets[name] = layout
-  }
-
-  return presets
 }
 
 export function parseDesiredMcpStates(value: unknown): DesiredMcpStates {
@@ -236,32 +141,6 @@ function parseStringList(value: unknown) {
   if (!Array.isArray(value)) return
 
   return [...new Set(value.filter((item): item is string => typeof item === 'string' && item.length > 0))].sort()
-}
-
-function parseRecentItems<T extends string>(value: unknown, accepts: (item: string) => item is T): T[] {
-  if (!Array.isArray(value)) return []
-
-  return [
-    ...new Set(value.filter((item): item is T => typeof item === 'string' && item.length > 0 && accepts(item))),
-  ].slice(0, 10)
-}
-
-export function parseRecentSkills(value: unknown): string[] {
-  return parseRecentItems(value, (item): item is string => Boolean(item))
-}
-
-export function parseRecentQuickActions(value: unknown): QuickActionId[] {
-  return parseRecentItems(value, (item): item is QuickActionId => QUICK_ACTION_IDS.includes(item as QuickActionId))
-}
-
-export function parseFavoriteQuickActions(value: unknown): QuickActionId[] {
-  if (!Array.isArray(value)) return []
-
-  const selected = new Set(
-    value.filter((item): item is QuickActionId => QUICK_ACTION_IDS.includes(item as QuickActionId)),
-  )
-
-  return QUICK_ACTION_IDS.filter((id) => selected.has(id))
 }
 
 export function parseMcpServerGroups(value: unknown): McpServerGroups {
@@ -368,63 +247,6 @@ export function parseMcpGroupOrder(value: unknown): Record<string, string[]> {
   return result
 }
 
-export function parseSkillGroups(value: unknown): SkillGroups {
-  const input = record(value)
-
-  if (!input) return {}
-
-  return Object.fromEntries(
-    Object.entries(input).flatMap(([server, rawGroup]) => {
-      const group = typeof rawGroup === 'string' ? rawGroup.trim().slice(0, 64) : ''
-
-      return server.trim() && group ? [[server, group]] : []
-    }),
-  )
-}
-
-export { migrateCodexAccountBindings as parseCodexAccountBindings } from './codex-account-bindings'
-
-export function parsePendingResetAttempt(value: unknown): PendingResetAttempt | undefined {
-  const input = record(value)
-
-  if (
-    !input ||
-    typeof input.providerID !== 'string' ||
-    typeof input.modelID !== 'string' ||
-    typeof input.accountID !== 'string' ||
-    typeof input.idempotencyKey !== 'string' ||
-    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(input.idempotencyKey) ||
-    typeof input.createdAt !== 'number' ||
-    !Number.isFinite(input.createdAt) ||
-    (input.creditID !== undefined && typeof input.creditID !== 'string') ||
-    (input.connectionID !== undefined && (typeof input.connectionID !== 'string' || !input.connectionID))
-  )
-    return
-
-  return {
-    providerID: input.providerID,
-    modelID: input.modelID,
-    accountID: input.accountID,
-    idempotencyKey: input.idempotencyKey,
-    createdAt: input.createdAt,
-    ...(input.creditID && { creditID: input.creditID }),
-    ...(input.connectionID && { connectionID: input.connectionID }),
-  }
-}
-
-export function parseWorkspaceProfiles(value: unknown): WorkspaceProfiles {
-  return Object.fromEntries(
-    Object.entries(record(value) ?? {})
-      .flatMap(([layout, rawMcp]) => {
-        const layoutName = layout.trim().slice(0, 64)
-        const mcpName = typeof rawMcp === 'string' ? rawMcp.trim().slice(0, 64) : ''
-
-        return layoutName && mcpName ? [[layoutName, mcpName]] : []
-      })
-      .slice(0, 50),
-  )
-}
-
 export function emptyPreferencesDocument(): PreferencesDocument {
   return {
     global: {},
@@ -469,26 +291,14 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
   const globalMcp = parseDesiredMcpStates(globalInput?.mcp)
   const worktrees = parseWorktrees(input.worktrees)
   const userInput = record(input.user)
-  const lastMcpDeckVersion = versionField(userInput, 'lastMcpDeckVersion', LEGACY_VERSION_FIELDS.last)
-  const previousMcpDeckVersion = versionField(userInput, 'previousMcpDeckVersion', LEGACY_VERSION_FIELDS.previous)
-  const skippedSkillConfirmations = parseStringList(userInput?.skippedSkillConfirmations)
-  const layoutPresets = parseLayoutPresets(userInput?.layoutPresets)
   const mcpPresets = parseMcpPresets(userInput?.mcpPresets)
-  const favoriteSkills = parseStringList(userInput?.favoriteSkills)
   const favoriteMcpServers = parseStringList(userInput?.favoriteMcpServers)
-  const favoriteQuickActions = parseFavoriteQuickActions(userInput?.favoriteQuickActions)
-  const recentSkills = parseRecentSkills(userInput?.recentSkills)
-  const recentQuickActions = parseRecentQuickActions(userInput?.recentQuickActions)
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups)
   const mcpRowOrder = parseMcpRowOrder(userInput?.mcpRowOrder)
   const mcpGroupAfterRow = parseGroupAfterRow(userInput?.mcpGroupAfterRow)
   const mcpGroupEdits = transitions(userInput?.mcpGroupEdits)
   const mcpServerGroupPaths = parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
   const mcpServerGroupOrder = parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
-  const skillGroups = parseSkillGroups(userInput?.skillGroups)
-  const codexAccountBindings = parseCodexAccountBindings(userInput?.codexAccountBindings)
-  const pendingResetAttempt = parsePendingResetAttempt(userInput?.pendingResetAttempt)
-  const workspaceProfiles = parseWorkspaceProfiles(userInput?.workspaceProfiles)
 
   return {
     global: {
@@ -498,35 +308,14 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
     },
     worktrees,
     user: {
-      ...(skippedSkillConfirmations && { skippedSkillConfirmations }),
-      ...(typeof userInput?.onboardingCompleted === 'boolean' && {
-        onboardingCompleted: userInput.onboardingCompleted,
-      }),
-      ...(lastMcpDeckVersion !== undefined && { lastMcpDeckVersion }),
-      ...(previousMcpDeckVersion !== undefined && { previousMcpDeckVersion }),
-      ...(Object.keys(layoutPresets).length > 0 && { layoutPresets }),
       ...(Object.keys(mcpPresets).length > 0 && { mcpPresets }),
-      ...(favoriteSkills && { favoriteSkills }),
       ...(favoriteMcpServers?.length && { favoriteMcpServers }),
-      ...(favoriteQuickActions.length > 0 && { favoriteQuickActions }),
-      ...(recentSkills.length > 0 && { recentSkills }),
-      ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups }),
       ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
       ...(Object.keys(mcpGroupAfterRow).length > 0 && { mcpGroupAfterRow }),
       ...(mcpGroupEdits.length > 0 && { mcpGroupEdits }),
       ...(mcpServerGroupPaths.length > 0 && { mcpServerGroupPaths }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && { mcpServerGroupOrder }),
-      ...(Object.keys(skillGroups).length > 0 && { skillGroups }),
-      ...(Object.keys(codexAccountBindings).length > 0 && { codexAccountBindings }),
-      ...(pendingResetAttempt && { pendingResetAttempt }),
-      ...(typeof userInput?.autoApprovePermissions === 'boolean' && {
-        autoApprovePermissions: userInput.autoApprovePermissions,
-      }),
-      ...(Object.keys(workspaceProfiles).length > 0 && { workspaceProfiles }),
-      ...(parseToolbarPins(userInput?.toolbarPins).length > 0 && {
-        toolbarPins: parseToolbarPins(userInput?.toolbarPins),
-      }),
     },
   }
 }
@@ -536,11 +325,7 @@ function parseValues(value: PreferenceValues | undefined): PreferenceValues {
 
   return {
     behavior: parsePluginSettings(value.behavior),
-    layout: {
-      sections: parseSectionPreferences(value.layout?.sections),
-      expanded: parseSectionPreferences(value.layout?.expanded),
-      ...(parseSectionOrder(value.layout?.order) && { order: parseSectionOrder(value.layout?.order) }),
-    },
+    layout: parseSectionLayout(value.layout),
     desiredMcpStates: parseDesiredMcpStates(value.desiredMcpStates),
   }
 }
@@ -559,25 +344,18 @@ export function resolvePreferences(input: {
     parseValues(input.session),
   ]
   const behavior = { ...input.builtIns.behavior }
-  const sections = { ...input.builtIns.layout.sections }
   const expanded = { ...input.builtIns.layout.expanded }
-  let order = [...input.builtIns.layout.order]
   const desiredMcpStates = { ...input.builtIns.desiredMcpStates }
 
   for (const layer of layers) {
     const sectionItemLimits = { ...behavior.sectionItemLimits, ...layer.behavior?.sectionItemLimits }
-    const quickActionVisibility = { ...behavior.quickActionVisibility, ...layer.behavior?.quickActionVisibility }
 
     Object.assign(behavior, layer.behavior)
     behavior.sectionItemLimits = sectionItemLimits
-    behavior.quickActionVisibility = quickActionVisibility
-    Object.assign(sections, layer.layout?.sections)
     Object.assign(expanded, layer.layout?.expanded)
-
-    if (layer.layout?.order?.length) order = [...layer.layout.order]
 
     Object.assign(desiredMcpStates, layer.desiredMcpStates)
   }
 
-  return { behavior, layout: { sections, expanded, order }, desiredMcpStates }
+  return { behavior, layout: { expanded }, desiredMcpStates }
 }

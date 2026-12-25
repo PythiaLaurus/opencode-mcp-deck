@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 
-import { createMcpController, matchingMcpPreset } from '../src/controllers/mcp'
+import { createMcpController, matchingMcpPreset } from '../src/entities/mcp'
 
-import type { DesiredMcpState } from '../src/preferences-schema'
+import type { DesiredMcpState } from '../src/entities/preferences/model/schema'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 function deferred<Value>() {

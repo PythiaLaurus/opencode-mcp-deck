@@ -22,39 +22,6 @@ export function createV2ClientAdapter(context: Plugin.Context) {
       mcp: () => (context.data.location.mcp.server.list(context.location) ?? []).map((server) => mcpItem(server)),
     },
     client: {
-      app: {
-        async skills(input: Routing, options: RequestOptions = {}) {
-          const response = await context.client.skill.list(location(input), { signal: options.signal })
-          const data = response.data.map((skill) => ({
-            name: skill.name,
-            description: skill.description,
-            location: skill.path,
-            content: skill.content,
-          }))
-
-          return { data }
-        },
-      },
-      tui: {
-        async appendPrompt(input: Routing & { text: string }, options: RequestOptions = {}) {
-          const route = context.ui.router.current()
-          const name = /^\/([^\s]+)\s*$/u.exec(input.text)?.[1]
-          const directory = input.directory ?? context.location?.directory ?? context.data.location.default().directory
-          const session = route.type === 'session' ? context.data.session.get(route.sessionID) : undefined
-          const candidates =
-            context.data.location.skill.list({ directory })?.filter((skill) => skill.name === name) ?? []
-          const id = candidates.length === 1 ? candidates[0].id : undefined
-
-          if (route.type !== 'session' || session?.location.directory !== directory || !id) return { data: false }
-
-          await context.client.experimental.session.skill(
-            { sessionID: route.sessionID, id },
-            { signal: options.signal },
-          )
-
-          return { data: true }
-        },
-      },
       mcp: {
         async status(input: Routing, options: RequestOptions = {}) {
           const response = await context.client.mcp.list(location(input), { signal: options.signal })

@@ -1,7 +1,7 @@
 import { PLUGIN_ID } from '../../shared/config'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
-import type { KeyEvent, Renderable } from '@opentui/core'
+import type { KeyEvent } from '@opentui/core'
 
 export type LegacyLayer = Parameters<TuiPluginApi['keymap']['registerLayer']>[0]
 export type LegacyCommand = NonNullable<LegacyLayer['commands']>[number]
@@ -9,16 +9,6 @@ export type Enablement = boolean | (() => boolean) | undefined
 
 export function enabled(value: Enablement) {
   return typeof value === 'function' ? value() : value !== false
-}
-
-export function belongsTo(renderable: Renderable | null | undefined, ancestor: Renderable | null | undefined) {
-  if (!renderable || !ancestor) return false
-
-  for (let current: Renderable | null = renderable; current; current = current.parent) {
-    if (current === ancestor) return true
-  }
-
-  return false
 }
 
 export function v2LayerCommands(
@@ -30,7 +20,6 @@ export function v2LayerCommands(
 ) {
   const named = (layer.commands ?? []).map((command) => ({
     id: command.name,
-    bind: command.name === 'session.new' ? '<leader>n' : undefined,
     title: command.title as string | undefined,
     description: command.desc as string | undefined,
     group: command.category as string | undefined,

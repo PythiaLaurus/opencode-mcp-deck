@@ -17,6 +17,7 @@ On OpenCode 2.6.7, run the desired install command to switch an existing global 
 
 ### Changes
 
+- Remove unrelated sidebar modules, obsolete RPC exports, project-profile and snapshot utilities, and the old screenshot gallery and release automation. Both archives now ship only the MCP terminal, server and RPC bundles. Existing MCP Deck settings, groups, presets and TUI favorites remain in place.
 - Clear stale server and search filters when returning Home or changing Home servers.
 - Identify a remote-only Desktop view by server name and explain where to open the full inventory.
 - Fix remote plugin startup by subscribing to group changes on listed servers only.

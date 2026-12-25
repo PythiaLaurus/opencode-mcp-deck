@@ -1,40 +1,17 @@
-import { QUICK_ACTION_IDS, type QuickActionId } from '../../config'
-
 export type IconStyle = 'nerd' | 'text'
-export type SectionIconName = 'limits' | 'todo' | 'subagents' | 'skills' | 'quick_actions' | 'lsp' | 'mcp' | 'code_mode'
+export type SectionIconName = 'mcp'
 
 // Nerd Font glyphs, paired with font-independent ASCII fallbacks.
 const ICONS = {
-  limits: ['\u{F029A}', '%'],
-  quota: ['\u{F0E4}', '%'],
-  clock: ['\u{EA82}', 'T'],
-  todo: ['\u{EAB3}', '[T]'],
-  subagents: ['\u{EA7E}', '[A]'],
-  skills: ['\u{EAA4}', '[S]'],
-  actions: ['\u{EB9E}', '[Q]'],
-  lsp: ['\u{EAC4}', '{}'],
   mcp: ['\u{EB2D}', '[M]'],
-  code_mode: ['\u{F121}', '[C]'],
-  sections: ['\u{EBEB}', '[]'],
   scope: ['\u{EB01}', '@'],
   presets: ['\u{EBD2}', '#'],
   settings: ['\u{EAF8}', '[=]'],
-  reset: ['\u{EB37}', 'R'],
   save: ['\u{EB4B}', 'S'],
-  add: ['\u{EA60}', '+'],
   edit: ['\u{EA73}', '[R]'],
-  history: ['\u{EA82}', '[T]'],
-  swap: ['\u{F04E1}', '<>'],
-  copy: ['\u{EBCC}', '[C]'],
-  export: ['\u{EBAC}', '[E]'],
   compact: ['\u{EAF5}', '[-]'],
-  checked: ['\u{EBB3}', '[x]'],
-  unchecked: ['\u{EBB5}', '[ ]'], // nf-cod-circle_large matches the checked circle's size
-  selected: ['\u{EAB6}', '>'],
   expanded: ['\u{EAB4}', 'v'],
   collapsed: ['\u{EAB6}', '>'],
-  radioOn: ['\u{EA71}', '(*)'],
-  radioOff: ['\u{EABC}', '( )'],
   done: ['\u{EAB2}', 'v'],
   busy: ['\u{EA71}', '*'],
   idle: ['\u{EABC}', '-'],
@@ -45,14 +22,9 @@ const ICONS = {
   connected: ['\u{F043E}', '(*)'],
   disconnected: ['\u{F043D}', '( )'],
   favorite: ['\u{EB59}', '*'],
-  favoriteEmpty: ['\u{EA6A}', '+'],
   bookmark: ['\u{F00C0}', '*'],
   bookmarkEmpty: ['\u{F00C3}', '+'],
-  mcpFavorite: ['\u{F00C0}', '*'],
-  mcpFavoriteEmpty: ['\u{F00C3}', '+'],
-  recent: ['\u{EA82}', '~'],
   info: ['\u{EA74}', 'i'],
-  bug: ['\u{EAAF}', 'b'],
   search: ['\u{EA6D}', '/'],
   update: ['\u{F005F}', '^'],
   up: ['\u{EAA1}', '^'],
@@ -64,7 +36,6 @@ const ICONS = {
   keyEscape: ['\u{F12B7}', 'esc'],
   keySpace: ['\u{F1050}', 'space'],
   delete: ['\u{EA81}', 'del'],
-  priorityMedium: ['\u{EA71}', '-'],
   help: ['\u{EB32}', '?'],
   selectionLeft: ['\u{E0B6}', ' '],
   selectionRight: ['\u{E0B4}', ' '],
@@ -108,41 +79,5 @@ export function keyHint(keys: string, style: IconStyle = 'nerd') {
 }
 
 export function sectionIcon(section: SectionIconName, style: IconStyle = 'nerd') {
-  return uiIcon(section === 'quick_actions' ? 'actions' : section, style)
-}
-
-const SETTINGS_ICONS = {
-  sections: 'sections',
-  scope: 'scope',
-  presets: 'presets',
-  behavior: 'settings',
-  defaults: 'reset',
-  about: 'info',
-} as const
-
-export type SettingsTab = keyof typeof SETTINGS_ICONS
-export function settingsTabIcon(tab: SettingsTab, style: IconStyle = 'nerd') {
-  return uiIcon(SETTINGS_ICONS[tab], style)
-}
-
-const ACTION_ICONS = [
-  'edit',
-  'history',
-  'copy',
-  'export',
-  'compact',
-  'sections',
-  'add',
-  'actions',
-  'copy',
-  'up',
-  'down',
-  'history',
-  'down',
-  'up',
-  'checked',
-] as const
-
-export function quickActionIcon(command: string, style: IconStyle = 'nerd') {
-  return uiIcon(ACTION_ICONS[QUICK_ACTION_IDS.indexOf(command as QuickActionId)] ?? 'actions', style)
+  return uiIcon(section, style)
 }

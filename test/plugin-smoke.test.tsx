@@ -6,9 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import packageJSON from '../package.json' with { type: 'json' }
-import { hostVersion } from '../scripts/host-versions.mjs'
-import { sectionIcon } from '../src/icons/ui'
+import { sectionIcon } from '../src/shared/ui'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { JSX } from '@opentui/solid'
@@ -51,11 +49,6 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
   const disposers: (() => void | Promise<void>)[] = []
   const requestSignals: AbortSignal[] = []
   const registrations: SlotRegistration[] = []
-  const originalFetch = globalThis.fetch
-
-  globalThis.fetch = Object.assign(() => Promise.resolve(Response.json({ version: packageJSON.version })), {
-    preconnect() {},
-  })
 
   function pending(_input: unknown, options?: { signal?: AbortSignal }) {
     const signal = options?.signal
@@ -82,7 +75,7 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
 
       return registerLayer(copy)
     }
-    const values = new Map<string, unknown>([['opencode-mcp-deck.onboarding', true]])
+    const values = new Map<string, unknown>()
 
     api = {
       renderer,
@@ -94,7 +87,6 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
       },
       state: {
         ready: true,
-        config: { lsp: false },
         path: {
           state: stateDirectory,
           config: stateDirectory,
@@ -103,10 +95,8 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
         },
         session: {
           get: () => ({ id: 'session', directory: '/workspace', title: 'Smoke session' }),
-          todo: () => [{ content: 'Render the sidebar', status: 'pending' }],
           status: () => ({ type: 'idle' }),
         },
-        lsp: () => [],
         mcp: () => [],
       },
       kv: {
@@ -115,12 +105,6 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
         set: (key: string, value: unknown) => values.set(key, value),
       },
       client: {
-        session: {
-          todo: pending,
-          children: pending,
-          status: pending,
-        },
-        app: { skills: pending },
         mcp: { status: pending },
       },
       event: { on: () => () => {} },
@@ -140,7 +124,6 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
         },
       },
       theme: { current: theme },
-      app: { version: hostVersion('v1') },
       ui: {
         toast: () => {},
         dialog: { replace: () => {}, setSize: () => {}, clear: () => {} },
@@ -164,9 +147,7 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
       () => (
         <box>
           {slots.app?.()}
-          {slots.sidebar_title?.({}, { session_id: 'session', title: 'Smoke session' })}
           {slots.sidebar_content?.({}, { session_id: 'session' })}
-          {slots.sidebar_footer?.({}, { session_id: 'session' })}
         </box>
       ),
       { width: 50, height: 40 },
@@ -191,7 +172,6 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
     await Promise.resolve()
     expect(requestSignals.every((signal) => signal.aborted)).toBe(true)
   } finally {
-    globalThis.fetch = originalFetch
     sidebar?.renderer.destroy()
     bootstrap.renderer.destroy()
     await rm(stateDirectory, { recursive: true, force: true })

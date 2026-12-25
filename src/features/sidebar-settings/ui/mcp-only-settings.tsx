@@ -8,7 +8,7 @@ import type { PreferencesController } from '../../../entities/preferences'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesController, mcp: McpController) {
-  const dialogs = createDialogStack(api, preferences.lspIconStyle, () => true, preferences.cornerFont)
+  const dialogs = createDialogStack(api, preferences.iconStyle, () => true, preferences.cornerFont)
 
   dialogs.open(
     () => (

@@ -18,7 +18,9 @@ test.each([
   'const open = () => document.body',
   'const storage = () => Bun.file("private")',
 ])('headless boundary rejects a platform dependency even in type/dynamic imports: %s', (source) => {
-  const result = headlessViolations(['src/entities/skill/model.ts'], { 'src/entities/skill/model.ts': source })
+  const result = headlessViolations(['src/entities/preferences/model.ts'], {
+    'src/entities/preferences/model.ts': source,
+  })
 
   expect(result.violations.length).toBeGreaterThan(0)
 })

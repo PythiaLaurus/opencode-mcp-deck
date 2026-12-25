@@ -3,7 +3,6 @@ import { PLUGIN_ID } from '../../../shared/config'
 import { IconControl, ListRow, useDialogs, useIcons } from '../../../shared/ui'
 import { mcpColor, mcpToggle } from '../model/mcp-status'
 
-import { McpRoutingControl } from './mcp-routing-control'
 import { RequestErrorRow } from './request-body'
 import { createSidebarBookmark } from './sidebar-bookmark'
 import { useSidebarItem } from './sidebar-item'
@@ -105,13 +104,6 @@ export function McpRow(props: {
       }
       trailing={
         <box flexDirection="row" flexShrink={0} gap={1}>
-          <McpRoutingControl
-            api={api}
-            interaction={interaction}
-            id={`${id()}.routing`}
-            position={{ ...props.position, column: 2 }}
-            server={props.item.name}
-          />
           <box width={3} flexShrink={0}>
             {props.item.error ? (
               <IconControl

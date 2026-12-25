@@ -7,11 +7,9 @@ import { enabled, v2LayerCommands } from './keymap-commands'
 import type { LegacyCommand, LegacyLayer } from './keymap-commands'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { Plugin } from '@opencode/plugin/tui'
-import type { KeyEvent, Renderable } from '@opentui/core'
+import type { KeyEvent } from '@opentui/core'
 
 type LegacyKeymap = TuiPluginApi['keymap']
-const SETTINGS_COMMAND = 'opencode.settings'
-const PERMISSIONS_ACTION = 'permission.mode'
 
 export function createV2Keymap(context: Plugin.Context) {
   const cleanups = new Set<() => void>()
@@ -79,46 +77,10 @@ export function createV2Keymap(context: Plugin.Context) {
         dispose()
       }
     },
-    dispatchCommand(
-      name: string,
-      options?: { payload?: unknown; focused?: Renderable | null; target?: Renderable | null },
-    ) {
-      const target = options?.focused ?? options?.target
+    dispatchCommand(name: string) {
+      const command = context.keymap.commands().find((item) => item.id === name)
 
-      if (target?.parent && !target.isDestroyed) target.focus()
-
-      const command = context.keymap
-        .commands()
-        .find((item) => item.id === (name === PERMISSIONS_ACTION ? SETTINGS_COMMAND : name))
-
-      if (!command) return { ok: false, reason: 'not-found' }
-
-      if (!enabled(command.enabled)) return { ok: false, reason: 'disabled', command }
-
-      context.keymap.dispatch(command.id!, typeof options?.payload === 'string' ? options.payload : undefined)
-
-      return { ok: true, command }
-    },
-    getCommands() {
-      const commands = context.keymap.commands()
-      const result = commands.flatMap((command) =>
-        command.id ? [{ ...command, name: command.id, run: () => context.keymap.dispatch(command.id!) }] : [],
-      )
-      const settings = commands.find((item) => item.id === SETTINGS_COMMAND)
-
-      if (settings)
-        result.push({
-          ...settings,
-          id: PERMISSIONS_ACTION,
-          name: PERMISSIONS_ACTION,
-          title: 'Permissions settings',
-          run: () => context.keymap.dispatch(SETTINGS_COMMAND),
-        })
-
-      return result as ReturnType<LegacyKeymap['getCommands']>
-    },
-    getCommandBindings(input: { commands: readonly string[] }) {
-      return new Map(input.commands.map((name) => [name, [...context.keymap.shortcuts(name)]]))
+      if (command && enabled(command.enabled)) context.keymap.dispatch(name)
     },
   } as unknown as LegacyKeymap
 

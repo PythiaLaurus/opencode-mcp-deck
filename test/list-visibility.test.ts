@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createRoot, createSignal } from 'solid-js'
 
-import { createListVisibility } from '../src/controllers/list-visibility'
+import { createListVisibility } from '../src/shared/lib/list-visibility'
 
 test('list limits reveal all, collapse, and reset only on relevant changes', () => {
   createRoot((dispose) => {

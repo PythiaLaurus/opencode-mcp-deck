@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { LEGACY_STATE_DIRECTORIES, LEGACY_VERSION_FIELDS, PLUGIN_ID } from '../../../shared/config'
+import { PLUGIN_ID } from '../../../shared/config'
 
 import { applyPreferencesUpdate } from './reducer'
 import { type PreferencesDocument, emptyPreferencesDocument, parsePreferencesDocument } from './schema'
@@ -31,7 +31,6 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
   snapshot(): Promise<PreferencesDocument>
   transform(change: (current: PreferencesDocument) => PreferencesDocument): Promise<PreferencesDocument>
 } {
-  // Migrate earlier directory names into the canonical MCP Deck state directory.
   const directory = join(stateDirectory, PLUGIN_ID)
   const file = join(directory, 'preferences.json')
   const lock = join(directory, 'preferences.lock')
@@ -250,35 +249,6 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     return parseSource(source, file)
   }
 
-  async function migrateLegacy() {
-    if ((await readSource(file)) !== undefined) return
-
-    for (const legacyDirectory of LEGACY_STATE_DIRECTORIES) {
-      const legacyPath = join(stateDirectory, legacyDirectory)
-      const legacyFile = join(legacyPath, 'preferences.json')
-      const source = await readSource(legacyFile)
-
-      if (source === undefined) continue
-
-      await write(parseSource(source, legacyFile))
-      await rm(legacyPath, { recursive: true, force: true })
-
-      return
-    }
-  }
-
-  async function normalizeLegacyFields() {
-    const source = await readSource(file)
-
-    if (
-      source === undefined ||
-      (!source.includes(LEGACY_VERSION_FIELDS.last) && !source.includes(LEGACY_VERSION_FIELDS.previous))
-    )
-      return
-
-    await write(parseSource(source, file))
-  }
-
   async function write(value: PreferencesDocument) {
     const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
 
@@ -301,12 +271,7 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
   }
 
   function load() {
-    return withLock(async () => {
-      await migrateLegacy()
-      await normalizeLegacyFields()
-
-      return (await read()) ?? emptyPreferencesDocument()
-    })
+    return withLock(async () => (await read()) ?? emptyPreferencesDocument())
   }
 
   return {
@@ -317,7 +282,6 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     },
     transform(change) {
       return withLock(async () => {
-        await migrateLegacy()
         const current = (await read()) ?? emptyPreferencesDocument()
         const next = change(current)
 
@@ -330,7 +294,6 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     update(update: PreferencesUpdate) {
       return enqueue(() =>
         withLock(async () => {
-          await migrateLegacy()
           const current = (await read()) ?? emptyPreferencesDocument()
 
           await write(applyPreferencesUpdate(current, update))

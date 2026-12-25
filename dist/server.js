@@ -1,3027 +1,3903 @@
-import {Plugin} from "@opencode/plugin"
-import {randomUUID} from "crypto"
-import {readFile,writeFile} from "fs/promises"
-import {homedir} from "os"
-import {isAbsolute,join,relative,resolve,sep} from "path"
-function createScanner(text,ignoreTrivia=false){const len=text.length
-let pos=0,value="",tokenOffset=0,token=16,lineNumber=0,lineStartOffset=0,tokenLineStartOffset=0,prevTokenLineStartOffset=0,scanError=0
-function scanHexDigits(count,exact){let digits=0
-let value=0
-while(digits<count||!exact){let ch=text.charCodeAt(pos)
-if(ch>=48&&ch<=57){value=value*16 + ch-48
-} else if(ch>=65&&ch<=70){value=value*16 + ch-65 + 10
-} else if(ch>=97&&ch<=102){value=value*16 + ch-97 + 10
-} else{break
+// @bun
+// src/app/opencode-v2/server-plugin.ts
+import { Plugin } from "@opencode/plugin";
+
+// src/features/native-mcp-config/server.ts
+import { randomUUID } from "crypto";
+import { readFile, writeFile } from "fs/promises";
+import { homedir } from "os";
+import { isAbsolute, join, relative, resolve, sep } from "path";
+
+// node_modules/jsonc-parser/lib/esm/impl/scanner.js
+function createScanner(text, ignoreTrivia = false) {
+  const len = text.length;
+  let pos = 0, value = "", tokenOffset = 0, token = 16, lineNumber = 0, lineStartOffset = 0, tokenLineStartOffset = 0, prevTokenLineStartOffset = 0, scanError = 0;
+  function scanHexDigits(count, exact) {
+    let digits = 0;
+    let value = 0;
+    while (digits < count || !exact) {
+      let ch = text.charCodeAt(pos);
+      if (ch >= 48 && ch <= 57) {
+        value = value * 16 + ch - 48;
+      } else if (ch >= 65 && ch <= 70) {
+        value = value * 16 + ch - 65 + 10;
+      } else if (ch >= 97 && ch <= 102) {
+        value = value * 16 + ch - 97 + 10;
+      } else {
+        break;
+      }
+      pos++;
+      digits++;
+    }
+    if (digits < count) {
+      value = -1;
+    }
+    return value;
+  }
+  function setPosition(newPosition) {
+    pos = newPosition;
+    value = "";
+    tokenOffset = 0;
+    token = 16;
+    scanError = 0;
+  }
+  function scanNumber() {
+    let start = pos;
+    if (text.charCodeAt(pos) === 48) {
+      pos++;
+    } else {
+      pos++;
+      while (pos < text.length && isDigit(text.charCodeAt(pos))) {
+        pos++;
+      }
+    }
+    if (pos < text.length && text.charCodeAt(pos) === 46) {
+      pos++;
+      if (pos < text.length && isDigit(text.charCodeAt(pos))) {
+        pos++;
+        while (pos < text.length && isDigit(text.charCodeAt(pos))) {
+          pos++;
+        }
+      } else {
+        scanError = 3;
+        return text.substring(start, pos);
+      }
+    }
+    let end = pos;
+    if (pos < text.length && (text.charCodeAt(pos) === 69 || text.charCodeAt(pos) === 101)) {
+      pos++;
+      if (pos < text.length && text.charCodeAt(pos) === 43 || text.charCodeAt(pos) === 45) {
+        pos++;
+      }
+      if (pos < text.length && isDigit(text.charCodeAt(pos))) {
+        pos++;
+        while (pos < text.length && isDigit(text.charCodeAt(pos))) {
+          pos++;
+        }
+        end = pos;
+      } else {
+        scanError = 3;
+      }
+    }
+    return text.substring(start, end);
+  }
+  function scanString() {
+    let result = "", start = pos;
+    while (true) {
+      if (pos >= len) {
+        result += text.substring(start, pos);
+        scanError = 2;
+        break;
+      }
+      const ch = text.charCodeAt(pos);
+      if (ch === 34) {
+        result += text.substring(start, pos);
+        pos++;
+        break;
+      }
+      if (ch === 92) {
+        result += text.substring(start, pos);
+        pos++;
+        if (pos >= len) {
+          scanError = 2;
+          break;
+        }
+        const ch2 = text.charCodeAt(pos++);
+        switch (ch2) {
+          case 34:
+            result += '"';
+            break;
+          case 92:
+            result += "\\";
+            break;
+          case 47:
+            result += "/";
+            break;
+          case 98:
+            result += "\b";
+            break;
+          case 102:
+            result += "\f";
+            break;
+          case 110:
+            result += `
+`;
+            break;
+          case 114:
+            result += "\r";
+            break;
+          case 116:
+            result += "\t";
+            break;
+          case 117:
+            const ch3 = scanHexDigits(4, true);
+            if (ch3 >= 0) {
+              result += String.fromCharCode(ch3);
+            } else {
+              scanError = 4;
+            }
+            break;
+          default:
+            scanError = 5;
+        }
+        start = pos;
+        continue;
+      }
+      if (ch >= 0 && ch <= 31) {
+        if (isLineBreak(ch)) {
+          result += text.substring(start, pos);
+          scanError = 2;
+          break;
+        } else {
+          scanError = 6;
+        }
+      }
+      pos++;
+    }
+    return result;
+  }
+  function scanNext() {
+    value = "";
+    scanError = 0;
+    tokenOffset = pos;
+    lineStartOffset = lineNumber;
+    prevTokenLineStartOffset = tokenLineStartOffset;
+    if (pos >= len) {
+      tokenOffset = len;
+      return token = 17;
+    }
+    let code = text.charCodeAt(pos);
+    if (isWhiteSpace(code)) {
+      do {
+        pos++;
+        value += String.fromCharCode(code);
+        code = text.charCodeAt(pos);
+      } while (isWhiteSpace(code));
+      return token = 15;
+    }
+    if (isLineBreak(code)) {
+      pos++;
+      value += String.fromCharCode(code);
+      if (code === 13 && text.charCodeAt(pos) === 10) {
+        pos++;
+        value += `
+`;
+      }
+      lineNumber++;
+      tokenLineStartOffset = pos;
+      return token = 14;
+    }
+    switch (code) {
+      case 123:
+        pos++;
+        return token = 1;
+      case 125:
+        pos++;
+        return token = 2;
+      case 91:
+        pos++;
+        return token = 3;
+      case 93:
+        pos++;
+        return token = 4;
+      case 58:
+        pos++;
+        return token = 6;
+      case 44:
+        pos++;
+        return token = 5;
+      case 34:
+        pos++;
+        value = scanString();
+        return token = 10;
+      case 47:
+        const start = pos - 1;
+        if (text.charCodeAt(pos + 1) === 47) {
+          pos += 2;
+          while (pos < len) {
+            if (isLineBreak(text.charCodeAt(pos))) {
+              break;
+            }
+            pos++;
+          }
+          value = text.substring(start, pos);
+          return token = 12;
+        }
+        if (text.charCodeAt(pos + 1) === 42) {
+          pos += 2;
+          const safeLength = len - 1;
+          let commentClosed = false;
+          while (pos < safeLength) {
+            const ch = text.charCodeAt(pos);
+            if (ch === 42 && text.charCodeAt(pos + 1) === 47) {
+              pos += 2;
+              commentClosed = true;
+              break;
+            }
+            pos++;
+            if (isLineBreak(ch)) {
+              if (ch === 13 && text.charCodeAt(pos) === 10) {
+                pos++;
+              }
+              lineNumber++;
+              tokenLineStartOffset = pos;
+            }
+          }
+          if (!commentClosed) {
+            pos++;
+            scanError = 1;
+          }
+          value = text.substring(start, pos);
+          return token = 13;
+        }
+        value += String.fromCharCode(code);
+        pos++;
+        return token = 16;
+      case 45:
+        value += String.fromCharCode(code);
+        pos++;
+        if (pos === len || !isDigit(text.charCodeAt(pos))) {
+          return token = 16;
+        }
+      case 48:
+      case 49:
+      case 50:
+      case 51:
+      case 52:
+      case 53:
+      case 54:
+      case 55:
+      case 56:
+      case 57:
+        value += scanNumber();
+        return token = 11;
+      default:
+        while (pos < len && isUnknownContentCharacter(code)) {
+          pos++;
+          code = text.charCodeAt(pos);
+        }
+        if (tokenOffset !== pos) {
+          value = text.substring(tokenOffset, pos);
+          switch (value) {
+            case "true":
+              return token = 8;
+            case "false":
+              return token = 9;
+            case "null":
+              return token = 7;
+          }
+          return token = 16;
+        }
+        value += String.fromCharCode(code);
+        pos++;
+        return token = 16;
+    }
+  }
+  function isUnknownContentCharacter(code) {
+    if (isWhiteSpace(code) || isLineBreak(code)) {
+      return false;
+    }
+    switch (code) {
+      case 125:
+      case 93:
+      case 123:
+      case 91:
+      case 34:
+      case 58:
+      case 44:
+      case 47:
+        return false;
+    }
+    return true;
+  }
+  function scanNextNonTrivia() {
+    let result;
+    do {
+      result = scanNext();
+    } while (result >= 12 && result <= 15);
+    return result;
+  }
+  return {
+    setPosition,
+    getPosition: () => pos,
+    scan: ignoreTrivia ? scanNextNonTrivia : scanNext,
+    getToken: () => token,
+    getTokenValue: () => value,
+    getTokenOffset: () => tokenOffset,
+    getTokenLength: () => pos - tokenOffset,
+    getTokenStartLine: () => lineStartOffset,
+    getTokenStartCharacter: () => tokenOffset - prevTokenLineStartOffset,
+    getTokenError: () => scanError
+  };
 }
-pos++
-digits++
+function isWhiteSpace(ch) {
+  return ch === 32 || ch === 9;
 }
-if(digits<count){value=-1
+function isLineBreak(ch) {
+  return ch === 10 || ch === 13;
 }
-return value
-}
-function setPosition(newPosition){pos=newPosition
-value=""
-tokenOffset=0
-token=16
-scanError=0
-}
-function scanNumber(){let start=pos
-if(text.charCodeAt(pos)===48){pos++
-} else{pos++
-while(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
-}}
-if(pos<text.length&&text.charCodeAt(pos)===46){pos++
-if(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
-while(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
-}} else{scanError=3
-return text.substring(start,pos)
-}}
-let end=pos
-if(pos<text.length&&(text.charCodeAt(pos)===69||text.charCodeAt(pos)===101)){pos++
-if(pos<text.length&&text.charCodeAt(pos)===43||text.charCodeAt(pos)===45){pos++
-}
-if(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
-while(pos<text.length&&isDigit(text.charCodeAt(pos))){pos++
-}
-end=pos
-} else{scanError=3
-}}
-return text.substring(start,end)
-}
-function scanString(){let result="",start=pos
-while(true){if(pos>=len){result += text.substring(start,pos)
-scanError=2
-break
-}
-const ch=text.charCodeAt(pos)
-if(ch===34){result += text.substring(start,pos)
-pos++
-break
-}
-if(ch===92){result += text.substring(start,pos)
-pos++
-if(pos>=len){scanError=2
-break
-}
-const ch2=text.charCodeAt(pos++)
-switch(ch2){case 34:result += '"'
-break
-case 92:result += "\\"
-break
-case 47:result += "/"
-break
-case 98:result += "\b"
-break
-case 102:result += "\f"
-break
-case 110:result += `
-`
-break
-case 114:result += "\r"
-break
-case 116:result += "\t"
-break
-case 117:const ch3=scanHexDigits(4,true)
-if(ch3>=0){result += String.fromCharCode(ch3)
-} else{scanError=4
-}
-break
-default:scanError=5
-}
-start=pos
-continue
-}
-if(ch>=0&&ch<=31){if(isLineBreak(ch)){result += text.substring(start,pos)
-scanError=2
-break
-} else{scanError=6
-}}
-pos++
-}
-return result
-}
-function scanNext(){value=""
-scanError=0
-tokenOffset=pos
-lineStartOffset=lineNumber
-prevTokenLineStartOffset=tokenLineStartOffset
-if(pos>=len){tokenOffset=len
-return token=17
-}
-let code=text.charCodeAt(pos)
-if(isWhiteSpace(code)){do{pos++
-value += String.fromCharCode(code)
-code=text.charCodeAt(pos)
-} while(isWhiteSpace(code))
-return token=15
-}
-if(isLineBreak(code)){pos++
-value += String.fromCharCode(code)
-if(code===13&&text.charCodeAt(pos)===10){pos++
-value += `
-`
-}
-lineNumber++
-tokenLineStartOffset=pos
-return token=14
-}
-switch(code){case 123:pos++
-return token=1
-case 125:pos++
-return token=2
-case 91:pos++
-return token=3
-case 93:pos++
-return token=4
-case 58:pos++
-return token=6
-case 44:pos++
-return token=5
-case 34:pos++
-value=scanString()
-return token=10
-case 47:const start=pos-1
-if(text.charCodeAt(pos + 1)===47){pos += 2
-while(pos<len){if(isLineBreak(text.charCodeAt(pos))){break
-}
-pos++
-}
-value=text.substring(start,pos)
-return token=12
-}
-if(text.charCodeAt(pos + 1)===42){pos += 2
-const safeLength=len-1
-let commentClosed=false
-while(pos<safeLength){const ch=text.charCodeAt(pos)
-if(ch===42&&text.charCodeAt(pos + 1)===47){pos += 2
-commentClosed=true
-break
-}
-pos++
-if(isLineBreak(ch)){if(ch===13&&text.charCodeAt(pos)===10){pos++
-}
-lineNumber++
-tokenLineStartOffset=pos
-}}
-if(!commentClosed){pos++
-scanError=1
-}
-value=text.substring(start,pos)
-return token=13
-}
-value += String.fromCharCode(code)
-pos++
-return token=16
-case 45:value += String.fromCharCode(code)
-pos++
-if(pos===len||!isDigit(text.charCodeAt(pos))){return token=16
-}
-case 48:case 49:case 50:case 51:case 52:case 53:case 54:case 55:case 56:case 57:value += scanNumber()
-return token=11
-default:while(pos<len&&isUnknownContentCharacter(code)){pos++
-code=text.charCodeAt(pos)
-}
-if(tokenOffset!==pos){value=text.substring(tokenOffset,pos)
-switch(value){case "true":return token=8
-case "false":return token=9
-case "null":return token=7
-}
-return token=16
-}
-value += String.fromCharCode(code)
-pos++
-return token=16
-}}
-function isUnknownContentCharacter(code){if(isWhiteSpace(code)||isLineBreak(code)){return false
-}
-switch(code){case 125:case 93:case 123:case 91:case 34:case 58:case 44:case 47:return false
-}
-return true
-}
-function scanNextNonTrivia(){let result
-do{result=scanNext()
-} while(result>=12&&result<=15)
-return result
-}
-return{setPosition,getPosition:()=>pos,scan:ignoreTrivia?scanNextNonTrivia:scanNext,getToken:()=>token,getTokenValue:()=>value,getTokenOffset:()=>tokenOffset,getTokenLength:()=>pos-tokenOffset,getTokenStartLine:()=>lineStartOffset,getTokenStartCharacter:()=>tokenOffset-prevTokenLineStartOffset,getTokenError:()=>scanError
-}}
-function isWhiteSpace(ch){return ch===32||ch===9
-}
-function isLineBreak(ch){return ch===10||ch===13
-}
-function isDigit(ch){return ch>=48&&ch<=57
+function isDigit(ch) {
+  return ch >= 48 && ch <= 57;
 }
 var CharacterCodes;
-(function(CharacterCodes){CharacterCodes[CharacterCodes["lineFeed"]=10]="lineFeed"
-CharacterCodes[CharacterCodes["carriageReturn"]=13]="carriageReturn"
-CharacterCodes[CharacterCodes["space"]=32]="space"
-CharacterCodes[CharacterCodes["_0"]=48]="_0"
-CharacterCodes[CharacterCodes["_1"]=49]="_1"
-CharacterCodes[CharacterCodes["_2"]=50]="_2"
-CharacterCodes[CharacterCodes["_3"]=51]="_3"
-CharacterCodes[CharacterCodes["_4"]=52]="_4"
-CharacterCodes[CharacterCodes["_5"]=53]="_5"
-CharacterCodes[CharacterCodes["_6"]=54]="_6"
-CharacterCodes[CharacterCodes["_7"]=55]="_7"
-CharacterCodes[CharacterCodes["_8"]=56]="_8"
-CharacterCodes[CharacterCodes["_9"]=57]="_9"
-CharacterCodes[CharacterCodes["a"]=97]="a"
-CharacterCodes[CharacterCodes["b"]=98]="b"
-CharacterCodes[CharacterCodes["c"]=99]="c"
-CharacterCodes[CharacterCodes["d"]=100]="d"
-CharacterCodes[CharacterCodes["e"]=101]="e"
-CharacterCodes[CharacterCodes["f"]=102]="f"
-CharacterCodes[CharacterCodes["g"]=103]="g"
-CharacterCodes[CharacterCodes["h"]=104]="h"
-CharacterCodes[CharacterCodes["i"]=105]="i"
-CharacterCodes[CharacterCodes["j"]=106]="j"
-CharacterCodes[CharacterCodes["k"]=107]="k"
-CharacterCodes[CharacterCodes["l"]=108]="l"
-CharacterCodes[CharacterCodes["m"]=109]="m"
-CharacterCodes[CharacterCodes["n"]=110]="n"
-CharacterCodes[CharacterCodes["o"]=111]="o"
-CharacterCodes[CharacterCodes["p"]=112]="p"
-CharacterCodes[CharacterCodes["q"]=113]="q"
-CharacterCodes[CharacterCodes["r"]=114]="r"
-CharacterCodes[CharacterCodes["s"]=115]="s"
-CharacterCodes[CharacterCodes["t"]=116]="t"
-CharacterCodes[CharacterCodes["u"]=117]="u"
-CharacterCodes[CharacterCodes["v"]=118]="v"
-CharacterCodes[CharacterCodes["w"]=119]="w"
-CharacterCodes[CharacterCodes["x"]=120]="x"
-CharacterCodes[CharacterCodes["y"]=121]="y"
-CharacterCodes[CharacterCodes["z"]=122]="z"
-CharacterCodes[CharacterCodes["A"]=65]="A"
-CharacterCodes[CharacterCodes["B"]=66]="B"
-CharacterCodes[CharacterCodes["C"]=67]="C"
-CharacterCodes[CharacterCodes["D"]=68]="D"
-CharacterCodes[CharacterCodes["E"]=69]="E"
-CharacterCodes[CharacterCodes["F"]=70]="F"
-CharacterCodes[CharacterCodes["G"]=71]="G"
-CharacterCodes[CharacterCodes["H"]=72]="H"
-CharacterCodes[CharacterCodes["I"]=73]="I"
-CharacterCodes[CharacterCodes["J"]=74]="J"
-CharacterCodes[CharacterCodes["K"]=75]="K"
-CharacterCodes[CharacterCodes["L"]=76]="L"
-CharacterCodes[CharacterCodes["M"]=77]="M"
-CharacterCodes[CharacterCodes["N"]=78]="N"
-CharacterCodes[CharacterCodes["O"]=79]="O"
-CharacterCodes[CharacterCodes["P"]=80]="P"
-CharacterCodes[CharacterCodes["Q"]=81]="Q"
-CharacterCodes[CharacterCodes["R"]=82]="R"
-CharacterCodes[CharacterCodes["S"]=83]="S"
-CharacterCodes[CharacterCodes["T"]=84]="T"
-CharacterCodes[CharacterCodes["U"]=85]="U"
-CharacterCodes[CharacterCodes["V"]=86]="V"
-CharacterCodes[CharacterCodes["W"]=87]="W"
-CharacterCodes[CharacterCodes["X"]=88]="X"
-CharacterCodes[CharacterCodes["Y"]=89]="Y"
-CharacterCodes[CharacterCodes["Z"]=90]="Z"
-CharacterCodes[CharacterCodes["asterisk"]=42]="asterisk"
-CharacterCodes[CharacterCodes["backslash"]=92]="backslash"
-CharacterCodes[CharacterCodes["closeBrace"]=125]="closeBrace"
-CharacterCodes[CharacterCodes["closeBracket"]=93]="closeBracket"
-CharacterCodes[CharacterCodes["colon"]=58]="colon"
-CharacterCodes[CharacterCodes["comma"]=44]="comma"
-CharacterCodes[CharacterCodes["dot"]=46]="dot"
-CharacterCodes[CharacterCodes["doubleQuote"]=34]="doubleQuote"
-CharacterCodes[CharacterCodes["minus"]=45]="minus"
-CharacterCodes[CharacterCodes["openBrace"]=123]="openBrace"
-CharacterCodes[CharacterCodes["openBracket"]=91]="openBracket"
-CharacterCodes[CharacterCodes["plus"]=43]="plus"
-CharacterCodes[CharacterCodes["slash"]=47]="slash"
-CharacterCodes[CharacterCodes["formFeed"]=12]="formFeed"
-CharacterCodes[CharacterCodes["tab"]=9]="tab"
-})(CharacterCodes||(CharacterCodes={}));
-var cachedSpaces=new Array(20).fill(0).map((_,index)=>{return " ".repeat(index)
-})
-var maxCachedValues=200
-var cachedBreakLinesWithSpaces={" ":{"\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `
-` + " ".repeat(index)
-}),"\r":new Array(maxCachedValues).fill(0).map((_,index)=>{return "\r" + " ".repeat(index)
-}),"\r\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `\r
-` + " ".repeat(index)
-})
-},"\t":{"\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `
-` + "\t".repeat(index)
-}),"\r":new Array(maxCachedValues).fill(0).map((_,index)=>{return "\r" + "\t".repeat(index)
-}),"\r\n":new Array(maxCachedValues).fill(0).map((_,index)=>{return `\r
-` + "\t".repeat(index)
-})
-}}
-var supportedEols=[`
-`,"\r",`\r
-`];
-function format(documentText,range,options){let initialIndentLevel
-let formatText
-let formatTextStart
-let rangeStart
-let rangeEnd
-if(range){rangeStart=range.offset
-rangeEnd=rangeStart + range.length
-formatTextStart=rangeStart
-while(formatTextStart>0&&!isEOL(documentText,formatTextStart-1)){formatTextStart--
-}
-let endOffset=rangeEnd
-while(endOffset<documentText.length&&!isEOL(documentText,endOffset)){endOffset++
-}
-formatText=documentText.substring(formatTextStart,endOffset)
-initialIndentLevel=computeIndentLevel(formatText,options)
-} else{formatText=documentText
-initialIndentLevel=0
-formatTextStart=0
-rangeStart=0
-rangeEnd=documentText.length
-}
-const eol=getEOL(options,documentText)
-const eolFastPathSupported=supportedEols.includes(eol)
-let numberLineBreaks=0
-let indentLevel=0
-let indentValue
-if(options.insertSpaces){indentValue=cachedSpaces[options.tabSize||4]??repeat(cachedSpaces[1],options.tabSize||4)
-} else{indentValue="\t"
-}
-const indentType=indentValue==="\t"?"\t":" "
-let scanner=createScanner(formatText,false)
-let hasError=false
-function newLinesAndIndent(){if(numberLineBreaks>1){return repeat(eol,numberLineBreaks) + repeat(indentValue,initialIndentLevel + indentLevel)
-}
-const amountOfSpaces=indentValue.length*(initialIndentLevel + indentLevel)
-if(!eolFastPathSupported||amountOfSpaces>cachedBreakLinesWithSpaces[indentType][eol].length){return eol + repeat(indentValue,initialIndentLevel + indentLevel)
-}
-if(amountOfSpaces<=0){return eol
-}
-return cachedBreakLinesWithSpaces[indentType][eol][amountOfSpaces]
-}
-function scanNext(){let token=scanner.scan()
-numberLineBreaks=0
-while(token===15||token===14){if(token===14&&options.keepLines){numberLineBreaks += 1
-} else if(token===14){numberLineBreaks=1
-}
-token=scanner.scan()
-}
-hasError=token===16||scanner.getTokenError()!==0
-return token
-}
-const editOperations=[]
-function addEdit(text,startOffset,endOffset){if(!hasError&&(!range||startOffset<rangeEnd&&endOffset>rangeStart)&&documentText.substring(startOffset,endOffset)!==text){editOperations.push({offset:startOffset,length:endOffset-startOffset,content:text})
-}}
-let firstToken=scanNext()
-if(options.keepLines&&numberLineBreaks>0){addEdit(repeat(eol,numberLineBreaks),0,0)
-}
-if(firstToken!==17){let firstTokenStart=scanner.getTokenOffset() + formatTextStart
-let initialIndent=indentValue.length*initialIndentLevel<20&&options.insertSpaces?cachedSpaces[indentValue.length*initialIndentLevel]:repeat(indentValue,initialIndentLevel)
-addEdit(initialIndent,formatTextStart,firstTokenStart)
-}
-while(firstToken!==17){let firstTokenEnd=scanner.getTokenOffset() + scanner.getTokenLength() + formatTextStart
-let secondToken=scanNext()
-let replaceContent=""
-let needsLineBreak=false
-while(numberLineBreaks===0&&(secondToken===12||secondToken===13)){let commentTokenStart=scanner.getTokenOffset() + formatTextStart
-addEdit(cachedSpaces[1],firstTokenEnd,commentTokenStart)
-firstTokenEnd=scanner.getTokenOffset() + scanner.getTokenLength() + formatTextStart
-needsLineBreak=secondToken===12
-replaceContent=needsLineBreak?newLinesAndIndent():""
-secondToken=scanNext()
-}
-if(secondToken===2){if(firstToken!==1){indentLevel--
-}
-if(options.keepLines&&numberLineBreaks>0||!options.keepLines&&firstToken!==1){replaceContent=newLinesAndIndent()
-} else if(options.keepLines){replaceContent=cachedSpaces[1]
-}} else if(secondToken===4){if(firstToken!==3){indentLevel--
-}
-if(options.keepLines&&numberLineBreaks>0||!options.keepLines&&firstToken!==3){replaceContent=newLinesAndIndent()
-} else if(options.keepLines){replaceContent=cachedSpaces[1]
-}} else{switch(firstToken){case 3:case 1:indentLevel++
-if(options.keepLines&&numberLineBreaks>0||!options.keepLines){replaceContent=newLinesAndIndent()
-} else{replaceContent=cachedSpaces[1]
-}
-break
-case 5:if(options.keepLines&&numberLineBreaks>0||!options.keepLines){replaceContent=newLinesAndIndent()
-} else{replaceContent=cachedSpaces[1]
-}
-break
-case 12:replaceContent=newLinesAndIndent()
-break
-case 13:if(numberLineBreaks>0){replaceContent=newLinesAndIndent()
-} else if(!needsLineBreak){replaceContent=cachedSpaces[1]
-}
-break
-case 6:if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
-} else if(!needsLineBreak){replaceContent=cachedSpaces[1]
-}
-break
-case 10:if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
-} else if(secondToken===6&&!needsLineBreak){replaceContent=""
-}
-break
-case 7:case 8:case 9:case 11:case 2:case 4:if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
-} else{if((secondToken===12||secondToken===13)&&!needsLineBreak){replaceContent=cachedSpaces[1]
-} else if(secondToken!==5&&secondToken!==17){hasError=true
-}}
-break
-case 16:hasError=true
-break
-}
-if(numberLineBreaks>0&&(secondToken===12||secondToken===13)){replaceContent=newLinesAndIndent()
-}}
-if(secondToken===17){if(options.keepLines&&numberLineBreaks>0){replaceContent=newLinesAndIndent()
-} else{replaceContent=options.insertFinalNewline?eol:""
-}}
-const secondTokenStart=scanner.getTokenOffset() + formatTextStart
-addEdit(replaceContent,firstTokenEnd,secondTokenStart)
-firstToken=secondToken
-}
-return editOperations
-}
-function repeat(s,count){let result=""
-for(let i=0;i<count; i++){result += s
-}
-return result
-}
-function computeIndentLevel(content,options){let i=0
-let nChars=0
-const tabSize=options.tabSize||4
-while(i<content.length){let ch=content.charAt(i)
-if(ch===cachedSpaces[1]){nChars++
-} else if(ch==="\t"){nChars += tabSize
-} else{break
-}
-i++
-}
-return Math.floor(nChars / tabSize)
-}
-function getEOL(options,text){for(let i=0;i<text.length; i++){const ch=text.charAt(i)
-if(ch==="\r"){if(i + 1<text.length&&text.charAt(i + 1)===`
-`){return `\r
-`
-}
-return "\r"
-} else if(ch===`
-`){return `
-`
-}}
-return options&&options.eol||`
-`
-}
-function isEOL(text,offset){return `\r
-`.indexOf(text.charAt(offset))!==-1
-}
-var ParseOptions;
-(function(ParseOptions){ParseOptions.DEFAULT={allowTrailingComma:false
-}})(ParseOptions||(ParseOptions={}))
-function parseTree(text,errors=[],options=ParseOptions.DEFAULT){let currentParent={type:"array",offset:-1,length:-1,children:[],parent:undefined}
-function ensurePropertyComplete(endOffset){if(currentParent.type==="property"){currentParent.length=endOffset-currentParent.offset
-currentParent=currentParent.parent
-}}
-function onValue(valueNode){currentParent.children.push(valueNode)
-return valueNode
-}
-const visitor={onObjectBegin:(offset)=>{currentParent=onValue({type:"object",offset,length:-1,parent:currentParent,children:[]})
-},onObjectProperty:(name,offset,length)=>{currentParent=onValue({type:"property",offset,length:-1,parent:currentParent,children:[]})
-currentParent.children.push({type:"string",value:name,offset,length,parent:currentParent})
-},onObjectEnd:(offset,length)=>{ensurePropertyComplete(offset + length)
-currentParent.length=offset + length-currentParent.offset
-currentParent=currentParent.parent
-ensurePropertyComplete(offset + length)
-},onArrayBegin:(offset,length)=>{currentParent=onValue({type:"array",offset,length:-1,parent:currentParent,children:[]})
-},onArrayEnd:(offset,length)=>{currentParent.length=offset + length-currentParent.offset
-currentParent=currentParent.parent
-ensurePropertyComplete(offset + length)
-},onLiteralValue:(value,offset,length)=>{onValue({type:getNodeType(value),offset,length,parent:currentParent,value})
-ensurePropertyComplete(offset + length)
-},onSeparator:(sep,offset,length)=>{if(currentParent.type==="property"){if(sep===":"){currentParent.colonOffset=offset
-} else if(sep===","){ensurePropertyComplete(offset)
-}}},onError:(error,offset,length)=>{errors.push({error,offset,length})
-}}
-visit(text,visitor,options)
-const result=currentParent.children[0]
-if(result){delete result.parent
-}
-return result
-}
-function findNodeAtLocation(root,path){if(!root){return
-}
-let node=root
-for(let segment of path){if(typeof segment==="string"){if(node.type!=="object"||!Array.isArray(node.children)){return
-}
-let found=false
-for(const propertyNode of node.children){if(Array.isArray(propertyNode.children)&&propertyNode.children[0].value===segment&&propertyNode.children.length===2){node=propertyNode.children[1]
-found=true
-break
-}}
-if(!found){return
-}} else{const index=segment
-if(node.type!=="array"||index<0||!Array.isArray(node.children)||index>=node.children.length){return
-}
-node=node.children[index]
-}}
-return node
-}
-function getNodeValue(node){switch(node.type){case "array":return node.children.map(getNodeValue)
-case "object":const obj=Object.create(null)
-for(let prop of node.children){const valueNode=prop.children[1]
-if(valueNode){obj[prop.children[0].value]=getNodeValue(valueNode)
-}}
-return obj
-case "null":case "string":case "number":case "boolean":return node.value
-default:return
-}}
-function visit(text,visitor,options=ParseOptions.DEFAULT){const _scanner=createScanner(text,false)
-const _jsonPath=[]
-let suppressedCallbacks=0
-function toNoArgVisit(visitFunction){return visitFunction?()=>suppressedCallbacks===0&&visitFunction(_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter()):()=>true
-}
-function toOneArgVisit(visitFunction){return visitFunction?(arg)=>suppressedCallbacks===0&&visitFunction(arg,_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter()):()=>true
-}
-function toOneArgVisitWithPath(visitFunction){return visitFunction?(arg)=>suppressedCallbacks===0&&visitFunction(arg,_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter(),()=>_jsonPath.slice()):()=>true
-}
-function toBeginVisit(visitFunction){return visitFunction?()=>{if(suppressedCallbacks>0){suppressedCallbacks++
-} else{let cbReturn=visitFunction(_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter(),()=>_jsonPath.slice())
-if(cbReturn===false){suppressedCallbacks=1
-}}}:()=>true
-}
-function toEndVisit(visitFunction){return visitFunction?()=>{if(suppressedCallbacks>0){suppressedCallbacks--
-}
-if(suppressedCallbacks===0){visitFunction(_scanner.getTokenOffset(),_scanner.getTokenLength(),_scanner.getTokenStartLine(),_scanner.getTokenStartCharacter())
-}}:()=>true
-}
-const onObjectBegin=toBeginVisit(visitor.onObjectBegin),onObjectProperty=toOneArgVisitWithPath(visitor.onObjectProperty),onObjectEnd=toEndVisit(visitor.onObjectEnd),onArrayBegin=toBeginVisit(visitor.onArrayBegin),onArrayEnd=toEndVisit(visitor.onArrayEnd),onLiteralValue=toOneArgVisitWithPath(visitor.onLiteralValue),onSeparator=toOneArgVisit(visitor.onSeparator),onComment=toNoArgVisit(visitor.onComment),onError=toOneArgVisit(visitor.onError)
-const disallowComments=options&&options.disallowComments
-const allowTrailingComma=options&&options.allowTrailingComma
-function scanNext(){while(true){const token=_scanner.scan()
-switch(_scanner.getTokenError()){case 4:handleError(14)
-break
-case 5:handleError(15)
-break
-case 3:handleError(13)
-break
-case 1:if(!disallowComments){handleError(11)
-}
-break
-case 2:handleError(12)
-break
-case 6:handleError(16)
-break
-}
-switch(token){case 12:case 13:if(disallowComments){handleError(10)
-} else{onComment()
-}
-break
-case 16:handleError(1)
-break
-case 15:case 14:break
-default:return token
-}}}
-function handleError(error,skipUntilAfter=[],skipUntil=[]){onError(error)
-if(skipUntilAfter.length + skipUntil.length>0){let token=_scanner.getToken()
-while(token!==17){if(skipUntilAfter.indexOf(token)!==-1){scanNext()
-break
-} else if(skipUntil.indexOf(token)!==-1){break
-}
-token=scanNext()
-}}}
-function parseString(isValue){const value=_scanner.getTokenValue()
-if(isValue){onLiteralValue(value)
-} else{onObjectProperty(value)
-_jsonPath.push(value)
-}
-scanNext()
-return true
-}
-function parseLiteral(){switch(_scanner.getToken()){case 11:const tokenValue=_scanner.getTokenValue()
-let value=Number(tokenValue)
-if(isNaN(value)){handleError(2)
-value=0
-}
-onLiteralValue(value)
-break
-case 7:onLiteralValue(null)
-break
-case 8:onLiteralValue(true)
-break
-case 9:onLiteralValue(false)
-break
-default:return false
-}
-scanNext()
-return true
-}
-function parseProperty(){if(_scanner.getToken()!==10){handleError(3,[],[2,5])
-return false
-}
-parseString(false)
-if(_scanner.getToken()===6){onSeparator(":")
-scanNext()
-if(!parseValue()){handleError(4,[],[2,5])
-}} else{handleError(5,[],[2,5])
-}
-_jsonPath.pop()
-return true
-}
-function parseObject(){onObjectBegin()
-scanNext()
-let needsComma=false
-while(_scanner.getToken()!==2&&_scanner.getToken()!==17){if(_scanner.getToken()===5){if(!needsComma){handleError(4,[],[])
-}
-onSeparator(",")
-scanNext()
-if(_scanner.getToken()===2&&allowTrailingComma){break
-}} else if(needsComma){handleError(6,[],[])
-}
-if(!parseProperty()){handleError(4,[],[2,5])
-}
-needsComma=true
-}
-onObjectEnd()
-if(_scanner.getToken()!==2){handleError(7,[2],[])
-} else{scanNext()
-}
-return true
-}
-function parseArray(){onArrayBegin()
-scanNext()
-let isFirstElement=true
-let needsComma=false
-while(_scanner.getToken()!==4&&_scanner.getToken()!==17){if(_scanner.getToken()===5){if(!needsComma){handleError(4,[],[])
-}
-onSeparator(",")
-scanNext()
-if(_scanner.getToken()===4&&allowTrailingComma){break
-}} else if(needsComma){handleError(6,[],[])
-}
-if(isFirstElement){_jsonPath.push(0)
-isFirstElement=false
-} else{_jsonPath[_jsonPath.length-1]++
-}
-if(!parseValue()){handleError(4,[],[4,5])
-}
-needsComma=true
-}
-onArrayEnd()
-if(!isFirstElement){_jsonPath.pop()
-}
-if(_scanner.getToken()!==4){handleError(8,[4],[])
-} else{scanNext()
-}
-return true
-}
-function parseValue(){switch(_scanner.getToken()){case 3:return parseArray()
-case 1:return parseObject()
-case 10:return parseString(true)
-default:return parseLiteral()
-}}
-scanNext()
-if(_scanner.getToken()===17){if(options.allowEmptyContent){return true
-}
-handleError(4,[],[])
-return false
-}
-if(!parseValue()){handleError(4,[],[])
-return false
-}
-if(_scanner.getToken()!==17){handleError(9,[],[])
-}
-return true
-}
-function getNodeType(value){switch(typeof value){case "boolean":return "boolean"
-case "number":return "number"
-case "string":return "string"
-case "object":{if(!value){return "null"
-} else if(Array.isArray(value)){return "array"
-}
-return "object"
-}
-default:return "null"
-}}
-function setProperty(text,originalPath,value,options){const path=originalPath.slice()
-const errors=[]
-const root=parseTree(text,errors)
-let parent=undefined
-let lastSegment=undefined
-while(path.length>0){lastSegment=path.pop()
-parent=findNodeAtLocation(root,path)
-if(parent===undefined&&value!==undefined){if(typeof lastSegment==="string"){value={[lastSegment]:value}} else{value=[value]
-}} else{break
-}}
-if(!parent){if(value===undefined){throw new Error("Can not delete in empty document")
-}
-return withFormatting(text,{offset:root?root.offset:0,length:root?root.length:0,content:JSON.stringify(value)},options)
-} else if(parent.type==="object"&&typeof lastSegment==="string"&&Array.isArray(parent.children)){const existing=findNodeAtLocation(parent,[lastSegment])
-if(existing!==undefined){if(value===undefined){if(!existing.parent){throw new Error("Malformed AST")
-}
-const propertyIndex=parent.children.indexOf(existing.parent)
-let removeBegin
-let removeEnd=existing.parent.offset + existing.parent.length
-if(propertyIndex>0){let previous=parent.children[propertyIndex-1]
-removeBegin=previous.offset + previous.length
-} else{removeBegin=parent.offset + 1
-if(parent.children.length>1){let next=parent.children[1]
-removeEnd=next.offset
-}}
-return withFormatting(text,{offset:removeBegin,length:removeEnd-removeBegin,content:""},options)
-} else{return withFormatting(text,{offset:existing.offset,length:existing.length,content:JSON.stringify(value)},options)
-}} else{if(value===undefined){return []
-}
-const newProperty=`${JSON.stringify(lastSegment)}: ${JSON.stringify(value)}`
-const index=options.getInsertionIndex?options.getInsertionIndex(parent.children.map((p)=>p.children[0].value)):parent.children.length
-let edit
-if(index>0){let previous=parent.children[index-1]
-edit={offset:previous.offset + previous.length,length:0,content:"," + newProperty}} else if(parent.children.length===0){edit={offset:parent.offset + 1,length:0,content:newProperty}} else{edit={offset:parent.offset + 1,length:0,content:newProperty + ","}}
-return withFormatting(text,edit,options)
-}} else if(parent.type==="array"&&typeof lastSegment==="number"&&Array.isArray(parent.children)){const insertIndex=lastSegment
-if(insertIndex===-1){const newProperty=`${JSON.stringify(value)}`
-let edit
-if(parent.children.length===0){edit={offset:parent.offset + 1,length:0,content:newProperty}} else{const previous=parent.children[parent.children.length-1]
-edit={offset:previous.offset + previous.length,length:0,content:"," + newProperty}}
-return withFormatting(text,edit,options)
-} else if(value===undefined&&parent.children.length>=0){const removalIndex=lastSegment
-const toRemove=parent.children[removalIndex]
-let edit
-if(parent.children.length===1){edit={offset:parent.offset + 1,length:parent.length-2,content:""}} else if(parent.children.length-1===removalIndex){let previous=parent.children[removalIndex-1]
-let offset=previous.offset + previous.length
-let parentEndOffset=parent.offset + parent.length
-edit={offset,length:parentEndOffset-2-offset,content:""}} else{edit={offset:toRemove.offset,length:parent.children[removalIndex + 1].offset-toRemove.offset,content:""}}
-return withFormatting(text,edit,options)
-} else if(value!==undefined){let edit
-const newProperty=`${JSON.stringify(value)}`
-if(!options.isArrayInsertion&&parent.children.length>lastSegment){const toModify=parent.children[lastSegment]
-edit={offset:toModify.offset,length:toModify.length,content:newProperty}} else if(parent.children.length===0||lastSegment===0){edit={offset:parent.offset + 1,length:0,content:parent.children.length===0?newProperty:newProperty + ","}} else{const index=lastSegment>parent.children.length?parent.children.length:lastSegment
-const previous=parent.children[index-1]
-edit={offset:previous.offset + previous.length,length:0,content:"," + newProperty}}
-return withFormatting(text,edit,options)
-} else{throw new Error(`Can not ${value === undefined ? "remove" : options.isArrayInsertion ? "insert" : "modify"} Array index ${insertIndex} as length is not sufficient`)
-}} else{throw new Error(`Can not add ${typeof lastSegment !== "number" ? "index" : "property"} to parent of type ${parent.type}`)
-}}
-function withFormatting(text,edit,options){if(!options.formattingOptions){return [edit]
-}
-let newText=applyEdit(text,edit)
-let begin=edit.offset
-let end=edit.offset + edit.content.length
-if(edit.length===0||edit.content.length===0){while(begin>0&&!isEOL(newText,begin-1)){begin--
-}
-while(end<newText.length&&!isEOL(newText,end)){end++
-}}
-const edits=format(newText,{offset:begin,length:end-begin},{...options.formattingOptions,keepLines:false})
-for(let i=edits.length-1;i>=0; i--){const edit=edits[i]
-newText=applyEdit(newText,edit)
-begin=Math.min(begin,edit.offset)
-end=Math.max(end,edit.offset + edit.length)
-end += edit.content.length-edit.length
-}
-const editLength=text.length-(newText.length-end)-begin
-return [{offset:begin,length:editLength,content:newText.substring(begin,end)}]
-}
-function applyEdit(text,edit){return text.substring(0,edit.offset) + edit.content + text.substring(edit.offset + edit.length)
-}
-var ScanError;
-(function(ScanError){ScanError[ScanError["None"]=0]="None"
-ScanError[ScanError["UnexpectedEndOfComment"]=1]="UnexpectedEndOfComment"
-ScanError[ScanError["UnexpectedEndOfString"]=2]="UnexpectedEndOfString"
-ScanError[ScanError["UnexpectedEndOfNumber"]=3]="UnexpectedEndOfNumber"
-ScanError[ScanError["InvalidUnicode"]=4]="InvalidUnicode"
-ScanError[ScanError["InvalidEscapeCharacter"]=5]="InvalidEscapeCharacter"
-ScanError[ScanError["InvalidCharacter"]=6]="InvalidCharacter"
-})(ScanError||(ScanError={}))
-var SyntaxKind;
-(function(SyntaxKind){SyntaxKind[SyntaxKind["OpenBraceToken"]=1]="OpenBraceToken"
-SyntaxKind[SyntaxKind["CloseBraceToken"]=2]="CloseBraceToken"
-SyntaxKind[SyntaxKind["OpenBracketToken"]=3]="OpenBracketToken"
-SyntaxKind[SyntaxKind["CloseBracketToken"]=4]="CloseBracketToken"
-SyntaxKind[SyntaxKind["CommaToken"]=5]="CommaToken"
-SyntaxKind[SyntaxKind["ColonToken"]=6]="ColonToken"
-SyntaxKind[SyntaxKind["NullKeyword"]=7]="NullKeyword"
-SyntaxKind[SyntaxKind["TrueKeyword"]=8]="TrueKeyword"
-SyntaxKind[SyntaxKind["FalseKeyword"]=9]="FalseKeyword"
-SyntaxKind[SyntaxKind["StringLiteral"]=10]="StringLiteral"
-SyntaxKind[SyntaxKind["NumericLiteral"]=11]="NumericLiteral"
-SyntaxKind[SyntaxKind["LineCommentTrivia"]=12]="LineCommentTrivia"
-SyntaxKind[SyntaxKind["BlockCommentTrivia"]=13]="BlockCommentTrivia"
-SyntaxKind[SyntaxKind["LineBreakTrivia"]=14]="LineBreakTrivia"
-SyntaxKind[SyntaxKind["Trivia"]=15]="Trivia"
-SyntaxKind[SyntaxKind["Unknown"]=16]="Unknown"
-SyntaxKind[SyntaxKind["EOF"]=17]="EOF"
-})(SyntaxKind||(SyntaxKind={}))
-var parseTree2=parseTree
-var findNodeAtLocation2=findNodeAtLocation
-var getNodeValue2=getNodeValue
-var ParseErrorCode;
-(function(ParseErrorCode){ParseErrorCode[ParseErrorCode["InvalidSymbol"]=1]="InvalidSymbol"
-ParseErrorCode[ParseErrorCode["InvalidNumberFormat"]=2]="InvalidNumberFormat"
-ParseErrorCode[ParseErrorCode["PropertyNameExpected"]=3]="PropertyNameExpected"
-ParseErrorCode[ParseErrorCode["ValueExpected"]=4]="ValueExpected"
-ParseErrorCode[ParseErrorCode["ColonExpected"]=5]="ColonExpected"
-ParseErrorCode[ParseErrorCode["CommaExpected"]=6]="CommaExpected"
-ParseErrorCode[ParseErrorCode["CloseBraceExpected"]=7]="CloseBraceExpected"
-ParseErrorCode[ParseErrorCode["CloseBracketExpected"]=8]="CloseBracketExpected"
-ParseErrorCode[ParseErrorCode["EndOfFileExpected"]=9]="EndOfFileExpected"
-ParseErrorCode[ParseErrorCode["InvalidCommentToken"]=10]="InvalidCommentToken"
-ParseErrorCode[ParseErrorCode["UnexpectedEndOfComment"]=11]="UnexpectedEndOfComment"
-ParseErrorCode[ParseErrorCode["UnexpectedEndOfString"]=12]="UnexpectedEndOfString"
-ParseErrorCode[ParseErrorCode["UnexpectedEndOfNumber"]=13]="UnexpectedEndOfNumber"
-ParseErrorCode[ParseErrorCode["InvalidUnicode"]=14]="InvalidUnicode"
-ParseErrorCode[ParseErrorCode["InvalidEscapeCharacter"]=15]="InvalidEscapeCharacter"
-ParseErrorCode[ParseErrorCode["InvalidCharacter"]=16]="InvalidCharacter"
-})(ParseErrorCode||(ParseErrorCode={}))
-function modify(text,path,value,options){return setProperty(text,path,value,options)
-}
-function applyEdits(text,edits){let sortedEdits=edits.slice(0).sort((a,b)=>{const diff=a.offset-b.offset
-if(diff===0){return a.length-b.length
-}
-return diff
-})
-let lastModifiedOffset=text.length
-for(let i=sortedEdits.length-1;i>=0; i--){let e=sortedEdits[i]
-if(e.offset + e.length<=lastModifiedOffset){text=applyEdit(text,e)
-} else{throw new Error("Overlapping edit")
-}
-lastModifiedOffset=e.offset
-}
-return text
-}
-var NATIVE_MCP_PROTOCOLS=["auto","legacy","2026-07-28"]
-var NATIVE_MCP_TIMEOUT_FIELDS=["startup","catalog","execution"]
-function isPlainObject(value){return Boolean(value&&typeof value==="object"&&!Array.isArray(value))
-}
-function isProtocol(value){return typeof value==="string"&&NATIVE_MCP_PROTOCOLS.includes(value)
-}
-function isPositiveInteger(value){return typeof value==="number"&&Number.isSafeInteger(value)&&value>0
-}
-function sanitizeNativeMcpFields(value){if(!isPlainObject(value))
-return{}
-const fields={}
-for(const key of ["disabled","codemode","pool"]){if(typeof value[key]==="boolean")
-fields[key]=value[key]
-}
-if(isProtocol(value.protocol))
-fields.protocol=value.protocol
-if(isPlainObject(value.timeout)){const timeout={}
-for(const key of NATIVE_MCP_TIMEOUT_FIELDS){if(isPositiveInteger(value.timeout[key]))
-timeout[key]=value.timeout[key]
-}
-if(Object.keys(timeout).length>0)
-fields.timeout=timeout
-}
-return fields
-}
-function parseBooleanPatchValue(key,candidate){if(candidate!==null&&typeof candidate!=="boolean")
-throw new Error(`${key} must be a boolean or null.`)
-return candidate
-}
-function parseProtocolPatchValue(candidate){if(candidate!==null&&!isProtocol(candidate))
-throw new Error("protocol must be auto, legacy, 2026-07-28 or null.")
-return candidate
-}
-function parseTimeoutPatch(candidate){if(!isPlainObject(candidate)||Object.keys(candidate).length===0)
-throw new Error("timeout changes must be a non-empty object.")
-const timeout={}
-for(const [field,amount] of Object.entries(candidate)){if(!NATIVE_MCP_TIMEOUT_FIELDS.includes(field))
-throw new Error(`Unknown timeout field: ${field}.`)
-if(amount!==null&&!isPositiveInteger(amount))
-throw new Error(`timeout.${field} must be a positive integer or null.`)
-timeout[field]=amount
-}
-return timeout
-}
-function applyPatchField(key,candidate,patch){if(key==="disabled"||key==="codemode"||key==="pool"){patch[key]=parseBooleanPatchValue(key,candidate)
-return
-}
-if(key==="protocol"){patch.protocol=parseProtocolPatchValue(candidate)
-return
-}
-if(key==="timeout"){patch.timeout=parseTimeoutPatch(candidate)
-return
-}
-throw new Error(`Unknown MCP configuration field: ${key}.`)
-}
-function parseNativeMcpPatch(value){if(!isPlainObject(value))
-throw new Error("The MCP configuration changes are invalid.")
-const keys=Object.keys(value)
-if(keys.length===0)
-throw new Error("Choose at least one setting to change.")
-const patch={}
-for(const key of keys)
-applyPatchField(key,value[key],patch)
-return patch
-}
-function uniqueChild(node,key){if(node.type!=="object")
-return
-const matches=node.children?.filter((child)=>child.children?.[0]?.value===key)??[]
-if(matches.length>1)
-throw new Error("Duplicate configuration keys require manual review. No changes were made.")
-}
-function findUniquePath(root,path){let node=root
-for(const key of path){if(node.type!=="object")
-return
-uniqueChild(node,key)
-const property=node.children?.find((child)=>child.children?.[0]?.value===key)
-const next=property?.children?.[1]
-if(!next)
-return
-node=next
-}
-return node
-}
-function parseRoot(text){const errors=[]
-const root=parseTree2(text,errors,{allowTrailingComma:true})
-if(!root||errors.length>0||root.type!=="object")
-throw new Error("The configuration is not valid JSONC. No changes were made.")
-return root
-}
-function assertUniqueServerFields(node){for(const key of ["disabled","codemode","pool","protocol","timeout"])
-uniqueChild(node,key)
-const timeout=node.children?.find((child)=>child.children?.[0]?.value==="timeout")?.children?.[1]
-if(timeout?.type!=="object")
-return
-for(const key of NATIVE_MCP_TIMEOUT_FIELDS)
-uniqueChild(timeout,key)
-}
-function locateServer(root,server){if(!server)
-throw new Error("An MCP server name is required.")
-const paths=[["mcp","servers",server],["mcp",server]]
-const matches=[]
-for(const path of paths){const node=findUniquePath(root,path)
-if(!node)
-continue
-if(node.type!=="object")
-throw new Error("This MCP server definition cannot be edited safely. Review the file manually.")
-const value=getNodeValue2(node)
-if(!isPlainObject(value))
-throw new Error("This MCP server definition cannot be edited safely. Review the file manually.")
-if(value.type!==undefined&&value.type!=="local"&&value.type!=="remote")
-throw new Error("This MCP server definition cannot be edited safely. Review the file manually.")
-assertUniqueServerFields(node)
-matches.push({path,node,value})
-}
-if(matches.length>1)
-throw new Error("The server definition is ambiguous. Review the source file manually.")
-if(matches.length===0)
-throw new Error(`MCP server "${server}" is not defined in this file. Refresh and try again.`)
-return matches[0]
-}
-function inspectNativeMcpServer(source,server){if(source.length>1e6)
-throw new Error("The configuration is too large to edit safely.")
-const text=source.startsWith("\uFEFF")?source.slice(1):source
-const root=parseRoot(text)
-const match=locateServer(root,server)
-const timeout=match.node.children?.find((child)=>child.children?.[0]?.value==="timeout")?.children?.[1]
-return{type:typeof match.value.type==="string"?match.value.type:undefined,fields:sanitizeNativeMcpFields(match.value),timeoutNode:timeout
-}}
-function setOrRemove(text,path,value){const options={formattingOptions:{insertSpaces:!/^\t/mu.test(text),tabSize:2,eol:text.includes(`\r
-`)?`\r
-`:`
-`
-}}
-const edits=modify(text,path,value===null?undefined:value,options)
-return applyEdits(text,edits)
-}
-function sameLeaf(current,next){if(next===null)
-return current===undefined
-return current===next
-}
-function applyLeafChange(text,path,current,next,label){if(next===null&&current===undefined)
-throw new Error(`Cannot clear ${label} because it is not set in this source file.`)
-if(sameLeaf(current,next))
-return text
-return setOrRemove(text,path,next)
-}
-function applySimpleFields(text,located,patch){let nextText=text
-for(const key of ["disabled","codemode","pool","protocol"]){if(!Object.hasOwn(patch,key))
-continue
-const next=patch[key]
-if(next===undefined)
-continue
-const current=Object.hasOwn(located.value,key)?located.value[key]:undefined
-nextText=applyLeafChange(nextText,[...located.path,key],current,next,key)
-}
-return nextText
-}
-function applyTimeoutChanges(text,located,timeoutPatch){if(!timeoutPatch)
-return text
-const originalTimeout=isPlainObject(located.value.timeout)?located.value.timeout:{}
-let nextText=text
-let changed=false
-for(const field of NATIVE_MCP_TIMEOUT_FIELDS){if(!Object.hasOwn(timeoutPatch,field))
-continue
-const next=timeoutPatch[field]
-if(next===undefined)
-continue
-const current=Object.hasOwn(originalTimeout,field)?originalTimeout[field]:undefined
-if(next===null&&current===undefined)
-throw new Error(`Cannot clear timeout.${field} because it is not set in this source file.`)
-if(sameLeaf(current,next))
-continue
-nextText=setOrRemove(nextText,[...located.path,"timeout",field],next)
-changed=true
-}
-if(!changed)
-return nextText
-const nextRoot=parseRoot(nextText)
-const nextTimeout=findUniquePath(nextRoot,[...located.path,"timeout"])
-if(nextTimeout?.type==="object"&&(nextTimeout.children?.length??0)===0)
-return setOrRemove(nextText,[...located.path,"timeout"],null)
-return nextText
-}
-function patchNativeMcpConfig(source,server,changes){if(source.length>1e6)
-throw new Error("The configuration is too large to edit safely.")
-const patch=parseNativeMcpPatch(changes)
-const prefix=source.startsWith("\uFEFF")?"\uFEFF":""
-const originalText=source.slice(prefix.length)
-const root=parseRoot(originalText)
-const located=locateServer(root,server)
-const timeoutNode=findNodeAtLocation2(root,[...located.path,"timeout"])
-if(patch.timeout&&timeoutNode&&timeoutNode.type!=="object")
-throw new Error("timeout must be an object before its fields can be edited.")
-let text=applySimpleFields(originalText,located,patch)
-text=applyTimeoutChanges(text,located,patch.timeout)
-return prefix + text
-}
-var text={type:"string",minLength:1,maxLength:1e6}
-var sessionText={type:"string",maxLength:1e6}
-var NativeMcpConfigRpc={id:"opencode-mcp-deck.native-config",methods:{state:{input:{type:"object",properties:{sessionID:sessionText,entries:text},required:["entries"],additionalProperties:false
-},output:text
-},preview:{input:{type:"object",properties:{sessionID:sessionText,path:text,server:text,changes:text},required:["path","server","changes"],additionalProperties:false
-},output:{type:"object",properties:{token:text,path:text},required:["token","path"],additionalProperties:false
-}},save:{input:{type:"object",properties:{sessionID:sessionText,token:text},required:["token"],additionalProperties:false
-},output:{type:"object",properties:{file:text},required:["file"],additionalProperties:false
-}}},events:{}};
-var MAX_CONFIG_BYTES=1e6
-var MAX_ENTRIES=256
-var MAX_SERVERS=500
-var MAX_PATH_LENGTH=4096
-var MAX_SERVER_LENGTH=512
-var PREVIEW_LIFETIME=300000
-var MAX_PREVIEWS=20
-function isPlainObject2(value){return Boolean(value&&typeof value==="object"&&!Array.isArray(value))
-}
-function isConfigPath(path){return path.length<=MAX_PATH_LENGTH&&isAbsolute(path)&&/\.jsonc?$/iu.test(path)
-}
-function isInside(parent,child){const target=relative(resolve(parent),resolve(child))
-return target.length>0&&target!==".."&&!target.startsWith(`..${sep}`)&&!isAbsolute(target)
-}
-function configScope(path,directory){const configRoot=join(process.env.XDG_CONFIG_HOME??join(homedir(),".config"),"opencode")
-if(isInside(configRoot,path))
-return "global"
-if(isInside(directory,path))
-return "project"
-return "shared"
-}
-function optionalSessionID(value){return typeof value==="string"?value:""
-}
-function parseEntries(source){let value
-try{value=JSON.parse(source)
-} catch(error){throw new Error("The discovered OpenCode configuration is invalid.",{cause:error})
-}
-if(!Array.isArray(value)||value.length>MAX_ENTRIES)
-throw new Error("The discovered OpenCode configuration is invalid.")
-const entries=[]
-for(const raw of value){if(!isPlainObject2(raw))
-throw new Error("The discovered OpenCode configuration is invalid.")
-const entry={servers:new Map}
-if(raw.path!==undefined){if(typeof raw.path!=="string"||raw.path.length===0||raw.path.length>MAX_PATH_LENGTH)
-throw new Error("The discovered OpenCode configuration path is invalid.")
-entry.path=raw.path
-}
-if(raw.servers!==undefined){if(!isPlainObject2(raw.servers))
-throw new Error("The discovered OpenCode MCP configuration is invalid.")
-const pairs=Object.entries(raw.servers)
-if(pairs.length>MAX_SERVERS)
-throw new Error("Too many MCP servers in the OpenCode configuration.")
-for(const [name,rawServer] of pairs){if(!name||name.length>MAX_SERVER_LENGTH||!isPlainObject2(rawServer))
-throw new Error("The discovered OpenCode MCP configuration is invalid.")
-const type=rawServer.type==="local"||rawServer.type==="remote"?rawServer.type:undefined
-entry.servers.set(name,{...type&&{type},fields:sanitizeNativeMcpFields(rawServer)
-})
-}}
-entries.push(entry)
-}
-return entries
-}
-function mergeTimeout(base,next){if(!base&&!next)
-return
-return{...base,...next}}
-function mergeFields(base,next){const fields={...base,...next}
-if(base?.timeout||next?.timeout)
-fields.timeout=mergeTimeout(base?.timeout,next?.timeout)
-return fields
-}
-function listServers(entries){const merged=new Map
-for(const entry of entries){for(const [name,definition] of entry.servers){const current=merged.get(name)??{fields:{},inheritedFields:{}}
-current.inheritedFields=current.fields
-current.fields=mergeFields(current.fields,definition.fields)
-if(definition.type)
-current.type=definition.type
-current.source=entry.path
-merged.set(name,current)
-}}
-return [...merged].map(([name,value])=>({name,...value})).sort((left,right)=>left.name.localeCompare(right.name))
-}
-async function readSource(path){const source=await readFile(path,"utf8")
-if(source.length>MAX_CONFIG_BYTES)
-throw new Error("The configuration is too large to edit safely.")
-return source
-}
-async function setupNativeMcpConfigServer(host){const previews=new Map
-async function verifySession(sessionID,signal){signal.throwIfAborted()
-if(host.location.workspaceID)
-throw new Error("Native MCP configuration edits require a server-owned filesystem, not a workspace-placed filesystem.")
-if(!sessionID)
-return
-const session=await host.session.get({sessionID})
-signal.throwIfAborted()
-if(session.location.directory!==host.location.directory)
-throw new Error("Configuration session location changed. Refresh native MCP configuration.")
-}
-async function stateRequest(input,signal){const sessionID=optionalSessionID(input.sessionID)
-await verifySession(sessionID,signal)
-const entries=parseEntries(input.entries??"[]")
-const sources=new Map
-for(const entry of entries){if(!entry.path||sources.has(entry.path))
-continue
-if(!isConfigPath(entry.path)){sources.set(entry.path,{error:"This configuration source is not an editable JSON/JSONC file."})
-continue
-}
-try{sources.set(entry.path,{text:await readSource(entry.path)})
-} catch{sources.set(entry.path,{error:"This configuration file could not be read."})
-}}
-const warnings=[]
-const servers=[]
-for(const server of listServers(entries)){const base={name:server.name,type:server.type??"unknown",editable:false,fields:server.fields,explicitFields:{}}
-if(server.source){base.source=server.source
-base.scope=configScope(server.source,host.location.directory)
-}
-if(!server.source){base.reason="No editable configuration file defines this server."
-servers.push(base)
-continue
-}
-const file=sources.get(server.source)
-if(!file?.text){base.reason=file?.error??"This configuration file could not be read."
-if(base.reason&&!warnings.includes(base.reason))
-warnings.push(base.reason)
-servers.push(base)
-continue
-}
-try{if(base.type==="unknown")
-throw new Error("The server type is unknown.")
-const inspected=inspectNativeMcpServer(file.text,server.name)
-base.fields=mergeFields(server.inheritedFields,inspected.fields)
-base.explicitFields=inspected.fields
-base.editable=true
-} catch(error){base.reason=error instanceof Error?error.message:"This configuration source cannot be edited safely."
-}
-servers.push(base)
-}
-signal.throwIfAborted()
-return JSON.stringify({servers,warnings})
-}
-async function previewRequest(input,signal){const sessionID=optionalSessionID(input.sessionID)
-await verifySession(sessionID,signal)
-const path=input.path
-if(typeof path!=="string"||!isConfigPath(path))
-throw new Error("The configuration path is not an editable JSON/JSONC file.")
-const server=input.server
-if(typeof server!=="string"||!server||server.length>MAX_SERVER_LENGTH)
-throw new Error("An MCP server name is required.")
-let rawChanges
-try{rawChanges=JSON.parse(input.changes??"")
-} catch(error){throw new Error("The MCP configuration changes are invalid.",{cause:error})
-}
-const changes=parseNativeMcpPatch(rawChanges)
-let original
-try{original=await readSource(path)
-} catch(error){if(error&&typeof error==="object"&&"code" in error&&error.code==="ENOENT")
-throw new Error("The configuration file no longer exists. Refresh and try again.",{cause:error})
-throw error
-}
-signal.throwIfAborted()
-const updated=patchNativeMcpConfig(original,server,changes)
-if(updated===original)
-throw new Error("These settings already match the configuration file.")
-const token=randomUUID()
-previews.set(token,{sessionID,path,server,original,updated,created:Date.now()})
-if(previews.size>MAX_PREVIEWS)
-previews.delete(previews.keys().next().value)
-return{token,path}}
-async function saveRequest(input,signal){const sessionID=optionalSessionID(input.sessionID)
-await verifySession(sessionID,signal)
-const token=input.token
-if(typeof token!=="string"||!token)
-throw new Error("The configuration change is invalid.")
-const preview=previews.get(token)
-if(!preview||preview.sessionID!==sessionID||Date.now()-preview.created>PREVIEW_LIFETIME)
-throw new Error("Native MCP configuration preview expired. Try again.")
-previews.delete(token)
-let current
-try{current=await readSource(preview.path)
-} catch(error){if(error&&typeof error==="object"&&"code" in error&&error.code==="ENOENT")
-throw new Error("The configuration file no longer exists. Try again.",{cause:error})
-throw error
-}
-signal.throwIfAborted()
-if(current!==preview.original)
-throw new Error("The configuration file changed. Try again.")
-await writeFile(preview.path,preview.updated,"utf8")
-signal.throwIfAborted()
-try{if(await readSource(preview.path)!==preview.updated)
-throw new Error("Could not verify the saved configuration. Inspect the file before trying again.")
-} catch(error){if(error instanceof Error&&error.message.startsWith("Could not verify"))
-throw error
-throw new Error("Could not verify the saved configuration. Inspect the file before trying again.",{cause:error
-})
-}
-return{file:preview.path}}
-const rpc=await host.rpc.register(NativeMcpConfigRpc,{state:(input,context)=>stateRequest(input,context.signal),preview:(input,context)=>previewRequest(input,context.signal),save:(input,context)=>saveRequest(input,context.signal)
-})
-return async ()=>{previews.clear()
-await rpc.dispose()
-}}
-function normalizeMcpGroupPath(value){return String(value??"").split("/").map((segment)=>segment.trim()).filter(Boolean).join("/")
-}
-function assignGroup(groups,key,value){const next={...groups}
-if(!key)
-return next
-const group=value?.trim().slice(0,64)
-if(!group){delete next[key]
-return next
-}
-const canonical=Object.values(next).find((item)=>item.toLocaleLowerCase()===group.toLocaleLowerCase())
-next[key]=canonical??group
-return next
-}
-var GROUP_START="@start"
-var SERVER_GROUP_PREFIX="@server/"
-var MAX_GROUP_NAME_LENGTH=64
-var MAX_GROUP_STORED_LENGTH=512
-function serverGroupScopeKey(serverKey){return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey??""))
-}
-function parseServerGroupIdentity(value){const normalized=normalizeMcpGroupPath(value)
-const segments=normalized.split("/").filter(Boolean)
-if(segments.length<2||segments[0].toLocaleLowerCase()!=="@server"||!segments[1])
-return
-let serverKey
-try{serverKey=decodeURIComponent(segments[1])
-} catch{return
-}
-if(!serverKey)
-return
-return{serverKey,relative:segments.slice(2).join("/"),root:serverGroupScopeKey(serverKey),segments:segments.slice(2)
-}}
-function canonicalGroupSegments(normalized){const parsed=parseServerGroupIdentity(normalized)
-if(!parsed)
-return normalized.split("/").filter(Boolean)
-return [parsed.root,...parsed.segments]
-}
-function groupPathKey(value){return canonicalGroupStoragePath(value)
-}
-function normalizeGroupStorageValue(value,allowScopeRoot=false){const normalized=normalizeMcpGroupPath(value)
-if(!normalized)
-return ""
-const parsed=parseServerGroupIdentity(normalized)
-if(parsed){if(parsed.segments.length===0)
-return allowScopeRoot?parsed.root.slice(0,MAX_GROUP_STORED_LENGTH):""
-const relative=parsed.segments.join("/")
-if(relative.length>MAX_GROUP_NAME_LENGTH)
-return ""
-const stored=[parsed.root,...parsed.segments].join("/")
-return stored.length<=MAX_GROUP_STORED_LENGTH?stored:""
-}
-const lower=normalized.toLocaleLowerCase()
-if(lower==="@server"||lower.startsWith(SERVER_GROUP_PREFIX))
-return ""
-return normalized.slice(0,MAX_GROUP_NAME_LENGTH)
-}
-function scopedMcpIdentity(key){if(!key.startsWith("["))
-return
-try{const parts=JSON.parse(key)
-if(Array.isArray(parts)&&parts.length===2&&parts.every((item)=>typeof item==="string"&&item)&&JSON.stringify(parts)===key)
-return [parts[0],parts[1]]
-} catch{}
-return
-}
-function validGroupOrderName(name,parent){if(!name.includes("/"))
-return name.length>0&&name.length<=MAX_GROUP_NAME_LENGTH
-return !parent&&name.length<=MAX_GROUP_STORED_LENGTH&&parseServerGroupIdentity(name)?.root===name
-}
-function assignMcpGroup(groups,key,value){const next={...groups}
-if(!key)
-return next
-const group=normalizeGroupStorageValue(value)
-if(!group){delete next[key]
-return next
-}
-const wanted=groupPathKey(group)
-const canonical=Object.values(next).find((item)=>groupPathKey(item)===wanted)
-next[key]=canonical??group
-return next
-}
-function canonicalGroupStoragePath(value){const normalized=normalizeMcpGroupPath(value)
-if(!normalized)
-return ""
-return canonicalGroupSegments(normalized).join("/")
-}
-var fields=["mcpServerGroups","mcpServerGroupPaths","mcpServerGroupOrder","mcpRowOrder","mcpGroupAfterRow"]
-function groupFields(user){return Object.fromEntries(fields.flatMap((key)=>{const value=user[key]
-return value&&Object.keys(value).length>0?[[key,value]]:[]
-}))
-}
-var entries=(map)=>Object.entries(map).sort(([a],[b])=>Number(a>b)-Number(a<b))
-function layoutKey({user}){return JSON.stringify([entries(user.mcpServerGroups??{}),[...user.mcpServerGroupPaths??[]].sort(),entries(user.mcpServerGroupOrder??{}),user.mcpRowOrder??[],entries(user.mcpGroupAfterRow??{})])
-}
-function restoreGroups(document,before){const user={...document.user}
-for(const key of fields)
-delete user[key]
-return{...document,user:{...user,...groupFields(before)}}}
-function parentOf(path){return path.slice(0,Math.max(0,path.lastIndexOf("/")))
-}
-function segment(path){return path.slice(path.lastIndexOf("/") + 1)
-}
-function knownPaths(user){const paths=new Set
-const input=[...user.mcpServerGroupPaths??[],...Object.values(user.mcpServerGroups??{})]
-for(const value of input){let path=value
-const root=parseServerGroupIdentity(value)?.root
-while(path&&path!==root){paths.add(path)
-path=parentOf(path)
-}}
-return paths
-}
-function valid(path){return path&&normalizeGroupStorageValue(path)===path
-}
-function moveAnchors(user,source,destination,replace,placement,afterRow){const scope=parseServerGroupIdentity(destination)
-const to=parentOf(destination)
-const anchors=new Map(Object.entries(user.mcpGroupAfterRow??{}).map(([path,row])=>[replace(path),row]))
-if(parentOf(source)!==to||placement||afterRow!==undefined)
-anchors.delete(destination)
-const row=placement?anchors.get(placement.anchor):afterRow
-if(row===GROUP_START&&to)
-anchors.set(destination,row)
-else if(row){const identity=scopedMcpIdentity(row)
-if(!identity||!to||scope&&identity[0]!==scope.serverKey)
-throw new Error("MCP order is invalid")
-const assigned=user.mcpServerGroups?.[row]??user.mcpServerGroups?.[identity[1]]
-if(assigned&&assigned!==to)
-throw new Error("Group no longer exists. Refresh and try again.")
-anchors.set(destination,row)
-}
-return Object.fromEntries(anchors)
-}
-function moveGroup(document,source,destination,placement,afterRow){const{user}=document
-const paths=knownPaths(user)
-const from=parentOf(source)
-const to=parentOf(destination)
-const scope=parseServerGroupIdentity(destination)
-if(parseServerGroupIdentity(source)?.root!==scope?.root)
-throw new Error("Move the group within the same server or shared groups.")
-const inside=(path)=>path===source||path.startsWith(`${source}/`)
-const replace=(path)=>inside(path)?destination + path.slice(source.length):path
-if(!valid(source)||!paths.has(source))
-throw new Error("Group no longer exists. Refresh and try again.")
-if(!valid(destination))
-throw new Error("Invalid group path or name too long.")
-const reposition=source===destination&&(placement!==undefined||afterRow!==undefined)
-if(inside(destination)&&!reposition)
-throw new Error("A group cannot be moved into itself or its children.")
-if(paths.has(destination)&&!reposition)
-throw new Error("A group with this name already exists.")
-if(to&&to!==scope?.root&&!paths.has(to))
-throw new Error("Parent group no longer exists. Refresh and try again.")
-const rootAnchor=placement&&parseServerGroupIdentity(placement.anchor)?.root===placement.anchor
-if(placement&&(rootAnchor?to!=="":parentOf(placement.anchor)!==to||!paths.has(placement.anchor)||inside(placement.anchor)))
-throw new Error("Group no longer exists. Refresh and try again.")
-const groups=Object.entries(user.mcpServerGroups??{}).map(([key,value])=>{if(scope&&inside(value)&&scopedMcpIdentity(key)?.[0]!==scope.serverKey)
-throw new Error("This group contains MCPs from another server or unscoped assignments.")
-return [key,replace(value)]
-})
-const nextPaths=[...paths].map((path)=>replace(path))
-if(nextPaths.length>500||nextPaths.some((path)=>!valid(path)))
-throw new Error("Invalid group path or name too long.")
-const order=new Map(Object.entries(user.mcpServerGroupOrder??{}).map(([path,names])=>[replace(path),[...names]]))
-const old=order.get(from)??[]
-const index=old.indexOf(segment(source))
-if(index!==-1)
-old.splice(index,1)
-if(old.length===0)
-order.delete(from)
-const siblings=order.get(to)??[]
-const name=segment(destination)
-const existing=siblings.indexOf(name)
-if(existing!==-1)
-siblings.splice(existing,1)
-if(placement){const missing=[...paths].filter((path)=>parentOf(path)===to&&!inside(path)).map((path)=>segment(path)).filter((n)=>!siblings.includes(n)).sort((a,b)=>a.localeCompare(b))
-siblings.push(...missing)
-const anchor=rootAnchor?placement.anchor:segment(placement.anchor)
-if(!siblings.includes(anchor))
-siblings.push(anchor)
-siblings.splice(siblings.indexOf(anchor) + Number(placement.after),0,name)
-} else if(afterRow)
-siblings.unshift(name)
-else if(from===to&&index!==-1)
-siblings.splice(index,0,name)
-else if(from!==to)
-siblings.push(name)
-if(siblings.length>0)
-order.set(to,siblings)
-return{...document,user:{...user,mcpServerGroupPaths:nextPaths,mcpGroupAfterRow:moveAnchors(user,source,destination,replace,placement,afterRow),mcpServerGroups:Object.fromEntries(groups),mcpServerGroupOrder:Object.fromEntries(order)
-}}}
-function sharedPath(name){return typeof name==="string"&&valid(name)&&!parseServerGroupIdentity(name)
-}
-function transitions(raw){if(!Array.isArray(raw))
-return []
-const unique=new Map
-for(const item of raw){if(!item||typeof item.id!=="string"||!/^\d{13}-[a-f0-9-]{36}$/u.test(item.id))
-continue
-if(!sharedPath(item.from)||item.to!==undefined&&!sharedPath(item.to))
-continue
-if(item.undo!==undefined&&(typeof item.undo!=="string"||!/^\d{13}-[a-f0-9-]{36}$/u.test(item.undo)))
-continue
-unique.set(item.id,{id:item.id,from:item.from,...item.to&&{to:item.to},...item.undo&&{undo:item.undo}})
-}
-return [...unique.values()].sort((a,b)=>a.id.localeCompare(b.id)).slice(-16)
-}
-function recordTransition(document,entry){const edits=transitions([...document.user.mcpGroupEdits??[],entry])
-return{...document,user:{...document.user,...edits.length>0&&{mcpGroupEdits:edits}}}}
-function codexBindingKey(target){return JSON.stringify([target.providerID,target.connectionID?{connectionID:target.connectionID}:null])
-}
-function legacyKey(key){try{const value=JSON.parse(key)
-return Array.isArray(value)&&value.length===2&&value.every((part)=>typeof part==="string"&&part)?value:undefined
-} catch{return
-}}
-function migrateCodexAccountBindings(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return{}
-return Object.fromEntries(Object.entries(value).filter(([key,account])=>key&&typeof account==="string"&&account.trim()))
-}
-function changeCodexBinding(current,target,accountID){const next=migrateCodexAccountBindings(current)
-if(!target.connectionID){for(const key of Object.keys(next)){if(legacyKey(key)?.[0]===target.providerID)
-delete next[key]
-}}
-const key=codexBindingKey(target)
-if(accountID)
-next[key]=accountID
-else
-delete next[key]
-return next
-}
-var SIDEBAR_SECTIONS=["limits","todo","subagents","skills","quick_actions","lsp","mcp","code_mode"]
-var QUICK_ACTION_IDS=["session.rename","session.timeline","session.copy","session.export","session.compact","session.list","session.new","session.fork","messages.copy","session.first","session.last","session.messages_last_user","session.message.next","session.message.previous","permission.mode"]
-var DEFAULT_SECTION_EXPANSION={limits:true,todo:true,subagents:false,skills:false,quick_actions:false,lsp:false,mcp:false,code_mode:true
-}
-function parseQuickActionOrder(value){if(!Array.isArray(value))
-return
-const order=[...new Set(value.filter((id)=>QUICK_ACTION_IDS.includes(id)))]
-return [...order,...QUICK_ACTION_IDS.filter((id)=>!order.includes(id))]
-}
-function parseQuickActionVisibility(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return{}
-const input=value
-return Object.fromEntries(QUICK_ACTION_IDS.flatMap((id)=>typeof input[id]==="boolean"?[[id,input[id]]]:[]))
-}
-function parseSectionOrder(value){if(!Array.isArray(value))
-return
-const seen=new Set
-const order=[]
-for(const candidate of value){if(!SIDEBAR_SECTIONS.includes(candidate)||seen.has(candidate))
-continue
-seen.add(candidate)
-order.push(candidate)
-}
-for(const section of SIDEBAR_SECTIONS){if(!seen.has(section)){if(section==="limits")
-order.unshift(section)
-else
-order.push(section)
-}}
-return order
-}
-function parseSectionPreferences(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return{}
-const input=value
-return Object.fromEntries(SIDEBAR_SECTIONS.flatMap((name)=>typeof input[name]==="boolean"?[[name,input[name]]]:[]))
-}
-function parseSectionLayout(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return
-const input=value
-const sections=parseSectionPreferences(input.sections)
-const expanded=parseSectionPreferences(input.expanded)
-const order=parseSectionOrder(input.order)
-if(Object.keys(sections).length===0&&Object.keys(expanded).length===0&&!order)
-return
-return{sections,expanded,...order&&{order}}}
-function parseSectionItemLimits(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return{}
-const input=value
-return Object.fromEntries(SIDEBAR_SECTIONS.flatMap((section)=>{const limit=input[section]
-return typeof limit==="number"&&Number.isSafeInteger(limit)&&limit>=0?[[section,limit]]:[]
-}))
-}
-function resolveSectionVisibility(defaults,value){if(!value||typeof value!=="object"||Array.isArray(value))
-return defaults
-const input=value
-return Object.fromEntries(Object.entries(defaults).map(([name,visible])=>[name,typeof input[name]==="boolean"?input[name]:visible]))
-}
-function parseSectionVisibility(value){return resolveSectionVisibility({limits:true,todo:true,subagents:true,skills:true,quick_actions:true,lsp:true,mcp:true,code_mode:true
-},value)
-}
-var USER_SETTINGS_DIRECTORY=".opencode-mcp-deck"
-var USER_SETTINGS_FILENAME="settings.json"
-var PROJECT_SETTINGS_FILE=".opencode/mcp-deck.json"
-var LEGACY_STATE_DIRECTORIES=["opencode-pretty-sidebar","opencode-navigator"]
-var LEGACY_USER_SETTINGS_DIRECTORIES=[".opencode-navigator"]
-var LEGACY_PROJECT_SETTINGS_FILES=[".opencode/navigator.json"]
-var LEGACY_VERSION_FIELDS={last:"lastNavigatorVersion",previous:"previousNavigatorVersion"
+(function(CharacterCodes) {
+  CharacterCodes[CharacterCodes["lineFeed"] = 10] = "lineFeed";
+  CharacterCodes[CharacterCodes["carriageReturn"] = 13] = "carriageReturn";
+  CharacterCodes[CharacterCodes["space"] = 32] = "space";
+  CharacterCodes[CharacterCodes["_0"] = 48] = "_0";
+  CharacterCodes[CharacterCodes["_1"] = 49] = "_1";
+  CharacterCodes[CharacterCodes["_2"] = 50] = "_2";
+  CharacterCodes[CharacterCodes["_3"] = 51] = "_3";
+  CharacterCodes[CharacterCodes["_4"] = 52] = "_4";
+  CharacterCodes[CharacterCodes["_5"] = 53] = "_5";
+  CharacterCodes[CharacterCodes["_6"] = 54] = "_6";
+  CharacterCodes[CharacterCodes["_7"] = 55] = "_7";
+  CharacterCodes[CharacterCodes["_8"] = 56] = "_8";
+  CharacterCodes[CharacterCodes["_9"] = 57] = "_9";
+  CharacterCodes[CharacterCodes["a"] = 97] = "a";
+  CharacterCodes[CharacterCodes["b"] = 98] = "b";
+  CharacterCodes[CharacterCodes["c"] = 99] = "c";
+  CharacterCodes[CharacterCodes["d"] = 100] = "d";
+  CharacterCodes[CharacterCodes["e"] = 101] = "e";
+  CharacterCodes[CharacterCodes["f"] = 102] = "f";
+  CharacterCodes[CharacterCodes["g"] = 103] = "g";
+  CharacterCodes[CharacterCodes["h"] = 104] = "h";
+  CharacterCodes[CharacterCodes["i"] = 105] = "i";
+  CharacterCodes[CharacterCodes["j"] = 106] = "j";
+  CharacterCodes[CharacterCodes["k"] = 107] = "k";
+  CharacterCodes[CharacterCodes["l"] = 108] = "l";
+  CharacterCodes[CharacterCodes["m"] = 109] = "m";
+  CharacterCodes[CharacterCodes["n"] = 110] = "n";
+  CharacterCodes[CharacterCodes["o"] = 111] = "o";
+  CharacterCodes[CharacterCodes["p"] = 112] = "p";
+  CharacterCodes[CharacterCodes["q"] = 113] = "q";
+  CharacterCodes[CharacterCodes["r"] = 114] = "r";
+  CharacterCodes[CharacterCodes["s"] = 115] = "s";
+  CharacterCodes[CharacterCodes["t"] = 116] = "t";
+  CharacterCodes[CharacterCodes["u"] = 117] = "u";
+  CharacterCodes[CharacterCodes["v"] = 118] = "v";
+  CharacterCodes[CharacterCodes["w"] = 119] = "w";
+  CharacterCodes[CharacterCodes["x"] = 120] = "x";
+  CharacterCodes[CharacterCodes["y"] = 121] = "y";
+  CharacterCodes[CharacterCodes["z"] = 122] = "z";
+  CharacterCodes[CharacterCodes["A"] = 65] = "A";
+  CharacterCodes[CharacterCodes["B"] = 66] = "B";
+  CharacterCodes[CharacterCodes["C"] = 67] = "C";
+  CharacterCodes[CharacterCodes["D"] = 68] = "D";
+  CharacterCodes[CharacterCodes["E"] = 69] = "E";
+  CharacterCodes[CharacterCodes["F"] = 70] = "F";
+  CharacterCodes[CharacterCodes["G"] = 71] = "G";
+  CharacterCodes[CharacterCodes["H"] = 72] = "H";
+  CharacterCodes[CharacterCodes["I"] = 73] = "I";
+  CharacterCodes[CharacterCodes["J"] = 74] = "J";
+  CharacterCodes[CharacterCodes["K"] = 75] = "K";
+  CharacterCodes[CharacterCodes["L"] = 76] = "L";
+  CharacterCodes[CharacterCodes["M"] = 77] = "M";
+  CharacterCodes[CharacterCodes["N"] = 78] = "N";
+  CharacterCodes[CharacterCodes["O"] = 79] = "O";
+  CharacterCodes[CharacterCodes["P"] = 80] = "P";
+  CharacterCodes[CharacterCodes["Q"] = 81] = "Q";
+  CharacterCodes[CharacterCodes["R"] = 82] = "R";
+  CharacterCodes[CharacterCodes["S"] = 83] = "S";
+  CharacterCodes[CharacterCodes["T"] = 84] = "T";
+  CharacterCodes[CharacterCodes["U"] = 85] = "U";
+  CharacterCodes[CharacterCodes["V"] = 86] = "V";
+  CharacterCodes[CharacterCodes["W"] = 87] = "W";
+  CharacterCodes[CharacterCodes["X"] = 88] = "X";
+  CharacterCodes[CharacterCodes["Y"] = 89] = "Y";
+  CharacterCodes[CharacterCodes["Z"] = 90] = "Z";
+  CharacterCodes[CharacterCodes["asterisk"] = 42] = "asterisk";
+  CharacterCodes[CharacterCodes["backslash"] = 92] = "backslash";
+  CharacterCodes[CharacterCodes["closeBrace"] = 125] = "closeBrace";
+  CharacterCodes[CharacterCodes["closeBracket"] = 93] = "closeBracket";
+  CharacterCodes[CharacterCodes["colon"] = 58] = "colon";
+  CharacterCodes[CharacterCodes["comma"] = 44] = "comma";
+  CharacterCodes[CharacterCodes["dot"] = 46] = "dot";
+  CharacterCodes[CharacterCodes["doubleQuote"] = 34] = "doubleQuote";
+  CharacterCodes[CharacterCodes["minus"] = 45] = "minus";
+  CharacterCodes[CharacterCodes["openBrace"] = 123] = "openBrace";
+  CharacterCodes[CharacterCodes["openBracket"] = 91] = "openBracket";
+  CharacterCodes[CharacterCodes["plus"] = 43] = "plus";
+  CharacterCodes[CharacterCodes["slash"] = 47] = "slash";
+  CharacterCodes[CharacterCodes["formFeed"] = 12] = "formFeed";
+  CharacterCodes[CharacterCodes["tab"] = 9] = "tab";
+})(CharacterCodes || (CharacterCodes = {}));
+
+// node_modules/jsonc-parser/lib/esm/impl/string-intern.js
+var cachedSpaces = new Array(20).fill(0).map((_, index) => {
+  return " ".repeat(index);
+});
+var maxCachedValues = 200;
+var cachedBreakLinesWithSpaces = {
+  " ": {
+    "\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `
+` + " ".repeat(index);
+    }),
+    "\r": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return "\r" + " ".repeat(index);
+    }),
+    "\r\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `\r
+` + " ".repeat(index);
+    })
+  },
+  "\t": {
+    "\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `
+` + "\t".repeat(index);
+    }),
+    "\r": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return "\r" + "\t".repeat(index);
+    }),
+    "\r\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `\r
+` + "\t".repeat(index);
+    })
+  }
 };
-var DEFAULT_LIMITS_REFRESH_MINUTES=5
-var MAX_LIMITS_REFRESH_MINUTES=Math.floor(2147483647 / 60000)
-function parseLimitsRefreshMinutes(value){return typeof value==="number"&&Number.isSafeInteger(value)&&value>=1&&value<=MAX_LIMITS_REFRESH_MINUTES?value:undefined
-}
-var PLUGIN_ID="opencode-mcp-deck"
-var TOGGLE_COMMAND=`${PLUGIN_ID}.toggle`
-var FOCUS_COMMAND=`${PLUGIN_ID}.focus`
-var SEARCH_COMMAND=`${PLUGIN_ID}.search`
-var DEFAULT_SEARCH_KEY="ctrl+shift+k";
-function pluginConfig(options){const iconStyle=options?.icon_style==="nerd"||options?.icon_style==="text"?options.icon_style:options?.lsp_icon_style
-return{toggleKey:typeof options?.toggle_key==="string"&&options.toggle_key.trim()?options.toggle_key.trim():"ctrl+shift+b",focusKey:typeof options?.focus_key==="string"&&options.focus_key.trim()?options.focus_key.trim():"ctrl+shift+f",searchKey:typeof options?.search_key==="string"&&options.search_key.trim()?options.search_key.trim():DEFAULT_SEARCH_KEY,persistMcp:options?.persist_mcp!==false,limitsRefreshMinutes:parseLimitsRefreshMinutes(options?.limits_refresh_minutes)??DEFAULT_LIMITS_REFRESH_MINUTES,startInChat:options?.start_in_chat===true,showSessionTitle:options?.show_session_title!==false,showSessionDate:options?.show_session_date!==false,cornerFont:options?.corner_font!==false,sections:parseSectionVisibility(options?.sections),sectionOrder:parseSectionOrder(options?.section_order)??[...SIDEBAR_SECTIONS],lspIconStyle:iconStyle==="text"?"text":"nerd",rowDensity:options?.row_density==="comfortable"?"comfortable":"compact",toolbarOverflow:options?.toolbar_overflow==="wrap"?"wrap":"menu",codeModePlacement:options?.code_mode_placement==="section"?"section":"mcp",sectionItemLimits:parseSectionItemLimits(options?.section_item_limits),quickActionOrder:parseQuickActionOrder(options?.quick_action_order)??[...QUICK_ACTION_IDS],quickActionVisibility:parseQuickActionVisibility(options?.quick_action_visibility)
-}}
-function toolbarPinKey(pin){return pin.kind==="action"?`action:${pin.id}`:`skill:${pin.location}`
-}
-function identifier(value){return typeof value==="string"&&/^[a-z][a-z\d-]{0,47}$/u.test(value)
-}
-function iconList(value){return Array.isArray(value)&&value.length<=3&&value.every((item)=>identifier(item))
-}
-function validToolbarPinText(text){return text.length<=128&&[...text].every((character)=>{const point=character.codePointAt(0)??0
-return point>=32&&point!==127&&point!==8232&&point!==8233
-})
-}
-function parsePin(value){if(!value||typeof value!=="object")
-return
-const input=value
-if(!identifier(input.icon))
-return
-if(input.icons!==undefined&&!iconList(input.icons))
-return
-const text=typeof input.text==="string"?input.text.trim():""
-if(!validToolbarPinText(text))
-return
-const stateIcons=Object.fromEntries(Object.entries(input.stateIcons&&typeof input.stateIcons==="object"?input.stateIcons:{}).filter(([key,icon])=>identifier(key)&&identifier(icon)))
-const stateIconLists=Object.fromEntries(Object.entries(input.stateIconLists&&typeof input.stateIconLists==="object"?input.stateIconLists:{}).filter(([key,entry])=>identifier(key)&&iconList(entry)))
-const base=input.icons
-if(!text&&(base?.length===0||Object.values(stateIconLists).some((list)=>list.length===0)))
-return
-const icons={icon:input.icon,...base&&{icons:[...base]},...text&&{text},...Object.keys(stateIcons).length>0&&{stateIcons},...Object.keys(stateIconLists).length>0&&{stateIconLists}}
-if(input.kind==="action"&&QUICK_ACTION_IDS.includes(input.id))
-return{kind:"action",id:input.id,...icons}
-if(input.kind==="skill"&&typeof input.location==="string"&&input.location.trim()&&typeof input.name==="string"&&input.name.trim())
-return{kind:"skill",location:input.location,name:input.name.trim().slice(0,128),...icons}
-return
-}
-function parseToolbarPins(value){if(!Array.isArray(value))
-return []
-const keys=new Set
-return value.flatMap((candidate)=>{const pin=parsePin(candidate)
-if(!pin||keys.has(toolbarPinKey(pin))||keys.size>=100)
-return []
-keys.add(toolbarPinKey(pin))
-return [pin]
-})
-}
-function configurePin(current,change){if(change.expected&&change.expected!==JSON.stringify(current))
-throw new Error("Pin changed; reopen its configuration")
-const stateIcons={...current.stateIcons}
-const stateIconLists={...current.stateIconLists}
-const lists=Object.entries(change.stateIconLists??{})
-for(const [state,values] of lists){if(!identifier(state)||values!==null&&!iconList(values))
-throw new Error("Choose zero to three state icons")
-if(values===null)
-delete stateIconLists[state]
-else
-stateIconLists[state]=[...values]
-}
-const changes=Object.entries(change.stateIcons??{})
-for(const [state,icon] of changes){if(!identifier(state)||icon!==null&&!identifier(icon))
-throw new Error("Invalid state icon")
-if(icon===null)
-delete stateIcons[state]
-else
-stateIcons[state]=icon
-}
-const pin=parsePin({...current,icon:change.icon,stateIcons,stateIconLists,...change.icons!==undefined&&{icons:change.icons??undefined},...change.text!==undefined&&{text:change.text??undefined}})
-if(!pin)
-throw new Error("Choose up to three icons and a single-line label")
-return pin
-}
-function changeToolbarPins(current=[],change){const pins=parseToolbarPins(current)
-if(change.operation==="pin"){const pin=parsePin(change.pin)
-if(!pin)
-throw new Error("Invalid toolbar pin")
-if(pins.some((item)=>toolbarPinKey(item)===toolbarPinKey(pin)))
-throw new Error("This item is already pinned")
-if(pins.length>=100)
-throw new Error("You can pin at most 100 items")
-return [...pins,pin]
-}
-const index=pins.findIndex((pin)=>toolbarPinKey(pin)===change.key)
-if(index===-1){if(change.operation==="configure")
-throw new Error("Pin no longer exists; reopen the toolbar manager")
-return pins
-}
-if(change.operation==="configure"){pins[index]=configurePin(pins[index],change)
-return pins
-}
-const [pin]=pins.splice(index,1)
-if(change.operation==="move"){const destination=pins.findIndex((item)=>toolbarPinKey(item)===change.before)
-pins.splice(destination===-1?pins.length:destination,0,pin)
-}
-return pins
-}
-function record(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return
-return value
-}
-function versionField(input,key,legacyKey){const current=input?.[key]
-if(typeof current==="string")
-return current
-const legacy=input?.[legacyKey]
-return typeof legacy==="string"?legacy:undefined
-}
-function parsePluginSettings(value){const input=record(value)
-if(!input)
-return{}
-return{...typeof input.toggleKey==="string"&&input.toggleKey.trim()&&{toggleKey:input.toggleKey.trim()},...typeof input.focusKey==="string"&&input.focusKey.trim()&&{focusKey:input.focusKey.trim()},...typeof input.searchKey==="string"&&input.searchKey.trim()&&{searchKey:input.searchKey.trim()},...typeof input.persistMcp==="boolean"&&{persistMcp:input.persistMcp},...(input.codeModePlacement==="mcp"||input.codeModePlacement==="section")&&{codeModePlacement:input.codeModePlacement
-},...parseLimitsRefreshMinutes(input.limitsRefreshMinutes)!==undefined&&{limitsRefreshMinutes:parseLimitsRefreshMinutes(input.limitsRefreshMinutes)
-},...typeof input.startInChat==="boolean"&&{startInChat:input.startInChat},...(input.toolbarOverflow==="menu"||input.toolbarOverflow==="wrap")&&{toolbarOverflow:input.toolbarOverflow
-},...typeof input.showSessionTitle==="boolean"&&{showSessionTitle:input.showSessionTitle},...typeof input.showSessionDate==="boolean"&&{showSessionDate:input.showSessionDate},...typeof input.cornerFont==="boolean"&&{cornerFont:input.cornerFont},...(input.lspIconStyle==="nerd"||input.lspIconStyle==="text")&&{lspIconStyle:input.lspIconStyle},...(input.rowDensity==="compact"||input.rowDensity==="comfortable")&&{rowDensity:input.rowDensity
-},...Object.keys(parseSectionItemLimits(input.sectionItemLimits)).length>0&&{sectionItemLimits:parseSectionItemLimits(input.sectionItemLimits)
-},...parseQuickActionOrder(input.quickActionOrder)&&{quickActionOrder:parseQuickActionOrder(input.quickActionOrder)
-},...Object.keys(parseQuickActionVisibility(input.quickActionVisibility)).length>0&&{quickActionVisibility:parseQuickActionVisibility(input.quickActionVisibility)
-}}}
-function parseLayoutPresets(value){const input=record(value)
-if(!input)
-return{}
-const presets={}
-const entries=Object.entries(input).sort(([left],[right])=>left.localeCompare(right))
-for(const [candidate,preset] of entries){const name=candidate.trim().slice(0,64)
-const layout=parseSectionLayout(preset)
-if(name&&layout&&Object.keys(presets).length<50)
-presets[name]=layout
-}
-return presets
-}
-function parseDesiredMcpStates(value){const input=record(value)
-if(!input)
-return{}
-return Object.fromEntries(Object.entries(input).filter((entry)=>Boolean(entry[0])&&(entry[1]==="enabled"||entry[1]==="disabled")).sort(([left],[right])=>left.localeCompare(right)))
-}
-function parseMcpPresets(value){const input=record(value)
-if(!input)
-return{}
-const presets={}
-const names=new Set
-const entries=Object.entries(input).sort(([left],[right])=>left.localeCompare(right))
-for(const [candidate,preset] of entries){const name=candidate.trim().slice(0,64)
-const states=parseDesiredMcpStates(preset)
-const key=name.toLocaleLowerCase()
-if(name&&!names.has(key)&&Object.keys(states).length>0&&Object.keys(presets).length<50){names.add(key)
-presets[name]=states
-}}
-return presets
-}
-function parseStringList(value){if(!Array.isArray(value))
-return
-return [...new Set(value.filter((item)=>typeof item==="string"&&item.length>0))].sort()
-}
-function parseRecentItems(value,accepts){if(!Array.isArray(value))
-return []
-return [...new Set(value.filter((item)=>typeof item==="string"&&item.length>0&&accepts(item)))].slice(0,10)
-}
-function parseRecentSkills(value){return parseRecentItems(value,(item)=>Boolean(item))
-}
-function parseRecentQuickActions(value){return parseRecentItems(value,(item)=>QUICK_ACTION_IDS.includes(item))
-}
-function parseFavoriteQuickActions(value){if(!Array.isArray(value))
-return []
-const selected=new Set(value.filter((item)=>QUICK_ACTION_IDS.includes(item)))
-return QUICK_ACTION_IDS.filter((id)=>selected.has(id))
-}
-function parseMcpServerGroups(value){const input=record(value)
-if(!input)
-return{}
-return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const scoped=scopedMcpIdentity(server)
-const group=typeof rawGroup==="string"?normalizeGroupStorageValue(rawGroup,Boolean(scoped&&rawGroup===serverGroupScopeKey(scoped[0]))):""
-return server.trim()&&group?[[server,group]]:[]
-}))
-}
-function parseMcpGroupPaths(value){if(!Array.isArray(value))
-return []
-const seen=new Set
-const paths=[]
-for(const raw of value){if(typeof raw!=="string")
-continue
-const path=normalizeGroupStorageValue(raw)
-const key=groupPathKey(path)
-if(!path||seen.has(key))
-continue
-seen.add(key)
-paths.push(path)
-}
-return paths.slice(0,500)
-}
-function parseGroupAfterRow(value){const entries=Object.entries(record(value)??{}).filter(([path,row])=>{if(typeof row!=="string"||!path.includes("/")||normalizeGroupStorageValue(path)!==path)
-return false
-if(row===GROUP_START)
-return true
-const identity=scopedMcpIdentity(row)
-const scope=parseServerGroupIdentity(path)
-return identity&&(!scope||scope.serverKey===identity[0])
-})
-return Object.fromEntries(entries.slice(0,500))
-}
-function parseMcpRowOrder(value){if(!Array.isArray(value))
-return []
-return [...new Set(value.filter((key)=>typeof key==="string"&&Boolean(scopedMcpIdentity(key))))]
-}
-function parseGroupOrderNames(value,parent){if(!Array.isArray(value))
-return []
-const seen=new Set
-const order=[]
-for(const raw of value){if(typeof raw!=="string")
-continue
-const name=raw.trim()
-if(!validGroupOrderName(name,parent)||seen.has(name))
-continue
-seen.add(name)
-order.push(name)
-}
-return order
-}
-function parseMcpGroupOrder(value){const input=record(value)
-if(!input)
-return{}
-const result={}
-for(const [rawParent,rawOrder] of Object.entries(input)){if(!Array.isArray(rawOrder))
-continue
-const parent=normalizeGroupStorageValue(rawParent,true)
-if(rawParent.trim()&&!parent)
-continue
-const order=parseGroupOrderNames(rawOrder,parent)
-if(order.length>0)
-result[parent]=order
-}
-return result
-}
-function parseSkillGroups(value){const input=record(value)
-if(!input)
-return{}
-return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?rawGroup.trim().slice(0,64):""
-return server.trim()&&group?[[server,group]]:[]
-}))
-}
-function parsePendingResetAttempt(value){const input=record(value)
-if(!input||typeof input.providerID!=="string"||typeof input.modelID!=="string"||typeof input.accountID!=="string"||typeof input.idempotencyKey!=="string"||!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(input.idempotencyKey)||typeof input.createdAt!=="number"||!Number.isFinite(input.createdAt)||input.creditID!==undefined&&typeof input.creditID!=="string"||input.connectionID!==undefined&&(typeof input.connectionID!=="string"||!input.connectionID))
-return
-return{providerID:input.providerID,modelID:input.modelID,accountID:input.accountID,idempotencyKey:input.idempotencyKey,createdAt:input.createdAt,...input.creditID&&{creditID:input.creditID},...input.connectionID&&{connectionID:input.connectionID}}}
-function parseWorkspaceProfiles(value){return Object.fromEntries(Object.entries(record(value)??{}).flatMap(([layout,rawMcp])=>{const layoutName=layout.trim().slice(0,64)
-const mcpName=typeof rawMcp==="string"?rawMcp.trim().slice(0,64):""
-return layoutName&&mcpName?[[layoutName,mcpName]]:[]
-}).slice(0,50))
-}
-function emptyPreferencesDocument(){return{global:{},worktrees:{},user:{}}}
-function parseWorktrees(value){const worktreesInput=record(value)
-const worktrees={}
-const entries=Object.entries(worktreesInput??{}).sort(([left],[right])=>left.localeCompare(right))
-for(const [scope,candidate] of entries){if(!scope)
-continue
-const candidateInput=record(candidate)
-const scopedBehavior=parsePluginSettings(candidateInput?.behavior)
-const scopedLayout=parseSectionLayout(candidateInput?.layout)
-const mcp=parseDesiredMcpStates(candidateInput?.mcp)
-if(Object.keys(scopedBehavior).length>0||scopedLayout||Object.keys(mcp).length>0){worktrees[scope]={...Object.keys(scopedBehavior).length>0&&{behavior:scopedBehavior},...scopedLayout&&{layout:scopedLayout},...Object.keys(mcp).length>0&&{mcp}}}}
-return worktrees
-}
-function parsePreferencesDocument(value){const input=record(value)
-if(!input)
-throw new Error("Invalid preferences document")
-const globalInput=record(input.global)
-const behavior=parsePluginSettings(globalInput?.behavior)
-const layout=parseSectionLayout(globalInput?.layout)
-const globalMcp=parseDesiredMcpStates(globalInput?.mcp)
-const worktrees=parseWorktrees(input.worktrees)
-const userInput=record(input.user)
-const lastMcpDeckVersion=versionField(userInput,"lastMcpDeckVersion",LEGACY_VERSION_FIELDS.last)
-const previousMcpDeckVersion=versionField(userInput,"previousMcpDeckVersion",LEGACY_VERSION_FIELDS.previous)
-const skippedSkillConfirmations=parseStringList(userInput?.skippedSkillConfirmations)
-const layoutPresets=parseLayoutPresets(userInput?.layoutPresets)
-const mcpPresets=parseMcpPresets(userInput?.mcpPresets)
-const favoriteSkills=parseStringList(userInput?.favoriteSkills)
-const favoriteMcpServers=parseStringList(userInput?.favoriteMcpServers)
-const favoriteQuickActions=parseFavoriteQuickActions(userInput?.favoriteQuickActions)
-const recentSkills=parseRecentSkills(userInput?.recentSkills)
-const recentQuickActions=parseRecentQuickActions(userInput?.recentQuickActions)
-const mcpServerGroups=parseMcpServerGroups(userInput?.mcpServerGroups)
-const mcpRowOrder=parseMcpRowOrder(userInput?.mcpRowOrder)
-const mcpGroupAfterRow=parseGroupAfterRow(userInput?.mcpGroupAfterRow)
-const mcpGroupEdits=transitions(userInput?.mcpGroupEdits)
-const mcpServerGroupPaths=parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
-const mcpServerGroupOrder=parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
-const skillGroups=parseSkillGroups(userInput?.skillGroups)
-const codexAccountBindings=migrateCodexAccountBindings(userInput?.codexAccountBindings)
-const pendingResetAttempt=parsePendingResetAttempt(userInput?.pendingResetAttempt)
-const workspaceProfiles=parseWorkspaceProfiles(userInput?.workspaceProfiles)
-return{global:{...Object.keys(behavior).length>0&&{behavior},...layout&&{layout},...Object.keys(globalMcp).length>0&&{mcp:globalMcp}},worktrees,user:{...skippedSkillConfirmations&&{skippedSkillConfirmations},...typeof userInput?.onboardingCompleted==="boolean"&&{onboardingCompleted:userInput.onboardingCompleted
-},...lastMcpDeckVersion!==undefined&&{lastMcpDeckVersion},...previousMcpDeckVersion!==undefined&&{previousMcpDeckVersion},...Object.keys(layoutPresets).length>0&&{layoutPresets},...Object.keys(mcpPresets).length>0&&{mcpPresets},...favoriteSkills&&{favoriteSkills},...favoriteMcpServers?.length&&{favoriteMcpServers},...favoriteQuickActions.length>0&&{favoriteQuickActions},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups},...mcpRowOrder.length>0&&{mcpRowOrder},...Object.keys(mcpGroupAfterRow).length>0&&{mcpGroupAfterRow},...mcpGroupEdits.length>0&&{mcpGroupEdits},...mcpServerGroupPaths.length>0&&{mcpServerGroupPaths},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder},...Object.keys(skillGroups).length>0&&{skillGroups},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings},...pendingResetAttempt&&{pendingResetAttempt},...typeof userInput?.autoApprovePermissions==="boolean"&&{autoApprovePermissions:userInput.autoApprovePermissions
-},...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles},...parseToolbarPins(userInput?.toolbarPins).length>0&&{toolbarPins:parseToolbarPins(userInput?.toolbarPins)
-}}}}
-function parseValues(value){if(!value)
-return{}
-return{behavior:parsePluginSettings(value.behavior),layout:{sections:parseSectionPreferences(value.layout?.sections),expanded:parseSectionPreferences(value.layout?.expanded),...parseSectionOrder(value.layout?.order)&&{order:parseSectionOrder(value.layout?.order)}},desiredMcpStates:parseDesiredMcpStates(value.desiredMcpStates)
-}}
-function resolvePreferences(input){const layers=[parseValues(input.pluginOptions),parseValues(input.global),parseValues(input.worktree),parseValues(input.session)]
-const behavior={...input.builtIns.behavior}
-const sections={...input.builtIns.layout.sections}
-const expanded={...input.builtIns.layout.expanded}
-let order=[...input.builtIns.layout.order]
-const desiredMcpStates={...input.builtIns.desiredMcpStates}
-for(const layer of layers){const sectionItemLimits={...behavior.sectionItemLimits,...layer.behavior?.sectionItemLimits}
-const quickActionVisibility={...behavior.quickActionVisibility,...layer.behavior?.quickActionVisibility}
-Object.assign(behavior,layer.behavior)
-behavior.sectionItemLimits=sectionItemLimits
-behavior.quickActionVisibility=quickActionVisibility
-Object.assign(sections,layer.layout?.sections)
-Object.assign(expanded,layer.layout?.expanded)
-if(layer.layout?.order?.length)
-order=[...layer.layout.order]
-Object.assign(desiredMcpStates,layer.desiredMcpStates)
-}
-return{behavior,layout:{sections,expanded,order},desiredMcpStates}}
-function parseSkillConfirmations(value){if(!Array.isArray(value))
-return []
-return [...new Set(value.filter((item)=>typeof item==="string"&&item.length>0))].sort()
-}
-function targetPreferences(document,target){return target.kind==="global"?document.global:document.worktrees[target.key]??{}}
-function isEmptyScope(value){return !value.behavior&&!value.layout&&!value.mcp
-}
-function canonicalGroupPath(path){return canonicalGroupStoragePath(path)
-}
-function groupSegments(path){const canonical=canonicalGroupPath(path)
-const parsed=parseServerGroupIdentity(canonical)
-if(parsed)
-return{scoped:true,root:parsed.root,relative:parsed.segments}
-return{scoped:false,root:"",relative:canonical.split("/").filter(Boolean)}}
-function sameRelativePrefix(candidate,target){return candidate.length>=target.length&&target.every((segment,index)=>candidate[index]===segment)
-}
-function addMcpGroupPath(paths,path){const canonical=canonicalGroupPath(path)
-if(!canonical)
-return
-const segments=groupSegments(canonical)
-if(segments.scoped){for(let index=1;index<=segments.relative.length; index += 1){paths.add([segments.root,...segments.relative.slice(0,index)].join("/"))
-}
-return
-}
-for(let index=1;index<=segments.relative.length; index += 1){paths.add(segments.relative.slice(0,index).join("/"))
-}}
-function deletedGroupReplacement(value,target,parentPath,directReplacement){const candidate=groupSegments(value)
-const removed=groupSegments(target)
-if(candidate.scoped!==removed.scoped)
-return
-if(candidate.scoped&&candidate.root!==removed.root)
-return
-if(!sameRelativePrefix(candidate.relative,removed.relative))
-return
-if(candidate.relative.length===removed.relative.length)
-return directReplacement
-const suffix=candidate.relative.slice(removed.relative.length)
-if(removed.scoped){const parent=groupSegments(parentPath)
-if(!parent.scoped)
-return ""
-return [parent.root,...parent.relative,...suffix].join("/")
-}
-return parentPath?[canonicalGroupPath(parentPath),...suffix].join("/"):""
-}
-function uniqueOrderNames(names){const seen=new Set
-const result=[]
-for(const name of names){if(seen.has(name))
-continue
-seen.add(name)
-result.push(name)
-}
-return result
-}
-function rewriteDeletedGroupOrder(order,target,parentPath,segment){const removed=groupSegments(target)
-const parent=groupSegments(parentPath)
-const targetKey=groupPathKey(target)
-const parentKey=groupPathKey(parentPath)
-const grouped=new Map
-const addEntry=(rawKey,list)=>{const key=canonicalGroupPath(rawKey)
-const identity=groupPathKey(key)
-const existing=grouped.get(identity)
-if(existing)
-existing.list=uniqueOrderNames([...existing.list,...list])
-else
-grouped.set(identity,{key,list:[...list]})
-}
-let deletedChildren=[]
-for(const [rawKey,list] of Object.entries(order)){const key=canonicalGroupPath(rawKey)
-const keySegments=groupSegments(key)
-if(groupPathKey(key)===targetKey){deletedChildren=list
-continue
-}
-if(keySegments.scoped===removed.scoped&&(!keySegments.scoped||keySegments.root===removed.root)&&keySegments.relative.length>removed.relative.length&&sameRelativePrefix(keySegments.relative,removed.relative)){if(!parentPath)
-continue
-const suffix=keySegments.relative.slice(removed.relative.length)
-const promoted=parent.scoped?[parent.root,...parent.relative,...suffix].join("/"):[parent.relative.join("/"),...suffix].join("/")
-addEntry(promoted,list)
-continue
-}
-addEntry(key,list)
-}
-const parentEntry=grouped.get(parentKey)??{key:canonicalGroupPath(parentPath),list:[]}
-const parentList=[...parentEntry.list]
-const children=parentPath?uniqueOrderNames(deletedChildren.filter((name)=>name!==segment)):[]
-const index=parentList.indexOf(segment)
-if(index===-1)
-parentList.push(...children)
-else
-parentList.splice(index,1,...children)
-const cleaned=uniqueOrderNames(parentList)
-if(cleaned.length>0)
-grouped.set(parentKey,{...parentEntry,list:cleaned})
-else
-grouped.delete(parentKey)
-for(const key of Object.keys(order))
-delete order[key]
-for(const entry of grouped.values())
-order[entry.key]=entry.list
-}
-function maskLegacyAssignment(assignments,key){const identity=scopedMcpIdentity(key)
-if(identity&&Object.hasOwn(assignments,identity[1]))
-assignments[key]=serverGroupScopeKey(identity[0])
-}
-function removeDeletedGroup(groupPaths,assignments,order,path){const target=canonicalGroupPath(path)
-if(!target)
-return
-const targetSegments=groupSegments(target)
-if(targetSegments.scoped&&targetSegments.relative.length===0)
-return
-const slash=target.lastIndexOf("/")
-const parentPath=slash===-1?"":target.slice(0,slash)
-const segment=slash===-1?target:target.slice(slash + 1)
-const parentSegments=groupSegments(parentPath)
-const parentIsScopeRoot=parentSegments.scoped&&parentSegments.relative.length===0
-const directReplacement=parentIsScopeRoot?"":parentPath
-const cleared=[]
-for(const key of Object.keys(assignments)){const replacement=deletedGroupReplacement(assignments[key],target,parentPath,directReplacement)
-if(replacement===undefined)
-continue
-if(replacement)
-assignments[key]=replacement
-else{delete assignments[key]
-cleared.push(key)
-}}
-for(const key of cleared)
-maskLegacyAssignment(assignments,key)
-const nextPaths=new Set
-for(const pathValue of groupPaths){const replacement=deletedGroupReplacement(pathValue,target,parentPath,directReplacement)
-if(replacement===undefined){nextPaths.add(pathValue)
-continue
-}
-if(replacement)
-addMcpGroupPath(nextPaths,replacement)
-}
-if(parentPath&&!parentIsScopeRoot)
-addMcpGroupPath(nextPaths,parentPath)
-for(const pathValue of groupPaths)
-groupPaths.delete(pathValue)
-for(const pathValue of nextPaths)
-groupPaths.add(pathValue)
-rewriteDeletedGroupOrder(order,target,parentPath,segment)
-}
-function retargetProfileMcp(profiles,previous,next){for(const layout of Object.keys(profiles)){if(profiles[layout].toLocaleLowerCase()!==previous.toLocaleLowerCase())
-continue
-if(next)
-profiles[layout]=next
-else
-delete profiles[layout]
-}}
-function applyPreferencesUpdate(current,update){const target=update.target??(update.mcp?.scope?targetForLegacyScope(update.mcp.scope):{kind:"global"})
-const existing=targetPreferences(current,target)
-if(update.expectedScope&&update.expectedScope!==JSON.stringify({layout:existing.layout,mcp:existing.mcp,behavior:existing.behavior})){throw new Error("Settings changed after this preview; reopen the import preview")
-}
-const behavior={...!update.clearBehavior&&existing.behavior,...parsePluginSettings(update.behavior)
-}
-const sectionItemLimits={...!update.clearBehavior&&existing.behavior?.sectionItemLimits,...parsePluginSettings(update.behavior).sectionItemLimits
-}
-if(Object.keys(sectionItemLimits).length>0)
-behavior.sectionItemLimits=sectionItemLimits
-const quickActionVisibility={...!update.clearBehavior&&existing.behavior?.quickActionVisibility,...parsePluginSettings(update.behavior).quickActionVisibility
-}
-if(Object.keys(quickActionVisibility).length>0)
-behavior.quickActionVisibility=quickActionVisibility
-const mcpUpdate={...update.mcp?.states,...update.mcp?.name&&update.mcp.state&&{[update.mcp.name]:update.mcp.state}}
-const mcp=parseDesiredMcpStates({...!update.clearMcp&&existing.mcp,...mcpUpdate
-})
-const scope={...Object.keys(behavior).length>0&&{behavior},...(update.layout??(!update.clearLayout&&existing.layout))&&{layout:parseSectionLayout(update.layout??existing.layout)
-},...Object.keys(mcp).length>0&&{mcp}}
-const worktrees={...current.worktrees}
-if(target.kind==="worktree"){if(isEmptyScope(scope))
-delete worktrees[target.key]
-else
-worktrees[target.key]=scope
-}
-if(update.clearAllMcp){for(const [key,value] of Object.entries(worktrees)){if(!value.mcp)
-continue
-const rest={...value}
-delete rest.mcp
-if(isEmptyScope(rest))
-delete worktrees[key]
-else
-worktrees[key]=rest
-}}
-let globalScope=target.kind==="global"?scope:current.global
-if(update.clearAllMcp&&globalScope.mcp){const rest={...globalScope}
-delete rest.mcp
-globalScope=rest
-}
-const skippedSkillConfirmations=new Set(update.user?.skippedSkillConfirmations?parseSkillConfirmations(update.user.skippedSkillConfirmations):current.user.skippedSkillConfirmations)
-const skillConfirmation=update.user?.skillConfirmation
-if(update.user?.clearSkillConfirmations)
-skippedSkillConfirmations.clear()
-if(skillConfirmation?.location){if(skillConfirmation.skipped)
-skippedSkillConfirmations.add(skillConfirmation.location)
-else
-skippedSkillConfirmations.delete(skillConfirmation.location)
-}
-const layoutPresets={...update.user?.layoutPresets??current.user.layoutPresets}
-const presetUpdate=update.user?.layoutPreset
-if(presetUpdate){if(presetUpdate.previousName)
-delete layoutPresets[presetUpdate.previousName]
-const name=presetUpdate.name.trim().slice(0,64)
-const layout=parseSectionLayout(presetUpdate.layout)
-if(name&&layout)
-layoutPresets[name]=layout
-else if(name)
-delete layoutPresets[name]
-}
-const parsedLayoutPresets=parseLayoutPresets(layoutPresets)
-const mcpPresets={...update.user?.mcpPresets??current.user.mcpPresets}
-const mcpPresetUpdate=update.user?.mcpPreset
-if(mcpPresetUpdate){const requested=mcpPresetUpdate.name.trim().slice(0,64)
-const existingName=Object.keys(mcpPresets).find((name)=>name.toLocaleLowerCase()===requested.toLocaleLowerCase())
-if(mcpPresetUpdate.operation==="save"&&requested&&!existingName&&Object.keys(mcpPresets).length<50){const states=parseDesiredMcpStates(mcpPresetUpdate.states)
-if(Object.keys(states).length>0)
-mcpPresets[requested]=states
-}
-if(mcpPresetUpdate.operation==="update"&&existingName){const states=parseDesiredMcpStates(mcpPresetUpdate.states)
-if(Object.keys(states).length>0)
-mcpPresets[existingName]=states
-}
-if(mcpPresetUpdate.operation==="rename"&&requested){const previous=Object.keys(mcpPresets).find((name)=>name.toLocaleLowerCase()===mcpPresetUpdate.previousName.toLocaleLowerCase())
-if(previous&&(!existingName||existingName===previous)){const states=mcpPresets[previous]
-delete mcpPresets[previous]
-mcpPresets[requested]=states
-}}
-if(mcpPresetUpdate.operation==="delete"&&existingName)
-delete mcpPresets[existingName]
-}
-const parsedMcpPresets=parseMcpPresets(mcpPresets)
-const workspaceProfiles={...current.user.workspaceProfiles}
-const profileUpdate=update.user?.workspaceProfile
-if(presetUpdate?.previousName&&workspaceProfiles[presetUpdate.previousName]){workspaceProfiles[presetUpdate.name]=workspaceProfiles[presetUpdate.previousName]
-delete workspaceProfiles[presetUpdate.previousName]
-} else if(presetUpdate&&!presetUpdate.layout)
-delete workspaceProfiles[presetUpdate.name]
-const renamedMcp=mcpPresetUpdate?.operation==="rename"?Object.keys(parsedMcpPresets).find((name)=>name.toLocaleLowerCase()===mcpPresetUpdate.name.trim().toLocaleLowerCase()):undefined
-if(mcpPresetUpdate?.operation==="rename"&&renamedMcp){retargetProfileMcp(workspaceProfiles,mcpPresetUpdate.previousName,renamedMcp)
-} else if(mcpPresetUpdate?.operation==="delete"&&Object.keys(parsedMcpPresets).every((name)=>name.toLocaleLowerCase()!==mcpPresetUpdate.name.toLocaleLowerCase())){retargetProfileMcp(workspaceProfiles,mcpPresetUpdate.name)
-}
-if(profileUpdate?.layout){const layout=profileUpdate.layout.trim().slice(0,64)
-const mcpName=profileUpdate.mcp?.trim().slice(0,64)
-if(layout&&mcpName)
-workspaceProfiles[layout]=mcpName
-else if(layout)
-delete workspaceProfiles[layout]
-}
-const favoriteMcpServers=new Set(current.user.favoriteMcpServers)
-const mcpFavorite=update.user?.favoriteMcpServer
-if(mcpFavorite?.name){if(mcpFavorite.favorite)
-favoriteMcpServers.add(mcpFavorite.name)
-else
-favoriteMcpServers.delete(mcpFavorite.name)
-}
-const favoriteQuickActions=new Set(current.user.favoriteQuickActions)
-const quickActionFavorite=update.user?.favoriteQuickAction
-if(quickActionFavorite){if(quickActionFavorite.favorite)
-favoriteQuickActions.add(quickActionFavorite.id)
-else
-favoriteQuickActions.delete(quickActionFavorite.id)
-}
-const recentSkills=parseRecentSkills([...update.user?.recentSkill?[update.user.recentSkill]:[],...current.user.recentSkills??[]])
-const recentQuickActions=parseRecentQuickActions([...update.user?.recentQuickAction?[update.user.recentQuickAction]:[],...current.user.recentQuickActions??[]])
-const mcpServerGroups=assignMcpGroup(current.user.mcpServerGroups,update.user?.mcpServerGroup?.name,update.user?.mcpServerGroup?.group)
-const groupPaths=new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths))
-const move=update.user?.mcpServerGroup
-const mcpRowOrder=parseMcpRowOrder(move?.order??current.user.mcpRowOrder)
-const anchors=parseGroupAfterRow(current.user.mcpGroupAfterRow)
-if(move){const identity=scopedMcpIdentity(move.name)
-const destination=move.group||identity&&serverGroupScopeKey(identity[0])
-for(const [path,row] of Object.entries(anchors)){const parent=path.slice(0,path.lastIndexOf("/"))
-if(row===move.name&&parent!==destination)
-delete anchors[path]
-if(row===move.afterRow&&parent===destination)
-anchors[path]=move.name
-}
-const previous=current.user.mcpServerGroups??{}
-const from=previous[move.name]??(identity&&previous[identity[1]])
-if(typeof from==="string")
-addMcpGroupPath(groupPaths,from)
-if(!move.group)
-maskLegacyAssignment(mcpServerGroups,move.name)
-}
-const groupCreate=update.user?.mcpServerGroupCreate
-if(groupCreate?.name){const rawParent=typeof groupCreate.parent==="string"?groupCreate.parent:""
-const parent=normalizeGroupStorageValue(rawParent,true)
-const name=groupCreate.name.trim()
-if(name&&name.length<=64&&!name.includes("/")&&(!rawParent.trim()||parent)){const fullPath=parent?[parent,name].join("/"):name
-const stored=normalizeGroupStorageValue(fullPath)
-if(stored)
-addMcpGroupPath(groupPaths,stored)
-}}
-const groupDelete=update.user?.mcpServerGroupDelete
-const mcpServerGroupOrder={...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
-}
-const groupOrderUpdate=update.user?.mcpServerGroupOrder
-if(groupOrderUpdate){const rawParent=typeof groupOrderUpdate.parent==="string"?groupOrderUpdate.parent:""
-const parent=normalizeGroupStorageValue(rawParent,true)
-const order=parseGroupOrderNames(groupOrderUpdate.order,parent)
-if(!rawParent.trim()||parent){const existingKey=Object.keys(mcpServerGroupOrder).find((key)=>groupPathKey(key)===groupPathKey(parent))
-const key=existingKey??parent
-if(order.length>0)
-mcpServerGroupOrder[key]=order
-else
-delete mcpServerGroupOrder[key]
-}}
-if(groupDelete?.path){removeDeletedGroup(groupPaths,mcpServerGroups,mcpServerGroupOrder,groupDelete.path)
-const deleted=canonicalGroupPath(groupDelete.path)
-const parent=deleted.slice(0,Math.max(0,deleted.lastIndexOf("/")))
-for(const [path,row] of Object.entries(anchors)){if(path!==deleted&&!path.startsWith(`${deleted}/`))
-continue
-delete anchors[path]
-if(path!==deleted&&parent)
-anchors[parent + path.slice(deleted.length)]=row
-}}
-const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
-const binding=update.user?.codexAccountBinding
-const legacyBindingKey=binding?.providerID&&binding.modelID?JSON.stringify([binding.providerID,binding.modelID]):undefined
-const codexAccountBindings=binding?.providerID&&!binding.modelID?changeCodexBinding(current.user.codexAccountBindings,binding,binding.accountID):assignGroup(current.user.codexAccountBindings,legacyBindingKey,binding?.accountID)
-const pendingUpdate=update.user?.pendingResetAttempt
-const currentAttempt=current.user.pendingResetAttempt
-if(pendingUpdate&&currentAttempt&&currentAttempt.idempotencyKey!==pendingUpdate.idempotencyKey){throw new Error("Another reset attempt is still unresolved")
-}
-if(update.user?.clearPendingResetAttempt&&currentAttempt?.idempotencyKey!==update.user.clearPendingResetAttempt){throw new Error("Reset attempt changed; refresh before retrying")
-}
-const pendingResetAttempt=update.user?.clearPendingResetAttempt?undefined:pendingUpdate??currentAttempt
-const favoriteSkills=update.user?.favoriteSkills?parseSkillConfirmations(update.user.favoriteSkills):[...current.user.favoriteSkills??[]]
-const favoriteSkill=update.user?.favoriteSkill
-if(favoriteSkill?.location){const index=favoriteSkills.indexOf(favoriteSkill.location)
-if(favoriteSkill.favorite&&index===-1)
-favoriteSkills.push(favoriteSkill.location)
-if(!favoriteSkill.favorite&&index!==-1)
-favoriteSkills.splice(index,1)
-favoriteSkills.sort()
-}
-const onboardingCompleted=typeof update.user?.onboardingCompleted==="boolean"?update.user.onboardingCompleted:current.user.onboardingCompleted
-const toolbarPins=update.user?.toolbarPin?changeToolbarPins(current.user.toolbarPins,update.user.toolbarPin):current.user.toolbarPins
-return{global:globalScope,worktrees,user:{...skippedSkillConfirmations.size>0&&{skippedSkillConfirmations:[...skippedSkillConfirmations].sort()
-},...typeof onboardingCompleted==="boolean"&&{onboardingCompleted},...toolbarPins?.length&&{toolbarPins},...(update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion)&&{lastMcpDeckVersion:update.user?.lastMcpDeckVersion??current.user.lastMcpDeckVersion
-},...(update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion)&&{previousMcpDeckVersion:update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion
-},...Object.keys(parsedLayoutPresets).length>0&&{layoutPresets:parsedLayoutPresets},...Object.keys(parsedMcpPresets).length>0&&{mcpPresets:parsedMcpPresets},...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles:parseWorkspaceProfiles(workspaceProfiles)
-},...favoriteSkills.length>0&&{favoriteSkills},...favoriteMcpServers.size>0&&{favoriteMcpServers:[...favoriteMcpServers].sort()},...favoriteQuickActions.size>0&&{favoriteQuickActions:parseFavoriteQuickActions([...favoriteQuickActions])
-},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups:parseMcpServerGroups(mcpServerGroups)},...mcpRowOrder.length>0&&{mcpRowOrder},...Object.keys(anchors).length>0&&{mcpGroupAfterRow:anchors},...current.user.mcpGroupEdits&&{mcpGroupEdits:current.user.mcpGroupEdits},...groupPaths.size>0&&{mcpServerGroupPaths:parseMcpGroupPaths([...groupPaths])},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder:parseMcpGroupOrder(mcpServerGroupOrder)
-},...Object.keys(skillGroups).length>0&&{skillGroups:parseSkillGroups(skillGroups)},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings:migrateCodexAccountBindings(codexAccountBindings)
-},...pendingResetAttempt&&{pendingResetAttempt},...typeof (update.user?.autoApprovePermissions??current.user.autoApprovePermissions)==="boolean"&&{autoApprovePermissions:update.user?.autoApprovePermissions??current.user.autoApprovePermissions
-}}}}
-function targetForLegacyScope(scope){return scope==="global"?{kind:"global"}:{kind:"worktree",key:scope}}
-function builtInPreferences(defaults){return{behavior:{toggleKey:defaults.toggleKey,focusKey:defaults.focusKey,searchKey:defaults.searchKey,persistMcp:defaults.persistMcp,limitsRefreshMinutes:defaults.limitsRefreshMinutes,startInChat:defaults.startInChat,showSessionTitle:defaults.showSessionTitle,showSessionDate:defaults.showSessionDate,cornerFont:defaults.cornerFont,lspIconStyle:defaults.lspIconStyle,rowDensity:defaults.rowDensity,toolbarOverflow:defaults.toolbarOverflow,codeModePlacement:defaults.codeModePlacement,sectionItemLimits:defaults.sectionItemLimits,quickActionOrder:defaults.quickActionOrder,quickActionVisibility:defaults.quickActionVisibility
-},layout:{sections:defaults.sections,expanded:DEFAULT_SECTION_EXPANSION,order:defaults.sectionOrder??[...SIDEBAR_SECTIONS]
-},desiredMcpStates:{}}}
-function same(left,right){return JSON.stringify(left)===JSON.stringify(right)
-}
-function sorted(entries){return Object.fromEntries(entries.sort(([a],[b])=>Number(a>b)-Number(a<b)))
-}
-function visible(path,server){const scope=parseServerGroupIdentity(path)
-return !scope||scope.serverKey===server
-}
-function includesAnchor(row,server){return row===GROUP_START||scopedMcpIdentity(row)?.[0]===server
-}
-function ancestors(paths){const result=new Set
-for(const path of paths){const scope=parseServerGroupIdentity(path)
-let parent=scope?.root??""
-const parts=scope?.segments??path.split("/")
-for(const part of parts){parent=parent?`${parent}/${part}`:part
-result.add(parent)
-}}
-return [...result].sort()
-}
-function groupLayout({user},server,peer){const assignments=user.mcpServerGroups??{}
-const groups=new Map
-const paths=[...user.mcpServerGroupPaths??[],...Object.values(assignments)]
-for(const [key,value] of Object.entries(assignments)){if(!visible(value,server))
-continue
-const identity=scopedMcpIdentity(key)
-if(identity?.[0]===server)
-groups.set(key,value)
-else if(peer&&!identity){const scoped=JSON.stringify([server,key])
-if(!Object.hasOwn(assignments,scoped))
-groups.set(scoped,value)
-}}
-const order=Object.entries(user.mcpServerGroupOrder??{}).flatMap(([parent,list])=>{if(!visible(parent,server))
-return []
-const names=list.filter((name)=>visible(name,server))
-return names.length>0?[[parent,names]]:[]
-})
-const projectedPaths=ancestors(paths.filter((path)=>visible(path,server)))
-const anchors=Object.entries(user.mcpGroupAfterRow??{}).filter(([path,row])=>projectedPaths.includes(path)&&includesAnchor(row,server))
-return{groups:sorted([...groups]),paths:projectedPaths,order:sorted(order),...user.mcpGroupEdits?.length&&{edits:user.mcpGroupEdits},rows:(user.mcpRowOrder??[]).filter((key)=>scopedMcpIdentity(key)?.[0]===server),...anchors.length>0&&{afterRow:sorted(anchors)}}}
-function parseGroupLayout(source,server){const value=JSON.parse(source)
-const layout={groups:parseMcpServerGroups(value.groups),paths:parseMcpGroupPaths(value.paths),order:parseMcpGroupOrder(value.order),...value.edits!==undefined&&{edits:transitions(value.edits)},rows:parseMcpRowOrder(value.rows),...value.afterRow!==undefined&&{afterRow:parseGroupAfterRow(value.afterRow)}}
-if(!same(layout,value)||!same(ancestors([...layout.paths,...Object.values(layout.groups)]),layout.paths)||Object.keys(layout.groups).some((key)=>scopedMcpIdentity(key)?.[0]!==server)||layout.rows.some((key)=>scopedMcpIdentity(key)?.[0]!==server)||Object.entries(layout.afterRow??{}).some(([path,row])=>!layout.paths.includes(path)||!includesAnchor(row,server))||[...layout.paths,...Object.values(layout.groups),...Object.keys(layout.order),...Object.values(layout.order).flat()].some((path)=>!visible(path,server)))
-throw new Error("Invalid or foreign MCP group layout")
-return layout
-}
-function union(left,right){return [...new Set([...left,...right])]
-}
-function mergeOrder(local,remote,base){if(base&&same(local,base))
-return remote
-if(base&&same(remote,base))
-return local
-return union(local,remote)
-}
-function mergeGroupLayouts(local,remote,base,server){const left=new Set(local.paths)
-const right=new Set(remote.paths)
-const deleted=new Set(base?.paths.filter((path)=>!left.has(path)||!right.has(path)))
-const paths=new Set(union(local.paths,remote.paths).filter((path)=>ancestors([path]).every((parent)=>!deleted.has(parent))))
-const root=serverGroupScopeKey(server)
-const groups=new Map
-const identities=union(Object.keys(local.groups),Object.keys(remote.groups))
-for(const key of identities){const a=local.groups[key]
-const b=remote.groups[key]
-const unchanged=a===base?.groups[key]
-const chosen=unchanged?b:a
-if(chosen&&(chosen===root||paths.has(chosen)))
-groups.set(key,chosen)
-else if(a||b)
-groups.set(key,root)
-}
-const order=new Map
-const parents=union(Object.keys(local.order),Object.keys(remote.order))
-for(const parent of parents){if(parent&&parent!==root&&!paths.has(parent))
-continue
-const list=mergeOrder(local.order[parent]??[],remote.order[parent]??[],base?.order[parent]??[]).filter((name)=>name===root||paths.has(parent?`${parent}/${name}`:name))
-if(list.length>0)
-order.set(parent,list)
-}
-const anchors=new Map
-for(const path of paths){const a=local.afterRow?.[path]
-const row=a===base?.afterRow?.[path]?remote.afterRow?.[path]:a
-if(row&&(row===GROUP_START||(groups.get(row)??root)===path.slice(0,path.lastIndexOf("/"))))
-anchors.set(path,row)
-}
-const edits=transitions([...local.edits??[],...remote.edits??[]])
-return parseGroupLayout(JSON.stringify({groups:sorted([...groups]),paths:ancestors([...paths]),order:sorted([...order]),...edits.length>0&&{edits},rows:mergeOrder(local.rows,remote.rows,base?.rows),...anchors.size>0&&{afterRow:sorted([...anchors])}}),server)
-}
-function spliceOrder(original,incoming,included){let index=0
-const result=original.flatMap((value)=>{if(!included(value))
-return [value]
-return index<incoming.length?[incoming[index++]]:[]
-})
-return [...result,...incoming.slice(index)]
-}
-var priorLayouts=new Map
-function replaySharedChanges(document,current,next){const seen=new Set(current.edits?.map((item)=>item.id))
-let result=document
-const incoming=(next.edits??[]).filter((item)=>!seen.has(item.id))
-for(const edit of incoming){const previous=edit.undo&&priorLayouts.get(edit.undo)
-if(previous&&next.paths.includes(edit.from)&&layoutKey(result)===previous.expected){result=restoreGroups(result,previous.before)
-continue
-}
-if(edit.to&&!edit.undo&&knownPaths(result.user).has(edit.from)&&!next.paths.includes(edit.from)&&!knownPaths(result.user).has(edit.to)){result=moveGroup(result,edit.from,edit.to)
-}}
-return result
-}
-function applyGroupLayout(document,server,peer,next){const current=groupLayout(document,server,peer)
-if(same(current,next))
-return document
-const kept=new Set(next.paths)
-let result=replaySharedChanges(document,current,next)
-for(const path of current.paths){if(kept.has(path))
-continue
-if(!groupLayout(result,server,peer).paths.includes(path))
-continue
-result=applyPreferencesUpdate(result,{user:{mcpServerGroupDelete:{path}}})
-}
-const user={...result.user}
-const assignments={...user.mcpServerGroups}
-for(const key of Object.keys(assignments)){if(scopedMcpIdentity(key)?.[0]===server)
-delete assignments[key]
-}
-const order={...user.mcpServerGroupOrder}
-const parents=union(Object.keys(order),Object.keys(next.order))
-for(const parent of parents){if(!visible(parent,server))
-continue
-const names=spliceOrder(order[parent]??[],next.order[parent]??[],(value)=>visible(value,server))
-if(names.length>0)
-order[parent]=names
-else
-delete order[parent]
-}
-const paths=[...(user.mcpServerGroupPaths??[]).filter((path)=>!visible(path,server)),...next.paths]
-if(paths.length>500)
-throw new Error("Too many MCP groups to synchronize")
-for(const [key,group] of Object.entries(next.groups)){const identity=scopedMcpIdentity(key)
-if(peer&&identity&&!Object.hasOwn(user.mcpServerGroups??{},key)&&assignments[identity[1]]===group)
-continue
-assignments[key]=group
-}
-if(next.edits?.length)
-user.mcpGroupEdits=next.edits
-const others=Object.entries(user.mcpGroupAfterRow??{}).filter(([path,row])=>!visible(path,server)||!includesAnchor(row,server))
-user.mcpGroupAfterRow={...Object.fromEntries(others),...next.afterRow}
-user.mcpServerGroups=assignments
-user.mcpServerGroupPaths=paths
-user.mcpServerGroupOrder=order
-user.mcpRowOrder=spliceOrder(user.mcpRowOrder??[],next.rows,(key)=>scopedMcpIdentity(key)?.[0]===server)
-const updated={...result,user}
-if(!same(groupLayout(updated,server,peer),next))
-throw new Error("MCP group layout changed during sync")
-const edits=next.edits??[]
-for(const edit of edits){if(edit.to||edit.undo||!current.paths.includes(edit.from)||next.paths.includes(edit.from)||current.edits?.some((item)=>item.id===edit.id))
-continue
-priorLayouts.set(edit.id,{before:groupFields(document.user),expected:layoutKey(updated)
-})
-const oldest=priorLayouts.keys().next().value
-if(priorLayouts.size>32&&oldest)
-priorLayouts.delete(oldest)
-}
-return updated
-}
-function normalizePresetName(value){const name=value.trim()
-if(!name)
-throw new Error("Enter a preset name")
-if(name.length>64)
-throw new Error("Preset names can contain at most 64 characters")
-return name
-}
-import {randomUUID as randomUUID2} from "crypto"
-import {lstat,mkdir,readFile as readFile2,rename,rmdir,unlink,writeFile as writeFile2} from "fs/promises"
-import {dirname,join as join2} from "path"
-function errno(error,code){return error instanceof Error&&"code" in error&&error.code===code
-}
-async function exists(path){try{await lstat(path)
-return true
-} catch(error){if(errno(error,"ENOENT"))
-return false
-throw error
-}}
-async function migrateFile(legacy,target){if(await exists(target))
-return
-const info=await lstat(legacy).catch((error)=>{if(errno(error,"ENOENT"))
-return
-throw error
-})
-if(!info)
-return
-if(info.isSymbolicLink()||!info.isFile())
-throw new Error(`Legacy settings must be a regular file: ${legacy}`)
-const source=await readFile2(legacy,"utf8")
-const directory=dirname(target)
-await mkdir(directory,{recursive:true,mode:448})
-const temporary=`${target}.${process.pid}.${randomUUID2()}.tmp`
-try{await writeFile2(temporary,source,{flag:"wx",mode:384})
-await rename(temporary,target)
-} finally{await unlink(temporary).catch((error)=>{if(!errno(error,"ENOENT"))
-throw error
-})
-}
-await unlink(legacy)
-await rmdir(dirname(legacy)).catch((error)=>{if(!errno(error,"ENOENT")&&!errno(error,"ENOTEMPTY")&&!errno(error,"EEXIST"))
-throw error
-})
-}
-function userSettingsPath(configRoot){return join2(configRoot,USER_SETTINGS_DIRECTORY,USER_SETTINGS_FILENAME)
-}
-async function migrateUserSettingsFile(configRoot){const target=userSettingsPath(configRoot)
-for(const directory of LEGACY_USER_SETTINGS_DIRECTORIES){await migrateFile(join2(configRoot,directory,USER_SETTINGS_FILENAME),target)
-}
-return target
-}
-function projectSettingsPath(root){return join2(root,PROJECT_SETTINGS_FILE)
-}
-async function migrateProjectSettingsFile(root){const target=projectSettingsPath(root)
-for(const file of LEGACY_PROJECT_SETTINGS_FILES){await migrateFile(join2(root,file),target)
-}
-return target
-}
-function record2(value){if(!value||typeof value!=="object"||Array.isArray(value))
-return
-return value
-}
-function present(value){return value&&Object.keys(value).length>0
-}
-function parseConfiguredDefaults(value){const input=record2(value)
-if(!input)
-throw new Error("Expected a JSON object")
-const behavior=parsePluginSettings(input.behavior)
-const layout=parseSectionLayout(input.layout)
-const desiredMcpStates=parseDesiredMcpStates(input.mcp??input.desiredMcpStates)
-const layoutPresets=parseLayoutPresets(input.layoutPresets)
-const mcpPresets=parseMcpPresets(input.mcpPresets)
-const workspaceProfiles=parseWorkspaceProfiles(input.workspaceProfiles)
-const mcpServerGroups=parseMcpServerGroups(input.mcpServerGroups)
-return{...present(behavior)&&{behavior},...layout&&{layout},...present(desiredMcpStates)&&{desiredMcpStates},...present(layoutPresets)&&{layoutPresets},...present(mcpPresets)&&{mcpPresets},...present(workspaceProfiles)&&{workspaceProfiles},...present(mcpServerGroups)&&{mcpServerGroups}}}
-function mergeRecords(left,right){const result={...left}
-for(const [key,value] of Object.entries(right)){const previous=record2(result[key])
-const next=record2(value)
-result[key]=previous&&next?mergeRecords(previous,next):value
-}
-return result
-}
-function mergeConfiguredDefaults(...layers){let merged={}
-for(const layer of layers){if(layer)
-merged=mergeRecords(merged,layer)
-}
-return parseConfiguredDefaults(merged)
-}
-function legacyDefaults(config){const{sections,sectionOrder,...behavior}=config
-return{behavior,layout:{sections,expanded:{},...sectionOrder&&{order:sectionOrder}}}}
-function configuredDefaultsFromPluginOptions(options){return mergeConfiguredDefaults(legacyDefaults(pluginConfig(options)),parseConfiguredDefaults(options??{}))
-}
-var PRIVATE_KEYS=new Set([LEGACY_VERSION_FIELDS.last,LEGACY_VERSION_FIELDS.previous,"favoriteSkills","favoriteMcpServers","favoriteQuickActions","skillGroups","recentSkills","recentQuickActions","skippedSkillConfirmations","onboardingCompleted","codexAccountBindings","pendingResetAttempt","lastMcpDeckVersion","previousMcpDeckVersion","worktrees","user"]);
-import {randomUUID as randomUUID3} from "crypto"
-import {link,mkdir as mkdir2,readFile as readFile3,readdir,rename as rename2,rm,unlink as unlink2,writeFile as writeFile3} from "fs/promises"
-import {join as join3} from "path"
-var LOCK_TIMEOUT_MS=3000
-function errno2(error,code){return error instanceof Error&&"code" in error&&error.code===code
-}
-function delay(milliseconds){return new Promise((resolve)=>setTimeout(resolve,milliseconds))
-}
-function createPreferencesStore(stateDirectory){const directory=join3(stateDirectory,PLUGIN_ID)
-const file=join3(directory,"preferences.json")
-const lock=join3(directory,"preferences.lock")
-let writes=Promise.resolve()
-async function readLockOwner(){const source=await readFile3(lock,"utf8").catch((error)=>{if(errno2(error,"ENOENT"))
-return
-throw error
-})
-if(source===undefined)
-return
-try{const value=JSON.parse(source)
-if(typeof value.token!=="string"||typeof value.pid!=="number")
-return
-return{token:value.token,pid:value.pid}} catch{return
-}}
-function processIsAlive(pid){try{process.kill(pid,0)
-return true
-} catch(error){return !errno2(error,"ESRCH")
-}}
-async function moveLockToTombstone(suffix){const tombstone=`${lock}.${suffix}.${randomUUID3()}`
-try{await rename2(lock,tombstone)
-} catch(error){if(errno2(error,"ENOENT"))
-return false
-throw error
-}
-await rm(tombstone,{recursive:true,force:true})
-return true
-}
-async function liveRecoveryMarkers(prefix="preferences.lock.recover."){const entries=await readdir(directory)
-const markers=[]
-for(const entry of entries){if(!entry.startsWith(prefix)||entry.endsWith(".candidate"))
-continue
-const path=join3(directory,entry)
-const markerOwner=await readFile3(path,"utf8").then((source)=>JSON.parse(source)).catch(()=>{})
-if(typeof markerOwner?.pid==="number"&&processIsAlive(markerOwner.pid))
-markers.push(path)
-else
-await unlink2(path).catch((error)=>{if(!errno2(error,"ENOENT"))
-throw error
-})
-}
-return markers.sort()
-}
-async function reapStaleLock(owner){const token=Buffer.from(owner.token).toString("base64url")
-const prefix=`preferences.lock.recover.${token}.`
-const recovery=join3(directory,`${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID3()}`)
-const markers=await liveRecoveryMarkers(prefix)
-if(markers.length>0)
-return false
-const candidate=`${recovery}.candidate`
-await writeFile3(candidate,JSON.stringify({token:owner.token,pid:process.pid}),{flag:"wx",mode:384})
-try{await rename2(candidate,recovery)
-await delay(10)
-const liveMarkers=await liveRecoveryMarkers(prefix)
-if(liveMarkers[0]!==recovery)
-return false
-const current=await readLockOwner()
-if(current?.token!==owner.token||processIsAlive(current.pid))
-return false
-return moveLockToTombstone("stale")
-} finally{await unlink2(candidate).catch((error)=>{if(!errno2(error,"ENOENT"))
-throw error
-})
-await unlink2(recovery).catch((error)=>{if(!errno2(error,"ENOENT"))
-throw error
-})
-}}
-async function tryAcquireLock(deadline){const token=randomUUID3()
-const candidate=`${lock}.${token}.candidate`
-let acquired=false
-let handedOff=false
-await writeFile3(candidate,JSON.stringify({token,pid:process.pid}),{flag:"wx",mode:384})
-try{try{await link(candidate,lock)
-acquired=true
-} catch(error){if(!errno2(error,"EEXIST"))
-throw error
-const owner=await readLockOwner()
-if(!owner||processIsAlive(owner.pid))
-return
-await reapStaleLock(owner)
-return
-}
-while(true){const markers=await liveRecoveryMarkers()
-if(markers.length===0)
-break
-if(Date.now()>=deadline)
-return
-await delay(10)
-}
-const currentOwner=await readLockOwner()
-if(currentOwner?.token!==token)
-return
-handedOff=true
-return async ()=>{const current=await readLockOwner()
-if(current?.token!==token)
-throw new Error("Refusing to release a preferences lock owned by another process")
-await moveLockToTombstone("released")
-}} finally{if(acquired&&!handedOff){const current=await readLockOwner()
-if(current?.token===token)
-await moveLockToTombstone("released")
-}
-await unlink2(candidate).catch((error)=>{if(!errno2(error,"ENOENT"))
-throw error
-})
-}}
-async function acquireLock(){await mkdir2(directory,{recursive:true,mode:448})
-const deadline=Date.now() + LOCK_TIMEOUT_MS
-while(true){const release=await tryAcquireLock(deadline)
-if(release)
-return release
-if(Date.now()>=deadline)
-throw new Error(`Timed out waiting for preferences lock: ${lock}`)
-await delay(10)
-}}
-async function withLock(operation){const release=await acquireLock()
-try{return await operation()
-} finally{await release()
-}}
-async function readSource(path){return readFile3(path,"utf8").catch((error)=>{if(errno2(error,"ENOENT"))
-return
-throw error
-})
-}
-function parseSource(source,path){try{return parsePreferencesDocument(JSON.parse(source))
-} catch(error){if(error instanceof SyntaxError)
-throw new Error(`Malformed preferences JSON: ${path}`,{cause:error})
-throw error
-}}
-async function read(){const source=await readSource(file)
-if(source===undefined)
-return
-return parseSource(source,file)
-}
-async function migrateLegacy(){if(await readSource(file)!==undefined)
-return
-for(const legacyDirectory of LEGACY_STATE_DIRECTORIES){const legacyPath=join3(stateDirectory,legacyDirectory)
-const legacyFile=join3(legacyPath,"preferences.json")
-const source=await readSource(legacyFile)
-if(source===undefined)
-continue
-await write(parseSource(source,legacyFile))
-await rm(legacyPath,{recursive:true,force:true})
-return
-}}
-async function normalizeLegacyFields(){const source=await readSource(file)
-if(source===undefined||!source.includes(LEGACY_VERSION_FIELDS.last)&&!source.includes(LEGACY_VERSION_FIELDS.previous))
-return
-await write(parseSource(source,file))
-}
-async function write(value){const temporary=`${file}.${process.pid}.${randomUUID3()}.tmp`
-try{await writeFile3(temporary,`${JSON.stringify(value)}
-`,{mode:384})
-await rename2(temporary,file)
-} finally{await unlink2(temporary).catch((error)=>{if(!errno2(error,"ENOENT"))
-throw error
-})
-}}
-function enqueue(operation){const result=writes.then(operation)
-writes=result.catch(()=>{})
-return result
-}
-function load(){return withLock(async ()=>{await migrateLegacy()
-await normalizeLegacyFields()
-return await read()??emptyPreferencesDocument()
-})
-}
-return{async snapshot(){return await read()??load()
-},transform(change){return withLock(async ()=>{await migrateLegacy()
-const current=await read()??emptyPreferencesDocument()
-const next=change(current)
-if(next!==current)
-await write(next)
-return next
-})
-},load,update(update){return enqueue(()=>withLock(async ()=>{await migrateLegacy()
-const current=await read()??emptyPreferencesDocument()
-await write(applyPreferencesUpdate(current,update))
-}))
-},async flush(){await writes
-}}}
-var text2={type:"string",minLength:1,maxLength:1e6}
-var McpDeckProfilesRpc={id:"opencode-mcp-deck.profiles",methods:{defaults:{input:{type:"object",properties:{sessionID:text2},additionalProperties:false},output:{type:"string",maxLength:1e6}},preview:{input:{type:"object",properties:{sessionID:text2,name:text2,source:text2,replace:{type:"boolean"}},required:["sessionID","name","source"],additionalProperties:false
-},output:{type:"object",properties:{token:text2,after:text2,file:text2},required:["token","after","file"],additionalProperties:false
-}},save:{input:{type:"object",properties:{sessionID:text2,token:text2},required:["sessionID","token"],additionalProperties:false
-},output:{type:"object",properties:{file:text2},required:["file"],additionalProperties:false}}},events:{}}
-var McpDeckDefaultsRpc={id:McpDeckProfilesRpc.id,methods:{defaults:McpDeckProfilesRpc.methods.defaults},events:{}}
-var preferenceScope={type:"string",enum:["global","worktree"]}
-var preferenceContext={sessionID:text2,scopeKey:{type:"string",minLength:1,maxLength:4096},preferenceScope
-}
-var preferencesInput=(properties={})=>({type:"object",properties:{...preferenceContext,...properties},additionalProperties:false
-})
-var preferencesOutput={type:"string",maxLength:1e6}
-var McpDeckPreferencesRpc={id:"opencode-mcp-deck.preferences",methods:{state:{input:preferencesInput(),output:preferencesOutput},groupLayout:{input:preferencesInput({server:text2,expected:text2,layout:text2}),output:preferencesOutput
-},mergeGroups:{input:preferencesInput({server:text2,base:text2,layout:text2}),output:preferencesOutput
-},moveGroup:{input:preferencesInput({group:text2,destination:text2,anchor:text2,afterRow:text2,after:{type:"boolean"}}),output:preferencesOutput
-},undoGroup:{input:preferencesInput({token:text2}),output:preferencesOutput},setGroup:{input:preferencesInput({server:text2,order:text2,afterRow:text2,group:{type:"string",minLength:1,maxLength:1024}}),output:preferencesOutput
-},createGroup:{input:preferencesInput({parent:{type:"string",maxLength:1024},name:text2}),output:preferencesOutput
-},deleteGroup:{input:preferencesInput({group:text2}),output:preferencesOutput
-},setGroupOrder:{input:preferencesInput({parent:{type:"string",maxLength:1024},order:text2}),output:preferencesOutput
-},setPersistMcp:{input:preferencesInput({value:{type:"boolean"}}),output:preferencesOutput},savePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},updatePreset:{input:preferencesInput({name:text2,states:text2}),output:preferencesOutput},renamePreset:{input:preferencesInput({name:text2,next:text2}),output:preferencesOutput},deletePreset:{input:preferencesInput({name:text2}),output:preferencesOutput},clearMcpStates:{input:preferencesInput(),output:preferencesOutput},setDesiredMcpState:{input:preferencesInput({scope:text2,server:text2,state:{type:"string",enum:["enabled","disabled"]}}),output:preferencesOutput
-},setDesiredMcpStates:{input:preferencesInput({scope:text2,states:text2}),output:preferencesOutput
-}},events:{groupsChanged:{schema:{type:"object",properties:{},additionalProperties:false}}}};
-import {readFile as readFile4} from "fs/promises"
-import {homedir as homedir2} from "os"
-import {join as join4} from "path"
-async function readServerConfiguredDefaults(host,project){const warnings=[]
-async function read(path,label){try{const source=await readFile4(path,"utf8")
-if(source.length>1e6)
-throw new Error("Configuration is too large")
-return parseConfiguredDefaults(JSON.parse(source))
-} catch(error){if(!error||typeof error!=="object"||!("code" in error)||error.code!=="ENOENT")
-warnings.push(`${label} could not be loaded. Check its JSON and permissions, then reload MCP Deck preferences.`)
-return
-}}
-const configRoot=process.env.XDG_CONFIG_HOME??join4(homedir2(),".config")
-const projectRoot=project&&!host.location.workspaceID?host.location.directory:undefined
-const migrate=async (label,task,fallback)=>{try{return await task()
-} catch{warnings.push(`${label} could not be migrated from its legacy location. Check permissions, then reload MCP Deck preferences.`)
-return fallback
-}}
-const [user,local]=await Promise.all([migrate("User MCP Deck defaults",()=>migrateUserSettingsFile(configRoot),userSettingsPath(configRoot)).then((path)=>read(path,"User MCP Deck defaults")),projectRoot?migrate("Project MCP Deck defaults",()=>migrateProjectSettingsFile(projectRoot),projectSettingsPath(projectRoot)).then((path)=>read(path,"Project MCP Deck defaults")):undefined])
-return{defaults:mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(host.options),user,local),warnings
-}}
-async function configuredDefaultsRequest(host,input,signal){signal.throwIfAborted()
-if(input.sessionID){const session=await host.session.get({sessionID:input.sessionID})
-if(session.location.directory!==host.location.directory)
-throw new Error("Configuration session location changed.")
-}
-signal.throwIfAborted()
-const result=await readServerConfiguredDefaults(host,Boolean(input.sessionID))
-signal.throwIfAborted()
-return JSON.stringify(result)
-}
-async function setupMcpDefaultsServer(host){const rpc=await host.rpc.register(McpDeckDefaultsRpc,{defaults:(input,context)=>configuredDefaultsRequest(host,input,context.signal)
-})
-return()=>rpc.dispose()
-}
-import {randomUUID as randomUUID4} from "crypto"
-import {homedir as homedir3} from "os"
-import {join as join5} from "path"
-function stateRoot(){return join5(process.env.XDG_STATE_HOME??join5(homedir3(),".local","state"),"opencode")
-}
-function scopedValues(value){return{behavior:value?.behavior,layout:value?.layout,desiredMcpStates:value?.mcp
-}}
-function targetForScope(scope){return scope==="global"?{kind:"global"}:{kind:"worktree",key:scope}}
-function scopeOf(input){const scopeKey=input.scopeKey&&input.scopeKey!=="global"?input.scopeKey:undefined
-return{scopeKey,activeTarget:scopeKey?{kind:"worktree",key:scopeKey}:{kind:"global"},preferenceScope:input.preferenceScope==="worktree"&&scopeKey?"worktree":"global"
-}}
-function selectedTarget(preferenceScope,activeTarget){return preferenceScope==="worktree"&&activeTarget.kind==="worktree"?activeTarget:{kind:"global"}}
-async function verifySession(host,input){if(!input.sessionID)
-return
-const session=await host.session.get({sessionID:input.sessionID})
-if(session.location.directory!==host.location.directory)
-throw new Error("Preferences session location changed. Reopen MCP Deck.")
-}
-async function readState(host,input){await verifySession(host,input)
-const{scopeKey,activeTarget,preferenceScope}=scopeOf(input)
-const{defaults,warnings}=await readServerConfiguredDefaults(host,Boolean(input.sessionID))
-const store=createPreferencesStore(stateRoot())
-const document=await store.load()
-return{store,document,defaults,warnings,scopeKey,activeTarget,preferenceScope,mcpPresets:{...defaults.mcpPresets,...document.user.mcpPresets},mcpServerGroups:{...defaults.mcpServerGroups,...document.user.mcpServerGroups}}}
-function serializeState(host,state,groupUndo){const builtIns=builtInPreferences(pluginConfig(host.options))
-const global=scopedValues(state.document.global)
-const worktreeDocument=state.scopeKey?state.document.worktrees[state.scopeKey]:undefined
-const worktree=scopedValues(worktreeDocument)
-const active=resolvePreferences({builtIns,pluginOptions:state.defaults,global,worktree
-})
-const selected=state.preferenceScope==="worktree"?active:resolvePreferences({builtIns,pluginOptions:state.defaults,global})
-return JSON.stringify({groupUndo,scopeKey:state.scopeKey??"global",preferenceScope:state.preferenceScope,canUseWorktreeScope:Boolean(state.scopeKey),mcpServerGroups:state.mcpServerGroups,mcpGroupPaths:state.document.user.mcpServerGroupPaths??[],mcpRowOrder:state.document.user.mcpRowOrder??[],mcpGroupAfterRow:state.document.user.mcpGroupAfterRow??{},mcpGroupOrder:state.document.user.mcpServerGroupOrder??{},mcpPresets:state.mcpPresets,persistMcp:active.behavior.persistMcp,selectedPersistMcp:selected.behavior.persistMcp,folderOverrides:{persistMcp:worktreeDocument?.behavior?.persistMcp!==undefined
-},desiredMcpStates:active.desiredMcpStates,warnings:state.warnings
-})
-}
-async function snapshot(host,input){return serializeState(host,await readState(host,input))
-}
-async function apply(host,input,build){const state=await readState(host,input)
-const change=build(state,input)
-if(change){await state.store.update(change)
-await state.store.flush()
-}
-return snapshot(host,input)
-}
-function presetStates(source){let value
-try{value=JSON.parse(source)
-} catch{throw new Error("Invalid MCP preset states")
-}
-const states=parseDesiredMcpStates(value)
-if(Object.keys(states).length===0)
-throw new Error("There are no MCP servers to save")
-return states
-}
-function requireText(value,label){if(typeof value!=="string"||!value.trim())
-throw new Error(`${label} is required`)
-return value
-}
-async function groupLayoutRequest(input){const server=requireText(input.server,"Server key")
-const store=createPreferencesStore(stateRoot())
-if(input.layout===undefined&&input.expected===undefined)
-return JSON.stringify(groupLayout(await store.snapshot(),server,true))
-const expected=parseGroupLayout(requireText(input.expected,"Previous layout"),server)
-const layout=parseGroupLayout(requireText(input.layout,"Group layout"),server)
-const saved=await store.transform((current)=>{if(JSON.stringify(groupLayout(current,server,true))!==JSON.stringify(expected))
-throw new Error("MCP groups changed during sync")
-return applyGroupLayout(current,server,true,layout)
-})
-return JSON.stringify(groupLayout(saved,server,true))
-}
-async function mergeGroupsRequest(input){const server=requireText(input.server,"Server key")
-const remote=parseGroupLayout(requireText(input.layout,"Group layout"),server)
-const base=input.base===undefined?undefined:parseGroupLayout(input.base,server)
-const store=createPreferencesStore(stateRoot())
-const previous=JSON.stringify(groupLayout(await store.snapshot(),server,false))
-if(previous===input.layout&&previous===input.base)
-return JSON.stringify({changed:false,layout:previous})
-let changed=false
-const saved=await store.transform((current)=>{const layout=mergeGroupLayouts(groupLayout(current,server,false),remote,base,server)
-const next=applyGroupLayout(current,server,false,layout)
-changed=next!==current
-return next
-})
-return JSON.stringify({changed,layout:JSON.stringify(groupLayout(saved,server,false))})
-}
-async function stateRequest(host,input){return snapshot(host,input)
-}
-function normalizeGroupInput(raw,allowScopeRoot){const normalized=normalizeMcpGroupPath(raw)
-if(!normalized)
-throw new Error("Group name is required")
-const parsed=parseServerGroupIdentity(normalized)
-if(parsed){if(parsed.segments.length===0){if(!allowScopeRoot)
-throw new Error("Group name is required")
-if(parsed.root.length>MAX_GROUP_STORED_LENGTH)
-throw new Error("Group path is too long")
-return parsed.root
-}
-if(parsed.segments.join("/").length>MAX_GROUP_NAME_LENGTH)
-throw new Error("Group names can contain at most 64 characters")
-const stored=[parsed.root,...parsed.segments].join("/")
-if(stored.length>MAX_GROUP_STORED_LENGTH)
-throw new Error("Group path is too long")
-return stored
-}
-const lower=normalized.toLocaleLowerCase()
-if(lower==="@server"||lower.startsWith(SERVER_GROUP_PREFIX))
-throw new Error("This group name is reserved.")
-if(normalized.length>MAX_GROUP_NAME_LENGTH)
-throw new Error("Group names can contain at most 64 characters")
-return normalized
-}
-var undoEntries=new Map
-async function editGroups(host,input,change){const state=await readState(host,input)
-let undo
-const saved=await state.store.transform((current)=>{let next=change({...state,document:current,mcpServerGroups:{...state.defaults.mcpServerGroups,...current.user.mcpServerGroups}})
-const expected=layoutKey(next)
-if(expected!==layoutKey(current)){const command=input
-const from=command.group&&!command.server?normalizeMcpGroupPath(command.group):""
-const to=command.destination?normalizeMcpGroupPath(command.destination):undefined
-const transition=from&&from!==to&&!parseServerGroupIdentity(from)&&!parseServerGroupIdentity(to)?{id:`${Date.now()}-${randomUUID4()}`,from,to}:undefined
-if(transition)
-next=recordTransition(next,transition)
-undo={before:groupFields(current.user),expected,transition}}
-return next
-})
-const token=randomUUID4()
-if(undo){undoEntries.set(token,undo)
-const oldest=undoEntries.keys().next().value
-if(undoEntries.size>32&&oldest)
-undoEntries.delete(oldest)
-}
-return serializeState(host,{...state,document:saved,mcpServerGroups:{...state.defaults.mcpServerGroups,...saved.user.mcpServerGroups}},undo?token:undefined)
-}
-async function undoGroupRequest(host,input){const token=requireText(input.token,"Undo token")
-const entry=undoEntries.get(token)
-if(!entry)
-throw new Error("Undo expired. Refresh the groups.")
-const state=await readState(host,input)
-await state.store.transform((current)=>{if(layoutKey(current)!==entry.expected)
-throw new Error("Groups changed elsewhere. Undo cancelled.")
-const result=restoreGroups(current,entry.before)
-const prior=entry.transition
-if(!prior)
-return result
-return recordTransition(result,{id:`${Date.now()}-${randomUUID4()}`,from:prior.to??prior.from,...prior.to?{to:prior.from}:{undo:prior.id}})
-})
-undoEntries.delete(token)
-return snapshot(host,input)
-}
-async function moveGroupRequest(host,input){const group=normalizeGroupInput(requireText(input.group,"Group name"),false)
-const destination=normalizeGroupInput(requireText(input.destination,"Destination"),false)
-const placement=input.anchor?{anchor:normalizeGroupInput(input.anchor,true),after:Boolean(input.after)}:undefined
-return editGroups(host,input,({document})=>moveGroup(document,group,destination,placement,input.afterRow))
-}
-async function updateGroups(host,input,build){return editGroups(host,input,(state)=>applyPreferencesUpdate(state.document,build(state)))
-}
-async function setGroupRequest(host,input){const server=requireText(input.server,"MCP server")
-const rawGroup=typeof input.group==="string"?input.group:undefined
-const group=rawGroup===undefined?undefined:normalizeGroupInput(rawGroup,false)
-const identity=scopedMcpIdentity(server)
-const scope=parseServerGroupIdentity(group)
-if(scope&&identity&&scope.serverKey!==identity[0])
-throw new Error("MCP belongs to another server")
-let order
-if(input.order!==undefined){const keys=JSON.parse(input.order)
-if(!Array.isArray(keys)||!keys.includes(server)||keys.some((key)=>typeof key!=="string"||!scopedMcpIdentity(key)))
-throw new Error("MCP order is invalid")
-order=keys
-}
-const afterRow=input.afterRow
-if(afterRow&&(!identity||!order||!order.includes(afterRow)||order.indexOf(server)!==order.indexOf(afterRow) + 1))
-throw new Error("MCP order is invalid")
-return updateGroups(host,input,()=>({user:{mcpServerGroup:{name:server,group,order,afterRow}}}))
-}
-function knownGroupPaths(state){const paths=new Set
-const add=(raw)=>{if(typeof raw!=="string")
-return
-const canonical=canonicalGroupStoragePath(raw)
-if(!canonical)
-return
-const parsed=parseServerGroupIdentity(canonical)
-if(parsed){for(let index=1;index<=parsed.segments.length; index += 1){paths.add([parsed.root,...parsed.segments.slice(0,index)].join("/"))
-}
-return
-}
-const segments=canonical.split("/").filter(Boolean)
-for(let index=1;index<=segments.length; index += 1){paths.add(segments.slice(0,index).join("/"))
-}}
-const savedPaths=state.document.user.mcpServerGroupPaths??[]
-const assignedGroups=Object.values(state.mcpServerGroups)
-for(const path of savedPaths)
-add(path)
-for(const group of assignedGroups)
-add(group)
-return paths
-}
-async function createGroupRequest(host,input){const rawName=requireText(input.name,"Group name").trim()
-if(rawName.includes("/"))
-throw new Error("Group names cannot contain /.")
-if(rawName.length>MAX_GROUP_NAME_LENGTH)
-throw new Error("Group names can contain at most 64 characters")
-const rawParent=typeof input.parent==="string"?input.parent:""
-let initialParent=""
-if(rawParent.trim()){try{initialParent=normalizeGroupInput(rawParent,true)
-} catch{throw new Error("Parent group no longer exists. Refresh and try again.")
-}}
-if(!initialParent&&rawName.toLocaleLowerCase()==="@server")
-throw new Error("This group name is reserved.")
-return updateGroups(host,input,(state)=>{const existing=knownGroupPaths(state)
-let parent=initialParent
-if(parent){const parsed=parseServerGroupIdentity(parent)
-const isScopeRoot=Boolean(parsed&&parsed.segments.length===0)
-if(!isScopeRoot){const match=[...existing].find((path)=>groupPathKey(path)===groupPathKey(parent))
-if(!match)
-throw new Error("Parent group no longer exists. Refresh and try again.")
-parent=match
-}}
-const fullPath=parent?[parent,rawName].join("/"):rawName
-const normalizedFull=normalizeMcpGroupPath(fullPath)
-const parsedFull=parseServerGroupIdentity(normalizedFull)
-let storedFull
-if(parsedFull){if(parsedFull.segments.length===0)
-throw new Error("Group name is required")
-if(parsedFull.segments.join("/").length>MAX_GROUP_NAME_LENGTH)
-throw new Error("Group names can contain at most 64 characters")
-storedFull=[parsedFull.root,...parsedFull.segments].join("/")
-if(storedFull.length>MAX_GROUP_STORED_LENGTH)
-throw new Error("Group path is too long")
-} else{const lowerFull=normalizedFull.toLocaleLowerCase()
-if(lowerFull==="@server"||lowerFull.startsWith(SERVER_GROUP_PREFIX))
-throw new Error("This group name is reserved.")
-if(normalizedFull.length>MAX_GROUP_NAME_LENGTH)
-throw new Error("Group names can contain at most 64 characters")
-storedFull=normalizedFull
-}
-if([...existing].some((path)=>groupPathKey(path)===groupPathKey(storedFull)))
-throw new Error("A group with this name already exists.")
-return{user:{mcpServerGroupCreate:{parent,name:rawName}}}})
-}
-async function deleteGroupRequest(host,input){const group=normalizeGroupInput(requireText(input.group,"Group name"),false)
-return updateGroups(host,input,(state)=>{const existing=knownGroupPaths(state)
-const match=[...existing].find((path)=>groupPathKey(path)===groupPathKey(group))
-if(!match)
-throw new Error("Group no longer exists. Refresh and try again.")
-return{user:{mcpServerGroupDelete:{path:match}}}})
-}
-async function setGroupOrderRequest(host,input){if(typeof input.order!=="string")
-throw new Error("Group order is required")
-let raw
-try{raw=JSON.parse(input.order)
-} catch{throw new Error("Group order is invalid")
-}
-if(!Array.isArray(raw)||raw.length>500)
-throw new Error("Group order is invalid")
-const rawParent=typeof input.parent==="string"?input.parent:""
-const parent=rawParent.trim()?normalizeGroupInput(rawParent,true):""
-const seen=new Set
-const order=[]
-for(const item of raw){if(typeof item!=="string")
-throw new Error("Group order is invalid")
-const name=item.trim()
-if(!validGroupOrderName(name,parent))
-throw new Error("Group order is invalid")
-if(seen.has(name))
-continue
-seen.add(name)
-order.push(name)
-}
-return updateGroups(host,input,()=>({user:{mcpServerGroupOrder:{parent,order}}}))
-}
-async function setPersistMcpRequest(host,input){if(typeof input.value!=="boolean")
-throw new Error("MCP persistence value is required")
-return apply(host,input,(state)=>({target:selectedTarget(state.preferenceScope,state.activeTarget),behavior:{persistMcp:input.value}}))
-}
-async function savePresetRequest(host,input){const name=normalizePresetName(requireText(input.name,"Preset name"))
-const states=presetStates(requireText(input.states,"Preset states"))
-return apply(host,input,(state)=>{if(Object.keys(state.mcpPresets).some((candidate)=>candidate.toLocaleLowerCase()===name.toLocaleLowerCase()))
-throw new Error("A preset with this name already exists")
-if(Object.keys(state.mcpPresets).length>=50)
-throw new Error("You can save at most 50 MCP presets")
-return{user:{mcpPreset:{operation:"save",name,states}}}})
-}
-async function updatePresetRequest(host,input){const name=requireText(input.name,"Preset name")
-const states=presetStates(requireText(input.states,"Preset states"))
-return apply(host,input,(state)=>{if(!state.mcpPresets[name])
-throw new Error("MCP preset no longer exists")
-return{user:{mcpPreset:{operation:"update",name,states}}}})
-}
-async function renamePresetRequest(host,input){const current=requireText(input.name,"Preset name")
-const next=normalizePresetName(requireText(input.next,"New preset name"))
-return apply(host,input,(state)=>{if(!state.mcpPresets[current])
-throw new Error("MCP preset no longer exists")
-if(next.toLocaleLowerCase()!==current.toLocaleLowerCase()&&Object.keys(state.mcpPresets).some((candidate)=>candidate.toLocaleLowerCase()===next.toLocaleLowerCase()))
-throw new Error("A preset with this name already exists")
-return{user:{mcpPreset:{operation:"rename",name:next,previousName:current}}}})
-}
-async function deletePresetRequest(host,input){const name=requireText(input.name,"Preset name")
-return apply(host,input,(state)=>{if(!state.mcpPresets[name])
-throw new Error("MCP preset no longer exists")
-return{user:{mcpPreset:{operation:"delete",name}}}})
-}
-async function clearMcpStatesRequest(host,input){return apply(host,input,(state)=>({target:selectedTarget(state.preferenceScope,state.activeTarget),clearMcp:true,...state.preferenceScope==="global"&&{clearAllMcp:true}}))
-}
-async function setDesiredMcpStateRequest(host,input){const scope=requireText(input.scope,"Preference scope")
-const server=requireText(input.server,"MCP server")
-if(input.state!=="enabled"&&input.state!=="disabled")
-throw new Error("Invalid MCP desired state")
-return apply(host,input,()=>({target:targetForScope(scope),mcp:{name:server,state:input.state}}))
-}
-async function setDesiredMcpStatesRequest(host,input){const scope=requireText(input.scope,"Preference scope")
-const states=parseDesiredMcpStates(presetStates(requireText(input.states,"Preset states")))
-return apply(host,input,()=>({target:targetForScope(scope),mcp:{states}}))
-}
-async function setupMcpDeckPreferencesServer(host){async function changed(result,check){const output=await result
-if(!check||check(output))
-await rpc.events?.emit("groupsChanged",{}).catch(()=>{})
-return output
-}
-const rpc=await host.rpc.register(McpDeckPreferencesRpc,{groupLayout:(input)=>{const request=input
-return request.layout===undefined?groupLayoutRequest(request):changed(groupLayoutRequest(request))
-},mergeGroups:(input)=>changed(mergeGroupsRequest(input),(output)=>JSON.parse(output).changed),state:(input)=>stateRequest(host,input),moveGroup:(input)=>changed(moveGroupRequest(host,input)),undoGroup:(input)=>changed(undoGroupRequest(host,input)),setGroup:(input)=>changed(setGroupRequest(host,input)),createGroup:(input)=>changed(createGroupRequest(host,input)),deleteGroup:(input)=>changed(deleteGroupRequest(host,input)),setGroupOrder:(input)=>changed(setGroupOrderRequest(host,input)),setPersistMcp:(input)=>setPersistMcpRequest(host,input),savePreset:(input)=>savePresetRequest(host,input),updatePreset:(input)=>updatePresetRequest(host,input),renamePreset:(input)=>renamePresetRequest(host,input),deletePreset:(input)=>deletePresetRequest(host,input),clearMcpStates:(input)=>clearMcpStatesRequest(host,input),setDesiredMcpState:(input)=>setDesiredMcpStateRequest(host,input),setDesiredMcpStates:(input)=>setDesiredMcpStatesRequest(host,input)
-})
-return()=>rpc.dispose()
-}
-var server_plugin_default=Plugin.define({id:"opencode-mcp-deck.todo-server",async setup(host){const [defaults,preferences,nativeConfig]=await Promise.all([setupMcpDefaultsServer(host),setupMcpDeckPreferencesServer(host),setupNativeMcpConfigServer(host)])
-return async ()=>{await Promise.allSettled([defaults(),preferences(),nativeConfig()])
-}}})
-export{server_plugin_default as default
-}
+var supportedEols = [`
+`, "\r", `\r
+`];
+
+// node_modules/jsonc-parser/lib/esm/impl/format.js
+function format(documentText, range, options) {
+  let initialIndentLevel;
+  let formatText;
+  let formatTextStart;
+  let rangeStart;
+  let rangeEnd;
+  if (range) {
+    rangeStart = range.offset;
+    rangeEnd = rangeStart + range.length;
+    formatTextStart = rangeStart;
+    while (formatTextStart > 0 && !isEOL(documentText, formatTextStart - 1)) {
+      formatTextStart--;
+    }
+    let endOffset = rangeEnd;
+    while (endOffset < documentText.length && !isEOL(documentText, endOffset)) {
+      endOffset++;
+    }
+    formatText = documentText.substring(formatTextStart, endOffset);
+    initialIndentLevel = computeIndentLevel(formatText, options);
+  } else {
+    formatText = documentText;
+    initialIndentLevel = 0;
+    formatTextStart = 0;
+    rangeStart = 0;
+    rangeEnd = documentText.length;
+  }
+  const eol = getEOL(options, documentText);
+  const eolFastPathSupported = supportedEols.includes(eol);
+  let numberLineBreaks = 0;
+  let indentLevel = 0;
+  let indentValue;
+  if (options.insertSpaces) {
+    indentValue = cachedSpaces[options.tabSize || 4] ?? repeat(cachedSpaces[1], options.tabSize || 4);
+  } else {
+    indentValue = "\t";
+  }
+  const indentType = indentValue === "\t" ? "\t" : " ";
+  let scanner = createScanner(formatText, false);
+  let hasError = false;
+  function newLinesAndIndent() {
+    if (numberLineBreaks > 1) {
+      return repeat(eol, numberLineBreaks) + repeat(indentValue, initialIndentLevel + indentLevel);
+    }
+    const amountOfSpaces = indentValue.length * (initialIndentLevel + indentLevel);
+    if (!eolFastPathSupported || amountOfSpaces > cachedBreakLinesWithSpaces[indentType][eol].length) {
+      return eol + repeat(indentValue, initialIndentLevel + indentLevel);
+    }
+    if (amountOfSpaces <= 0) {
+      return eol;
+    }
+    return cachedBreakLinesWithSpaces[indentType][eol][amountOfSpaces];
+  }
+  function scanNext() {
+    let token = scanner.scan();
+    numberLineBreaks = 0;
+    while (token === 15 || token === 14) {
+      if (token === 14 && options.keepLines) {
+        numberLineBreaks += 1;
+      } else if (token === 14) {
+        numberLineBreaks = 1;
+      }
+      token = scanner.scan();
+    }
+    hasError = token === 16 || scanner.getTokenError() !== 0;
+    return token;
+  }
+  const editOperations = [];
+  function addEdit(text, startOffset, endOffset) {
+    if (!hasError && (!range || startOffset < rangeEnd && endOffset > rangeStart) && documentText.substring(startOffset, endOffset) !== text) {
+      editOperations.push({ offset: startOffset, length: endOffset - startOffset, content: text });
+    }
+  }
+  let firstToken = scanNext();
+  if (options.keepLines && numberLineBreaks > 0) {
+    addEdit(repeat(eol, numberLineBreaks), 0, 0);
+  }
+  if (firstToken !== 17) {
+    let firstTokenStart = scanner.getTokenOffset() + formatTextStart;
+    let initialIndent = indentValue.length * initialIndentLevel < 20 && options.insertSpaces ? cachedSpaces[indentValue.length * initialIndentLevel] : repeat(indentValue, initialIndentLevel);
+    addEdit(initialIndent, formatTextStart, firstTokenStart);
+  }
+  while (firstToken !== 17) {
+    let firstTokenEnd = scanner.getTokenOffset() + scanner.getTokenLength() + formatTextStart;
+    let secondToken = scanNext();
+    let replaceContent = "";
+    let needsLineBreak = false;
+    while (numberLineBreaks === 0 && (secondToken === 12 || secondToken === 13)) {
+      let commentTokenStart = scanner.getTokenOffset() + formatTextStart;
+      addEdit(cachedSpaces[1], firstTokenEnd, commentTokenStart);
+      firstTokenEnd = scanner.getTokenOffset() + scanner.getTokenLength() + formatTextStart;
+      needsLineBreak = secondToken === 12;
+      replaceContent = needsLineBreak ? newLinesAndIndent() : "";
+      secondToken = scanNext();
+    }
+    if (secondToken === 2) {
+      if (firstToken !== 1) {
+        indentLevel--;
+      }
+      if (options.keepLines && numberLineBreaks > 0 || !options.keepLines && firstToken !== 1) {
+        replaceContent = newLinesAndIndent();
+      } else if (options.keepLines) {
+        replaceContent = cachedSpaces[1];
+      }
+    } else if (secondToken === 4) {
+      if (firstToken !== 3) {
+        indentLevel--;
+      }
+      if (options.keepLines && numberLineBreaks > 0 || !options.keepLines && firstToken !== 3) {
+        replaceContent = newLinesAndIndent();
+      } else if (options.keepLines) {
+        replaceContent = cachedSpaces[1];
+      }
+    } else {
+      switch (firstToken) {
+        case 3:
+        case 1:
+          indentLevel++;
+          if (options.keepLines && numberLineBreaks > 0 || !options.keepLines) {
+            replaceContent = newLinesAndIndent();
+          } else {
+            replaceContent = cachedSpaces[1];
+          }
+          break;
+        case 5:
+          if (options.keepLines && numberLineBreaks > 0 || !options.keepLines) {
+            replaceContent = newLinesAndIndent();
+          } else {
+            replaceContent = cachedSpaces[1];
+          }
+          break;
+        case 12:
+          replaceContent = newLinesAndIndent();
+          break;
+        case 13:
+          if (numberLineBreaks > 0) {
+            replaceContent = newLinesAndIndent();
+          } else if (!needsLineBreak) {
+            replaceContent = cachedSpaces[1];
+          }
+          break;
+        case 6:
+          if (options.keepLines && numberLineBreaks > 0) {
+            replaceContent = newLinesAndIndent();
+          } else if (!needsLineBreak) {
+            replaceContent = cachedSpaces[1];
+          }
+          break;
+        case 10:
+          if (options.keepLines && numberLineBreaks > 0) {
+            replaceContent = newLinesAndIndent();
+          } else if (secondToken === 6 && !needsLineBreak) {
+            replaceContent = "";
+          }
+          break;
+        case 7:
+        case 8:
+        case 9:
+        case 11:
+        case 2:
+        case 4:
+          if (options.keepLines && numberLineBreaks > 0) {
+            replaceContent = newLinesAndIndent();
+          } else {
+            if ((secondToken === 12 || secondToken === 13) && !needsLineBreak) {
+              replaceContent = cachedSpaces[1];
+            } else if (secondToken !== 5 && secondToken !== 17) {
+              hasError = true;
+            }
+          }
+          break;
+        case 16:
+          hasError = true;
+          break;
+      }
+      if (numberLineBreaks > 0 && (secondToken === 12 || secondToken === 13)) {
+        replaceContent = newLinesAndIndent();
+      }
+    }
+    if (secondToken === 17) {
+      if (options.keepLines && numberLineBreaks > 0) {
+        replaceContent = newLinesAndIndent();
+      } else {
+        replaceContent = options.insertFinalNewline ? eol : "";
+      }
+    }
+    const secondTokenStart = scanner.getTokenOffset() + formatTextStart;
+    addEdit(replaceContent, firstTokenEnd, secondTokenStart);
+    firstToken = secondToken;
+  }
+  return editOperations;
+}
+function repeat(s, count) {
+  let result = "";
+  for (let i = 0;i < count; i++) {
+    result += s;
+  }
+  return result;
+}
+function computeIndentLevel(content, options) {
+  let i = 0;
+  let nChars = 0;
+  const tabSize = options.tabSize || 4;
+  while (i < content.length) {
+    let ch = content.charAt(i);
+    if (ch === cachedSpaces[1]) {
+      nChars++;
+    } else if (ch === "\t") {
+      nChars += tabSize;
+    } else {
+      break;
+    }
+    i++;
+  }
+  return Math.floor(nChars / tabSize);
+}
+function getEOL(options, text) {
+  for (let i = 0;i < text.length; i++) {
+    const ch = text.charAt(i);
+    if (ch === "\r") {
+      if (i + 1 < text.length && text.charAt(i + 1) === `
+`) {
+        return `\r
+`;
+      }
+      return "\r";
+    } else if (ch === `
+`) {
+      return `
+`;
+    }
+  }
+  return options && options.eol || `
+`;
+}
+function isEOL(text, offset) {
+  return `\r
+`.indexOf(text.charAt(offset)) !== -1;
+}
+
+// node_modules/jsonc-parser/lib/esm/impl/parser.js
+var ParseOptions;
+(function(ParseOptions) {
+  ParseOptions.DEFAULT = {
+    allowTrailingComma: false
+  };
+})(ParseOptions || (ParseOptions = {}));
+function parseTree(text, errors = [], options = ParseOptions.DEFAULT) {
+  let currentParent = { type: "array", offset: -1, length: -1, children: [], parent: undefined };
+  function ensurePropertyComplete(endOffset) {
+    if (currentParent.type === "property") {
+      currentParent.length = endOffset - currentParent.offset;
+      currentParent = currentParent.parent;
+    }
+  }
+  function onValue(valueNode) {
+    currentParent.children.push(valueNode);
+    return valueNode;
+  }
+  const visitor = {
+    onObjectBegin: (offset) => {
+      currentParent = onValue({ type: "object", offset, length: -1, parent: currentParent, children: [] });
+    },
+    onObjectProperty: (name, offset, length) => {
+      currentParent = onValue({ type: "property", offset, length: -1, parent: currentParent, children: [] });
+      currentParent.children.push({ type: "string", value: name, offset, length, parent: currentParent });
+    },
+    onObjectEnd: (offset, length) => {
+      ensurePropertyComplete(offset + length);
+      currentParent.length = offset + length - currentParent.offset;
+      currentParent = currentParent.parent;
+      ensurePropertyComplete(offset + length);
+    },
+    onArrayBegin: (offset, length) => {
+      currentParent = onValue({ type: "array", offset, length: -1, parent: currentParent, children: [] });
+    },
+    onArrayEnd: (offset, length) => {
+      currentParent.length = offset + length - currentParent.offset;
+      currentParent = currentParent.parent;
+      ensurePropertyComplete(offset + length);
+    },
+    onLiteralValue: (value, offset, length) => {
+      onValue({ type: getNodeType(value), offset, length, parent: currentParent, value });
+      ensurePropertyComplete(offset + length);
+    },
+    onSeparator: (sep, offset, length) => {
+      if (currentParent.type === "property") {
+        if (sep === ":") {
+          currentParent.colonOffset = offset;
+        } else if (sep === ",") {
+          ensurePropertyComplete(offset);
+        }
+      }
+    },
+    onError: (error, offset, length) => {
+      errors.push({ error, offset, length });
+    }
+  };
+  visit(text, visitor, options);
+  const result = currentParent.children[0];
+  if (result) {
+    delete result.parent;
+  }
+  return result;
+}
+function findNodeAtLocation(root, path) {
+  if (!root) {
+    return;
+  }
+  let node = root;
+  for (let segment of path) {
+    if (typeof segment === "string") {
+      if (node.type !== "object" || !Array.isArray(node.children)) {
+        return;
+      }
+      let found = false;
+      for (const propertyNode of node.children) {
+        if (Array.isArray(propertyNode.children) && propertyNode.children[0].value === segment && propertyNode.children.length === 2) {
+          node = propertyNode.children[1];
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        return;
+      }
+    } else {
+      const index = segment;
+      if (node.type !== "array" || index < 0 || !Array.isArray(node.children) || index >= node.children.length) {
+        return;
+      }
+      node = node.children[index];
+    }
+  }
+  return node;
+}
+function getNodeValue(node) {
+  switch (node.type) {
+    case "array":
+      return node.children.map(getNodeValue);
+    case "object":
+      const obj = Object.create(null);
+      for (let prop of node.children) {
+        const valueNode = prop.children[1];
+        if (valueNode) {
+          obj[prop.children[0].value] = getNodeValue(valueNode);
+        }
+      }
+      return obj;
+    case "null":
+    case "string":
+    case "number":
+    case "boolean":
+      return node.value;
+    default:
+      return;
+  }
+}
+function visit(text, visitor, options = ParseOptions.DEFAULT) {
+  const _scanner = createScanner(text, false);
+  const _jsonPath = [];
+  let suppressedCallbacks = 0;
+  function toNoArgVisit(visitFunction) {
+    return visitFunction ? () => suppressedCallbacks === 0 && visitFunction(_scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter()) : () => true;
+  }
+  function toOneArgVisit(visitFunction) {
+    return visitFunction ? (arg) => suppressedCallbacks === 0 && visitFunction(arg, _scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter()) : () => true;
+  }
+  function toOneArgVisitWithPath(visitFunction) {
+    return visitFunction ? (arg) => suppressedCallbacks === 0 && visitFunction(arg, _scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter(), () => _jsonPath.slice()) : () => true;
+  }
+  function toBeginVisit(visitFunction) {
+    return visitFunction ? () => {
+      if (suppressedCallbacks > 0) {
+        suppressedCallbacks++;
+      } else {
+        let cbReturn = visitFunction(_scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter(), () => _jsonPath.slice());
+        if (cbReturn === false) {
+          suppressedCallbacks = 1;
+        }
+      }
+    } : () => true;
+  }
+  function toEndVisit(visitFunction) {
+    return visitFunction ? () => {
+      if (suppressedCallbacks > 0) {
+        suppressedCallbacks--;
+      }
+      if (suppressedCallbacks === 0) {
+        visitFunction(_scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter());
+      }
+    } : () => true;
+  }
+  const onObjectBegin = toBeginVisit(visitor.onObjectBegin), onObjectProperty = toOneArgVisitWithPath(visitor.onObjectProperty), onObjectEnd = toEndVisit(visitor.onObjectEnd), onArrayBegin = toBeginVisit(visitor.onArrayBegin), onArrayEnd = toEndVisit(visitor.onArrayEnd), onLiteralValue = toOneArgVisitWithPath(visitor.onLiteralValue), onSeparator = toOneArgVisit(visitor.onSeparator), onComment = toNoArgVisit(visitor.onComment), onError = toOneArgVisit(visitor.onError);
+  const disallowComments = options && options.disallowComments;
+  const allowTrailingComma = options && options.allowTrailingComma;
+  function scanNext() {
+    while (true) {
+      const token = _scanner.scan();
+      switch (_scanner.getTokenError()) {
+        case 4:
+          handleError(14);
+          break;
+        case 5:
+          handleError(15);
+          break;
+        case 3:
+          handleError(13);
+          break;
+        case 1:
+          if (!disallowComments) {
+            handleError(11);
+          }
+          break;
+        case 2:
+          handleError(12);
+          break;
+        case 6:
+          handleError(16);
+          break;
+      }
+      switch (token) {
+        case 12:
+        case 13:
+          if (disallowComments) {
+            handleError(10);
+          } else {
+            onComment();
+          }
+          break;
+        case 16:
+          handleError(1);
+          break;
+        case 15:
+        case 14:
+          break;
+        default:
+          return token;
+      }
+    }
+  }
+  function handleError(error, skipUntilAfter = [], skipUntil = []) {
+    onError(error);
+    if (skipUntilAfter.length + skipUntil.length > 0) {
+      let token = _scanner.getToken();
+      while (token !== 17) {
+        if (skipUntilAfter.indexOf(token) !== -1) {
+          scanNext();
+          break;
+        } else if (skipUntil.indexOf(token) !== -1) {
+          break;
+        }
+        token = scanNext();
+      }
+    }
+  }
+  function parseString(isValue) {
+    const value = _scanner.getTokenValue();
+    if (isValue) {
+      onLiteralValue(value);
+    } else {
+      onObjectProperty(value);
+      _jsonPath.push(value);
+    }
+    scanNext();
+    return true;
+  }
+  function parseLiteral() {
+    switch (_scanner.getToken()) {
+      case 11:
+        const tokenValue = _scanner.getTokenValue();
+        let value = Number(tokenValue);
+        if (isNaN(value)) {
+          handleError(2);
+          value = 0;
+        }
+        onLiteralValue(value);
+        break;
+      case 7:
+        onLiteralValue(null);
+        break;
+      case 8:
+        onLiteralValue(true);
+        break;
+      case 9:
+        onLiteralValue(false);
+        break;
+      default:
+        return false;
+    }
+    scanNext();
+    return true;
+  }
+  function parseProperty() {
+    if (_scanner.getToken() !== 10) {
+      handleError(3, [], [2, 5]);
+      return false;
+    }
+    parseString(false);
+    if (_scanner.getToken() === 6) {
+      onSeparator(":");
+      scanNext();
+      if (!parseValue()) {
+        handleError(4, [], [2, 5]);
+      }
+    } else {
+      handleError(5, [], [2, 5]);
+    }
+    _jsonPath.pop();
+    return true;
+  }
+  function parseObject() {
+    onObjectBegin();
+    scanNext();
+    let needsComma = false;
+    while (_scanner.getToken() !== 2 && _scanner.getToken() !== 17) {
+      if (_scanner.getToken() === 5) {
+        if (!needsComma) {
+          handleError(4, [], []);
+        }
+        onSeparator(",");
+        scanNext();
+        if (_scanner.getToken() === 2 && allowTrailingComma) {
+          break;
+        }
+      } else if (needsComma) {
+        handleError(6, [], []);
+      }
+      if (!parseProperty()) {
+        handleError(4, [], [2, 5]);
+      }
+      needsComma = true;
+    }
+    onObjectEnd();
+    if (_scanner.getToken() !== 2) {
+      handleError(7, [2], []);
+    } else {
+      scanNext();
+    }
+    return true;
+  }
+  function parseArray() {
+    onArrayBegin();
+    scanNext();
+    let isFirstElement = true;
+    let needsComma = false;
+    while (_scanner.getToken() !== 4 && _scanner.getToken() !== 17) {
+      if (_scanner.getToken() === 5) {
+        if (!needsComma) {
+          handleError(4, [], []);
+        }
+        onSeparator(",");
+        scanNext();
+        if (_scanner.getToken() === 4 && allowTrailingComma) {
+          break;
+        }
+      } else if (needsComma) {
+        handleError(6, [], []);
+      }
+      if (isFirstElement) {
+        _jsonPath.push(0);
+        isFirstElement = false;
+      } else {
+        _jsonPath[_jsonPath.length - 1]++;
+      }
+      if (!parseValue()) {
+        handleError(4, [], [4, 5]);
+      }
+      needsComma = true;
+    }
+    onArrayEnd();
+    if (!isFirstElement) {
+      _jsonPath.pop();
+    }
+    if (_scanner.getToken() !== 4) {
+      handleError(8, [4], []);
+    } else {
+      scanNext();
+    }
+    return true;
+  }
+  function parseValue() {
+    switch (_scanner.getToken()) {
+      case 3:
+        return parseArray();
+      case 1:
+        return parseObject();
+      case 10:
+        return parseString(true);
+      default:
+        return parseLiteral();
+    }
+  }
+  scanNext();
+  if (_scanner.getToken() === 17) {
+    if (options.allowEmptyContent) {
+      return true;
+    }
+    handleError(4, [], []);
+    return false;
+  }
+  if (!parseValue()) {
+    handleError(4, [], []);
+    return false;
+  }
+  if (_scanner.getToken() !== 17) {
+    handleError(9, [], []);
+  }
+  return true;
+}
+function getNodeType(value) {
+  switch (typeof value) {
+    case "boolean":
+      return "boolean";
+    case "number":
+      return "number";
+    case "string":
+      return "string";
+    case "object": {
+      if (!value) {
+        return "null";
+      } else if (Array.isArray(value)) {
+        return "array";
+      }
+      return "object";
+    }
+    default:
+      return "null";
+  }
+}
+
+// node_modules/jsonc-parser/lib/esm/impl/edit.js
+function setProperty(text, originalPath, value, options) {
+  const path = originalPath.slice();
+  const errors = [];
+  const root = parseTree(text, errors);
+  let parent = undefined;
+  let lastSegment = undefined;
+  while (path.length > 0) {
+    lastSegment = path.pop();
+    parent = findNodeAtLocation(root, path);
+    if (parent === undefined && value !== undefined) {
+      if (typeof lastSegment === "string") {
+        value = { [lastSegment]: value };
+      } else {
+        value = [value];
+      }
+    } else {
+      break;
+    }
+  }
+  if (!parent) {
+    if (value === undefined) {
+      throw new Error("Can not delete in empty document");
+    }
+    return withFormatting(text, { offset: root ? root.offset : 0, length: root ? root.length : 0, content: JSON.stringify(value) }, options);
+  } else if (parent.type === "object" && typeof lastSegment === "string" && Array.isArray(parent.children)) {
+    const existing = findNodeAtLocation(parent, [lastSegment]);
+    if (existing !== undefined) {
+      if (value === undefined) {
+        if (!existing.parent) {
+          throw new Error("Malformed AST");
+        }
+        const propertyIndex = parent.children.indexOf(existing.parent);
+        let removeBegin;
+        let removeEnd = existing.parent.offset + existing.parent.length;
+        if (propertyIndex > 0) {
+          let previous = parent.children[propertyIndex - 1];
+          removeBegin = previous.offset + previous.length;
+        } else {
+          removeBegin = parent.offset + 1;
+          if (parent.children.length > 1) {
+            let next = parent.children[1];
+            removeEnd = next.offset;
+          }
+        }
+        return withFormatting(text, { offset: removeBegin, length: removeEnd - removeBegin, content: "" }, options);
+      } else {
+        return withFormatting(text, { offset: existing.offset, length: existing.length, content: JSON.stringify(value) }, options);
+      }
+    } else {
+      if (value === undefined) {
+        return [];
+      }
+      const newProperty = `${JSON.stringify(lastSegment)}: ${JSON.stringify(value)}`;
+      const index = options.getInsertionIndex ? options.getInsertionIndex(parent.children.map((p) => p.children[0].value)) : parent.children.length;
+      let edit;
+      if (index > 0) {
+        let previous = parent.children[index - 1];
+        edit = { offset: previous.offset + previous.length, length: 0, content: "," + newProperty };
+      } else if (parent.children.length === 0) {
+        edit = { offset: parent.offset + 1, length: 0, content: newProperty };
+      } else {
+        edit = { offset: parent.offset + 1, length: 0, content: newProperty + "," };
+      }
+      return withFormatting(text, edit, options);
+    }
+  } else if (parent.type === "array" && typeof lastSegment === "number" && Array.isArray(parent.children)) {
+    const insertIndex = lastSegment;
+    if (insertIndex === -1) {
+      const newProperty = `${JSON.stringify(value)}`;
+      let edit;
+      if (parent.children.length === 0) {
+        edit = { offset: parent.offset + 1, length: 0, content: newProperty };
+      } else {
+        const previous = parent.children[parent.children.length - 1];
+        edit = { offset: previous.offset + previous.length, length: 0, content: "," + newProperty };
+      }
+      return withFormatting(text, edit, options);
+    } else if (value === undefined && parent.children.length >= 0) {
+      const removalIndex = lastSegment;
+      const toRemove = parent.children[removalIndex];
+      let edit;
+      if (parent.children.length === 1) {
+        edit = { offset: parent.offset + 1, length: parent.length - 2, content: "" };
+      } else if (parent.children.length - 1 === removalIndex) {
+        let previous = parent.children[removalIndex - 1];
+        let offset = previous.offset + previous.length;
+        let parentEndOffset = parent.offset + parent.length;
+        edit = { offset, length: parentEndOffset - 2 - offset, content: "" };
+      } else {
+        edit = { offset: toRemove.offset, length: parent.children[removalIndex + 1].offset - toRemove.offset, content: "" };
+      }
+      return withFormatting(text, edit, options);
+    } else if (value !== undefined) {
+      let edit;
+      const newProperty = `${JSON.stringify(value)}`;
+      if (!options.isArrayInsertion && parent.children.length > lastSegment) {
+        const toModify = parent.children[lastSegment];
+        edit = { offset: toModify.offset, length: toModify.length, content: newProperty };
+      } else if (parent.children.length === 0 || lastSegment === 0) {
+        edit = { offset: parent.offset + 1, length: 0, content: parent.children.length === 0 ? newProperty : newProperty + "," };
+      } else {
+        const index = lastSegment > parent.children.length ? parent.children.length : lastSegment;
+        const previous = parent.children[index - 1];
+        edit = { offset: previous.offset + previous.length, length: 0, content: "," + newProperty };
+      }
+      return withFormatting(text, edit, options);
+    } else {
+      throw new Error(`Can not ${value === undefined ? "remove" : options.isArrayInsertion ? "insert" : "modify"} Array index ${insertIndex} as length is not sufficient`);
+    }
+  } else {
+    throw new Error(`Can not add ${typeof lastSegment !== "number" ? "index" : "property"} to parent of type ${parent.type}`);
+  }
+}
+function withFormatting(text, edit, options) {
+  if (!options.formattingOptions) {
+    return [edit];
+  }
+  let newText = applyEdit(text, edit);
+  let begin = edit.offset;
+  let end = edit.offset + edit.content.length;
+  if (edit.length === 0 || edit.content.length === 0) {
+    while (begin > 0 && !isEOL(newText, begin - 1)) {
+      begin--;
+    }
+    while (end < newText.length && !isEOL(newText, end)) {
+      end++;
+    }
+  }
+  const edits = format(newText, { offset: begin, length: end - begin }, { ...options.formattingOptions, keepLines: false });
+  for (let i = edits.length - 1;i >= 0; i--) {
+    const edit = edits[i];
+    newText = applyEdit(newText, edit);
+    begin = Math.min(begin, edit.offset);
+    end = Math.max(end, edit.offset + edit.length);
+    end += edit.content.length - edit.length;
+  }
+  const editLength = text.length - (newText.length - end) - begin;
+  return [{ offset: begin, length: editLength, content: newText.substring(begin, end) }];
+}
+function applyEdit(text, edit) {
+  return text.substring(0, edit.offset) + edit.content + text.substring(edit.offset + edit.length);
+}
+
+// node_modules/jsonc-parser/lib/esm/main.js
+var ScanError;
+(function(ScanError) {
+  ScanError[ScanError["None"] = 0] = "None";
+  ScanError[ScanError["UnexpectedEndOfComment"] = 1] = "UnexpectedEndOfComment";
+  ScanError[ScanError["UnexpectedEndOfString"] = 2] = "UnexpectedEndOfString";
+  ScanError[ScanError["UnexpectedEndOfNumber"] = 3] = "UnexpectedEndOfNumber";
+  ScanError[ScanError["InvalidUnicode"] = 4] = "InvalidUnicode";
+  ScanError[ScanError["InvalidEscapeCharacter"] = 5] = "InvalidEscapeCharacter";
+  ScanError[ScanError["InvalidCharacter"] = 6] = "InvalidCharacter";
+})(ScanError || (ScanError = {}));
+var SyntaxKind;
+(function(SyntaxKind) {
+  SyntaxKind[SyntaxKind["OpenBraceToken"] = 1] = "OpenBraceToken";
+  SyntaxKind[SyntaxKind["CloseBraceToken"] = 2] = "CloseBraceToken";
+  SyntaxKind[SyntaxKind["OpenBracketToken"] = 3] = "OpenBracketToken";
+  SyntaxKind[SyntaxKind["CloseBracketToken"] = 4] = "CloseBracketToken";
+  SyntaxKind[SyntaxKind["CommaToken"] = 5] = "CommaToken";
+  SyntaxKind[SyntaxKind["ColonToken"] = 6] = "ColonToken";
+  SyntaxKind[SyntaxKind["NullKeyword"] = 7] = "NullKeyword";
+  SyntaxKind[SyntaxKind["TrueKeyword"] = 8] = "TrueKeyword";
+  SyntaxKind[SyntaxKind["FalseKeyword"] = 9] = "FalseKeyword";
+  SyntaxKind[SyntaxKind["StringLiteral"] = 10] = "StringLiteral";
+  SyntaxKind[SyntaxKind["NumericLiteral"] = 11] = "NumericLiteral";
+  SyntaxKind[SyntaxKind["LineCommentTrivia"] = 12] = "LineCommentTrivia";
+  SyntaxKind[SyntaxKind["BlockCommentTrivia"] = 13] = "BlockCommentTrivia";
+  SyntaxKind[SyntaxKind["LineBreakTrivia"] = 14] = "LineBreakTrivia";
+  SyntaxKind[SyntaxKind["Trivia"] = 15] = "Trivia";
+  SyntaxKind[SyntaxKind["Unknown"] = 16] = "Unknown";
+  SyntaxKind[SyntaxKind["EOF"] = 17] = "EOF";
+})(SyntaxKind || (SyntaxKind = {}));
+var parseTree2 = parseTree;
+var findNodeAtLocation2 = findNodeAtLocation;
+var getNodeValue2 = getNodeValue;
+var ParseErrorCode;
+(function(ParseErrorCode) {
+  ParseErrorCode[ParseErrorCode["InvalidSymbol"] = 1] = "InvalidSymbol";
+  ParseErrorCode[ParseErrorCode["InvalidNumberFormat"] = 2] = "InvalidNumberFormat";
+  ParseErrorCode[ParseErrorCode["PropertyNameExpected"] = 3] = "PropertyNameExpected";
+  ParseErrorCode[ParseErrorCode["ValueExpected"] = 4] = "ValueExpected";
+  ParseErrorCode[ParseErrorCode["ColonExpected"] = 5] = "ColonExpected";
+  ParseErrorCode[ParseErrorCode["CommaExpected"] = 6] = "CommaExpected";
+  ParseErrorCode[ParseErrorCode["CloseBraceExpected"] = 7] = "CloseBraceExpected";
+  ParseErrorCode[ParseErrorCode["CloseBracketExpected"] = 8] = "CloseBracketExpected";
+  ParseErrorCode[ParseErrorCode["EndOfFileExpected"] = 9] = "EndOfFileExpected";
+  ParseErrorCode[ParseErrorCode["InvalidCommentToken"] = 10] = "InvalidCommentToken";
+  ParseErrorCode[ParseErrorCode["UnexpectedEndOfComment"] = 11] = "UnexpectedEndOfComment";
+  ParseErrorCode[ParseErrorCode["UnexpectedEndOfString"] = 12] = "UnexpectedEndOfString";
+  ParseErrorCode[ParseErrorCode["UnexpectedEndOfNumber"] = 13] = "UnexpectedEndOfNumber";
+  ParseErrorCode[ParseErrorCode["InvalidUnicode"] = 14] = "InvalidUnicode";
+  ParseErrorCode[ParseErrorCode["InvalidEscapeCharacter"] = 15] = "InvalidEscapeCharacter";
+  ParseErrorCode[ParseErrorCode["InvalidCharacter"] = 16] = "InvalidCharacter";
+})(ParseErrorCode || (ParseErrorCode = {}));
+function modify(text, path, value, options) {
+  return setProperty(text, path, value, options);
+}
+function applyEdits(text, edits) {
+  let sortedEdits = edits.slice(0).sort((a, b) => {
+    const diff = a.offset - b.offset;
+    if (diff === 0) {
+      return a.length - b.length;
+    }
+    return diff;
+  });
+  let lastModifiedOffset = text.length;
+  for (let i = sortedEdits.length - 1;i >= 0; i--) {
+    let e = sortedEdits[i];
+    if (e.offset + e.length <= lastModifiedOffset) {
+      text = applyEdit(text, e);
+    } else {
+      throw new Error("Overlapping edit");
+    }
+    lastModifiedOffset = e.offset;
+  }
+  return text;
+}
+
+// src/features/native-mcp-config/model/config.ts
+var NATIVE_MCP_PROTOCOLS = ["auto", "legacy", "2026-07-28"];
+var NATIVE_MCP_TIMEOUT_FIELDS = ["startup", "catalog", "execution"];
+function isPlainObject(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function isProtocol(value) {
+  return typeof value === "string" && NATIVE_MCP_PROTOCOLS.includes(value);
+}
+function isPositiveInteger(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function sanitizeNativeMcpFields(value) {
+  if (!isPlainObject(value))
+    return {};
+  const fields = {};
+  for (const key of ["disabled", "codemode", "pool"]) {
+    if (typeof value[key] === "boolean")
+      fields[key] = value[key];
+  }
+  if (isProtocol(value.protocol))
+    fields.protocol = value.protocol;
+  if (isPlainObject(value.timeout)) {
+    const timeout = {};
+    for (const key of NATIVE_MCP_TIMEOUT_FIELDS) {
+      if (isPositiveInteger(value.timeout[key]))
+        timeout[key] = value.timeout[key];
+    }
+    if (Object.keys(timeout).length > 0)
+      fields.timeout = timeout;
+  }
+  return fields;
+}
+function parseBooleanPatchValue(key, candidate) {
+  if (candidate !== null && typeof candidate !== "boolean")
+    throw new Error(`${key} must be a boolean or null.`);
+  return candidate;
+}
+function parseProtocolPatchValue(candidate) {
+  if (candidate !== null && !isProtocol(candidate))
+    throw new Error("protocol must be auto, legacy, 2026-07-28 or null.");
+  return candidate;
+}
+function parseTimeoutPatch(candidate) {
+  if (!isPlainObject(candidate) || Object.keys(candidate).length === 0)
+    throw new Error("timeout changes must be a non-empty object.");
+  const timeout = {};
+  for (const [field, amount] of Object.entries(candidate)) {
+    if (!NATIVE_MCP_TIMEOUT_FIELDS.includes(field))
+      throw new Error(`Unknown timeout field: ${field}.`);
+    if (amount !== null && !isPositiveInteger(amount))
+      throw new Error(`timeout.${field} must be a positive integer or null.`);
+    timeout[field] = amount;
+  }
+  return timeout;
+}
+function applyPatchField(key, candidate, patch) {
+  if (key === "disabled" || key === "codemode" || key === "pool") {
+    patch[key] = parseBooleanPatchValue(key, candidate);
+    return;
+  }
+  if (key === "protocol") {
+    patch.protocol = parseProtocolPatchValue(candidate);
+    return;
+  }
+  if (key === "timeout") {
+    patch.timeout = parseTimeoutPatch(candidate);
+    return;
+  }
+  throw new Error(`Unknown MCP configuration field: ${key}.`);
+}
+function parseNativeMcpPatch(value) {
+  if (!isPlainObject(value))
+    throw new Error("The MCP configuration changes are invalid.");
+  const keys = Object.keys(value);
+  if (keys.length === 0)
+    throw new Error("Choose at least one setting to change.");
+  const patch = {};
+  for (const key of keys)
+    applyPatchField(key, value[key], patch);
+  return patch;
+}
+function uniqueChild(node, key) {
+  if (node.type !== "object")
+    return;
+  const matches = node.children?.filter((child) => child.children?.[0]?.value === key) ?? [];
+  if (matches.length > 1)
+    throw new Error("Duplicate configuration keys require manual review. No changes were made.");
+}
+function findUniquePath(root, path) {
+  let node = root;
+  for (const key of path) {
+    if (node.type !== "object")
+      return;
+    uniqueChild(node, key);
+    const property = node.children?.find((child) => child.children?.[0]?.value === key);
+    const next = property?.children?.[1];
+    if (!next)
+      return;
+    node = next;
+  }
+  return node;
+}
+function parseRoot(text) {
+  const errors = [];
+  const root = parseTree2(text, errors, { allowTrailingComma: true });
+  if (!root || errors.length > 0 || root.type !== "object")
+    throw new Error("The configuration is not valid JSONC. No changes were made.");
+  return root;
+}
+function assertUniqueServerFields(node) {
+  for (const key of ["disabled", "codemode", "pool", "protocol", "timeout"])
+    uniqueChild(node, key);
+  const timeout = node.children?.find((child) => child.children?.[0]?.value === "timeout")?.children?.[1];
+  if (timeout?.type !== "object")
+    return;
+  for (const key of NATIVE_MCP_TIMEOUT_FIELDS)
+    uniqueChild(timeout, key);
+}
+function locateServer(root, server) {
+  if (!server)
+    throw new Error("An MCP server name is required.");
+  const paths = [
+    ["mcp", "servers", server],
+    ["mcp", server]
+  ];
+  const matches = [];
+  for (const path of paths) {
+    const node = findUniquePath(root, path);
+    if (!node)
+      continue;
+    if (node.type !== "object")
+      throw new Error("This MCP server definition cannot be edited safely. Review the file manually.");
+    const value = getNodeValue2(node);
+    if (!isPlainObject(value))
+      throw new Error("This MCP server definition cannot be edited safely. Review the file manually.");
+    if (value.type !== undefined && value.type !== "local" && value.type !== "remote")
+      throw new Error("This MCP server definition cannot be edited safely. Review the file manually.");
+    assertUniqueServerFields(node);
+    matches.push({ path, node, value });
+  }
+  if (matches.length > 1)
+    throw new Error("The server definition is ambiguous. Review the source file manually.");
+  if (matches.length === 0)
+    throw new Error(`MCP server "${server}" is not defined in this file. Refresh and try again.`);
+  return matches[0];
+}
+function inspectNativeMcpServer(source, server) {
+  if (source.length > 1e6)
+    throw new Error("The configuration is too large to edit safely.");
+  const text = source.startsWith("\uFEFF") ? source.slice(1) : source;
+  const root = parseRoot(text);
+  const match = locateServer(root, server);
+  const timeout = match.node.children?.find((child) => child.children?.[0]?.value === "timeout")?.children?.[1];
+  return {
+    type: typeof match.value.type === "string" ? match.value.type : undefined,
+    fields: sanitizeNativeMcpFields(match.value),
+    timeoutNode: timeout
+  };
+}
+function setOrRemove(text, path, value) {
+  const options = {
+    formattingOptions: {
+      insertSpaces: !/^\t/mu.test(text),
+      tabSize: 2,
+      eol: text.includes(`\r
+`) ? `\r
+` : `
+`
+    }
+  };
+  const edits = modify(text, path, value === null ? undefined : value, options);
+  return applyEdits(text, edits);
+}
+function sameLeaf(current, next) {
+  if (next === null)
+    return current === undefined;
+  return current === next;
+}
+function applyLeafChange(text, path, current, next, label) {
+  if (next === null && current === undefined)
+    throw new Error(`Cannot clear ${label} because it is not set in this source file.`);
+  if (sameLeaf(current, next))
+    return text;
+  return setOrRemove(text, path, next);
+}
+function applySimpleFields(text, located, patch) {
+  let nextText = text;
+  for (const key of ["disabled", "codemode", "pool", "protocol"]) {
+    if (!Object.hasOwn(patch, key))
+      continue;
+    const next = patch[key];
+    if (next === undefined)
+      continue;
+    const current = Object.hasOwn(located.value, key) ? located.value[key] : undefined;
+    nextText = applyLeafChange(nextText, [...located.path, key], current, next, key);
+  }
+  return nextText;
+}
+function applyTimeoutChanges(text, located, timeoutPatch) {
+  if (!timeoutPatch)
+    return text;
+  const originalTimeout = isPlainObject(located.value.timeout) ? located.value.timeout : {};
+  let nextText = text;
+  let changed = false;
+  for (const field of NATIVE_MCP_TIMEOUT_FIELDS) {
+    if (!Object.hasOwn(timeoutPatch, field))
+      continue;
+    const next = timeoutPatch[field];
+    if (next === undefined)
+      continue;
+    const current = Object.hasOwn(originalTimeout, field) ? originalTimeout[field] : undefined;
+    if (next === null && current === undefined)
+      throw new Error(`Cannot clear timeout.${field} because it is not set in this source file.`);
+    if (sameLeaf(current, next))
+      continue;
+    nextText = setOrRemove(nextText, [...located.path, "timeout", field], next);
+    changed = true;
+  }
+  if (!changed)
+    return nextText;
+  const nextRoot = parseRoot(nextText);
+  const nextTimeout = findUniquePath(nextRoot, [...located.path, "timeout"]);
+  if (nextTimeout?.type === "object" && (nextTimeout.children?.length ?? 0) === 0)
+    return setOrRemove(nextText, [...located.path, "timeout"], null);
+  return nextText;
+}
+function patchNativeMcpConfig(source, server, changes) {
+  if (source.length > 1e6)
+    throw new Error("The configuration is too large to edit safely.");
+  const patch = parseNativeMcpPatch(changes);
+  const prefix = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const originalText = source.slice(prefix.length);
+  const root = parseRoot(originalText);
+  const located = locateServer(root, server);
+  const timeoutNode = findNodeAtLocation2(root, [...located.path, "timeout"]);
+  if (patch.timeout && timeoutNode && timeoutNode.type !== "object")
+    throw new Error("timeout must be an object before its fields can be edited.");
+  let text = applySimpleFields(originalText, located, patch);
+  text = applyTimeoutChanges(text, located, patch.timeout);
+  return prefix + text;
+}
+// src/features/native-mcp-config/rpc.ts
+var text = { type: "string", minLength: 1, maxLength: 1e6 };
+var sessionText = { type: "string", maxLength: 1e6 };
+var NativeMcpConfigRpc = {
+  id: "opencode-mcp-deck.native-config",
+  methods: {
+    state: {
+      input: {
+        type: "object",
+        properties: { sessionID: sessionText, entries: text },
+        required: ["entries"],
+        additionalProperties: false
+      },
+      output: text
+    },
+    preview: {
+      input: {
+        type: "object",
+        properties: { sessionID: sessionText, path: text, server: text, changes: text },
+        required: ["path", "server", "changes"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: { token: text, path: text },
+        required: ["token", "path"],
+        additionalProperties: false
+      }
+    },
+    save: {
+      input: {
+        type: "object",
+        properties: { sessionID: sessionText, token: text },
+        required: ["token"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: { file: text },
+        required: ["file"],
+        additionalProperties: false
+      }
+    }
+  },
+  events: {}
+};
+
+// src/features/native-mcp-config/server.ts
+var MAX_CONFIG_BYTES = 1e6;
+var MAX_ENTRIES = 256;
+var MAX_SERVERS = 500;
+var MAX_PATH_LENGTH = 4096;
+var MAX_SERVER_LENGTH = 512;
+var PREVIEW_LIFETIME = 300000;
+var MAX_PREVIEWS = 20;
+function isPlainObject2(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function isConfigPath(path) {
+  return path.length <= MAX_PATH_LENGTH && isAbsolute(path) && /\.jsonc?$/iu.test(path);
+}
+function isInside(parent, child) {
+  const target = relative(resolve(parent), resolve(child));
+  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute(target);
+}
+function configScope(path, directory) {
+  const configRoot = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode");
+  if (isInside(configRoot, path))
+    return "global";
+  if (isInside(directory, path))
+    return "project";
+  return "shared";
+}
+function optionalSessionID(value) {
+  return typeof value === "string" ? value : "";
+}
+function parseEntries(source) {
+  let value;
+  try {
+    value = JSON.parse(source);
+  } catch (error) {
+    throw new Error("The discovered OpenCode configuration is invalid.", { cause: error });
+  }
+  if (!Array.isArray(value) || value.length > MAX_ENTRIES)
+    throw new Error("The discovered OpenCode configuration is invalid.");
+  const entries = [];
+  for (const raw of value) {
+    if (!isPlainObject2(raw))
+      throw new Error("The discovered OpenCode configuration is invalid.");
+    const entry = { servers: new Map };
+    if (raw.path !== undefined) {
+      if (typeof raw.path !== "string" || raw.path.length === 0 || raw.path.length > MAX_PATH_LENGTH)
+        throw new Error("The discovered OpenCode configuration path is invalid.");
+      entry.path = raw.path;
+    }
+    if (raw.servers !== undefined) {
+      if (!isPlainObject2(raw.servers))
+        throw new Error("The discovered OpenCode MCP configuration is invalid.");
+      const pairs = Object.entries(raw.servers);
+      if (pairs.length > MAX_SERVERS)
+        throw new Error("Too many MCP servers in the OpenCode configuration.");
+      for (const [name, rawServer] of pairs) {
+        if (!name || name.length > MAX_SERVER_LENGTH || !isPlainObject2(rawServer))
+          throw new Error("The discovered OpenCode MCP configuration is invalid.");
+        const type = rawServer.type === "local" || rawServer.type === "remote" ? rawServer.type : undefined;
+        entry.servers.set(name, {
+          ...type && { type },
+          fields: sanitizeNativeMcpFields(rawServer)
+        });
+      }
+    }
+    entries.push(entry);
+  }
+  return entries;
+}
+function mergeTimeout(base, next) {
+  if (!base && !next)
+    return;
+  return { ...base, ...next };
+}
+function mergeFields(base, next) {
+  const fields = { ...base, ...next };
+  if (base?.timeout || next?.timeout)
+    fields.timeout = mergeTimeout(base?.timeout, next?.timeout);
+  return fields;
+}
+function listServers(entries) {
+  const merged = new Map;
+  for (const entry of entries) {
+    for (const [name, definition] of entry.servers) {
+      const current = merged.get(name) ?? { fields: {}, inheritedFields: {} };
+      current.inheritedFields = current.fields;
+      current.fields = mergeFields(current.fields, definition.fields);
+      if (definition.type)
+        current.type = definition.type;
+      current.source = entry.path;
+      merged.set(name, current);
+    }
+  }
+  return [...merged].map(([name, value]) => ({ name, ...value })).sort((left, right) => left.name.localeCompare(right.name));
+}
+async function readSource(path) {
+  const source = await readFile(path, "utf8");
+  if (source.length > MAX_CONFIG_BYTES)
+    throw new Error("The configuration is too large to edit safely.");
+  return source;
+}
+async function setupNativeMcpConfigServer(host) {
+  const previews = new Map;
+  async function verifySession(sessionID, signal) {
+    signal.throwIfAborted();
+    if (host.location.workspaceID)
+      throw new Error("Native MCP configuration edits require a server-owned filesystem, not a workspace-placed filesystem.");
+    if (!sessionID)
+      return;
+    const session = await host.session.get({ sessionID });
+    signal.throwIfAborted();
+    if (session.location.directory !== host.location.directory)
+      throw new Error("Configuration session location changed. Refresh native MCP configuration.");
+  }
+  async function stateRequest(input, signal) {
+    const sessionID = optionalSessionID(input.sessionID);
+    await verifySession(sessionID, signal);
+    const entries = parseEntries(input.entries ?? "[]");
+    const sources = new Map;
+    for (const entry of entries) {
+      if (!entry.path || sources.has(entry.path))
+        continue;
+      if (!isConfigPath(entry.path)) {
+        sources.set(entry.path, { error: "This configuration source is not an editable JSON/JSONC file." });
+        continue;
+      }
+      try {
+        sources.set(entry.path, { text: await readSource(entry.path) });
+      } catch {
+        sources.set(entry.path, { error: "This configuration file could not be read." });
+      }
+    }
+    const warnings = [];
+    const servers = [];
+    for (const server of listServers(entries)) {
+      const base = {
+        name: server.name,
+        type: server.type ?? "unknown",
+        editable: false,
+        fields: server.fields,
+        explicitFields: {}
+      };
+      if (server.source) {
+        base.source = server.source;
+        base.scope = configScope(server.source, host.location.directory);
+      }
+      if (!server.source) {
+        base.reason = "No editable configuration file defines this server.";
+        servers.push(base);
+        continue;
+      }
+      const file = sources.get(server.source);
+      if (!file?.text) {
+        base.reason = file?.error ?? "This configuration file could not be read.";
+        if (base.reason && !warnings.includes(base.reason))
+          warnings.push(base.reason);
+        servers.push(base);
+        continue;
+      }
+      try {
+        if (base.type === "unknown")
+          throw new Error("The server type is unknown.");
+        const inspected = inspectNativeMcpServer(file.text, server.name);
+        base.fields = mergeFields(server.inheritedFields, inspected.fields);
+        base.explicitFields = inspected.fields;
+        base.editable = true;
+      } catch (error) {
+        base.reason = error instanceof Error ? error.message : "This configuration source cannot be edited safely.";
+      }
+      servers.push(base);
+    }
+    signal.throwIfAborted();
+    return JSON.stringify({ servers, warnings });
+  }
+  async function previewRequest(input, signal) {
+    const sessionID = optionalSessionID(input.sessionID);
+    await verifySession(sessionID, signal);
+    const path = input.path;
+    if (typeof path !== "string" || !isConfigPath(path))
+      throw new Error("The configuration path is not an editable JSON/JSONC file.");
+    const server = input.server;
+    if (typeof server !== "string" || !server || server.length > MAX_SERVER_LENGTH)
+      throw new Error("An MCP server name is required.");
+    let rawChanges;
+    try {
+      rawChanges = JSON.parse(input.changes ?? "");
+    } catch (error) {
+      throw new Error("The MCP configuration changes are invalid.", { cause: error });
+    }
+    const changes = parseNativeMcpPatch(rawChanges);
+    let original;
+    try {
+      original = await readSource(path);
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+        throw new Error("The configuration file no longer exists. Refresh and try again.", { cause: error });
+      throw error;
+    }
+    signal.throwIfAborted();
+    const updated = patchNativeMcpConfig(original, server, changes);
+    if (updated === original)
+      throw new Error("These settings already match the configuration file.");
+    const token = randomUUID();
+    previews.set(token, { sessionID, path, server, original, updated, created: Date.now() });
+    if (previews.size > MAX_PREVIEWS)
+      previews.delete(previews.keys().next().value);
+    return { token, path };
+  }
+  async function saveRequest(input, signal) {
+    const sessionID = optionalSessionID(input.sessionID);
+    await verifySession(sessionID, signal);
+    const token = input.token;
+    if (typeof token !== "string" || !token)
+      throw new Error("The configuration change is invalid.");
+    const preview = previews.get(token);
+    if (!preview || preview.sessionID !== sessionID || Date.now() - preview.created > PREVIEW_LIFETIME)
+      throw new Error("Native MCP configuration preview expired. Try again.");
+    previews.delete(token);
+    let current;
+    try {
+      current = await readSource(preview.path);
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+        throw new Error("The configuration file no longer exists. Try again.", { cause: error });
+      throw error;
+    }
+    signal.throwIfAborted();
+    if (current !== preview.original)
+      throw new Error("The configuration file changed. Try again.");
+    await writeFile(preview.path, preview.updated, "utf8");
+    signal.throwIfAborted();
+    try {
+      if (await readSource(preview.path) !== preview.updated)
+        throw new Error("Could not verify the saved configuration. Inspect the file before trying again.");
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Could not verify"))
+        throw error;
+      throw new Error("Could not verify the saved configuration. Inspect the file before trying again.", {
+        cause: error
+      });
+    }
+    return { file: preview.path };
+  }
+  const rpc = await host.rpc.register(NativeMcpConfigRpc, {
+    state: (input, context) => stateRequest(input, context.signal),
+    preview: (input, context) => previewRequest(input, context.signal),
+    save: (input, context) => saveRequest(input, context.signal)
+  });
+  return async () => {
+    previews.clear();
+    await rpc.dispose();
+  };
+}
+
+// src/features/sidebar-settings/rpc.ts
+var text2 = { type: "string", minLength: 1, maxLength: 1e6 };
+var McpDeckDefaultsRpc = {
+  id: "opencode-mcp-deck.defaults",
+  methods: {
+    defaults: {
+      input: { type: "object", properties: { sessionID: text2 }, additionalProperties: false },
+      output: { type: "string", maxLength: 1e6 }
+    }
+  },
+  events: {}
+};
+var preferenceScope = { type: "string", enum: ["global", "worktree"] };
+var preferenceContext = {
+  sessionID: text2,
+  scopeKey: { type: "string", minLength: 1, maxLength: 4096 },
+  preferenceScope
+};
+var preferencesInput = (properties = {}) => ({
+  type: "object",
+  properties: { ...preferenceContext, ...properties },
+  additionalProperties: false
+});
+var preferencesOutput = { type: "string", maxLength: 1e6 };
+var McpDeckPreferencesRpc = {
+  id: "opencode-mcp-deck.preferences",
+  methods: {
+    state: { input: preferencesInput(), output: preferencesOutput },
+    groupLayout: {
+      input: preferencesInput({ server: text2, expected: text2, layout: text2 }),
+      output: preferencesOutput
+    },
+    mergeGroups: {
+      input: preferencesInput({ server: text2, base: text2, layout: text2 }),
+      output: preferencesOutput
+    },
+    moveGroup: {
+      input: preferencesInput({
+        group: text2,
+        destination: text2,
+        anchor: text2,
+        afterRow: text2,
+        after: { type: "boolean" }
+      }),
+      output: preferencesOutput
+    },
+    undoGroup: { input: preferencesInput({ token: text2 }), output: preferencesOutput },
+    setGroup: {
+      input: preferencesInput({
+        server: text2,
+        order: text2,
+        afterRow: text2,
+        group: { type: "string", minLength: 1, maxLength: 1024 }
+      }),
+      output: preferencesOutput
+    },
+    createGroup: {
+      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, name: text2 }),
+      output: preferencesOutput
+    },
+    deleteGroup: {
+      input: preferencesInput({ group: text2 }),
+      output: preferencesOutput
+    },
+    setGroupOrder: {
+      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, order: text2 }),
+      output: preferencesOutput
+    },
+    setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
+    savePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
+    updatePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
+    renamePreset: { input: preferencesInput({ name: text2, next: text2 }), output: preferencesOutput },
+    deletePreset: { input: preferencesInput({ name: text2 }), output: preferencesOutput },
+    clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
+    setDesiredMcpState: {
+      input: preferencesInput({
+        scope: text2,
+        server: text2,
+        state: { type: "string", enum: ["enabled", "disabled"] }
+      }),
+      output: preferencesOutput
+    },
+    setDesiredMcpStates: {
+      input: preferencesInput({ scope: text2, states: text2 }),
+      output: preferencesOutput
+    }
+  },
+  events: { groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } } }
+};
+
+// src/features/sidebar-settings/server/configured-defaults.ts
+import { readFile as readFile2 } from "fs/promises";
+import { homedir as homedir2 } from "os";
+import { join as join2 } from "path";
+
+// src/shared/config/contracts.ts
+function preferencesScope(path) {
+  return path.worktree || path.directory || "global";
+}
+var DEFAULT_SECTION_EXPANSION = {
+  mcp: false
+};
+function mcpValue(value) {
+  return value && typeof value === "object" && "mcp" in value ? value.mcp : undefined;
+}
+function parseSectionLayout(value) {
+  if (!value || typeof value !== "object" || !("expanded" in value))
+    return;
+  const mcp = mcpValue(value.expanded);
+  return typeof mcp === "boolean" ? { expanded: { mcp } } : undefined;
+}
+function parseSectionItemLimits(value) {
+  const mcp = mcpValue(value);
+  return typeof mcp === "number" && Number.isSafeInteger(mcp) && mcp >= 0 ? { mcp } : {};
+}
+// src/shared/config/plugin-config.ts
+function pluginConfig(options) {
+  const iconStyle = options?.icon_style === "nerd" || options?.icon_style === "text" ? options.icon_style : options?.lsp_icon_style;
+  return {
+    focusKey: typeof options?.focus_key === "string" && options.focus_key.trim() ? options.focus_key.trim() : "ctrl+shift+f",
+    persistMcp: options?.persist_mcp !== false,
+    cornerFont: options?.corner_font !== false,
+    iconStyle: iconStyle === "text" ? "text" : "nerd",
+    rowDensity: options?.row_density === "comfortable" ? "comfortable" : "compact",
+    sectionItemLimits: parseSectionItemLimits(options?.section_item_limits)
+  };
+}
+// src/shared/config/plugin-identity.ts
+var PLUGIN_ID = "opencode-mcp-deck";
+var FOCUS_COMMAND = `${PLUGIN_ID}.focus`;
+
+// src/shared/config/index.ts
+var PROJECT_SETTINGS_FILE = ".opencode/mcp-deck.json";
+var USER_SETTINGS_DIRECTORY = ".opencode-mcp-deck";
+var USER_SETTINGS_FILENAME = "settings.json";
+
+// src/entities/preferences/model/group-assignments.ts
+function normalizeMcpGroupPath(value) {
+  return String(value ?? "").split("/").map((segment) => segment.trim()).filter(Boolean).join("/");
+}
+var GROUP_START = "@start";
+var SERVER_GROUP_PREFIX = "@server/";
+var MAX_GROUP_NAME_LENGTH = 64;
+var MAX_GROUP_STORED_LENGTH = 512;
+function serverGroupScopeKey(serverKey) {
+  return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ""));
+}
+function parseServerGroupIdentity(value) {
+  const normalized = normalizeMcpGroupPath(value);
+  const segments = normalized.split("/").filter(Boolean);
+  if (segments.length < 2 || segments[0].toLocaleLowerCase() !== "@server" || !segments[1])
+    return;
+  let serverKey;
+  try {
+    serverKey = decodeURIComponent(segments[1]);
+  } catch {
+    return;
+  }
+  if (!serverKey)
+    return;
+  return {
+    serverKey,
+    relative: segments.slice(2).join("/"),
+    root: serverGroupScopeKey(serverKey),
+    segments: segments.slice(2)
+  };
+}
+function canonicalGroupSegments(normalized) {
+  const parsed = parseServerGroupIdentity(normalized);
+  if (!parsed)
+    return normalized.split("/").filter(Boolean);
+  return [parsed.root, ...parsed.segments];
+}
+function groupPathKey(value) {
+  return canonicalGroupStoragePath(value);
+}
+function normalizeGroupStorageValue(value, allowScopeRoot = false) {
+  const normalized = normalizeMcpGroupPath(value);
+  if (!normalized)
+    return "";
+  const parsed = parseServerGroupIdentity(normalized);
+  if (parsed) {
+    if (parsed.segments.length === 0)
+      return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : "";
+    const relative = parsed.segments.join("/");
+    if (relative.length > MAX_GROUP_NAME_LENGTH)
+      return "";
+    const stored = [parsed.root, ...parsed.segments].join("/");
+    return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : "";
+  }
+  const lower = normalized.toLocaleLowerCase();
+  if (lower === "@server" || lower.startsWith(SERVER_GROUP_PREFIX))
+    return "";
+  return normalized.slice(0, MAX_GROUP_NAME_LENGTH);
+}
+function scopedMcpIdentity(key) {
+  if (!key.startsWith("["))
+    return;
+  try {
+    const parts = JSON.parse(key);
+    if (Array.isArray(parts) && parts.length === 2 && parts.every((item) => typeof item === "string" && item) && JSON.stringify(parts) === key)
+      return [parts[0], parts[1]];
+  } catch {}
+  return;
+}
+function validGroupOrderName(name, parent) {
+  if (!name.includes("/"))
+    return name.length > 0 && name.length <= MAX_GROUP_NAME_LENGTH;
+  return !parent && name.length <= MAX_GROUP_STORED_LENGTH && parseServerGroupIdentity(name)?.root === name;
+}
+function assignMcpGroup(groups, key, value) {
+  const next = { ...groups };
+  if (!key)
+    return next;
+  const group = normalizeGroupStorageValue(value);
+  if (!group) {
+    delete next[key];
+    return next;
+  }
+  const wanted = groupPathKey(group);
+  const canonical = Object.values(next).find((item) => groupPathKey(item) === wanted);
+  next[key] = canonical ?? group;
+  return next;
+}
+function canonicalGroupStoragePath(value) {
+  const normalized = normalizeMcpGroupPath(value);
+  if (!normalized)
+    return "";
+  return canonicalGroupSegments(normalized).join("/");
+}
+
+// src/entities/preferences/model/group-edit.ts
+var fields = [
+  "mcpServerGroups",
+  "mcpServerGroupPaths",
+  "mcpServerGroupOrder",
+  "mcpRowOrder",
+  "mcpGroupAfterRow"
+];
+function groupFields(user) {
+  return Object.fromEntries(fields.flatMap((key) => {
+    const value = user[key];
+    return value && Object.keys(value).length > 0 ? [[key, value]] : [];
+  }));
+}
+var entries = (map) => Object.entries(map).sort(([a], [b]) => Number(a > b) - Number(a < b));
+function layoutKey({ user }) {
+  return JSON.stringify([
+    entries(user.mcpServerGroups ?? {}),
+    [...user.mcpServerGroupPaths ?? []].sort(),
+    entries(user.mcpServerGroupOrder ?? {}),
+    user.mcpRowOrder ?? [],
+    entries(user.mcpGroupAfterRow ?? {})
+  ]);
+}
+function restoreGroups(document, before) {
+  const user = { ...document.user };
+  for (const key of fields)
+    delete user[key];
+  return { ...document, user: { ...user, ...groupFields(before) } };
+}
+function parentOf(path) {
+  return path.slice(0, Math.max(0, path.lastIndexOf("/")));
+}
+function segment(path) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+function knownPaths(user) {
+  const paths = new Set;
+  const input = [...user.mcpServerGroupPaths ?? [], ...Object.values(user.mcpServerGroups ?? {})];
+  for (const value of input) {
+    let path = value;
+    const root = parseServerGroupIdentity(value)?.root;
+    while (path && path !== root) {
+      paths.add(path);
+      path = parentOf(path);
+    }
+  }
+  return paths;
+}
+function valid(path) {
+  return path && normalizeGroupStorageValue(path) === path;
+}
+function moveAnchors(user, source, destination, replace, placement, afterRow) {
+  const scope = parseServerGroupIdentity(destination);
+  const to = parentOf(destination);
+  const anchors = new Map(Object.entries(user.mcpGroupAfterRow ?? {}).map(([path, row]) => [replace(path), row]));
+  if (parentOf(source) !== to || placement || afterRow !== undefined)
+    anchors.delete(destination);
+  const row = placement ? anchors.get(placement.anchor) : afterRow;
+  if (row === GROUP_START && to)
+    anchors.set(destination, row);
+  else if (row) {
+    const identity = scopedMcpIdentity(row);
+    if (!identity || !to || scope && identity[0] !== scope.serverKey)
+      throw new Error("MCP order is invalid");
+    const assigned = user.mcpServerGroups?.[row] ?? user.mcpServerGroups?.[identity[1]];
+    if (assigned && assigned !== to)
+      throw new Error("Group no longer exists. Refresh and try again.");
+    anchors.set(destination, row);
+  }
+  return Object.fromEntries(anchors);
+}
+function moveGroup(document, source, destination, placement, afterRow) {
+  const { user } = document;
+  const paths = knownPaths(user);
+  const from = parentOf(source);
+  const to = parentOf(destination);
+  const scope = parseServerGroupIdentity(destination);
+  if (parseServerGroupIdentity(source)?.root !== scope?.root)
+    throw new Error("Move the group within the same server or shared groups.");
+  const inside = (path) => path === source || path.startsWith(`${source}/`);
+  const replace = (path) => inside(path) ? destination + path.slice(source.length) : path;
+  if (!valid(source) || !paths.has(source))
+    throw new Error("Group no longer exists. Refresh and try again.");
+  if (!valid(destination))
+    throw new Error("Invalid group path or name too long.");
+  const reposition = source === destination && (placement !== undefined || afterRow !== undefined);
+  if (inside(destination) && !reposition)
+    throw new Error("A group cannot be moved into itself or its children.");
+  if (paths.has(destination) && !reposition)
+    throw new Error("A group with this name already exists.");
+  if (to && to !== scope?.root && !paths.has(to))
+    throw new Error("Parent group no longer exists. Refresh and try again.");
+  const rootAnchor = placement && parseServerGroupIdentity(placement.anchor)?.root === placement.anchor;
+  if (placement && (rootAnchor ? to !== "" : parentOf(placement.anchor) !== to || !paths.has(placement.anchor) || inside(placement.anchor)))
+    throw new Error("Group no longer exists. Refresh and try again.");
+  const groups = Object.entries(user.mcpServerGroups ?? {}).map(([key, value]) => {
+    if (scope && inside(value) && scopedMcpIdentity(key)?.[0] !== scope.serverKey)
+      throw new Error("This group contains MCPs from another server or unscoped assignments.");
+    return [key, replace(value)];
+  });
+  const nextPaths = [...paths].map((path) => replace(path));
+  if (nextPaths.length > 500 || nextPaths.some((path) => !valid(path)))
+    throw new Error("Invalid group path or name too long.");
+  const order = new Map(Object.entries(user.mcpServerGroupOrder ?? {}).map(([path, names]) => [replace(path), [...names]]));
+  const old = order.get(from) ?? [];
+  const index = old.indexOf(segment(source));
+  if (index !== -1)
+    old.splice(index, 1);
+  if (old.length === 0)
+    order.delete(from);
+  const siblings = order.get(to) ?? [];
+  const name = segment(destination);
+  const existing = siblings.indexOf(name);
+  if (existing !== -1)
+    siblings.splice(existing, 1);
+  if (placement) {
+    const missing = [...paths].filter((path) => parentOf(path) === to && !inside(path)).map((path) => segment(path)).filter((n) => !siblings.includes(n)).sort((a, b) => a.localeCompare(b));
+    siblings.push(...missing);
+    const anchor = rootAnchor ? placement.anchor : segment(placement.anchor);
+    if (!siblings.includes(anchor))
+      siblings.push(anchor);
+    siblings.splice(siblings.indexOf(anchor) + Number(placement.after), 0, name);
+  } else if (afterRow)
+    siblings.unshift(name);
+  else if (from === to && index !== -1)
+    siblings.splice(index, 0, name);
+  else if (from !== to)
+    siblings.push(name);
+  if (siblings.length > 0)
+    order.set(to, siblings);
+  return {
+    ...document,
+    user: {
+      ...user,
+      mcpServerGroupPaths: nextPaths,
+      mcpGroupAfterRow: moveAnchors(user, source, destination, replace, placement, afterRow),
+      mcpServerGroups: Object.fromEntries(groups),
+      mcpServerGroupOrder: Object.fromEntries(order)
+    }
+  };
+}
+function sharedPath(name) {
+  return typeof name === "string" && valid(name) && !parseServerGroupIdentity(name);
+}
+function transitions(raw) {
+  if (!Array.isArray(raw))
+    return [];
+  const unique = new Map;
+  for (const item of raw) {
+    if (!item || typeof item.id !== "string" || !/^\d{13}-[a-f0-9-]{36}$/u.test(item.id))
+      continue;
+    if (!sharedPath(item.from) || item.to !== undefined && !sharedPath(item.to))
+      continue;
+    if (item.undo !== undefined && (typeof item.undo !== "string" || !/^\d{13}-[a-f0-9-]{36}$/u.test(item.undo)))
+      continue;
+    unique.set(item.id, {
+      id: item.id,
+      from: item.from,
+      ...item.to && { to: item.to },
+      ...item.undo && { undo: item.undo }
+    });
+  }
+  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-16);
+}
+function recordTransition(document, entry) {
+  const edits = transitions([...document.user.mcpGroupEdits ?? [], entry]);
+  return { ...document, user: { ...document.user, ...edits.length > 0 && { mcpGroupEdits: edits } } };
+}
+
+// src/entities/preferences/model/schema.ts
+function record(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return;
+  return value;
+}
+function parsePluginSettings(value) {
+  const input = record(value);
+  if (!input)
+    return {};
+  const iconStyle = input.iconStyle ?? input.lspIconStyle;
+  return {
+    ...typeof input.focusKey === "string" && input.focusKey.trim() && { focusKey: input.focusKey.trim() },
+    ...typeof input.persistMcp === "boolean" && { persistMcp: input.persistMcp },
+    ...typeof input.cornerFont === "boolean" && { cornerFont: input.cornerFont },
+    ...(iconStyle === "nerd" || iconStyle === "text") && { iconStyle },
+    ...(input.rowDensity === "compact" || input.rowDensity === "comfortable") && {
+      rowDensity: input.rowDensity
+    },
+    ...Object.keys(parseSectionItemLimits(input.sectionItemLimits)).length > 0 && {
+      sectionItemLimits: parseSectionItemLimits(input.sectionItemLimits)
+    }
+  };
+}
+function parseDesiredMcpStates(value) {
+  const input = record(value);
+  if (!input)
+    return {};
+  return Object.fromEntries(Object.entries(input).filter((entry) => Boolean(entry[0]) && (entry[1] === "enabled" || entry[1] === "disabled")).sort(([left], [right]) => left.localeCompare(right)));
+}
+function parseMcpPresets(value) {
+  const input = record(value);
+  if (!input)
+    return {};
+  const presets = {};
+  const names = new Set;
+  const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right));
+  for (const [candidate, preset] of entries) {
+    const name = candidate.trim().slice(0, 64);
+    const states = parseDesiredMcpStates(preset);
+    const key = name.toLocaleLowerCase();
+    if (name && !names.has(key) && Object.keys(states).length > 0 && Object.keys(presets).length < 50) {
+      names.add(key);
+      presets[name] = states;
+    }
+  }
+  return presets;
+}
+function parseStringList(value) {
+  if (!Array.isArray(value))
+    return;
+  return [...new Set(value.filter((item) => typeof item === "string" && item.length > 0))].sort();
+}
+function parseMcpServerGroups(value) {
+  const input = record(value);
+  if (!input)
+    return {};
+  return Object.fromEntries(Object.entries(input).flatMap(([server, rawGroup]) => {
+    const scoped = scopedMcpIdentity(server);
+    const group = typeof rawGroup === "string" ? normalizeGroupStorageValue(rawGroup, Boolean(scoped && rawGroup === serverGroupScopeKey(scoped[0]))) : "";
+    return server.trim() && group ? [[server, group]] : [];
+  }));
+}
+function parseMcpGroupPaths(value) {
+  if (!Array.isArray(value))
+    return [];
+  const seen = new Set;
+  const paths = [];
+  for (const raw of value) {
+    if (typeof raw !== "string")
+      continue;
+    const path = normalizeGroupStorageValue(raw);
+    const key = groupPathKey(path);
+    if (!path || seen.has(key))
+      continue;
+    seen.add(key);
+    paths.push(path);
+  }
+  return paths.slice(0, 500);
+}
+function parseGroupAfterRow(value) {
+  const entries = Object.entries(record(value) ?? {}).filter(([path, row]) => {
+    if (typeof row !== "string" || !path.includes("/") || normalizeGroupStorageValue(path) !== path)
+      return false;
+    if (row === GROUP_START)
+      return true;
+    const identity = scopedMcpIdentity(row);
+    const scope = parseServerGroupIdentity(path);
+    return identity && (!scope || scope.serverKey === identity[0]);
+  });
+  return Object.fromEntries(entries.slice(0, 500));
+}
+function parseMcpRowOrder(value) {
+  if (!Array.isArray(value))
+    return [];
+  return [...new Set(value.filter((key) => typeof key === "string" && Boolean(scopedMcpIdentity(key))))];
+}
+function parseGroupOrderNames(value, parent) {
+  if (!Array.isArray(value))
+    return [];
+  const seen = new Set;
+  const order = [];
+  for (const raw of value) {
+    if (typeof raw !== "string")
+      continue;
+    const name = raw.trim();
+    if (!validGroupOrderName(name, parent) || seen.has(name))
+      continue;
+    seen.add(name);
+    order.push(name);
+  }
+  return order;
+}
+function parseMcpGroupOrder(value) {
+  const input = record(value);
+  if (!input)
+    return {};
+  const result = {};
+  for (const [rawParent, rawOrder] of Object.entries(input)) {
+    if (!Array.isArray(rawOrder))
+      continue;
+    const parent = normalizeGroupStorageValue(rawParent, true);
+    if (rawParent.trim() && !parent)
+      continue;
+    const order = parseGroupOrderNames(rawOrder, parent);
+    if (order.length > 0)
+      result[parent] = order;
+  }
+  return result;
+}
+function emptyPreferencesDocument() {
+  return {
+    global: {},
+    worktrees: {},
+    user: {}
+  };
+}
+function parseWorktrees(value) {
+  const worktreesInput = record(value);
+  const worktrees = {};
+  const entries = Object.entries(worktreesInput ?? {}).sort(([left], [right]) => left.localeCompare(right));
+  for (const [scope, candidate] of entries) {
+    if (!scope)
+      continue;
+    const candidateInput = record(candidate);
+    const scopedBehavior = parsePluginSettings(candidateInput?.behavior);
+    const scopedLayout = parseSectionLayout(candidateInput?.layout);
+    const mcp = parseDesiredMcpStates(candidateInput?.mcp);
+    if (Object.keys(scopedBehavior).length > 0 || scopedLayout || Object.keys(mcp).length > 0) {
+      worktrees[scope] = {
+        ...Object.keys(scopedBehavior).length > 0 && { behavior: scopedBehavior },
+        ...scopedLayout && { layout: scopedLayout },
+        ...Object.keys(mcp).length > 0 && { mcp }
+      };
+    }
+  }
+  return worktrees;
+}
+function parsePreferencesDocument(value) {
+  const input = record(value);
+  if (!input)
+    throw new Error("Invalid preferences document");
+  const globalInput = record(input.global);
+  const behavior = parsePluginSettings(globalInput?.behavior);
+  const layout = parseSectionLayout(globalInput?.layout);
+  const globalMcp = parseDesiredMcpStates(globalInput?.mcp);
+  const worktrees = parseWorktrees(input.worktrees);
+  const userInput = record(input.user);
+  const mcpPresets = parseMcpPresets(userInput?.mcpPresets);
+  const favoriteMcpServers = parseStringList(userInput?.favoriteMcpServers);
+  const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups);
+  const mcpRowOrder = parseMcpRowOrder(userInput?.mcpRowOrder);
+  const mcpGroupAfterRow = parseGroupAfterRow(userInput?.mcpGroupAfterRow);
+  const mcpGroupEdits = transitions(userInput?.mcpGroupEdits);
+  const mcpServerGroupPaths = parseMcpGroupPaths(userInput?.mcpServerGroupPaths);
+  const mcpServerGroupOrder = parseMcpGroupOrder(userInput?.mcpServerGroupOrder);
+  return {
+    global: {
+      ...Object.keys(behavior).length > 0 && { behavior },
+      ...layout && { layout },
+      ...Object.keys(globalMcp).length > 0 && { mcp: globalMcp }
+    },
+    worktrees,
+    user: {
+      ...Object.keys(mcpPresets).length > 0 && { mcpPresets },
+      ...favoriteMcpServers?.length && { favoriteMcpServers },
+      ...Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups },
+      ...mcpRowOrder.length > 0 && { mcpRowOrder },
+      ...Object.keys(mcpGroupAfterRow).length > 0 && { mcpGroupAfterRow },
+      ...mcpGroupEdits.length > 0 && { mcpGroupEdits },
+      ...mcpServerGroupPaths.length > 0 && { mcpServerGroupPaths },
+      ...Object.keys(mcpServerGroupOrder).length > 0 && { mcpServerGroupOrder }
+    }
+  };
+}
+function parseValues(value) {
+  if (!value)
+    return {};
+  return {
+    behavior: parsePluginSettings(value.behavior),
+    layout: parseSectionLayout(value.layout),
+    desiredMcpStates: parseDesiredMcpStates(value.desiredMcpStates)
+  };
+}
+function resolvePreferences(input) {
+  const layers = [
+    parseValues(input.pluginOptions),
+    parseValues(input.global),
+    parseValues(input.worktree),
+    parseValues(input.session)
+  ];
+  const behavior = { ...input.builtIns.behavior };
+  const expanded = { ...input.builtIns.layout.expanded };
+  const desiredMcpStates = { ...input.builtIns.desiredMcpStates };
+  for (const layer of layers) {
+    const sectionItemLimits = { ...behavior.sectionItemLimits, ...layer.behavior?.sectionItemLimits };
+    Object.assign(behavior, layer.behavior);
+    behavior.sectionItemLimits = sectionItemLimits;
+    Object.assign(expanded, layer.layout?.expanded);
+    Object.assign(desiredMcpStates, layer.desiredMcpStates);
+  }
+  return { behavior, layout: { expanded }, desiredMcpStates };
+}
+
+// src/entities/preferences/model/configured-defaults.ts
+function record2(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return;
+  return value;
+}
+function present(value) {
+  return value && Object.keys(value).length > 0;
+}
+function parseConfiguredDefaults(value) {
+  const input = record2(value);
+  if (!input)
+    throw new Error("Expected a JSON object");
+  const behavior = parsePluginSettings(input.behavior);
+  const layout = parseSectionLayout(input.layout);
+  const desiredMcpStates = parseDesiredMcpStates(input.mcp ?? input.desiredMcpStates);
+  const mcpPresets = parseMcpPresets(input.mcpPresets);
+  const mcpServerGroups = parseMcpServerGroups(input.mcpServerGroups);
+  return {
+    ...present(behavior) && { behavior },
+    ...layout && { layout },
+    ...present(desiredMcpStates) && { desiredMcpStates },
+    ...present(mcpPresets) && { mcpPresets },
+    ...present(mcpServerGroups) && { mcpServerGroups }
+  };
+}
+function mergeRecords(left, right) {
+  const result = { ...left };
+  for (const [key, value] of Object.entries(right)) {
+    const previous = record2(result[key]);
+    const next = record2(value);
+    result[key] = previous && next ? mergeRecords(previous, next) : value;
+  }
+  return result;
+}
+function mergeConfiguredDefaults(...layers) {
+  let merged = {};
+  for (const layer of layers) {
+    if (layer)
+      merged = mergeRecords(merged, layer);
+  }
+  return parseConfiguredDefaults(merged);
+}
+function configuredDefaultsFromPluginOptions(options) {
+  return mergeConfiguredDefaults({ behavior: pluginConfig(options) }, parseConfiguredDefaults(options ?? {}));
+}
+// src/features/sidebar-settings/server/configured-defaults.ts
+async function readServerConfiguredDefaults(host, project) {
+  const warnings = [];
+  async function read(path, label) {
+    try {
+      const source = await readFile2(path, "utf8");
+      if (source.length > 1e6)
+        throw new Error("Configuration is too large");
+      return parseConfiguredDefaults(JSON.parse(source));
+    } catch (error) {
+      if (!error || typeof error !== "object" || !("code" in error) || error.code !== "ENOENT")
+        warnings.push(`${label} could not be loaded. Check its JSON and permissions, then reload MCP Deck preferences.`);
+      return;
+    }
+  }
+  const configRoot = process.env.XDG_CONFIG_HOME ?? join2(homedir2(), ".config");
+  const projectRoot = project && !host.location.workspaceID ? host.location.directory : undefined;
+  const [user, local] = await Promise.all([
+    read(join2(configRoot, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME), "User MCP Deck defaults"),
+    projectRoot ? read(join2(projectRoot, PROJECT_SETTINGS_FILE), "Project MCP Deck defaults") : undefined
+  ]);
+  return {
+    defaults: mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(host.options), user, local),
+    warnings
+  };
+}
+async function configuredDefaultsRequest(host, input, signal) {
+  signal.throwIfAborted();
+  if (input.sessionID) {
+    const session = await host.session.get({ sessionID: input.sessionID });
+    if (session.location.directory !== host.location.directory)
+      throw new Error("Configuration session location changed.");
+  }
+  signal.throwIfAborted();
+  const result = await readServerConfiguredDefaults(host, Boolean(input.sessionID));
+  signal.throwIfAborted();
+  return JSON.stringify(result);
+}
+
+// src/features/sidebar-settings/server/mcp-defaults-server.ts
+async function setupMcpDefaultsServer(host) {
+  const rpc = await host.rpc.register(McpDeckDefaultsRpc, {
+    defaults: (input, context) => configuredDefaultsRequest(host, input, context.signal)
+  });
+  return () => rpc.dispose();
+}
+// src/features/sidebar-settings/server/mcp-deck-preferences.ts
+import { randomUUID as randomUUID3 } from "crypto";
+import { homedir as homedir3 } from "os";
+import { join as join4 } from "path";
+// src/entities/preferences/model/reducer.ts
+function targetPreferences(document, target) {
+  return target.kind === "global" ? document.global : document.worktrees[target.key] ?? {};
+}
+function isEmptyScope(value) {
+  return !value.behavior && !value.layout && !value.mcp;
+}
+function canonicalGroupPath(path) {
+  return canonicalGroupStoragePath(path);
+}
+function groupSegments(path) {
+  const canonical = canonicalGroupPath(path);
+  const parsed = parseServerGroupIdentity(canonical);
+  if (parsed)
+    return { scoped: true, root: parsed.root, relative: parsed.segments };
+  return { scoped: false, root: "", relative: canonical.split("/").filter(Boolean) };
+}
+function sameRelativePrefix(candidate, target) {
+  return candidate.length >= target.length && target.every((segment, index) => candidate[index] === segment);
+}
+function addMcpGroupPath(paths, path) {
+  const canonical = canonicalGroupPath(path);
+  if (!canonical)
+    return;
+  const segments = groupSegments(canonical);
+  if (segments.scoped) {
+    for (let index = 1;index <= segments.relative.length; index += 1) {
+      paths.add([segments.root, ...segments.relative.slice(0, index)].join("/"));
+    }
+    return;
+  }
+  for (let index = 1;index <= segments.relative.length; index += 1) {
+    paths.add(segments.relative.slice(0, index).join("/"));
+  }
+}
+function deletedGroupReplacement(value, target, parentPath, directReplacement) {
+  const candidate = groupSegments(value);
+  const removed = groupSegments(target);
+  if (candidate.scoped !== removed.scoped)
+    return;
+  if (candidate.scoped && candidate.root !== removed.root)
+    return;
+  if (!sameRelativePrefix(candidate.relative, removed.relative))
+    return;
+  if (candidate.relative.length === removed.relative.length)
+    return directReplacement;
+  const suffix = candidate.relative.slice(removed.relative.length);
+  if (removed.scoped) {
+    const parent = groupSegments(parentPath);
+    if (!parent.scoped)
+      return "";
+    return [parent.root, ...parent.relative, ...suffix].join("/");
+  }
+  return parentPath ? [canonicalGroupPath(parentPath), ...suffix].join("/") : "";
+}
+function uniqueOrderNames(names) {
+  const seen = new Set;
+  const result = [];
+  for (const name of names) {
+    if (seen.has(name))
+      continue;
+    seen.add(name);
+    result.push(name);
+  }
+  return result;
+}
+function rewriteDeletedGroupOrder(order, target, parentPath, segment) {
+  const removed = groupSegments(target);
+  const parent = groupSegments(parentPath);
+  const targetKey = groupPathKey(target);
+  const parentKey = groupPathKey(parentPath);
+  const grouped = new Map;
+  const addEntry = (rawKey, list) => {
+    const key = canonicalGroupPath(rawKey);
+    const identity = groupPathKey(key);
+    const existing = grouped.get(identity);
+    if (existing)
+      existing.list = uniqueOrderNames([...existing.list, ...list]);
+    else
+      grouped.set(identity, { key, list: [...list] });
+  };
+  let deletedChildren = [];
+  for (const [rawKey, list] of Object.entries(order)) {
+    const key = canonicalGroupPath(rawKey);
+    const keySegments = groupSegments(key);
+    if (groupPathKey(key) === targetKey) {
+      deletedChildren = list;
+      continue;
+    }
+    if (keySegments.scoped === removed.scoped && (!keySegments.scoped || keySegments.root === removed.root) && keySegments.relative.length > removed.relative.length && sameRelativePrefix(keySegments.relative, removed.relative)) {
+      if (!parentPath)
+        continue;
+      const suffix = keySegments.relative.slice(removed.relative.length);
+      const promoted = parent.scoped ? [parent.root, ...parent.relative, ...suffix].join("/") : [parent.relative.join("/"), ...suffix].join("/");
+      addEntry(promoted, list);
+      continue;
+    }
+    addEntry(key, list);
+  }
+  const parentEntry = grouped.get(parentKey) ?? { key: canonicalGroupPath(parentPath), list: [] };
+  const parentList = [...parentEntry.list];
+  const children = parentPath ? uniqueOrderNames(deletedChildren.filter((name) => name !== segment)) : [];
+  const index = parentList.indexOf(segment);
+  if (index === -1)
+    parentList.push(...children);
+  else
+    parentList.splice(index, 1, ...children);
+  const cleaned = uniqueOrderNames(parentList);
+  if (cleaned.length > 0)
+    grouped.set(parentKey, { ...parentEntry, list: cleaned });
+  else
+    grouped.delete(parentKey);
+  for (const key of Object.keys(order))
+    delete order[key];
+  for (const entry of grouped.values())
+    order[entry.key] = entry.list;
+}
+function maskLegacyAssignment(assignments, key) {
+  const identity = scopedMcpIdentity(key);
+  if (identity && Object.hasOwn(assignments, identity[1]))
+    assignments[key] = serverGroupScopeKey(identity[0]);
+}
+function removeDeletedGroup(groupPaths, assignments, order, path) {
+  const target = canonicalGroupPath(path);
+  if (!target)
+    return;
+  const targetSegments = groupSegments(target);
+  if (targetSegments.scoped && targetSegments.relative.length === 0)
+    return;
+  const slash = target.lastIndexOf("/");
+  const parentPath = slash === -1 ? "" : target.slice(0, slash);
+  const segment = slash === -1 ? target : target.slice(slash + 1);
+  const parentSegments = groupSegments(parentPath);
+  const parentIsScopeRoot = parentSegments.scoped && parentSegments.relative.length === 0;
+  const directReplacement = parentIsScopeRoot ? "" : parentPath;
+  const cleared = [];
+  for (const key of Object.keys(assignments)) {
+    const replacement = deletedGroupReplacement(assignments[key], target, parentPath, directReplacement);
+    if (replacement === undefined)
+      continue;
+    if (replacement)
+      assignments[key] = replacement;
+    else {
+      delete assignments[key];
+      cleared.push(key);
+    }
+  }
+  for (const key of cleared)
+    maskLegacyAssignment(assignments, key);
+  const nextPaths = new Set;
+  for (const pathValue of groupPaths) {
+    const replacement = deletedGroupReplacement(pathValue, target, parentPath, directReplacement);
+    if (replacement === undefined) {
+      nextPaths.add(pathValue);
+      continue;
+    }
+    if (replacement)
+      addMcpGroupPath(nextPaths, replacement);
+  }
+  if (parentPath && !parentIsScopeRoot)
+    addMcpGroupPath(nextPaths, parentPath);
+  for (const pathValue of groupPaths)
+    groupPaths.delete(pathValue);
+  for (const pathValue of nextPaths)
+    groupPaths.add(pathValue);
+  rewriteDeletedGroupOrder(order, target, parentPath, segment);
+}
+function updateScopes(current, update) {
+  const target = update.target ?? (update.mcp?.scope ? targetForLegacyScope(update.mcp.scope) : { kind: "global" });
+  const existing = targetPreferences(current, target);
+  const behavior = { ...existing.behavior, ...parsePluginSettings(update.behavior) };
+  const mcpUpdate = {
+    ...update.mcp?.states,
+    ...update.mcp?.name && update.mcp.state && { [update.mcp.name]: update.mcp.state }
+  };
+  const mcp = parseDesiredMcpStates({
+    ...!update.clearMcp && existing.mcp,
+    ...mcpUpdate
+  });
+  const scope = {
+    ...Object.keys(behavior).length > 0 && { behavior },
+    ...existing.layout && { layout: existing.layout },
+    ...Object.keys(mcp).length > 0 && { mcp }
+  };
+  const worktrees = { ...current.worktrees };
+  if (target.kind === "worktree") {
+    if (isEmptyScope(scope))
+      delete worktrees[target.key];
+    else
+      worktrees[target.key] = scope;
+  }
+  if (update.clearAllMcp) {
+    for (const [key, value] of Object.entries(worktrees)) {
+      if (!value.mcp)
+        continue;
+      const rest = { ...value };
+      delete rest.mcp;
+      if (isEmptyScope(rest))
+        delete worktrees[key];
+      else
+        worktrees[key] = rest;
+    }
+  }
+  let globalScope = target.kind === "global" ? scope : current.global;
+  if (update.clearAllMcp && globalScope.mcp) {
+    const rest = { ...globalScope };
+    delete rest.mcp;
+    globalScope = rest;
+  }
+  return { global: globalScope, worktrees };
+}
+function updatePresets(current, update) {
+  const mcpPresets = { ...update.user?.mcpPresets ?? current.user.mcpPresets };
+  const mcpPresetUpdate = update.user?.mcpPreset;
+  if (mcpPresetUpdate) {
+    const requested = mcpPresetUpdate.name.trim().slice(0, 64);
+    const existingName = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase());
+    if (mcpPresetUpdate.operation === "save" && requested && !existingName && Object.keys(mcpPresets).length < 50) {
+      const states = parseDesiredMcpStates(mcpPresetUpdate.states);
+      if (Object.keys(states).length > 0)
+        mcpPresets[requested] = states;
+    }
+    if (mcpPresetUpdate.operation === "update" && existingName) {
+      const states = parseDesiredMcpStates(mcpPresetUpdate.states);
+      if (Object.keys(states).length > 0)
+        mcpPresets[existingName] = states;
+    }
+    if (mcpPresetUpdate.operation === "rename" && requested) {
+      const previous = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === mcpPresetUpdate.previousName.toLocaleLowerCase());
+      if (previous && (!existingName || existingName === previous)) {
+        const states = mcpPresets[previous];
+        delete mcpPresets[previous];
+        mcpPresets[requested] = states;
+      }
+    }
+    if (mcpPresetUpdate.operation === "delete" && existingName)
+      delete mcpPresets[existingName];
+  }
+  return parseMcpPresets(mcpPresets);
+}
+function updateFavorites(current, update) {
+  const favoriteMcpServers = new Set(current.user.favoriteMcpServers);
+  const mcpFavorite = update.user?.favoriteMcpServer;
+  if (mcpFavorite?.name) {
+    if (mcpFavorite.favorite)
+      favoriteMcpServers.add(mcpFavorite.name);
+    else
+      favoriteMcpServers.delete(mcpFavorite.name);
+  }
+  return favoriteMcpServers;
+}
+function updateGroups(current, update) {
+  const mcpServerGroups = assignMcpGroup(current.user.mcpServerGroups, update.user?.mcpServerGroup?.name, update.user?.mcpServerGroup?.group);
+  const groupPaths = new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths));
+  const move = update.user?.mcpServerGroup;
+  const mcpRowOrder = parseMcpRowOrder(move?.order ?? current.user.mcpRowOrder);
+  const anchors = parseGroupAfterRow(current.user.mcpGroupAfterRow);
+  if (move) {
+    const identity = scopedMcpIdentity(move.name);
+    const destination = move.group || identity && serverGroupScopeKey(identity[0]);
+    for (const [path, row] of Object.entries(anchors)) {
+      const parent = path.slice(0, path.lastIndexOf("/"));
+      if (row === move.name && parent !== destination)
+        delete anchors[path];
+      if (row === move.afterRow && parent === destination)
+        anchors[path] = move.name;
+    }
+    const previous = current.user.mcpServerGroups ?? {};
+    const from = previous[move.name] ?? (identity && previous[identity[1]]);
+    if (typeof from === "string")
+      addMcpGroupPath(groupPaths, from);
+    if (!move.group)
+      maskLegacyAssignment(mcpServerGroups, move.name);
+  }
+  createGroup(groupPaths, update);
+  const mcpServerGroupOrder = updateOrder(current, update);
+  const groupDelete = update.user?.mcpServerGroupDelete;
+  if (groupDelete?.path) {
+    removeDeletedGroup(groupPaths, mcpServerGroups, mcpServerGroupOrder, groupDelete.path);
+    const deleted = canonicalGroupPath(groupDelete.path);
+    const parent = deleted.slice(0, Math.max(0, deleted.lastIndexOf("/")));
+    for (const [path, row] of Object.entries(anchors)) {
+      if (path !== deleted && !path.startsWith(`${deleted}/`))
+        continue;
+      delete anchors[path];
+      if (path !== deleted && parent)
+        anchors[parent + path.slice(deleted.length)] = row;
+    }
+  }
+  return { mcpServerGroups, mcpRowOrder, anchors, groupPaths, mcpServerGroupOrder };
+}
+function createGroup(groupPaths, update) {
+  const groupCreate = update.user?.mcpServerGroupCreate;
+  if (groupCreate?.name) {
+    const rawParent = typeof groupCreate.parent === "string" ? groupCreate.parent : "";
+    const parent = normalizeGroupStorageValue(rawParent, true);
+    const name = groupCreate.name.trim();
+    if (name && name.length <= 64 && !name.includes("/") && (!rawParent.trim() || parent)) {
+      const fullPath = parent ? [parent, name].join("/") : name;
+      const stored = normalizeGroupStorageValue(fullPath);
+      if (stored)
+        addMcpGroupPath(groupPaths, stored);
+    }
+  }
+}
+function updateOrder(current, update) {
+  const mcpServerGroupOrder = {
+    ...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
+  };
+  const groupOrderUpdate = update.user?.mcpServerGroupOrder;
+  if (groupOrderUpdate) {
+    const rawParent = typeof groupOrderUpdate.parent === "string" ? groupOrderUpdate.parent : "";
+    const parent = normalizeGroupStorageValue(rawParent, true);
+    const order = parseGroupOrderNames(groupOrderUpdate.order, parent);
+    if (!rawParent.trim() || parent) {
+      const existingKey = Object.keys(mcpServerGroupOrder).find((key) => groupPathKey(key) === groupPathKey(parent));
+      const key = existingKey ?? parent;
+      if (order.length > 0)
+        mcpServerGroupOrder[key] = order;
+      else
+        delete mcpServerGroupOrder[key];
+    }
+  }
+  return mcpServerGroupOrder;
+}
+function applyPreferencesUpdate(current, update) {
+  const parsedMcpPresets = updatePresets(current, update);
+  const favoriteMcpServers = updateFavorites(current, update);
+  const { mcpServerGroups, mcpRowOrder, anchors, groupPaths, mcpServerGroupOrder } = updateGroups(current, update);
+  return {
+    ...updateScopes(current, update),
+    user: {
+      ...Object.keys(parsedMcpPresets).length > 0 && { mcpPresets: parsedMcpPresets },
+      ...favoriteMcpServers.size > 0 && { favoriteMcpServers: [...favoriteMcpServers].sort() },
+      ...Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) },
+      ...mcpRowOrder.length > 0 && { mcpRowOrder },
+      ...Object.keys(anchors).length > 0 && { mcpGroupAfterRow: anchors },
+      ...current.user.mcpGroupEdits && { mcpGroupEdits: current.user.mcpGroupEdits },
+      ...groupPaths.size > 0 && { mcpServerGroupPaths: parseMcpGroupPaths([...groupPaths]) },
+      ...Object.keys(mcpServerGroupOrder).length > 0 && {
+        mcpServerGroupOrder: parseMcpGroupOrder(mcpServerGroupOrder)
+      }
+    }
+  };
+}
+function targetForLegacyScope(scope) {
+  return scope === "global" ? { kind: "global" } : { kind: "worktree", key: scope };
+}
+// src/entities/preferences/model/built-ins.ts
+function builtInPreferences(defaults) {
+  return {
+    behavior: defaults,
+    layout: { expanded: DEFAULT_SECTION_EXPANSION },
+    desiredMcpStates: {}
+  };
+}
+// src/entities/preferences/model/group-sync.ts
+function same(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+function sorted(entries) {
+  return Object.fromEntries(entries.sort(([a], [b]) => Number(a > b) - Number(a < b)));
+}
+function visible(path, server) {
+  const scope = parseServerGroupIdentity(path);
+  return !scope || scope.serverKey === server;
+}
+function includesAnchor(row, server) {
+  return row === GROUP_START || scopedMcpIdentity(row)?.[0] === server;
+}
+function ancestors(paths) {
+  const result = new Set;
+  for (const path of paths) {
+    const scope = parseServerGroupIdentity(path);
+    let parent = scope?.root ?? "";
+    const parts = scope?.segments ?? path.split("/");
+    for (const part of parts) {
+      parent = parent ? `${parent}/${part}` : part;
+      result.add(parent);
+    }
+  }
+  return [...result].sort();
+}
+function groupLayout({ user }, server, peer) {
+  const assignments = user.mcpServerGroups ?? {};
+  const groups = new Map;
+  const paths = [...user.mcpServerGroupPaths ?? [], ...Object.values(assignments)];
+  for (const [key, value] of Object.entries(assignments)) {
+    if (!visible(value, server))
+      continue;
+    const identity = scopedMcpIdentity(key);
+    if (identity?.[0] === server)
+      groups.set(key, value);
+    else if (peer && !identity) {
+      const scoped = JSON.stringify([server, key]);
+      if (!Object.hasOwn(assignments, scoped))
+        groups.set(scoped, value);
+    }
+  }
+  const order = Object.entries(user.mcpServerGroupOrder ?? {}).flatMap(([parent, list]) => {
+    if (!visible(parent, server))
+      return [];
+    const names = list.filter((name) => visible(name, server));
+    return names.length > 0 ? [[parent, names]] : [];
+  });
+  const projectedPaths = ancestors(paths.filter((path) => visible(path, server)));
+  const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => projectedPaths.includes(path) && includesAnchor(row, server));
+  return {
+    groups: sorted([...groups]),
+    paths: projectedPaths,
+    order: sorted(order),
+    ...user.mcpGroupEdits?.length && { edits: user.mcpGroupEdits },
+    rows: (user.mcpRowOrder ?? []).filter((key) => scopedMcpIdentity(key)?.[0] === server),
+    ...anchors.length > 0 && { afterRow: sorted(anchors) }
+  };
+}
+function parseGroupLayout(source, server) {
+  const value = JSON.parse(source);
+  const layout = {
+    groups: parseMcpServerGroups(value.groups),
+    paths: parseMcpGroupPaths(value.paths),
+    order: parseMcpGroupOrder(value.order),
+    ...value.edits !== undefined && { edits: transitions(value.edits) },
+    rows: parseMcpRowOrder(value.rows),
+    ...value.afterRow !== undefined && { afterRow: parseGroupAfterRow(value.afterRow) }
+  };
+  if (!same(layout, value) || !same(ancestors([...layout.paths, ...Object.values(layout.groups)]), layout.paths) || Object.keys(layout.groups).some((key) => scopedMcpIdentity(key)?.[0] !== server) || layout.rows.some((key) => scopedMcpIdentity(key)?.[0] !== server) || Object.entries(layout.afterRow ?? {}).some(([path, row]) => !layout.paths.includes(path) || !includesAnchor(row, server)) || [
+    ...layout.paths,
+    ...Object.values(layout.groups),
+    ...Object.keys(layout.order),
+    ...Object.values(layout.order).flat()
+  ].some((path) => !visible(path, server)))
+    throw new Error("Invalid or foreign MCP group layout");
+  return layout;
+}
+function union(left, right) {
+  return [...new Set([...left, ...right])];
+}
+function mergeOrder(local, remote, base) {
+  if (base && same(local, base))
+    return remote;
+  if (base && same(remote, base))
+    return local;
+  return union(local, remote);
+}
+function mergeGroupLayouts(local, remote, base, server) {
+  const left = new Set(local.paths);
+  const right = new Set(remote.paths);
+  const deleted = new Set(base?.paths.filter((path) => !left.has(path) || !right.has(path)));
+  const paths = new Set(union(local.paths, remote.paths).filter((path) => ancestors([path]).every((parent) => !deleted.has(parent))));
+  const root = serverGroupScopeKey(server);
+  const groups = new Map;
+  const identities = union(Object.keys(local.groups), Object.keys(remote.groups));
+  for (const key of identities) {
+    const a = local.groups[key];
+    const b = remote.groups[key];
+    const unchanged = a === base?.groups[key];
+    const chosen = unchanged ? b : a;
+    if (chosen && (chosen === root || paths.has(chosen)))
+      groups.set(key, chosen);
+    else if (a || b)
+      groups.set(key, root);
+  }
+  const order = new Map;
+  const parents = union(Object.keys(local.order), Object.keys(remote.order));
+  for (const parent of parents) {
+    if (parent && parent !== root && !paths.has(parent))
+      continue;
+    const list = mergeOrder(local.order[parent] ?? [], remote.order[parent] ?? [], base?.order[parent] ?? []).filter((name) => name === root || paths.has(parent ? `${parent}/${name}` : name));
+    if (list.length > 0)
+      order.set(parent, list);
+  }
+  const anchors = new Map;
+  for (const path of paths) {
+    const a = local.afterRow?.[path];
+    const row = a === base?.afterRow?.[path] ? remote.afterRow?.[path] : a;
+    if (row && (row === GROUP_START || (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf("/"))))
+      anchors.set(path, row);
+  }
+  const edits = transitions([...local.edits ?? [], ...remote.edits ?? []]);
+  return parseGroupLayout(JSON.stringify({
+    groups: sorted([...groups]),
+    paths: ancestors([...paths]),
+    order: sorted([...order]),
+    ...edits.length > 0 && { edits },
+    rows: mergeOrder(local.rows, remote.rows, base?.rows),
+    ...anchors.size > 0 && { afterRow: sorted([...anchors]) }
+  }), server);
+}
+function spliceOrder(original, incoming, included) {
+  let index = 0;
+  const result = original.flatMap((value) => {
+    if (!included(value))
+      return [value];
+    return index < incoming.length ? [incoming[index++]] : [];
+  });
+  return [...result, ...incoming.slice(index)];
+}
+var priorLayouts = new Map;
+function replaySharedChanges(document, current, next) {
+  const seen = new Set(current.edits?.map((item) => item.id));
+  let result = document;
+  const incoming = (next.edits ?? []).filter((item) => !seen.has(item.id));
+  for (const edit of incoming) {
+    const previous = edit.undo && priorLayouts.get(edit.undo);
+    if (previous && next.paths.includes(edit.from) && layoutKey(result) === previous.expected) {
+      result = restoreGroups(result, previous.before);
+      continue;
+    }
+    if (edit.to && !edit.undo && knownPaths(result.user).has(edit.from) && !next.paths.includes(edit.from) && !knownPaths(result.user).has(edit.to)) {
+      result = moveGroup(result, edit.from, edit.to);
+    }
+  }
+  return result;
+}
+function applyGroupLayout(document, server, peer, next) {
+  const current = groupLayout(document, server, peer);
+  if (same(current, next))
+    return document;
+  const kept = new Set(next.paths);
+  let result = replaySharedChanges(document, current, next);
+  for (const path of current.paths) {
+    if (kept.has(path))
+      continue;
+    if (!groupLayout(result, server, peer).paths.includes(path))
+      continue;
+    result = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path } } });
+  }
+  const user = { ...result.user };
+  const assignments = { ...user.mcpServerGroups };
+  for (const key of Object.keys(assignments)) {
+    if (scopedMcpIdentity(key)?.[0] === server)
+      delete assignments[key];
+  }
+  const order = { ...user.mcpServerGroupOrder };
+  const parents = union(Object.keys(order), Object.keys(next.order));
+  for (const parent of parents) {
+    if (!visible(parent, server))
+      continue;
+    const names = spliceOrder(order[parent] ?? [], next.order[parent] ?? [], (value) => visible(value, server));
+    if (names.length > 0)
+      order[parent] = names;
+    else
+      delete order[parent];
+  }
+  const paths = [...(user.mcpServerGroupPaths ?? []).filter((path) => !visible(path, server)), ...next.paths];
+  if (paths.length > 500)
+    throw new Error("Too many MCP groups to synchronize");
+  for (const [key, group] of Object.entries(next.groups)) {
+    const identity = scopedMcpIdentity(key);
+    if (peer && identity && !Object.hasOwn(user.mcpServerGroups ?? {}, key) && assignments[identity[1]] === group)
+      continue;
+    assignments[key] = group;
+  }
+  if (next.edits?.length)
+    user.mcpGroupEdits = next.edits;
+  const others = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => !visible(path, server) || !includesAnchor(row, server));
+  user.mcpGroupAfterRow = { ...Object.fromEntries(others), ...next.afterRow };
+  user.mcpServerGroups = assignments;
+  user.mcpServerGroupPaths = paths;
+  user.mcpServerGroupOrder = order;
+  user.mcpRowOrder = spliceOrder(user.mcpRowOrder ?? [], next.rows, (key) => scopedMcpIdentity(key)?.[0] === server);
+  const updated = { ...result, user };
+  if (!same(groupLayout(updated, server, peer), next))
+    throw new Error("MCP group layout changed during sync");
+  const edits = next.edits ?? [];
+  for (const edit of edits) {
+    if (edit.to || edit.undo || !current.paths.includes(edit.from) || next.paths.includes(edit.from) || current.edits?.some((item) => item.id === edit.id))
+      continue;
+    priorLayouts.set(edit.id, {
+      before: groupFields(document.user),
+      expected: layoutKey(updated)
+    });
+    const oldest = priorLayouts.keys().next().value;
+    if (priorLayouts.size > 32 && oldest)
+      priorLayouts.delete(oldest);
+  }
+  return updated;
+}
+// src/entities/preferences/model/preset-name.ts
+function normalizePresetName(value) {
+  const name = value.trim();
+  if (!name)
+    throw new Error("Enter a preset name");
+  if (name.length > 64)
+    throw new Error("Preset names can contain at most 64 characters");
+  return name;
+}
+// src/entities/preferences/model/store.ts
+import { randomUUID as randomUUID2 } from "crypto";
+import { link, mkdir, readFile as readFile3, readdir, rename, rm, unlink, writeFile as writeFile2 } from "fs/promises";
+import { join as join3 } from "path";
+var LOCK_TIMEOUT_MS = 3000;
+function errno(error, code) {
+  return error instanceof Error && "code" in error && error.code === code;
+}
+function delay(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+function createPreferencesStore(stateDirectory) {
+  const directory = join3(stateDirectory, PLUGIN_ID);
+  const file = join3(directory, "preferences.json");
+  const lock = join3(directory, "preferences.lock");
+  let writes = Promise.resolve();
+  async function readLockOwner() {
+    const source = await readFile3(lock, "utf8").catch((error) => {
+      if (errno(error, "ENOENT"))
+        return;
+      throw error;
+    });
+    if (source === undefined)
+      return;
+    try {
+      const value = JSON.parse(source);
+      if (typeof value.token !== "string" || typeof value.pid !== "number")
+        return;
+      return { token: value.token, pid: value.pid };
+    } catch {
+      return;
+    }
+  }
+  function processIsAlive(pid) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return !errno(error, "ESRCH");
+    }
+  }
+  async function moveLockToTombstone(suffix) {
+    const tombstone = `${lock}.${suffix}.${randomUUID2()}`;
+    try {
+      await rename(lock, tombstone);
+    } catch (error) {
+      if (errno(error, "ENOENT"))
+        return false;
+      throw error;
+    }
+    await rm(tombstone, { recursive: true, force: true });
+    return true;
+  }
+  async function liveRecoveryMarkers(prefix = "preferences.lock.recover.") {
+    const entries = await readdir(directory);
+    const markers = [];
+    for (const entry of entries) {
+      if (!entry.startsWith(prefix) || entry.endsWith(".candidate"))
+        continue;
+      const path = join3(directory, entry);
+      const markerOwner = await readFile3(path, "utf8").then((source) => JSON.parse(source)).catch(() => {});
+      if (typeof markerOwner?.pid === "number" && processIsAlive(markerOwner.pid))
+        markers.push(path);
+      else
+        await unlink(path).catch((error) => {
+          if (!errno(error, "ENOENT"))
+            throw error;
+        });
+    }
+    return markers.sort();
+  }
+  async function reapStaleLock(owner) {
+    const token = Buffer.from(owner.token).toString("base64url");
+    const prefix = `preferences.lock.recover.${token}.`;
+    const recovery = join3(directory, `${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID2()}`);
+    const markers = await liveRecoveryMarkers(prefix);
+    if (markers.length > 0)
+      return false;
+    const candidate = `${recovery}.candidate`;
+    await writeFile2(candidate, JSON.stringify({ token: owner.token, pid: process.pid }), { flag: "wx", mode: 384 });
+    try {
+      await rename(candidate, recovery);
+      await delay(10);
+      const liveMarkers = await liveRecoveryMarkers(prefix);
+      if (liveMarkers[0] !== recovery)
+        return false;
+      const current = await readLockOwner();
+      if (current?.token !== owner.token || processIsAlive(current.pid))
+        return false;
+      return moveLockToTombstone("stale");
+    } finally {
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+      await unlink(recovery).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+    }
+  }
+  async function tryAcquireLock(deadline) {
+    const token = randomUUID2();
+    const candidate = `${lock}.${token}.candidate`;
+    let acquired = false;
+    let handedOff = false;
+    await writeFile2(candidate, JSON.stringify({ token, pid: process.pid }), { flag: "wx", mode: 384 });
+    try {
+      try {
+        await link(candidate, lock);
+        acquired = true;
+      } catch (error) {
+        if (!errno(error, "EEXIST"))
+          throw error;
+        const owner = await readLockOwner();
+        if (!owner || processIsAlive(owner.pid))
+          return;
+        await reapStaleLock(owner);
+        return;
+      }
+      while (true) {
+        const markers = await liveRecoveryMarkers();
+        if (markers.length === 0)
+          break;
+        if (Date.now() >= deadline)
+          return;
+        await delay(10);
+      }
+      const currentOwner = await readLockOwner();
+      if (currentOwner?.token !== token)
+        return;
+      handedOff = true;
+      return async () => {
+        const current = await readLockOwner();
+        if (current?.token !== token)
+          throw new Error("Refusing to release a preferences lock owned by another process");
+        await moveLockToTombstone("released");
+      };
+    } finally {
+      if (acquired && !handedOff) {
+        const current = await readLockOwner();
+        if (current?.token === token)
+          await moveLockToTombstone("released");
+      }
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+    }
+  }
+  async function acquireLock() {
+    await mkdir(directory, { recursive: true, mode: 448 });
+    const deadline = Date.now() + LOCK_TIMEOUT_MS;
+    while (true) {
+      const release = await tryAcquireLock(deadline);
+      if (release)
+        return release;
+      if (Date.now() >= deadline)
+        throw new Error(`Timed out waiting for preferences lock: ${lock}`);
+      await delay(10);
+    }
+  }
+  async function withLock(operation) {
+    const release = await acquireLock();
+    try {
+      return await operation();
+    } finally {
+      await release();
+    }
+  }
+  async function readSource(path) {
+    return readFile3(path, "utf8").catch((error) => {
+      if (errno(error, "ENOENT"))
+        return;
+      throw error;
+    });
+  }
+  function parseSource(source, path) {
+    try {
+      return parsePreferencesDocument(JSON.parse(source));
+    } catch (error) {
+      if (error instanceof SyntaxError)
+        throw new Error(`Malformed preferences JSON: ${path}`, { cause: error });
+      throw error;
+    }
+  }
+  async function read() {
+    const source = await readSource(file);
+    if (source === undefined)
+      return;
+    return parseSource(source, file);
+  }
+  async function write(value) {
+    const temporary = `${file}.${process.pid}.${randomUUID2()}.tmp`;
+    try {
+      await writeFile2(temporary, `${JSON.stringify(value)}
+`, { mode: 384 });
+      await rename(temporary, file);
+    } finally {
+      await unlink(temporary).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+    }
+  }
+  function enqueue(operation) {
+    const result = writes.then(operation);
+    writes = result.catch(() => {});
+    return result;
+  }
+  function load() {
+    return withLock(async () => await read() ?? emptyPreferencesDocument());
+  }
+  return {
+    async snapshot() {
+      return await read() ?? load();
+    },
+    transform(change) {
+      return withLock(async () => {
+        const current = await read() ?? emptyPreferencesDocument();
+        const next = change(current);
+        if (next !== current)
+          await write(next);
+        return next;
+      });
+    },
+    load,
+    update(update) {
+      return enqueue(() => withLock(async () => {
+        const current = await read() ?? emptyPreferencesDocument();
+        await write(applyPreferencesUpdate(current, update));
+      }));
+    },
+    async flush() {
+      await writes;
+    }
+  };
+}
+// src/features/sidebar-settings/server/mcp-deck-preferences.ts
+function stateRoot() {
+  return join4(process.env.XDG_STATE_HOME ?? join4(homedir3(), ".local", "state"), "opencode");
+}
+function scopedValues(value) {
+  return {
+    behavior: value?.behavior,
+    layout: value?.layout,
+    desiredMcpStates: value?.mcp
+  };
+}
+function targetForScope(scope) {
+  return scope === "global" ? { kind: "global" } : { kind: "worktree", key: scope };
+}
+function scopeOf(input) {
+  const scopeKey = input.scopeKey && input.scopeKey !== "global" ? input.scopeKey : undefined;
+  return {
+    scopeKey,
+    activeTarget: scopeKey ? { kind: "worktree", key: scopeKey } : { kind: "global" },
+    preferenceScope: input.preferenceScope === "worktree" && scopeKey ? "worktree" : "global"
+  };
+}
+function selectedTarget(preferenceScope, activeTarget) {
+  return preferenceScope === "worktree" && activeTarget.kind === "worktree" ? activeTarget : { kind: "global" };
+}
+async function verifySession(host, input) {
+  if (!input.sessionID)
+    return;
+  const session = await host.session.get({ sessionID: input.sessionID });
+  if (session.location.directory !== host.location.directory)
+    throw new Error("Preferences session location changed. Reopen MCP Deck.");
+}
+async function readState(host, input) {
+  await verifySession(host, input);
+  const { scopeKey, activeTarget, preferenceScope } = scopeOf(input);
+  const { defaults, warnings } = await readServerConfiguredDefaults(host, Boolean(input.sessionID));
+  const store = createPreferencesStore(stateRoot());
+  const document = await store.load();
+  return {
+    store,
+    document,
+    defaults,
+    warnings,
+    scopeKey,
+    activeTarget,
+    preferenceScope,
+    mcpPresets: { ...defaults.mcpPresets, ...document.user.mcpPresets },
+    mcpServerGroups: { ...defaults.mcpServerGroups, ...document.user.mcpServerGroups }
+  };
+}
+function serializeState(host, state, groupUndo) {
+  const builtIns = builtInPreferences(pluginConfig(host.options));
+  const global = scopedValues(state.document.global);
+  const worktreeDocument = state.scopeKey ? state.document.worktrees[state.scopeKey] : undefined;
+  const worktree = scopedValues(worktreeDocument);
+  const active = resolvePreferences({
+    builtIns,
+    pluginOptions: state.defaults,
+    global,
+    worktree
+  });
+  const selected = state.preferenceScope === "worktree" ? active : resolvePreferences({ builtIns, pluginOptions: state.defaults, global });
+  return JSON.stringify({
+    groupUndo,
+    scopeKey: state.scopeKey ?? "global",
+    preferenceScope: state.preferenceScope,
+    canUseWorktreeScope: Boolean(state.scopeKey),
+    mcpServerGroups: state.mcpServerGroups,
+    mcpGroupPaths: state.document.user.mcpServerGroupPaths ?? [],
+    mcpRowOrder: state.document.user.mcpRowOrder ?? [],
+    mcpGroupAfterRow: state.document.user.mcpGroupAfterRow ?? {},
+    mcpGroupOrder: state.document.user.mcpServerGroupOrder ?? {},
+    mcpPresets: state.mcpPresets,
+    persistMcp: active.behavior.persistMcp,
+    selectedPersistMcp: selected.behavior.persistMcp,
+    folderOverrides: {
+      persistMcp: worktreeDocument?.behavior?.persistMcp !== undefined
+    },
+    desiredMcpStates: active.desiredMcpStates,
+    warnings: state.warnings
+  });
+}
+async function snapshot(host, input) {
+  return serializeState(host, await readState(host, input));
+}
+async function apply(host, input, build) {
+  const state = await readState(host, input);
+  const change = build(state, input);
+  if (change) {
+    await state.store.update(change);
+    await state.store.flush();
+  }
+  return snapshot(host, input);
+}
+function presetStates(source) {
+  let value;
+  try {
+    value = JSON.parse(source);
+  } catch {
+    throw new Error("Invalid MCP preset states");
+  }
+  const states = parseDesiredMcpStates(value);
+  if (Object.keys(states).length === 0)
+    throw new Error("There are no MCP servers to save");
+  return states;
+}
+function requireText(value, label) {
+  if (typeof value !== "string" || !value.trim())
+    throw new Error(`${label} is required`);
+  return value;
+}
+async function groupLayoutRequest(input) {
+  const server = requireText(input.server, "Server key");
+  const store = createPreferencesStore(stateRoot());
+  if (input.layout === undefined && input.expected === undefined)
+    return JSON.stringify(groupLayout(await store.snapshot(), server, true));
+  const expected = parseGroupLayout(requireText(input.expected, "Previous layout"), server);
+  const layout = parseGroupLayout(requireText(input.layout, "Group layout"), server);
+  const saved = await store.transform((current) => {
+    if (JSON.stringify(groupLayout(current, server, true)) !== JSON.stringify(expected))
+      throw new Error("MCP groups changed during sync");
+    return applyGroupLayout(current, server, true, layout);
+  });
+  return JSON.stringify(groupLayout(saved, server, true));
+}
+async function mergeGroupsRequest(input) {
+  const server = requireText(input.server, "Server key");
+  const remote = parseGroupLayout(requireText(input.layout, "Group layout"), server);
+  const base = input.base === undefined ? undefined : parseGroupLayout(input.base, server);
+  const store = createPreferencesStore(stateRoot());
+  const previous = JSON.stringify(groupLayout(await store.snapshot(), server, false));
+  if (previous === input.layout && previous === input.base)
+    return JSON.stringify({ changed: false, layout: previous });
+  let changed = false;
+  const saved = await store.transform((current) => {
+    const layout = mergeGroupLayouts(groupLayout(current, server, false), remote, base, server);
+    const next = applyGroupLayout(current, server, false, layout);
+    changed = next !== current;
+    return next;
+  });
+  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server, false)) });
+}
+async function stateRequest(host, input) {
+  return snapshot(host, input);
+}
+function normalizeGroupInput(raw, allowScopeRoot) {
+  const normalized = normalizeMcpGroupPath(raw);
+  if (!normalized)
+    throw new Error("Group name is required");
+  const parsed = parseServerGroupIdentity(normalized);
+  if (parsed) {
+    if (parsed.segments.length === 0) {
+      if (!allowScopeRoot)
+        throw new Error("Group name is required");
+      if (parsed.root.length > MAX_GROUP_STORED_LENGTH)
+        throw new Error("Group path is too long");
+      return parsed.root;
+    }
+    if (parsed.segments.join("/").length > MAX_GROUP_NAME_LENGTH)
+      throw new Error("Group names can contain at most 64 characters");
+    const stored = [parsed.root, ...parsed.segments].join("/");
+    if (stored.length > MAX_GROUP_STORED_LENGTH)
+      throw new Error("Group path is too long");
+    return stored;
+  }
+  const lower = normalized.toLocaleLowerCase();
+  if (lower === "@server" || lower.startsWith(SERVER_GROUP_PREFIX))
+    throw new Error("This group name is reserved.");
+  if (normalized.length > MAX_GROUP_NAME_LENGTH)
+    throw new Error("Group names can contain at most 64 characters");
+  return normalized;
+}
+var undoEntries = new Map;
+async function editGroups(host, input, change) {
+  const state = await readState(host, input);
+  let undo;
+  const saved = await state.store.transform((current) => {
+    let next = change({
+      ...state,
+      document: current,
+      mcpServerGroups: { ...state.defaults.mcpServerGroups, ...current.user.mcpServerGroups }
+    });
+    const expected = layoutKey(next);
+    if (expected !== layoutKey(current)) {
+      const command = input;
+      const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : "";
+      const to = command.destination ? normalizeMcpGroupPath(command.destination) : undefined;
+      const transition = from && from !== to && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to) ? { id: `${Date.now()}-${randomUUID3()}`, from, to } : undefined;
+      if (transition)
+        next = recordTransition(next, transition);
+      undo = { before: groupFields(current.user), expected, transition };
+    }
+    return next;
+  });
+  const token = randomUUID3();
+  if (undo) {
+    undoEntries.set(token, undo);
+    const oldest = undoEntries.keys().next().value;
+    if (undoEntries.size > 32 && oldest)
+      undoEntries.delete(oldest);
+  }
+  return serializeState(host, {
+    ...state,
+    document: saved,
+    mcpServerGroups: { ...state.defaults.mcpServerGroups, ...saved.user.mcpServerGroups }
+  }, undo ? token : undefined);
+}
+async function undoGroupRequest(host, input) {
+  const token = requireText(input.token, "Undo token");
+  const entry = undoEntries.get(token);
+  if (!entry)
+    throw new Error("Undo expired. Refresh the groups.");
+  const state = await readState(host, input);
+  await state.store.transform((current) => {
+    if (layoutKey(current) !== entry.expected)
+      throw new Error("Groups changed elsewhere. Undo cancelled.");
+    const result = restoreGroups(current, entry.before);
+    const prior = entry.transition;
+    if (!prior)
+      return result;
+    return recordTransition(result, {
+      id: `${Date.now()}-${randomUUID3()}`,
+      from: prior.to ?? prior.from,
+      ...prior.to ? { to: prior.from } : { undo: prior.id }
+    });
+  });
+  undoEntries.delete(token);
+  return snapshot(host, input);
+}
+async function moveGroupRequest(host, input) {
+  const group = normalizeGroupInput(requireText(input.group, "Group name"), false);
+  const destination = normalizeGroupInput(requireText(input.destination, "Destination"), false);
+  const placement = input.anchor ? { anchor: normalizeGroupInput(input.anchor, true), after: Boolean(input.after) } : undefined;
+  return editGroups(host, input, ({ document }) => moveGroup(document, group, destination, placement, input.afterRow));
+}
+async function updateGroups2(host, input, build) {
+  return editGroups(host, input, (state) => applyPreferencesUpdate(state.document, build(state)));
+}
+async function setGroupRequest(host, input) {
+  const server = requireText(input.server, "MCP server");
+  const rawGroup = typeof input.group === "string" ? input.group : undefined;
+  const group = rawGroup === undefined ? undefined : normalizeGroupInput(rawGroup, false);
+  const identity = scopedMcpIdentity(server);
+  const scope = parseServerGroupIdentity(group);
+  if (scope && identity && scope.serverKey !== identity[0])
+    throw new Error("MCP belongs to another server");
+  let order;
+  if (input.order !== undefined) {
+    const keys = JSON.parse(input.order);
+    if (!Array.isArray(keys) || !keys.includes(server) || keys.some((key) => typeof key !== "string" || !scopedMcpIdentity(key)))
+      throw new Error("MCP order is invalid");
+    order = keys;
+  }
+  const afterRow = input.afterRow;
+  if (afterRow && (!identity || !order || !order.includes(afterRow) || order.indexOf(server) !== order.indexOf(afterRow) + 1))
+    throw new Error("MCP order is invalid");
+  return updateGroups2(host, input, () => ({ user: { mcpServerGroup: { name: server, group, order, afterRow } } }));
+}
+function knownGroupPaths(state) {
+  const paths = new Set;
+  const add = (raw) => {
+    if (typeof raw !== "string")
+      return;
+    const canonical = canonicalGroupStoragePath(raw);
+    if (!canonical)
+      return;
+    const parsed = parseServerGroupIdentity(canonical);
+    if (parsed) {
+      for (let index = 1;index <= parsed.segments.length; index += 1) {
+        paths.add([parsed.root, ...parsed.segments.slice(0, index)].join("/"));
+      }
+      return;
+    }
+    const segments = canonical.split("/").filter(Boolean);
+    for (let index = 1;index <= segments.length; index += 1) {
+      paths.add(segments.slice(0, index).join("/"));
+    }
+  };
+  const savedPaths = state.document.user.mcpServerGroupPaths ?? [];
+  const assignedGroups = Object.values(state.mcpServerGroups);
+  for (const path of savedPaths)
+    add(path);
+  for (const group of assignedGroups)
+    add(group);
+  return paths;
+}
+async function createGroupRequest(host, input) {
+  const rawName = requireText(input.name, "Group name").trim();
+  if (rawName.includes("/"))
+    throw new Error("Group names cannot contain /.");
+  if (rawName.length > MAX_GROUP_NAME_LENGTH)
+    throw new Error("Group names can contain at most 64 characters");
+  const rawParent = typeof input.parent === "string" ? input.parent : "";
+  let initialParent = "";
+  if (rawParent.trim()) {
+    try {
+      initialParent = normalizeGroupInput(rawParent, true);
+    } catch {
+      throw new Error("Parent group no longer exists. Refresh and try again.");
+    }
+  }
+  if (!initialParent && rawName.toLocaleLowerCase() === "@server")
+    throw new Error("This group name is reserved.");
+  return updateGroups2(host, input, (state) => {
+    const existing = knownGroupPaths(state);
+    let parent = initialParent;
+    if (parent) {
+      const parsed = parseServerGroupIdentity(parent);
+      const isScopeRoot = Boolean(parsed && parsed.segments.length === 0);
+      if (!isScopeRoot) {
+        const match = [...existing].find((path) => groupPathKey(path) === groupPathKey(parent));
+        if (!match)
+          throw new Error("Parent group no longer exists. Refresh and try again.");
+        parent = match;
+      }
+    }
+    const fullPath = parent ? [parent, rawName].join("/") : rawName;
+    const normalizedFull = normalizeMcpGroupPath(fullPath);
+    const parsedFull = parseServerGroupIdentity(normalizedFull);
+    let storedFull;
+    if (parsedFull) {
+      if (parsedFull.segments.length === 0)
+        throw new Error("Group name is required");
+      if (parsedFull.segments.join("/").length > MAX_GROUP_NAME_LENGTH)
+        throw new Error("Group names can contain at most 64 characters");
+      storedFull = [parsedFull.root, ...parsedFull.segments].join("/");
+      if (storedFull.length > MAX_GROUP_STORED_LENGTH)
+        throw new Error("Group path is too long");
+    } else {
+      const lowerFull = normalizedFull.toLocaleLowerCase();
+      if (lowerFull === "@server" || lowerFull.startsWith(SERVER_GROUP_PREFIX))
+        throw new Error("This group name is reserved.");
+      if (normalizedFull.length > MAX_GROUP_NAME_LENGTH)
+        throw new Error("Group names can contain at most 64 characters");
+      storedFull = normalizedFull;
+    }
+    if ([...existing].some((path) => groupPathKey(path) === groupPathKey(storedFull)))
+      throw new Error("A group with this name already exists.");
+    return { user: { mcpServerGroupCreate: { parent, name: rawName } } };
+  });
+}
+async function deleteGroupRequest(host, input) {
+  const group = normalizeGroupInput(requireText(input.group, "Group name"), false);
+  return updateGroups2(host, input, (state) => {
+    const existing = knownGroupPaths(state);
+    const match = [...existing].find((path) => groupPathKey(path) === groupPathKey(group));
+    if (!match)
+      throw new Error("Group no longer exists. Refresh and try again.");
+    return { user: { mcpServerGroupDelete: { path: match } } };
+  });
+}
+async function setGroupOrderRequest(host, input) {
+  if (typeof input.order !== "string")
+    throw new Error("Group order is required");
+  let raw;
+  try {
+    raw = JSON.parse(input.order);
+  } catch {
+    throw new Error("Group order is invalid");
+  }
+  if (!Array.isArray(raw) || raw.length > 500)
+    throw new Error("Group order is invalid");
+  const rawParent = typeof input.parent === "string" ? input.parent : "";
+  const parent = rawParent.trim() ? normalizeGroupInput(rawParent, true) : "";
+  const seen = new Set;
+  const order = [];
+  for (const item of raw) {
+    if (typeof item !== "string")
+      throw new Error("Group order is invalid");
+    const name = item.trim();
+    if (!validGroupOrderName(name, parent))
+      throw new Error("Group order is invalid");
+    if (seen.has(name))
+      continue;
+    seen.add(name);
+    order.push(name);
+  }
+  return updateGroups2(host, input, () => ({ user: { mcpServerGroupOrder: { parent, order } } }));
+}
+async function setPersistMcpRequest(host, input) {
+  if (typeof input.value !== "boolean")
+    throw new Error("MCP persistence value is required");
+  return apply(host, input, (state) => ({
+    target: selectedTarget(state.preferenceScope, state.activeTarget),
+    behavior: { persistMcp: input.value }
+  }));
+}
+async function savePresetRequest(host, input) {
+  const name = normalizePresetName(requireText(input.name, "Preset name"));
+  const states = presetStates(requireText(input.states, "Preset states"));
+  return apply(host, input, (state) => {
+    if (Object.keys(state.mcpPresets).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()))
+      throw new Error("A preset with this name already exists");
+    if (Object.keys(state.mcpPresets).length >= 50)
+      throw new Error("You can save at most 50 MCP presets");
+    return { user: { mcpPreset: { operation: "save", name, states } } };
+  });
+}
+async function updatePresetRequest(host, input) {
+  const name = requireText(input.name, "Preset name");
+  const states = presetStates(requireText(input.states, "Preset states"));
+  return apply(host, input, (state) => {
+    if (!state.mcpPresets[name])
+      throw new Error("MCP preset no longer exists");
+    return { user: { mcpPreset: { operation: "update", name, states } } };
+  });
+}
+async function renamePresetRequest(host, input) {
+  const current = requireText(input.name, "Preset name");
+  const next = normalizePresetName(requireText(input.next, "New preset name"));
+  return apply(host, input, (state) => {
+    if (!state.mcpPresets[current])
+      throw new Error("MCP preset no longer exists");
+    if (next.toLocaleLowerCase() !== current.toLocaleLowerCase() && Object.keys(state.mcpPresets).some((candidate) => candidate.toLocaleLowerCase() === next.toLocaleLowerCase()))
+      throw new Error("A preset with this name already exists");
+    return { user: { mcpPreset: { operation: "rename", name: next, previousName: current } } };
+  });
+}
+async function deletePresetRequest(host, input) {
+  const name = requireText(input.name, "Preset name");
+  return apply(host, input, (state) => {
+    if (!state.mcpPresets[name])
+      throw new Error("MCP preset no longer exists");
+    return { user: { mcpPreset: { operation: "delete", name } } };
+  });
+}
+async function clearMcpStatesRequest(host, input) {
+  return apply(host, input, (state) => ({
+    target: selectedTarget(state.preferenceScope, state.activeTarget),
+    clearMcp: true,
+    ...state.preferenceScope === "global" && { clearAllMcp: true }
+  }));
+}
+async function setDesiredMcpStateRequest(host, input) {
+  const scope = requireText(input.scope, "Preference scope");
+  const server = requireText(input.server, "MCP server");
+  if (input.state !== "enabled" && input.state !== "disabled")
+    throw new Error("Invalid MCP desired state");
+  return apply(host, input, () => ({
+    target: targetForScope(scope),
+    mcp: { name: server, state: input.state }
+  }));
+}
+async function setDesiredMcpStatesRequest(host, input) {
+  const scope = requireText(input.scope, "Preference scope");
+  const states = parseDesiredMcpStates(presetStates(requireText(input.states, "Preset states")));
+  return apply(host, input, () => ({
+    target: targetForScope(scope),
+    mcp: { states }
+  }));
+}
+async function setupMcpDeckPreferencesServer(host) {
+  async function changed(result, check) {
+    const output = await result;
+    if (!check || check(output))
+      await rpc.events?.emit("groupsChanged", {}).catch(() => {});
+    return output;
+  }
+  const rpc = await host.rpc.register(McpDeckPreferencesRpc, {
+    groupLayout: (input) => {
+      const request = input;
+      return request.layout === undefined ? groupLayoutRequest(request) : changed(groupLayoutRequest(request));
+    },
+    mergeGroups: (input) => changed(mergeGroupsRequest(input), (output) => JSON.parse(output).changed),
+    state: (input) => stateRequest(host, input),
+    moveGroup: (input) => changed(moveGroupRequest(host, input)),
+    undoGroup: (input) => changed(undoGroupRequest(host, input)),
+    setGroup: (input) => changed(setGroupRequest(host, input)),
+    createGroup: (input) => changed(createGroupRequest(host, input)),
+    deleteGroup: (input) => changed(deleteGroupRequest(host, input)),
+    setGroupOrder: (input) => changed(setGroupOrderRequest(host, input)),
+    setPersistMcp: (input) => setPersistMcpRequest(host, input),
+    savePreset: (input) => savePresetRequest(host, input),
+    updatePreset: (input) => updatePresetRequest(host, input),
+    renamePreset: (input) => renamePresetRequest(host, input),
+    deletePreset: (input) => deletePresetRequest(host, input),
+    clearMcpStates: (input) => clearMcpStatesRequest(host, input),
+    setDesiredMcpState: (input) => setDesiredMcpStateRequest(host, input),
+    setDesiredMcpStates: (input) => setDesiredMcpStatesRequest(host, input)
+  });
+  return () => rpc.dispose();
+}
+
+// src/app/opencode-v2/server-plugin.ts
+var server_plugin_default = Plugin.define({
+  id: "opencode-mcp-deck.todo-server",
+  async setup(host) {
+    const [defaults, preferences, nativeConfig] = await Promise.all([
+      setupMcpDefaultsServer(host),
+      setupMcpDeckPreferencesServer(host),
+      setupNativeMcpConfigServer(host)
+    ]);
+    return async () => {
+      await Promise.allSettled([defaults(), preferences(), nativeConfig()]);
+    };
+  }
+});
+export {
+  server_plugin_default as default
+};

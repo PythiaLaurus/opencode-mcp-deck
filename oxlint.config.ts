@@ -49,14 +49,9 @@ const config = defineConfig({
       },
     },
     {
-      files: ['src/{features,pages,shared}/**/*.{ts,tsx}', 'src/entities/subagent/model/controller.ts'],
+      files: ['src/{features,pages,shared}/**/*.{ts,tsx}'],
       // Solid ownership/render callbacks add an extra function boundary to compact flows.
       rules: { 'sonarjs/no-nested-functions': ['error', { threshold: 5 }] },
-    },
-    {
-      files: ['src/features/sidebar-shortcuts/model/sidebar-shortcut-mode.ts'],
-      // Host mode.push returns a disposal callback; it is not Array.push.
-      rules: { 'unicorn-js/no-return-array-push': 'off' },
     },
     {
       files: ['src/app/opencode-v2/**/*.{ts,tsx}'],
@@ -64,12 +59,7 @@ const config = defineConfig({
       rules: { 'sonarjs/no-nested-functions': ['error', { threshold: 5 }] },
     },
     {
-      files: ['src/app/opencode-v2/todo-server.ts', 'test/todo-server.test.ts'],
-      // The session-task API's replace method mutates tasks, not a string replacement pattern.
-      rules: { 'unicorn-js/no-unsafe-string-replacement': 'off' },
-    },
-    {
-      files: ['src/{components,dialogs,features,pages,shared}/**/*.tsx', 'src/entities/*/ui/**/*.tsx'],
+      files: ['src/{features,pages,shared}/**/*.tsx', 'src/entities/*/ui/**/*.tsx'],
       rules: {
         // Compact terminal presentation branches stay close to their JSX.
         'sonarjs/no-nested-conditional': 'off',
@@ -85,20 +75,15 @@ const config = defineConfig({
     },
     {
       files: [
-        'src/controllers/**/*.ts',
         'src/entities/*/model/controller.ts',
         'src/entities/preferences/model/store.ts',
         'src/features/*/model/**/*.{ts,tsx}',
-        'src/preferences-store.ts',
       ],
       // Controller-private helpers remain next to the lifetime they serve.
       rules: { 'unicorn-js/consistent-function-scoping': 'off' },
     },
     {
-      files: [
-        'src/{components,dialogs,pages,shared,entities,features,controllers}/**/*.{ts,tsx}',
-        'src/sidebar-interaction.ts',
-      ],
+      files: ['src/{pages,shared,entities,features}/**/*.{ts,tsx}'],
       // Host IDs are stable per mount; renderer/keymap callbacks read signals imperatively.
       rules: { 'solid/reactivity': 'off' },
     },
@@ -123,11 +108,6 @@ const config = defineConfig({
     {
       files: ['build.ts', 'scripts/**/*.{ts,mjs}'],
       rules: { 'eslint/no-console': 'off', 'unicorn/no-process-exit': 'off' },
-    },
-    {
-      files: ['test/local-snapshot-update.test.ts', 'scripts/update-local-snapshot.mjs'],
-      // Node's standalone ESM updater requires explicit .mjs extensions.
-      rules: { 'import-x-js/extensions': 'off' },
     },
     {
       files: ['server.js', 'rpc.js'],

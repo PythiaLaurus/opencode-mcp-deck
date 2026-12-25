@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
 
-import { createRequestState, retryBackgroundRefresh } from '../src/controllers/request-state'
+import { createRequestState, retryBackgroundRefresh } from '../src/shared/lib/request-state'
 
 test('completed and cancelled retry delays release lifecycle listeners', async () => {
   const lifecycle = new AbortController()

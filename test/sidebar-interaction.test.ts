@@ -204,7 +204,7 @@ test('horizontal movement stays on a row and vertical movement preserves the nea
   expect(interaction.selectedId()).toBe('third-favorite')
 })
 
-test('interaction defers hidden focus, supports direct sections, and passes return context to commands', async () => {
+test('interaction defers hidden focus, supports direct sections, and returns focus to the previous control', async () => {
   const { api, renderer, dispatched } = testApi()
   const interaction = createSidebarInteraction(api)
   const host = renderable(renderer, 'host')
@@ -214,43 +214,28 @@ test('interaction defers hidden focus, supports direct sections, and passes retu
   ;(root as unknown as { visible: boolean }).visible = false
   interaction.setContentRoot(root)
   interaction.register({
-    id: 'opencode-mcp-deck.section.skills',
+    id: 'opencode-mcp-deck.section.mcp',
     position: { section: 3, row: 0, column: 0 },
-    renderable: renderable(renderer, 'skills', root),
+    renderable: renderable(renderer, 'mcp', root),
     activate: () => {},
   })
 
   outside.focus()
-  expect(interaction.focusSection('skills', outside)).toBe(false)
+  expect(interaction.focusSection('mcp', outside)).toBe(false)
   expect(interaction.pendingFocus()).toBe(true)
   expect(dispatched[0].command).toBe('session.sidebar.toggle')
   ;(root as unknown as { visible: boolean }).visible = true
   expect(interaction.fulfillPendingFocus()).toBe(true)
-  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.skills')
+  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.mcp')
 
-  const todo = renderable(renderer, 'todo', root)
-
-  interaction.register({
-    id: 'opencode-mcp-deck.section.todo',
-    position: { section: 1, row: 0, column: 0 },
-    renderable: todo,
-    activate: () => {},
-  })
-  const direct = interaction.baseCommands().find((command) => command.name.endsWith('.focus.todo'))
+  const direct = interaction.baseCommands().find((command) => command.name.endsWith('.focus.mcp'))
 
   direct?.run()
   await Bun.sleep(60)
-  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.todo')
+  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.mcp')
 
-  ;(todo as unknown as { visible: boolean }).visible = false
-  interaction.focusSection('todo', outside)
-  expect(interaction.selectedId()).toBe('opencode-mcp-deck.section.skills')
-
-  interaction.dispatchFromReturnTarget('session.rename')
-  expect(dispatched.at(-1)).toEqual({
-    command: 'session.rename',
-    options: { focused: outside, target: outside },
-  })
+  interaction.leave()
+  expect(renderer.currentFocusedRenderable).toBe(outside)
 })
 
 test('selection scrolls through the nearest ScrollBox ancestor', () => {
