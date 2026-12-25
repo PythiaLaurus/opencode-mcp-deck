@@ -1,4 +1,4 @@
-const { mcpGroupPreferenceKey } = require('./mcp-logic')
+const { mcpGroupPreferenceKey, parseServerGroupIdentity } = require('./mcp-logic')
 
 function dragDisabled(runtime) {
   const at = runtime.state
@@ -59,7 +59,7 @@ function dragHandle(view, ui, runtime, options) {
       shrink: false,
       w: 18,
       h: 24,
-      onDragStart: view.Handler(() => runtime.setDragging(options.group)),
+      onDragStart: view.Handler(() => runtime.setDragging(options.group, options.data)),
       onDragEnd: view.Handler(() => runtime.setDragging('')),
     },
     [
@@ -79,6 +79,37 @@ function dragHandle(view, ui, runtime, options) {
   )
 }
 
+function blocked(runtime, serverKey) {
+  const { dragging, dragSource } = runtime.state
+
+  if (!serverKey || !dragSource || dragging !== 'mcp-rows') return false
+
+  return JSON.parse(dragSource)[0] !== serverKey
+}
+
+function dropWarning(ui, runtime, path) {
+  if (!blocked(runtime, parseServerGroupIdentity(path)?.serverKey)) return null
+
+  return ui.text(runtime.t('Different server · Cannot drop'), {
+    key: 'blocked',
+    size: 11,
+    color: 'text-critical',
+    noWrap: true,
+  })
+}
+
+function undoButton(view, ui, runtime) {
+  if (!runtime.state.groupUndo) return null
+
+  return ui.button({
+    key: 'undo-group',
+    label: runtime.t('Undo group change'),
+    size: 'small',
+    variant: 'ghost-muted',
+    disabled: dragDisabled(runtime),
+    onPress: view.Handler(() => void runtime.undoGroup()),
+  })
+}
 function groupMcpDropWrapper(view, ui, runtime, block, node) {
   if (typeof ui.dropZone !== 'function') return node
 
@@ -89,7 +120,7 @@ function groupMcpDropWrapper(view, ui, runtime, block, node) {
     {
       key: ['drop-mcp', block.key || block.path || block.serverKey].join('-'),
       group: 'mcp-rows',
-      disabled: dragDisabled(runtime),
+      disabled: dragDisabled(runtime) || blocked(runtime, targetServerKey),
       onDrop: view.Handler((event) => {
         void runtime.dropMcpIntoGroup(event?.data, targetServerKey, targetGroup)
       }),
@@ -142,7 +173,7 @@ function rowDrop(view, ui, runtime, serverKey, name, path, node) {
       key: `drop-row-${anchor}`,
       group: 'mcp-rows',
       w: 'full',
-      disabled: dragDisabled(runtime),
+      disabled: dragDisabled(runtime) || blocked(runtime, parseServerGroupIdentity(path)?.serverKey),
       onDrop: view.Handler((event) => {
         void runtime.dropMcpIntoGroup(event?.data, '', path, anchor, event?.placement ?? 'inside')
       }),
@@ -152,7 +183,7 @@ function rowDrop(view, ui, runtime, serverKey, name, path, node) {
 }
 
 function groupDrop(view, ui, runtime, block, node) {
-  return groupDropWrapper(view, ui, runtime, block, groupMcpDropWrapper(view, ui, runtime, block, node))
+  return groupMcpDropWrapper(view, ui, runtime, block, node)
 }
 
 // Keep the outer drop indicator local to the gap under the pointer, including the last row.
@@ -183,4 +214,14 @@ function rootDrop(view, ui, runtime, key = 'drop-mcp-root', height = 32) {
   )
 }
 
-module.exports = { groupDrop, groupGrip, rootDrop, rowDrop, rowGrip, serverBadge }
+module.exports = {
+  groupDrop,
+  groupDropWrapper,
+  dropWarning,
+  undoButton,
+  groupGrip,
+  rootDrop,
+  rowDrop,
+  rowGrip,
+  serverBadge,
+}

@@ -537,10 +537,7 @@ test('panel wraps custom group headings with drag and drop handlers', async () =
 
   const tree = renderPanel(view, runtime, ui)
   const drag = find(tree, (node) => node.type === 'dragItem' && node.props.data === 'Work')!
-  const drop = find(
-    tree,
-    (node) => node.type === 'dropZone' && Boolean(find(node, (child) => child.props.key === 'group-folder-Work')),
-  )!
+  const drop = find(tree, (node) => node.type === 'dropZone' && node.props.key === 'drop-group-Work')!
 
   expect(drag.props).toMatchObject({ group: 'mcp-groups', data: 'Work' })
   drop.props.onDrop({ data: 'Work/Core', placement: 'before' })
@@ -1195,10 +1192,17 @@ test('server groups show a Server badge, hide when empty and host scoped custom 
   expect(find(scopedBlock, (node) => node.props.content === 'Tools')).toBeDefined()
   expect(find(scopedBlock, (node) => node.type === 'text' && node.props.content === '1')).toBeDefined()
   expect(scopedRow).toBeDefined()
-  const serverHeading = serverBlock.children.find((child) => child.props.key === 'heading')!
+  const serverHeading = find(serverBlock, (child) => child.props.key === 'heading')!
 
   expect(find(serverHeading, (node) => node.props.key === 'delete-group')).toBeUndefined()
 
+  Object.assign(runtime.state, { dragSource: JSON.stringify(['other', 'alpha']), dragging: 'mcp-rows' })
+  const blocked = renderSettingsPage(view, runtime, ui)
+
+  expect(find(blocked, (node) => node.props.content === 'Different server · Cannot drop')).toBeDefined()
+  expect(find(blocked, (node) => node.props.key === 'drop-mcp-group-block-@server/local/Tools')?.props.disabled).toBe(
+    true,
+  )
   const scopedDrop = find(
     page,
     (node) =>
@@ -1456,9 +1460,7 @@ test('custom MCP groups expose drag and drop handlers wired to reordering', asyn
   const coreDrop = find(
     page,
     (node) =>
-      node.type === 'dropZone' &&
-      node.props.group === 'mcp-groups' &&
-      Boolean(find(node, (child) => child.props.key === 'group-block-Core')),
+      node.type === 'dropZone' && node.props.group === 'mcp-groups' && node.props.key === 'drop-group-group-block-Core',
   )!
 
   expect(toolDrag.props).toMatchObject({ group: 'mcp-groups', data: 'Tools', label: 'Tools' })

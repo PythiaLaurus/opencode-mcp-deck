@@ -1,4 +1,14 @@
-const { groupDrop, groupGrip, rootDrop, rowDrop, rowGrip, serverBadge } = require('./group-controls')
+const {
+  groupDrop,
+  groupDropWrapper,
+  dropWarning,
+  undoButton,
+  groupGrip,
+  rootDrop,
+  rowDrop,
+  rowGrip,
+  serverBadge,
+} = require('./group-controls')
 const version = require('./version')
 const {
   collectMcpGroupPaths,
@@ -636,7 +646,30 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
         ].filter(Boolean),
       ),
       block.kind === 'server' ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' }) : null,
+      dropWarning(ui, runtime, block.path),
       ui.text(String(count), { key: 'count', size: 11, color: 'text-weak' }),
+      ...(block.kind === 'custom' && block.path
+        ? [
+            ['rename-group', 'pencil', t('Rename {{group}}', { group: displayPath }), runtime.renameGroup],
+            ['move-group', 'folder-input', t('Move {{group}} to…', { group: displayPath }), runtime.promptMoveGroup],
+          ].map(([key, icon, label, action]) =>
+            ui.box(
+              { key: `${key}-slot`, w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) },
+              [
+                ui.iconButton({
+                  key,
+                  icon,
+                  label,
+                  help: label,
+                  size: 'small',
+                  variant: 'ghost-muted',
+                  disabled: !hoverVisible || busy(runtime),
+                  onPress: view.Handler(() => void action(block.path)),
+                }),
+              ],
+            ),
+          )
+        : []),
       block.kind === 'custom' && block.path
         ? ui.box(
             { key: 'delete-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) },
@@ -680,9 +713,11 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
         onHover: groupHoverHandler(view, runtime, hoverPath, block.parentPath || ''),
       }),
     },
-    [heading, !collapsed && rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null, ...children].filter(
-      Boolean,
-    ),
+    [
+      groupDropWrapper(view, ui, runtime, block, heading),
+      !collapsed && rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null,
+      ...children,
+    ].filter(Boolean),
   )
 
   return groupDrop(view, ui, runtime, block, node)
@@ -781,6 +816,7 @@ function renderGroups(view, ui, runtime, prefs) {
             minW: 0,
           })
         : null,
+      undoButton(view, ui, runtime),
       ui.iconButton({
         key: 'add-group',
         icon: 'plus',

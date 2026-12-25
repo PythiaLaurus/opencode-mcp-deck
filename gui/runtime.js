@@ -997,6 +997,7 @@ function createRuntime(ctx) {
     }
 
     if (changedTarget) {
+      state.groupUndo = undefined
       prefsGeneration++
       state.prefs = undefined
       state.prefsError = ''
@@ -1596,6 +1597,8 @@ function createRuntime(ctx) {
   async function changeGroups(target, method, input) {
     const prefs = await preferencesCall(Server, target, method, input)
 
+    if (sameTarget(target)) state.groupUndo = prefs.groupUndo
+
     groupSync?.changed()
 
     return prefs
@@ -1688,7 +1691,79 @@ function createRuntime(ctx) {
     return { name, storedFull }
   }
 
-  async function promptNewGroup(parentPath = '') {
+  async function editLayout(method, input) {
+    if (state.settings.busy) return false
+
+    const target = state.target
+
+    try {
+      const prefs = await changeGroups(target, method, { ...contextFor(target), ...input })
+
+      if (!sameTarget(target)) return false
+
+      state.prefs = prefs
+      state.hoveredGroup = ''
+      notify()
+
+      return true
+    } catch (error) {
+      Toast.Show({ title: t('MCP groups'), description: t(errorMessage(error)), variant: 'error' })
+
+      return false
+    }
+  }
+
+  async function undoGroup() {
+    const token = state.groupUndo
+
+    return token ? editLayout('undoGroup', { token }) : false
+  }
+
+  function moveGroup(group, parent, anchor, after) {
+    if (mcpGroupParent(group) === parent || !normalizeGroupStorageValue(group)) return false
+
+    if (
+      group === parent ||
+      parent.startsWith(`${group}/`) ||
+      parseServerGroupIdentity(group)?.root !== parseServerGroupIdentity(parent)?.root
+    )
+      return false
+
+    const destination = [parent, mcpGroupSegment(group)].filter(Boolean).join('/')
+
+    return editLayout('moveGroup', { group, destination, ...(anchor && { anchor, after }) })
+  }
+
+  async function promptMoveGroup(group) {
+    const target = state.target
+    const root = parseServerGroupIdentity(group)?.root ?? ''
+    const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
+    const parents = [root, ...[...paths].sort()].filter(
+      (path) =>
+        path !== mcpGroupParent(group) &&
+        path !== group &&
+        !path.startsWith(`${group}/`) &&
+        (parseServerGroupIdentity(path)?.root ?? '') === root &&
+        !paths.has([path, mcpGroupSegment(group)].filter(Boolean).join('/')),
+    )
+
+    if (parents.length === 0) {
+      Toast.Show({ title: t('MCP groups'), description: t('No other parent group is available.') })
+
+      return false
+    }
+
+    const index = await Dialog.SelectAsync({
+      title: t('Move {{group}} to…', { group: displayGroupPath(group) }),
+      placeholder: t('Search groups'),
+      options: parents.map((path, i) => ({ value: String(i), label: path ? displayGroupPath(path) : t('Top level') })),
+    })
+
+    if (index == null || !sameTarget(target) || parents[index] === undefined) return false
+
+    return moveGroup(group, parents[index])
+  }
+  async function promptNewGroup(parentPath = '', rename = '') {
     if (state.settings.busy) return false
 
     const target = state.target
@@ -1716,8 +1791,9 @@ function createRuntime(ctx) {
     }
 
     const parentName = parent ? displayGroupPath(parent) : ''
-    const title = parent ? t('New group in {{group}}', { group: parentName }) : t('New MCP group')
-    let initial = ''
+    const createTitle = parent ? t('New group in {{group}}', { group: parentName }) : t('New MCP group')
+    const title = rename ? t('Rename {{group}}', { group: displayGroupPath(rename) }) : createTitle
+    let initial = rename ? mcpGroupSegment(rename) : ''
     let error = ''
 
     for (;;) {
@@ -1730,6 +1806,8 @@ function createRuntime(ctx) {
       })
 
       if (raw === null || raw === undefined) return false
+
+      if (rename && raw.trim() === mcpGroupSegment(rename)) return false
 
       const candidate = newGroupCandidate(parent, raw)
 
@@ -1750,6 +1828,8 @@ function createRuntime(ctx) {
       }
 
       try {
+        if (rename) return editLayout('moveGroup', { group: rename, destination: candidate.storedFull })
+
         const prefs = await changeGroups(target, 'createGroup', {
           ...contextFor(target),
           ...(parent && { parent }),
@@ -1796,9 +1876,10 @@ function createRuntime(ctx) {
     notify()
   }
 
-  function setDragging(value) {
+  function setDragging(value, source) {
     if (state.dragging === value) return
 
+    state.dragSource = source
     state.dragging = value
     notify()
   }
@@ -1885,7 +1966,11 @@ function createRuntime(ctx) {
 
     const parentPath = mcpGroupParent(source)
 
-    if (parentPath !== mcpGroupParent(targetPathName)) return false
+    if (placement === 'inside') return moveGroup(source, targetPathName)
+
+    const nextParent = mcpGroupParent(targetPathName)
+
+    if (parentPath !== nextParent) return moveGroup(source, nextParent, targetPathName, placement === 'after')
 
     const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
     const order = state.prefs?.mcpGroupOrder ?? {}
@@ -2144,6 +2229,9 @@ function createRuntime(ctx) {
     toggleGroupCollapsed,
     dropMcpIntoGroup,
     reorderGroup,
+    undoGroup,
+    promptMoveGroup,
+    renameGroup: (group) => promptNewGroup(mcpGroupParent(group), group),
     panelView,
     openPanel,
     openSettings,

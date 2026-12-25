@@ -1624,7 +1624,17 @@ test('reordering custom MCP sibling groups saves the parent order through prefer
   await fixture.drain()
 
   expect(runtime.panelView().groupTree[0]?.children.map((child) => child.name)).toEqual(['Core', 'Tools'])
-  expect(await runtime.reorderGroup('Work/Core', 'Work', 'before')).toBe(false)
+  expect(await runtime.reorderGroup('Work', 'Work/Core', 'inside')).toBe(false)
+  expect(await runtime.reorderGroup('Work/Core', 'Work', 'before')).toBe(true)
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'moveGroup',
+    input: { group: 'Work/Core', destination: 'Core', anchor: 'Work', after: false },
+  })
+  expect(await runtime.reorderGroup('Work/Tools', 'Work/Core', 'inside')).toBe(true)
+  expect(fixture.calls.rpc.at(-1)).toMatchObject({
+    method: 'moveGroup',
+    input: { group: 'Work/Tools', destination: 'Work/Core/Tools' },
+  })
   expect(await runtime.reorderGroup('Work/Tools', 'Work/Core', 'before')).toBe(true)
   expect(fixture.backend.mcpGroupOrder.Work).toEqual(['Tools', 'Core'])
   expect(fixture.calls.rpc.at(-1)).toMatchObject({

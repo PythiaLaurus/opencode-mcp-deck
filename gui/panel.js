@@ -1,4 +1,14 @@
-const { groupDrop, groupGrip, rootDrop, rowDrop, rowGrip, serverBadge } = require('./group-controls')
+const {
+  groupDrop,
+  groupDropWrapper,
+  dropWarning,
+  undoButton,
+  groupGrip,
+  rootDrop,
+  rowDrop,
+  rowGrip,
+  serverBadge,
+} = require('./group-controls')
 const {
   matchingMcpPreset,
   parseServerGroupIdentity,
@@ -173,6 +183,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
           node.kind === 'server' ? serverBadge(ui, t, runtime.isCjk?.()) : null,
         ].filter(Boolean),
       ),
+      dropWarning(ui, runtime, node.path),
       full.length > 0 &&
         pendingSwitch(view, ui, {
           key: 'switch',
@@ -191,7 +202,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
   const content = ui.col(
     { key: buckets ? (node.path ?? group) : `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) },
     [
-      heading,
+      node.custom || node.kind === 'server' ? groupDropWrapper(view, ui, runtime, node, heading) : heading,
       collapsed || !buckets
         ? null
         : ui.col(
@@ -269,6 +280,7 @@ function renderBody(view, ui, runtime) {
       clearable: runtime.editors.filter.Text().length > 0,
       w: 'full',
     }),
+    undoButton(view, ui, runtime),
     runtime.folderPath()
       ? ui.text(t('Applies to this folder only.'), {
           key: 'scope-hint',
