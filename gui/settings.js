@@ -915,14 +915,22 @@ function renderGroupSync(view, ui, runtime, cjk) {
       const name = serverOptionLabel(group, '', counts, t)
       const enabled = sync.peers.Get().includes(group.key)
       const synced = sync.ready.Get().includes(group.key)
-      const status = synced ? 'Synced' : 'Waiting for sync. Check the connection and plugin version.'
+      const last = sync.times?.Get()[group.key]
+      const reason = sync.reasons?.Get()[group.key]
+      const status = [
+        t(synced ? 'Synced' : 'Pending sync'),
+        reason && t(reason),
+        last && t('Last synced: {{time}}', { time: runtime.formatSyncTime(last) }),
+      ]
+        .filter(Boolean)
+        .join(' · ')
 
       return ui.settingsRow(
         {
           key: group.key,
           id: `mcp-group-sync-${safeSegment(group.key)}`,
           title: name,
-          description: enabled ? t(status) : undefined,
+          description: enabled ? status : undefined,
         },
         ui.switch({
           key: 'switch',

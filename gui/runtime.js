@@ -2056,6 +2056,8 @@ function createRuntime(ctx) {
     }
     groupSync?.peers.Changed.Connect(notify)
     groupSync?.ready.Changed.Connect(notify)
+    groupSync?.times.Changed.Connect(notify)
+    groupSync?.reasons.Changed.Connect(notify)
     groupSync?.revision.Changed.Connect(() => task.spawn(() => reloadPreferences()))
     Server.OnEvent(GROUP_EVENT).Connect((event) => {
       if (event.serverId !== (state.target?.serverId ?? 'local')) return
@@ -2096,6 +2098,7 @@ function createRuntime(ctx) {
     t,
     isCjk,
     groupSync,
+    formatSyncTime: (ms) => I18n.Date(ms, 'monthDayYearTime'),
     editors: {
       filter: filterEditor,
       groupSearch: groupSearchEditor,

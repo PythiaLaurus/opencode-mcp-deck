@@ -30,7 +30,7 @@ function targetOptions(target) {
 async function preferencesCall(Server, target, method, input) {
   const response = await Server.RpcAsync(PREFERENCES_RPC, method, input, targetOptions(target))
 
-  if (!response?.ok) throw new Error(errorMessage(response))
+  if (!response?.ok) throw Object.assign(new Error(errorMessage(response)), { status: response?.status })
 
   const output = response.json?.output ?? response.json
 

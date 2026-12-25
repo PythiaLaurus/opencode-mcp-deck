@@ -2,23 +2,52 @@ const { preferencesCall } = require('./rpc')
 
 const GROUP_EVENT = 'rpc.opencode-mcp-deck.preferences.groupsChanged'
 
+function syncError(error, stage) {
+  if ([401, 403].includes(error.status)) return 'Permission denied'
+
+  if ([404, 405].includes(error.status)) return 'Group sync unavailable. Check the plugin version.'
+
+  if (error.status === 409 || /changed during sync/iu.test(error.message)) return 'Layout changed. Retrying…'
+
+  if (stage === 'read') return 'Could not read the remote layout.'
+
+  if (stage === 'merge') return 'Could not merge the layouts.'
+
+  return 'Remote save was not confirmed.'
+}
+
 function groupSyncControls(store) {
   const peers = store.Value('groupSyncPeers', [])
   const ready = store.Memory('groupSyncReady', [])
   const request = store.Memory('groupSyncRequest', 0)
   const revision = store.Memory('groupSyncRevision', 0)
+  const reasons = store.Memory('groupSyncReasons', {})
+  const times = store.Value('groupSyncTimes', {})
+
+  function mark(key, synced, reason = '') {
+    const current = ready.Get()
+
+    if (current.includes(key) !== synced) ready.Set(synced ? [...current, key] : current.filter((item) => item !== key))
+
+    if ((reasons.Get()[key] ?? '') !== reason) reasons.Set({ ...reasons.Get(), [key]: reason })
+  }
 
   return {
     peers,
     ready,
     request,
     revision,
+    reasons,
+    times,
+    mark,
     changed() {
+      for (const key of peers.Get()) mark(key, false)
       request.Set(request.Get() + 1)
     },
     setEnabled(key, enabled) {
       const others = peers.Get().filter((value) => value !== key)
 
+      mark(key, false)
       peers.Set(enabled ? [...others, key] : others)
     },
   }
@@ -30,7 +59,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   const servers = ctx.GetService('Servers')
   const server = ctx.GetService('Server')
   const store = ctx.GetService('Store')
-  const { peers, ready, request, revision } = groupSyncControls(store)
+  const { peers, ready, request, revision, times, mark } = groupSyncControls(store)
   const running = new Set()
   const pending = new Set()
 
@@ -44,14 +73,6 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     )
   }
 
-  function mark(key, synced) {
-    const current = ready.Get()
-
-    if (current.includes(key) === synced) return
-
-    ready.Set(synced ? [...current, key] : current.filter((value) => value !== key))
-  }
-
   async function sync(key) {
     if (running.has(key)) {
       pending.add(key)
@@ -59,7 +80,10 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       return
     }
 
-    if (!connected(key)) return mark(key, false)
+    if (!connected(key)) return mark(key, false, peers.Get().includes(key) ? 'Server offline' : '')
+
+    let stage = 'read'
+    const generation = request.Get()
 
     running.add(key)
 
@@ -71,6 +95,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       if (!connected(key)) return
 
+      stage = 'merge'
       const { layout, changed } = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
         server: key,
         layout: expected,
@@ -85,6 +110,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       }
 
       if (layout !== expected) {
+        stage = 'write'
         const saved = await preferencesCall(server, peer, 'groupLayout', { server: key, expected, layout })
 
         if (JSON.stringify(saved) !== layout) throw new Error('MCP group sync was not acknowledged')
@@ -94,11 +120,18 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       if (layout !== base) baseline.Set(layout)
 
+      if (generation !== request.Get()) {
+        pending.add(key)
+
+        return
+      }
+
+      if (layout !== base || layout !== expected || !ready.Get().includes(key) || !times.Get()[key])
+        times.Set({ ...times.Get(), [key]: ctx.GetService('System').Now() })
+
       mark(key, true)
     } catch (error) {
-      if (ready.Get().includes(key)) ctx.GetService('Console').Warn('MCP group sync paused:', error.message)
-
-      mark(key, false)
+      if (peers.Get().includes(key)) mark(key, false, syncError(error, stage))
     } finally {
       running.delete(key)
 

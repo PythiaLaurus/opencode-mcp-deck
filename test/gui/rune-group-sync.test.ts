@@ -156,6 +156,7 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   const services = {
     Servers: { List: () => list, Changed: { Connect: (f: () => void) => listeners.push(f) } },
     Store: { Value: value, Memory: value },
+    System: { Now: () => 123_456 },
     Server: {
       OnEvent: () => ({ Connect: () => {} }),
       RpcAsync: async (_id: string, method: string, input: Record<string, string>, target: { server: string }) => {
@@ -180,16 +181,19 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   listeners[0]()
   await drain()
   expect(calls).toEqual([])
+  expect(values.get('groupSyncReasons')).toEqual({ wsl: 'Server offline' })
   list[1].state = 'ready'
   listeners[0]()
   await drain()
   expect(calls).toEqual(['wsl:groupLayout', 'local:mergeGroups', 'wsl:groupLayout'])
   expect(values.has('groupSyncBase:wsl')).toBe(false)
+  expect(values.get('groupSyncReasons')).toEqual({ wsl: 'Layout changed. Retrying…' })
   reject = false
   listeners[0]()
   await drain()
   expect(values.get('groupSyncBase:wsl')).toBe(layout)
   expect(values.get('groupSyncReady')).toEqual([server])
+  expect(values.get('groupSyncTimes')).toEqual({ wsl: 123_456 })
   values.set('groupSyncPeers', [])
   listeners[0]()
   await drain()
