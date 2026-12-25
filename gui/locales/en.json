@@ -111,7 +111,6 @@
   "Group sync": "Group sync",
   "Group sync unavailable. Check the plugin version.": "Group sync unavailable. Check the plugin version.",
   "Groups changed elsewhere. Undo cancelled.": "Groups changed elsewhere. Undo cancelled.",
-  "Groups saved on {{server}}": "Groups saved on {{server}}",
   "Information about {{name}}": "Information about {{name}}",
   "Inherited value cannot be cleared here. Enter an explicit value to override it.": "Inherited value cannot be cleared here. Enter an explicit value to override it.",
   "Invalid group path or name too long.": "Invalid group path or name too long.",

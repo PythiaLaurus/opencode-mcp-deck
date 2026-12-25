@@ -115,7 +115,7 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 ### MCP groups and native configuration
 
-From **Home → Settings**, enable the local MCP Deck plugin to see the servers available to Desktop. If the page is missing, check **Settings → Extensions → Plugins** for a pending trust prompt on the local server. A remote session's plugin can be limited to its own server. **Groups saved on** identifies the server storing the layout. The server filter changes which MCPs are shown. Separate OpenCode installations keep their own preferences unless you enable **Group sync**.
+From **Home → Settings**, enable the local MCP Deck plugin to see the servers available to Desktop. If the page is missing, check **Settings → Extensions → Plugins** for a pending trust prompt on the local server. A remote session's plugin can be limited to its own server. The server filter changes which MCPs are shown. Separate OpenCode installations keep their own preferences unless you enable **Group sync**.
 
 - **Server** badges identify automatic groups by server key, even when display names match. These groups hide while their whole subtree is empty. They can be reordered but cannot be deleted.
 - Use **+** to create a custom group or subgroup. Custom groups stay when emptied. Names are case-sensitive among siblings: `Core` and `core` can coexist, and a custom group may share a server's display name. `/` separates path segments.

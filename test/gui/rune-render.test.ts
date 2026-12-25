@@ -1149,7 +1149,9 @@ test('MCP groups filter by server with current-session annotation and search row
   const homeFilter = find(homePage, (node) => node.type === 'select' && node.props.key === 'mcp-group-server-filter')!
 
   expect(homeFilter.props.value).toBe('all')
-  expect(find(homePage, (node) => node.props.key === 'group-owner')?.props.content).toBe('Groups saved on WSL')
+  for (const surface of [page, allPage, homePage]) {
+    expect(find(surface, (node) => node.props.key === 'group-owner')).toBeUndefined()
+  }
   expect(homeFilter.props.options).toContainEqual({ value: 'local', label: 'WSL' })
   const selections: unknown[] = []
   const syncPage = renderSettingsPage(

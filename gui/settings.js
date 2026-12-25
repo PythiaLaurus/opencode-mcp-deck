@@ -759,9 +759,6 @@ function renderGroups(view, ui, runtime, prefs) {
     })
   }
 
-  const owner = activeServerKey
-    ? nativeGroups.find((group) => group.key === activeServerKey)
-    : nativeGroups.find((group) => group.isLocal)
   const filterValue = serverOptions.some((option) => option.value === selected) ? selected : 'all'
   const built = buildMcpGroups(runtime, prefs, {
     serverFilter: filterValue === 'all' ? '' : filterValue,
@@ -777,16 +774,6 @@ function renderGroups(view, ui, runtime, prefs) {
         color: 'text-strong',
         grow: 1,
       }),
-      owner
-        ? ui.text(t('Groups saved on {{server}}', { server: serverOptionLabel(owner, '', optionCounts, t) }), {
-            key: 'group-owner',
-            size: 11,
-            color: 'text-weak',
-            noWrap: true,
-            shrink: true,
-            minW: 0,
-          })
-        : null,
       undoButton(view, ui, runtime),
       ui.iconButton({
         key: 'add-group',

@@ -111,7 +111,6 @@
   "Group sync": "分组同步",
   "Group sync unavailable. Check the plugin version.": "分组同步不可用，请检查插件版本。",
   "Groups changed elsewhere. Undo cancelled.": "分组已在其他位置更改，已取消撤销。",
-  "Groups saved on {{server}}": "分组保存在 {{server}}",
   "Information about {{name}}": "关于 {{name}} 的信息",
   "Inherited value cannot be cleared here. Enter an explicit value to override it.": "继承值无法在这里清除，请输入明确值覆盖。",
   "Invalid group path or name too long.": "分组路径无效或名称过长。",
