@@ -23,6 +23,11 @@ test('release registry lookup uses the exact HTTP version endpoint, independent 
   expect(mockFetch).toHaveBeenCalledWith('https://registry.npmjs.org/synthetic-package/1.2.3', {
     headers: { 'cache-control': 'no-cache' },
   })
+  mockFetch.mockResolvedValueOnce(Response.json(manifest))
+  await Promise.resolve(expect(registryManifest('synthetic-package', '1.2.3-no-gui', 'no-gui')).rejects.toThrow())
+  expect(mockFetch).toHaveBeenCalledWith('https://registry.npmjs.org/synthetic-package/no-gui', {
+    headers: { 'cache-control': 'no-cache' },
+  })
 })
 
 test.each([404, 429, 500, 503])(

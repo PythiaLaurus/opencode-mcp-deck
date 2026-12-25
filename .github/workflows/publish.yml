@@ -29,15 +29,20 @@ jobs:
       - run: bun run check
       - name: Verify release version
         run: node --eval 'const version = require("./package.json").version; const tag = "v" + version; if (process.env.GITHUB_REF_NAME !== tag) throw new Error("Release tag " + process.env.GITHUB_REF_NAME + " does not match " + tag)'
-      - name: Check npm version
-        id: npm
+      - name: Pack both variants from the checked build
+        run: bun scripts/release/pack.ts "$RUNNER_TEMP/deck-packages"
+      - name: Publish no-gui and latest from the same commit
         run: |
           package=$(node --print 'require("./package.json").name')
           version=$(node --print 'require("./package.json").version')
-          if npm view "$package@$version" version >/dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.npm.outputs.published != 'true'
-        run: npm publish --provenance --access public --ignore-scripts
+          publish() {
+            local target="$1" tag="$2" status
+            status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$package/$target")
+            case "$status" in
+              200) echo "$package@$target already published" ;;
+              404) npm publish "$RUNNER_TEMP/deck-packages/$package-$target.tgz" --tag "$tag" --provenance --access public --ignore-scripts ;;
+              *) echo "Registry lookup failed ($status)" >&2; return 1 ;;
+            esac
+          }
+          publish "$version-no-gui" no-gui
+          publish "$version" latest

@@ -25,9 +25,13 @@ export async function registryAsset(url: string): Promise<Response | undefined> 
   return response
 }
 
-export async function registryManifest(name: string, version: string): Promise<Manifest | undefined> {
+export async function registryManifest(
+  name: string,
+  version: string,
+  selector = version,
+): Promise<Manifest | undefined> {
   const response = await fetch(
-    `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`,
+    `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(selector)}`,
     {
       headers: { 'cache-control': 'no-cache' },
     },

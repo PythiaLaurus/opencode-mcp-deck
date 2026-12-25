@@ -2,6 +2,8 @@
 
 Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle size and formatting. For packaging or host changes, inspect `npm pack --dry-run --json --ignore-scripts` and exercise the installed entry points. `bun run test:e2e:gui` checks packaged GUI discovery and RPC with an isolated OpenCode server.
 
+Check both npm tags in an isolated registry with OpenCode 2.6.7. Switch from the full package to `@no-gui`, update to the next no-GUI build, and switch back. Verify a single global entry after each step, the active server/RPC/TUI features and the expected GUI presence. Publish both archives from one Git tag. Verify each npm tag, version, digest, signatures and provenance against that Git tag and Publish run. If only one archive published, retry the same Publish run to preserve its identity.
+
 ## Static checks
 
 Use the project TypeScript compiler and the shared Oxlint and Oxfmt presets. Keep TUI JSX separate from HTML accessibility rules. Document narrow exceptions alongside their configuration in `oxlint.config.ts`. Run `bun run test:coverage` to check coverage for both surfaces. Record compiler or preset changes against the actual checks in `package.json` and CI.

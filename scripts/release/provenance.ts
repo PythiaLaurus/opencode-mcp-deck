@@ -15,12 +15,21 @@ export type ProvenanceStatement = {
 // bind the signed claims to this exact release, source commit and Publish run.
 export function assertProvenance(
   statement: ProvenanceStatement,
-  expected: { version: string; sha: string; run: number; sha512: string; repository: string },
+  expected: {
+    version: string
+    distTag: 'latest' | 'no-gui'
+    sha: string
+    run: number
+    sha512: string
+    repository: string
+  },
 ) {
+  const packageVersion = expected.distTag === 'no-gui' ? `${expected.version}-no-gui` : expected.version
+
   assert.ok(
     statement.subject.some(
       (subject) =>
-        subject.name === `pkg:npm/opencode-mcp-deck@${expected.version}` && subject.digest.sha512 === expected.sha512,
+        subject.name === `pkg:npm/opencode-mcp-deck@${packageVersion}` && subject.digest.sha512 === expected.sha512,
     ),
   )
   const definition = statement.predicate.buildDefinition

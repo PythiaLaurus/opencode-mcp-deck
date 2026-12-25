@@ -216,6 +216,7 @@ test('dispatched CI and npm Publish must complete successfully on the exact rele
 test('registry provenance binds the package digest to the tag, commit and original npm Publish identity', () => {
   const expected = {
     version: '1.2.3',
+    distTag: 'latest' as const,
     sha: 'source-sha',
     sha512: 'digest',
     run: 123,
@@ -238,6 +239,15 @@ test('registry provenance binds the package digest to the tag, commit and origin
     },
   }
 
+  const remote = { ...expected, distTag: 'no-gui' as const }
+  const remoteStatement = {
+    ...statement,
+    subject: [{ name: 'pkg:npm/opencode-mcp-deck@1.2.3-no-gui', digest: { sha512: 'digest' } }],
+  }
+
+  expect(() => assertProvenance(remoteStatement, remote)).not.toThrow()
+  expect(() => assertProvenance(remoteStatement, expected)).toThrow()
+  expect(() => assertProvenance(statement, remote)).toThrow()
   expect(() => assertProvenance(statement, expected)).not.toThrow()
   for (const changed of [
     { sha: 'other' },
