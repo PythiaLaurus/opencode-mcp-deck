@@ -25,6 +25,7 @@ import { migrateCodexAccountBindings as parseCodexAccountBindings } from './code
 import {
   groupPathKey,
   normalizeGroupStorageValue,
+  parseServerGroupIdentity,
   scopedMcpIdentity,
   serverGroupScopeKey,
   validGroupOrderName,
@@ -81,6 +82,7 @@ export type PreferencesDocument = {
     recentQuickActions?: QuickActionId[]
     mcpServerGroups?: McpServerGroups
     mcpRowOrder?: string[]
+    mcpGroupAfterRow?: Record<string, string>
     mcpGroupEdits?: GroupTransition[]
     mcpServerGroupPaths?: string[]
     mcpServerGroupOrder?: Record<string, string[]>
@@ -300,6 +302,21 @@ export function parseMcpGroupPaths(value: unknown): string[] {
   return paths.slice(0, 500)
 }
 
+// An optional row anchor places a subgroup between two direct MCPs. A
+// missing or filtered anchor leaves the subgroup in normal sibling order.
+export function parseGroupAfterRow(value: unknown) {
+  const entries = Object.entries(record(value) ?? {}).filter(([path, row]) => {
+    if (typeof row !== 'string' || !path.includes('/') || normalizeGroupStorageValue(path) !== path) return false
+
+    const identity = scopedMcpIdentity(row)
+    const scope = parseServerGroupIdentity(path)
+
+    return identity && (!scope || scope.serverKey === identity[0])
+  })
+
+  return Object.fromEntries(entries.slice(0, 500)) as Record<string, string>
+}
+
 export function parseMcpRowOrder(value: unknown): string[] {
   if (!Array.isArray(value)) return []
 
@@ -461,6 +478,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
   const recentQuickActions = parseRecentQuickActions(userInput?.recentQuickActions)
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups)
   const mcpRowOrder = parseMcpRowOrder(userInput?.mcpRowOrder)
+  const mcpGroupAfterRow = parseGroupAfterRow(userInput?.mcpGroupAfterRow)
   const mcpGroupEdits = transitions(userInput?.mcpGroupEdits)
   const mcpServerGroupPaths = parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
   const mcpServerGroupOrder = parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
@@ -492,6 +510,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups }),
       ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
+      ...(Object.keys(mcpGroupAfterRow).length > 0 && { mcpGroupAfterRow }),
       ...(mcpGroupEdits.length > 0 && { mcpGroupEdits }),
       ...(mcpServerGroupPaths.length > 0 && { mcpServerGroupPaths }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && { mcpServerGroupOrder }),

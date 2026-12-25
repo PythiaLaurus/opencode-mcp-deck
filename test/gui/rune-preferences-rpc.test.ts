@@ -393,6 +393,11 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const restored = await call('undoGroup', { token: moved.groupUndo })
 
     expect(restored.mcpGroupPaths).toContain('ZZSync')
+    const placed = await call('moveGroup', { group: 'ZZSync', destination: 'Remote/ZZSync', afterRow: otherAlpha })
+
+    expect(placed.mcpGroupAfterRow).toEqual({ 'Remote/ZZSync': otherAlpha })
+    expect((await call('state', scoped)).mcpGroupAfterRow).toEqual(placed.mcpGroupAfterRow)
+    expect((await call('undoGroup', { token: placed.groupUndo })).mcpGroupAfterRow).toEqual({})
     const removed = await call('deleteGroup', { group: 'ZZSync' })
 
     expect(removed.mcpGroupPaths).not.toContain('ZZSync')

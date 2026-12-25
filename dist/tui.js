@@ -1763,6 +1763,14 @@ paths.push(path)
 }
 return paths.slice(0,500)
 }
+function parseGroupAfterRow(value){const entries=Object.entries(record(value)??{}).filter(([path,row])=>{if(typeof row!=="string"||!path.includes("/")||normalizeGroupStorageValue(path)!==path)
+return false
+const identity=scopedMcpIdentity(row)
+const scope=parseServerGroupIdentity(path)
+return identity&&(!scope||scope.serverKey===identity[0])
+})
+return Object.fromEntries(entries.slice(0,500))
+}
 function parseMcpRowOrder(value){if(!Array.isArray(value))
 return []
 return [...new Set(value.filter((key)=>typeof key==="string"&&Boolean(scopedMcpIdentity(key))))]
@@ -1846,6 +1854,7 @@ const recentSkills=parseRecentSkills(userInput?.recentSkills)
 const recentQuickActions=parseRecentQuickActions(userInput?.recentQuickActions)
 const mcpServerGroups=parseMcpServerGroups(userInput?.mcpServerGroups)
 const mcpRowOrder=parseMcpRowOrder(userInput?.mcpRowOrder)
+const mcpGroupAfterRow=parseGroupAfterRow(userInput?.mcpGroupAfterRow)
 const mcpGroupEdits=transitions(userInput?.mcpGroupEdits)
 const mcpServerGroupPaths=parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
 const mcpServerGroupOrder=parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
@@ -1854,7 +1863,7 @@ const codexAccountBindings=migrateCodexAccountBindings(userInput?.codexAccountBi
 const pendingResetAttempt=parsePendingResetAttempt(userInput?.pendingResetAttempt)
 const workspaceProfiles=parseWorkspaceProfiles(userInput?.workspaceProfiles)
 return{global:{...Object.keys(behavior).length>0&&{behavior},...layout&&{layout},...Object.keys(globalMcp).length>0&&{mcp:globalMcp}},worktrees,user:{...skippedSkillConfirmations&&{skippedSkillConfirmations},...typeof userInput?.onboardingCompleted==="boolean"&&{onboardingCompleted:userInput.onboardingCompleted
-},...lastMcpDeckVersion!==undefined&&{lastMcpDeckVersion},...previousMcpDeckVersion!==undefined&&{previousMcpDeckVersion},...Object.keys(layoutPresets).length>0&&{layoutPresets},...Object.keys(mcpPresets).length>0&&{mcpPresets},...favoriteSkills&&{favoriteSkills},...favoriteMcpServers?.length&&{favoriteMcpServers},...favoriteQuickActions.length>0&&{favoriteQuickActions},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups},...mcpRowOrder.length>0&&{mcpRowOrder},...mcpGroupEdits.length>0&&{mcpGroupEdits},...mcpServerGroupPaths.length>0&&{mcpServerGroupPaths},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder},...Object.keys(skillGroups).length>0&&{skillGroups},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings},...pendingResetAttempt&&{pendingResetAttempt},...typeof userInput?.autoApprovePermissions==="boolean"&&{autoApprovePermissions:userInput.autoApprovePermissions
+},...lastMcpDeckVersion!==undefined&&{lastMcpDeckVersion},...previousMcpDeckVersion!==undefined&&{previousMcpDeckVersion},...Object.keys(layoutPresets).length>0&&{layoutPresets},...Object.keys(mcpPresets).length>0&&{mcpPresets},...favoriteSkills&&{favoriteSkills},...favoriteMcpServers?.length&&{favoriteMcpServers},...favoriteQuickActions.length>0&&{favoriteQuickActions},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups},...mcpRowOrder.length>0&&{mcpRowOrder},...Object.keys(mcpGroupAfterRow).length>0&&{mcpGroupAfterRow},...mcpGroupEdits.length>0&&{mcpGroupEdits},...mcpServerGroupPaths.length>0&&{mcpServerGroupPaths},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder},...Object.keys(skillGroups).length>0&&{skillGroups},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings},...pendingResetAttempt&&{pendingResetAttempt},...typeof userInput?.autoApprovePermissions==="boolean"&&{autoApprovePermissions:userInput.autoApprovePermissions
 },...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles},...parseToolbarPins(userInput?.toolbarPins).length>0&&{toolbarPins:parseToolbarPins(userInput?.toolbarPins)
 }}}}
 function parseValues(value){if(!value)
@@ -2146,6 +2155,12 @@ const mcpServerGroups=assignMcpGroup(current.user.mcpServerGroups,update.user?.m
 const groupPaths=new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths))
 const move=update.user?.mcpServerGroup
 const mcpRowOrder=parseMcpRowOrder(move?.order??current.user.mcpRowOrder)
+const anchors=parseGroupAfterRow(current.user.mcpGroupAfterRow)
+if(move){const identity=scopedMcpIdentity(move.name)
+const destination=move.group||identity&&serverGroupScopeKey(identity[0])
+for(const [path,row] of Object.entries(anchors)){if(row===move.name&&path.slice(0,path.lastIndexOf("/"))!==destination)
+delete anchors[path]
+}}
 if(move){const previous=current.user.mcpServerGroups??{}
 const identity=scopedMcpIdentity(move.name)
 const from=previous[move.name]??(identity&&previous[identity[1]])
@@ -2178,7 +2193,14 @@ else
 delete mcpServerGroupOrder[key]
 }}
 if(groupDelete?.path){removeDeletedGroup(groupPaths,mcpServerGroups,mcpServerGroupOrder,groupDelete.path)
-}
+const deleted=canonicalGroupPath(groupDelete.path)
+const parent=deleted.slice(0,Math.max(0,deleted.lastIndexOf("/")))
+for(const [path,row] of Object.entries(anchors)){if(path!==deleted&&!path.startsWith(`${deleted}/`))
+continue
+delete anchors[path]
+if(path!==deleted&&parent)
+anchors[parent + path.slice(deleted.length)]=row
+}}
 const skillGroups=assignGroup(current.user.skillGroups,update.user?.skillGroup?.location,update.user?.skillGroup?.group)
 const binding=update.user?.codexAccountBinding
 const legacyBindingKey=binding?.providerID&&binding.modelID?JSON.stringify([binding.providerID,binding.modelID]):undefined
@@ -2206,7 +2228,7 @@ return{global:globalScope,worktrees,user:{...skippedSkillConfirmations.size>0&&{
 },...(update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion)&&{previousMcpDeckVersion:update.user?.previousMcpDeckVersion??current.user.previousMcpDeckVersion
 },...Object.keys(parsedLayoutPresets).length>0&&{layoutPresets:parsedLayoutPresets},...Object.keys(parsedMcpPresets).length>0&&{mcpPresets:parsedMcpPresets},...Object.keys(workspaceProfiles).length>0&&{workspaceProfiles:parseWorkspaceProfiles(workspaceProfiles)
 },...favoriteSkills.length>0&&{favoriteSkills},...favoriteMcpServers.size>0&&{favoriteMcpServers:[...favoriteMcpServers].sort()},...favoriteQuickActions.size>0&&{favoriteQuickActions:parseFavoriteQuickActions([...favoriteQuickActions])
-},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups:parseMcpServerGroups(mcpServerGroups)},...mcpRowOrder.length>0&&{mcpRowOrder},...current.user.mcpGroupEdits&&{mcpGroupEdits:current.user.mcpGroupEdits},...groupPaths.size>0&&{mcpServerGroupPaths:parseMcpGroupPaths([...groupPaths])},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder:parseMcpGroupOrder(mcpServerGroupOrder)
+},...recentSkills.length>0&&{recentSkills},...recentQuickActions.length>0&&{recentQuickActions},...Object.keys(mcpServerGroups).length>0&&{mcpServerGroups:parseMcpServerGroups(mcpServerGroups)},...mcpRowOrder.length>0&&{mcpRowOrder},...Object.keys(anchors).length>0&&{mcpGroupAfterRow:anchors},...current.user.mcpGroupEdits&&{mcpGroupEdits:current.user.mcpGroupEdits},...groupPaths.size>0&&{mcpServerGroupPaths:parseMcpGroupPaths([...groupPaths])},...Object.keys(mcpServerGroupOrder).length>0&&{mcpServerGroupOrder:parseMcpGroupOrder(mcpServerGroupOrder)
 },...Object.keys(skillGroups).length>0&&{skillGroups:parseSkillGroups(skillGroups)},...Object.keys(codexAccountBindings).length>0&&{codexAccountBindings:migrateCodexAccountBindings(codexAccountBindings)
 },...pendingResetAttempt&&{pendingResetAttempt},...typeof (update.user?.autoApprovePermissions??current.user.autoApprovePermissions)==="boolean"&&{autoApprovePermissions:update.user?.autoApprovePermissions??current.user.autoApprovePermissions
 }}}}

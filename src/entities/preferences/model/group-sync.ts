@@ -11,6 +11,7 @@ import {
 import { applyPreferencesUpdate } from './reducer'
 import {
   type PreferencesDocument,
+  parseGroupAfterRow,
   parseMcpGroupOrder,
   parseMcpGroupPaths,
   parseMcpRowOrder,
@@ -22,6 +23,7 @@ type Layout = {
   paths: string[]
   order: Record<string, string[]>
   rows: string[]
+  afterRow?: Record<string, string>
   edits?: GroupTransition[]
 }
 
@@ -85,12 +87,18 @@ export function groupLayout({ user }: PreferencesDocument, server: string, peer:
     return names.length > 0 ? [[parent, names]] : []
   })
 
+  const projectedPaths = ancestors(paths.filter((path) => visible(path, server)))
+  const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(
+    ([path, row]) => projectedPaths.includes(path) && scopedMcpIdentity(row)?.[0] === server,
+  )
+
   return {
     groups: sorted([...groups]),
-    paths: ancestors(paths.filter((path) => visible(path, server))),
+    paths: projectedPaths,
     order: sorted(order),
     ...(user.mcpGroupEdits?.length && { edits: user.mcpGroupEdits }),
     rows: (user.mcpRowOrder ?? []).filter((key) => scopedMcpIdentity(key)?.[0] === server),
+    ...(anchors.length > 0 && { afterRow: sorted(anchors) }),
   }
 }
 
@@ -104,6 +112,7 @@ export function parseGroupLayout(source: string, server: string) {
     order: parseMcpGroupOrder(value.order),
     ...(value.edits !== undefined && { edits: transitions(value.edits) }),
     rows: parseMcpRowOrder(value.rows),
+    ...(value.afterRow !== undefined && { afterRow: parseGroupAfterRow(value.afterRow) }),
   }
 
   if (
@@ -111,6 +120,9 @@ export function parseGroupLayout(source: string, server: string) {
     !same(ancestors([...layout.paths, ...Object.values(layout.groups)]), layout.paths) ||
     Object.keys(layout.groups).some((key) => scopedMcpIdentity(key)?.[0] !== server) ||
     layout.rows.some((key) => scopedMcpIdentity(key)?.[0] !== server) ||
+    Object.entries(layout.afterRow ?? {}).some(
+      ([path, row]) => !layout.paths.includes(path) || scopedMcpIdentity(row)?.[0] !== server,
+    ) ||
     [
       ...layout.paths,
       ...Object.values(layout.groups),
@@ -173,6 +185,15 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
     if (list.length > 0) order.set(parent, list)
   }
 
+  const anchors = new Map<string, string>()
+
+  for (const path of paths) {
+    const a = local.afterRow?.[path]
+    const row = a === base?.afterRow?.[path] ? remote.afterRow?.[path] : a
+
+    if (row && (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf('/'))) anchors.set(path, row)
+  }
+
   const edits = transitions([...(local.edits ?? []), ...(remote.edits ?? [])])
 
   return parseGroupLayout(
@@ -182,6 +203,7 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
       order: sorted([...order]),
       ...(edits.length > 0 && { edits }),
       rows: mergeOrder(local.rows, remote.rows, base?.rows),
+      ...(anchors.size > 0 && { afterRow: sorted([...anchors]) }),
     }),
     server,
   )
@@ -281,6 +303,9 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
 
   if (next.edits?.length) user.mcpGroupEdits = next.edits
 
+  const others = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([, row]) => scopedMcpIdentity(row)?.[0] !== server)
+
+  user.mcpGroupAfterRow = { ...Object.fromEntries(others), ...next.afterRow }
   user.mcpServerGroups = assignments
   user.mcpServerGroupPaths = paths
   user.mcpServerGroupOrder = order

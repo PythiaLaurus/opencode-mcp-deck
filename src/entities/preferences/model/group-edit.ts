@@ -3,7 +3,13 @@ import { normalizeGroupStorageValue, parseServerGroupIdentity, scopedMcpIdentity
 import type { PreferencesDocument } from './schema'
 
 type User = PreferencesDocument['user']
-const fields = ['mcpServerGroups', 'mcpServerGroupPaths', 'mcpServerGroupOrder', 'mcpRowOrder'] as const
+const fields = [
+  'mcpServerGroups',
+  'mcpServerGroupPaths',
+  'mcpServerGroupOrder',
+  'mcpRowOrder',
+  'mcpGroupAfterRow',
+] as const
 
 export function groupFields(user: User) {
   return Object.fromEntries(
@@ -25,6 +31,7 @@ export function layoutKey({ user }: PreferencesDocument) {
     [...(user.mcpServerGroupPaths ?? [])].sort(),
     entries(user.mcpServerGroupOrder ?? {}),
     user.mcpRowOrder ?? [],
+    entries(user.mcpGroupAfterRow ?? {}),
   ])
 }
 
@@ -65,6 +72,37 @@ function valid(path: string) {
   return path && normalizeGroupStorageValue(path) === path
 }
 
+function moveAnchors(
+  user: User,
+  source: string,
+  destination: string,
+  replace: (path: string) => string,
+  placement?: { anchor: string },
+  afterRow?: string,
+) {
+  const scope = parseServerGroupIdentity(destination)
+  const to = parentOf(destination)
+  const anchors = new Map(Object.entries(user.mcpGroupAfterRow ?? {}).map(([path, row]) => [replace(path), row]))
+
+  if (parentOf(source) !== to || placement || afterRow !== undefined) anchors.delete(destination)
+
+  const row = placement ? anchors.get(placement.anchor) : afterRow
+
+  if (row) {
+    const identity = scopedMcpIdentity(row)
+
+    if (!identity || !to || (scope && identity[0] !== scope.serverKey)) throw new Error('MCP order is invalid')
+
+    const assigned = user.mcpServerGroups?.[row] ?? user.mcpServerGroups?.[identity[1]]
+
+    if (assigned && assigned !== to) throw new Error('Group no longer exists. Refresh and try again.')
+
+    anchors.set(destination, row)
+  }
+
+  return Object.fromEntries(anchors)
+}
+
 // Rename and reparent are the same path substitution. Build the entire change
 // first so a rejected child, server mismatch or collision cannot split a tree.
 export function moveGroup(
@@ -72,6 +110,7 @@ export function moveGroup(
   source: string,
   destination: string,
   placement?: { anchor: string; after: boolean },
+  afterRow?: string,
 ) {
   const { user } = document
   const paths = knownPaths(user)
@@ -89,9 +128,11 @@ export function moveGroup(
 
   if (!valid(destination)) throw new Error('Invalid group path or name too long.')
 
-  if (inside(destination)) throw new Error('A group cannot be moved into itself or its children.')
+  const reposition = source === destination && (placement !== undefined || afterRow !== undefined)
 
-  if (paths.has(destination)) throw new Error('A group with this name already exists.')
+  if (inside(destination) && !reposition) throw new Error('A group cannot be moved into itself or its children.')
+
+  if (paths.has(destination) && !reposition) throw new Error('A group with this name already exists.')
 
   if (to && to !== scope?.root && !paths.has(to))
     throw new Error('Parent group no longer exists. Refresh and try again.')
@@ -157,6 +198,7 @@ export function moveGroup(
     user: {
       ...user,
       mcpServerGroupPaths: nextPaths,
+      mcpGroupAfterRow: moveAnchors(user, source, destination, replace, placement, afterRow),
       mcpServerGroups: Object.fromEntries(groups),
       mcpServerGroupOrder: Object.fromEntries(order),
     },

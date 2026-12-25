@@ -17,6 +17,7 @@ import {
   parseCodexAccountBindings,
   parseDesiredMcpStates,
   parseFavoriteQuickActions,
+  parseGroupAfterRow,
   parseGroupOrderNames,
   parseLayoutPresets,
   parseMcpGroupOrder,
@@ -476,6 +477,16 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
   const groupPaths = new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths))
   const move = update.user?.mcpServerGroup
   const mcpRowOrder = parseMcpRowOrder(move?.order ?? current.user.mcpRowOrder)
+  const anchors = parseGroupAfterRow(current.user.mcpGroupAfterRow)
+
+  if (move) {
+    const identity = scopedMcpIdentity(move.name)
+    const destination = move.group || (identity && serverGroupScopeKey(identity[0]))
+
+    for (const [path, row] of Object.entries(anchors)) {
+      if (row === move.name && path.slice(0, path.lastIndexOf('/')) !== destination) delete anchors[path]
+    }
+  }
 
   if (move) {
     // Older documents only recorded groups indirectly through member assignments.
@@ -525,6 +536,16 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
 
   if (groupDelete?.path) {
     removeDeletedGroup(groupPaths, mcpServerGroups, mcpServerGroupOrder, groupDelete.path)
+    const deleted = canonicalGroupPath(groupDelete.path)
+    const parent = deleted.slice(0, Math.max(0, deleted.lastIndexOf('/')))
+
+    for (const [path, row] of Object.entries(anchors)) {
+      if (path !== deleted && !path.startsWith(`${deleted}/`)) continue
+
+      delete anchors[path]
+
+      if (path !== deleted && parent) anchors[parent + path.slice(deleted.length)] = row
+    }
   }
 
   const skillGroups: SkillGroups = assignGroup(
@@ -607,6 +628,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) }),
       ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
+      ...(Object.keys(anchors).length > 0 && { mcpGroupAfterRow: anchors }),
       ...(current.user.mcpGroupEdits && { mcpGroupEdits: current.user.mcpGroupEdits }),
       ...(groupPaths.size > 0 && { mcpServerGroupPaths: parseMcpGroupPaths([...groupPaths]) }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && {

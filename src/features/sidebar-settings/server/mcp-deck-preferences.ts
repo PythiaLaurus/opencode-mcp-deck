@@ -137,6 +137,7 @@ function serializeState(host: Context, state: PreferenceState, groupUndo?: strin
     mcpServerGroups: state.mcpServerGroups,
     mcpGroupPaths: state.document.user.mcpServerGroupPaths ?? [],
     mcpRowOrder: state.document.user.mcpRowOrder ?? [],
+    mcpGroupAfterRow: state.document.user.mcpGroupAfterRow ?? {},
     mcpGroupOrder: state.document.user.mcpServerGroupOrder ?? {},
     mcpPresets: state.mcpPresets,
     persistMcp: active.behavior.persistMcp,
@@ -309,7 +310,7 @@ async function editGroups(
       const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : ''
       const to = command.destination ? normalizeMcpGroupPath(command.destination) : undefined
       const transition =
-        from && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to)
+        from && from !== to && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to)
           ? { id: `${Date.now()}-${randomUUID()}`, from, to }
           : undefined
 
@@ -369,7 +370,13 @@ async function undoGroupRequest(host: Context, input: PreferenceInput & { token?
 
 async function moveGroupRequest(
   host: Context,
-  input: PreferenceInput & { group?: string; destination?: string; anchor?: string; after?: boolean },
+  input: PreferenceInput & {
+    group?: string
+    destination?: string
+    anchor?: string
+    after?: boolean
+    afterRow?: string
+  },
 ) {
   const group = normalizeGroupInput(requireText(input.group, 'Group name'), false)
   const destination = normalizeGroupInput(requireText(input.destination, 'Destination'), false)
@@ -377,7 +384,7 @@ async function moveGroupRequest(
     ? { anchor: normalizeGroupInput(input.anchor, true), after: Boolean(input.after) }
     : undefined
 
-  return editGroups(host, input, ({ document }) => moveGroup(document, group, destination, placement))
+  return editGroups(host, input, ({ document }) => moveGroup(document, group, destination, placement, input.afterRow))
 }
 async function updateGroups(
   host: Context,

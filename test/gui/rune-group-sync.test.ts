@@ -243,3 +243,40 @@ test('moves preserve descendants, empty siblings, case, and ordering across peer
     'Dest/work/Two',
   )
 })
+
+test('subgroup row placement follows renames, sibling moves, sync scope and deletion', () => {
+  const doc = emptyPreferencesDocument()
+
+  doc.user = {
+    mcpServerGroupPaths: ['Work', 'Tools', 'Other', 'Work/Child'],
+    mcpServerGroups: { [a]: 'Work', [other]: 'Work', [b]: 'Tools' },
+  }
+  const moved = moveGroup(doc, 'Tools', 'Work/Tools', undefined, a)
+
+  expect(moved.user.mcpGroupAfterRow).toEqual({ 'Work/Tools': a })
+  expect(groupLayout(moved, 'local', false).afterRow).toBeUndefined()
+  const projected = groupLayout(moved, server, true)
+  const synced = mergeGroupLayouts(groupLayout(doc, server, false), projected, groupLayout(doc, server, false), server)
+
+  expect(synced.afterRow).toEqual({ 'Work/Tools': a })
+  expect(applyGroupLayout(doc, server, false, synced).user.mcpGroupAfterRow).toEqual({ 'Work/Tools': a })
+  expect(() => parseGroupLayout(JSON.stringify({ ...projected, afterRow: { 'Work/Tools': other } }), server)).toThrow(
+    'foreign',
+  )
+  expect(() => moveGroup(doc, 'Tools', 'Work/Tools', undefined, b)).toThrow('no longer exists')
+  const renamed = moveGroup(moved, 'Work', 'work')
+
+  expect(renamed.user.mcpGroupAfterRow).toEqual({ 'work/Tools': a })
+  const adjacent = moveGroup(renamed, 'Other', 'work/Other', { anchor: 'work/Tools', after: true })
+
+  expect(adjacent.user.mcpGroupAfterRow).toEqual({ 'work/Tools': a, 'work/Other': a })
+  const repositioned = moveGroup(adjacent, 'work/Tools', 'work/Tools', undefined, other)
+
+  expect(repositioned.user.mcpGroupAfterRow?.['work/Tools']).toBe(other)
+  const without = applyPreferencesUpdate(repositioned, { user: { mcpServerGroupDelete: { path: 'work/Tools' } } })
+
+  expect(without.user.mcpGroupAfterRow).toEqual({ 'work/Other': a })
+  const cleared = applyPreferencesUpdate(without, { user: { mcpServerGroup: { name: a, group: 'work/Child' } } })
+
+  expect(cleared.user.mcpGroupAfterRow).toBeUndefined()
+})
