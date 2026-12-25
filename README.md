@@ -139,6 +139,8 @@ MCP groups and MCP presets are shared across all folders and are not limited to 
 
 ### Automatic group sync
 
+Home reads and edits the combined layout on Desktop's local server, including when a remote project is selected. Presets and connection preferences stay on the selected server. Session panels use the session server's layout.
+
 In **Home → Settings → MCP Deck → Group sync**, turn on each trusted remote server you want to include. Install and enable this version of MCP Deck on the local and remote servers. New servers start disconnected from group sync. Use one Desktop as the coordinator.
 
 - Desktop shares custom group paths (including empty groups), sibling order and deletions. Each server exchanges only its own server groups, MCP assignments and row order with Desktop. A `browse` on one server can belong to a different group from a `browse` on another. Connection settings, credentials, presets and native configuration stay on their original servers.

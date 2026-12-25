@@ -57,6 +57,18 @@ function nativeServerTarget(info) {
   }
 }
 
+function withLayout(prefs, layout) {
+  return {
+    ...prefs,
+    mcpServerGroups: layout.mcpServerGroups,
+    mcpGroupPaths: layout.mcpGroupPaths,
+    mcpGroupOrder: layout.mcpGroupOrder,
+    mcpGroupAfterRow: layout.mcpGroupAfterRow,
+    mcpRowOrder: layout.mcpRowOrder,
+    groupUndo: layout.groupUndo,
+  }
+}
+
 function emptyNativeDialog() {
   return {
     mode: 'closed',
@@ -224,6 +236,30 @@ function createRuntime(ctx) {
     return Boolean(current) && targetKey(current) === targetKey(target)
   }
 
+  // A peer only stores its part of the shared layout. Home needs the coordinator's
+  // complete layout, while connection preferences and presets stay on the active host.
+  async function preferenceRequest(target, method, input, layoutEdit = false) {
+    const serverId = homeServer
+    const local = !target && serverId && serverId !== 'local' && nativeTargetForServer('local')
+
+    if (!local) return preferencesCall(Server, target, method, input)
+
+    if (method === 'state') {
+      const [prefs, layout] = await Promise.all([
+        preferencesCall(Server, { serverId }, method, input),
+        preferencesCall(Server, local, method, input),
+      ])
+
+      return withLayout(prefs, layout)
+    }
+
+    const result = await preferencesCall(Server, layoutEdit ? local : { serverId }, method, input)
+
+    if (serverId !== homeServer || !state.prefs) throw new Error(t('Session or server changed. Try again.'))
+
+    return layoutEdit ? withLayout(state.prefs, result) : withLayout(result, state.prefs)
+  }
+
   function hasFolderTarget(target = state.target) {
     return Boolean(target?.directory && target.scopeKey && target.scopeKey !== 'global')
   }
@@ -362,7 +398,7 @@ function createRuntime(ctx) {
 
     if (!state.prefs.persistMcp || !sameTarget(target)) return
 
-    const prefs = await preferencesCall(Server, target, 'setDesiredMcpState', {
+    const prefs = await preferenceRequest(target, 'setDesiredMcpState', {
       ...contextFor(target),
       scope: target.scopeKey || 'global',
       server,
@@ -377,7 +413,7 @@ function createRuntime(ctx) {
 
     if (!state.prefs.persistMcp || !sameTarget(target)) return
 
-    const prefs = await preferencesCall(Server, target, 'setDesiredMcpStates', {
+    const prefs = await preferenceRequest(target, 'setDesiredMcpStates', {
       ...contextFor(target),
       scope: target.scopeKey || 'global',
       states: JSON.stringify(states),
@@ -909,7 +945,7 @@ function createRuntime(ctx) {
     state.mcp.error = ''
     notify()
 
-    const prefsPromise = preferencesCall(Server, target, 'state', contextFor(target))
+    const prefsPromise = preferenceRequest(target, 'state', contextFor(target))
     const mcpPromise = target ? mcpList(Server, target) : Promise.resolve([])
     const [prefsResult, mcpResult] = await Promise.allSettled([prefsPromise, mcpPromise])
 
@@ -968,7 +1004,7 @@ function createRuntime(ctx) {
     state.prefsError = ''
     notify()
     try {
-      const prefs = await preferencesCall(Server, target, 'state', contextFor(target))
+      const prefs = await preferenceRequest(target, 'state', contextFor(target))
 
       if (generation !== prefsGeneration || !sameTarget(target)) return
 
@@ -1398,7 +1434,7 @@ function createRuntime(ctx) {
     const target = state.target
 
     await settingsAction(async () => {
-      const prefs = await preferencesCall(Server, target, 'setPersistMcp', { ...contextFor(target), value })
+      const prefs = await preferenceRequest(target, 'setPersistMcp', { ...contextFor(target), value })
 
       if (sameTarget(target)) state.prefs = prefs
 
@@ -1426,7 +1462,7 @@ function createRuntime(ctx) {
       if (!sameTarget(target) || state.preferenceScope !== scope)
         throw new Error(t('Session or preference changed. Try again.'))
 
-      const prefs = await preferencesCall(Server, target, 'clearMcpStates', contextFor(target))
+      const prefs = await preferenceRequest(target, 'clearMcpStates', contextFor(target))
 
       if (sameTarget(target)) state.prefs = prefs
 
@@ -1442,7 +1478,7 @@ function createRuntime(ctx) {
       const target = state.target
       const items = state.mcp.items
       const name = presetNameEditor.Text()
-      const prefs = await preferencesCall(Server, target, 'savePreset', {
+      const prefs = await preferenceRequest(target, 'savePreset', {
         ...contextFor(target),
         name,
         states: JSON.stringify(captureMcpPreset(items)),
@@ -1525,7 +1561,7 @@ function createRuntime(ctx) {
       )
         throw new Error(t('Preset or session changed. Try again.'))
 
-      const prefs = await preferencesCall(Server, target, 'renamePreset', {
+      const prefs = await preferenceRequest(target, 'renamePreset', {
         ...contextFor(target),
         name: current,
         next,
@@ -1569,7 +1605,7 @@ function createRuntime(ctx) {
       )
         throw new Error(t('MCP states changed. Refresh and review again.'))
 
-      const prefs = await preferencesCall(Server, target, 'updatePreset', {
+      const prefs = await preferenceRequest(target, 'updatePreset', {
         ...contextFor(target),
         name,
         states: JSON.stringify(states),
@@ -1598,7 +1634,7 @@ function createRuntime(ctx) {
       if (!sameTarget(target) || !state.prefs?.mcpPresets?.[name])
         throw new Error(t('Preset or session changed. Try again.'))
 
-      const prefs = await preferencesCall(Server, target, 'deletePreset', { ...contextFor(target), name })
+      const prefs = await preferenceRequest(target, 'deletePreset', { ...contextFor(target), name })
 
       if (sameTarget(target)) state.prefs = prefs
 
@@ -1607,7 +1643,7 @@ function createRuntime(ctx) {
   }
 
   async function changeGroups(target, method, input) {
-    const prefs = await preferencesCall(Server, target, method, input)
+    const prefs = await preferenceRequest(target, method, input, true)
 
     if (sameTarget(target)) {
       const token = prefs.groupUndo
@@ -2177,7 +2213,7 @@ function createRuntime(ctx) {
     groupSync?.times.Changed.Connect(notify)
     groupSync?.reasons.Changed.Connect(notify)
     groupSync?.revision.Changed.Connect(() => task.spawn(() => reloadPreferences()))
-    Server.OnEvent(GROUP_EVENT).Connect((event) => {
+    Server.OnEvent(GROUP_EVENT, { server: '*' }).Connect((event) => {
       if (event.serverId !== (state.target?.serverId ?? 'local')) return
 
       task.spawn(() => reloadPreferences())

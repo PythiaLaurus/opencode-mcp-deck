@@ -25,6 +25,8 @@ Register all drop zones on every render. Preserve each leading position as `@sta
 
 ## Edits, undo and synchronization
 
+Home uses the local Desktop coordinator's layout across all Home server choices. A peer's layout contains only its own assignments. Keep presets and connection choices on the active server. Sessions still read and edit their own server's preferences.
+
 - Rename and move the entire subtree atomically, including assignments and ordering. Confirm deletion. Deleting a nested group lifts its members and children one level. Deleting a top-level group removes its subtree and returns members to their own server defaults.
 - Offer undo for the latest edit for 10 seconds, including a final 0.4-second fade unless reduced motion is requested. Clear on target change. The 2.2-second empty-group notice never displaces undo. Check the expected layout under the write lock. Preserve unrelated settings and reject conflicting edits.
 - Group sync is opt-in per peer. The local Desktop coordinates shared paths, sibling order and shared positions. Exchange a peer's own assignments, scoped groups, row anchors and order only with that peer. Never sync connection choices, credentials, native definitions or presets as part of group sync.

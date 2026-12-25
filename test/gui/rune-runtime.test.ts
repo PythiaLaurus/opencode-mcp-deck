@@ -551,6 +551,7 @@ function createFixture(
     items?: { name: string; status: string; title?: string; error?: string }[]
     presets?: Record<string, Record<string, string>>
     persistMcp?: boolean
+    localLayout?: { mcpGroupPaths: string[]; mcpServerGroups: Record<string, string> }
     preferencesFailures?: number
     nativeEntries?: unknown[]
     nativeServers?: FixtureNativeServer[]
@@ -650,6 +651,14 @@ function createFixture(
         const serverKey = (requestOptions as { server?: string } | undefined)?.server ?? state.defaultServerKey
 
         return handleNativeRpc(state, nativePreviews, method, input, serverKey)
+      }
+
+      if (options.localLayout && (requestOptions as { server?: string })?.server === 'local') {
+        const local = { ...snapshot(input), ...options.localLayout, persistMcp: true }
+
+        if (method === 'setGroup') local.mcpServerGroups[String(input.server)] = String(input.group)
+
+        return { ok: true, json: { output: JSON.stringify(local) } }
       }
 
       if (method === 'state') {
@@ -992,7 +1001,7 @@ test('preferences startup failures retry and restore remembered MCP states', asy
     fixture.calls.rpc.filter((call) => call.id === 'opencode-mcp-deck.preferences' && call.method === 'state'),
   ).toHaveLength(3)
   expect(fixture.calls.events).toEqual([
-    ['rpc.opencode-mcp-deck.preferences.groupsChanged'],
+    ['rpc.opencode-mcp-deck.preferences.groupsChanged', { server: '*' }],
     ['mcp.status.changed'],
     ['config.updated'],
   ])
@@ -1404,6 +1413,37 @@ test('Home clears session filters and resets them only when the Home server chan
   fixture.setSession({ id: 'ses_remote', serverId: 'ssh:ubuntu', directory: '/srv/work' })
   await fixture.drain()
   expect(runtime.groupFilter()).toBe('ssh:ubuntu')
+})
+
+test('remote Home reads and edits the Desktop layout without moving server preferences', async () => {
+  const fixture = createFixture({
+    servers: [
+      { key: 'local', name: 'Windows', isLocal: true },
+      { key: 'ssh:ubuntu', name: 'Ubuntu', isLocal: false, current: true },
+    ],
+    localLayout: { mcpGroupPaths: ['Desktop'], mcpServerGroups: { alpha: 'Desktop' } },
+  })
+  const { runtime } = fixture
+
+  fixture.backend.mcpGroupPaths = ['Ubuntu']
+  fixture.setSession(undefined)
+  runtime.start()
+  await fixture.drain()
+  expect(runtime.state.prefs?.mcpGroupPaths).toEqual(['Desktop'])
+  expect(runtime.state.prefs?.mcpServerGroups).toEqual({ alpha: 'Desktop' })
+  expect(runtime.state.prefs?.persistMcp).toBe(true)
+
+  await runtime.setPersistMcp(false)
+  expect(fixture.calls.rpc.findLast((call) => call.method === 'setPersistMcp')?.options).toEqual({
+    server: 'ssh:ubuntu',
+  })
+  expect(runtime.state.prefs?.mcpGroupPaths).toEqual(['Desktop'])
+  expect(runtime.state.prefs?.persistMcp).toBe(false)
+
+  expect(await runtime.dropMcpIntoGroup(JSON.stringify(['local', 'alpha']), '', 'Desktop')).toBe(true)
+  expect(runtime.state.prefs?.mcpServerGroups[JSON.stringify(['local', 'alpha'])]).toBe('Desktop')
+  expect(fixture.calls.rpc.findLast((call) => call.method === 'setGroup')?.options).toEqual({ server: 'local' })
+  expect(runtime.state.prefs?.persistMcp).toBe(false)
 })
 
 test('dragging an MCP onto custom groups updates its group and server defaults clear it', async () => {
