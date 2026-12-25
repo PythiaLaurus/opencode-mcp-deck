@@ -776,9 +776,9 @@ function renderGroups(view, ui, runtime, prefs) {
     })
   }
 
-  const filterValue = serverOptions.find((option) => option.value === selected)?.value ?? serverOptions[0].value
+  const filter = serverOptions.find((option) => option.value === selected) ?? serverOptions[0]
   const built = buildMcpGroups(runtime, prefs, {
-    serverFilter: filterValue === 'all' ? '' : filterValue,
+    serverFilter: filter.value === 'all' ? '' : filter.value,
     query,
   })
   const heading = ui.row(
@@ -809,10 +809,11 @@ function renderGroups(view, ui, runtime, prefs) {
     ui.select({
       key: 'mcp-group-server-filter',
       label: t('Server filter'),
-      value: filterValue,
+      help: filter.label,
+      value: filter.value,
       options: serverOptions,
       disabled: remoteOnly || busy(runtime),
-      w: 140,
+      w: 172,
       h: 30,
       shrink: false,
       onChange: view.Handler((event) => runtime.setGroupFilter(event?.value ?? 'all')),

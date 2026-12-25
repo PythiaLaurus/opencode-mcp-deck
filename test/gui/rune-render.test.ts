@@ -1085,6 +1085,7 @@ test('a remote-only inventory identifies its scope until Desktop exposes the loc
   expect(filter(home)).toMatchObject({
     disabled: true,
     value: 'ssh-a',
+    help: 'Remote A',
     options: [{ value: 'ssh-a', label: 'Remote A' }],
   })
   expect(find(home, (node) => node.props.key === 'remote-inventory')?.props.content).toContain('Remote A')
@@ -1157,6 +1158,7 @@ test('MCP groups filter by server with current-session annotation and search row
   const filter = find(page, (node) => node.type === 'select' && node.props.key === 'mcp-group-server-filter')!
 
   expect(filter.props.value).toBe('local')
+  expect(filter.props).toMatchObject({ w: 172, help: 'WSL (current)' })
   expect(filter.props.options).toEqual([
     { value: 'all', label: 'All servers' },
     { value: 'local', label: 'WSL (current)' },
