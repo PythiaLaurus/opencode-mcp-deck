@@ -9,7 +9,7 @@ function manifestValue(source: string, key: string) {
   return match?.[1]
 }
 
-test('one package exposes the same Desktop, terminal and server entry points on every host', () => {
+test('the full package exposes Desktop, terminal and server entry points on every host', () => {
   expect(metadata.exports).toMatchObject({
     './gui-experimental': './gui/plugin.toml',
     './server': { import: './dist/server.js' },

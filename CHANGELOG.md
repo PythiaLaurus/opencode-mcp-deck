@@ -2,10 +2,22 @@
 
 ## [2.0.0] - 2026-12-25
 
-- Clear stale server and search filters when returning Home or changing Home servers. Keep one installable package for local and remote servers.
+### Installation (OpenCode 2.x)
+
+Choose one variant of the same npm package per server:
+
+- **Desktop or standalone:** `opencode plugin add opencode-mcp-deck` (full package).
+- **Remote-only server:** `opencode plugin add opencode-mcp-deck@no-gui` (TUI, server and RPCs; no local Desktop panel or settings).
+
+[OpenCode Desktop started preferring the active server's GUI in 2.6.6](https://github.com/anomalyco/opencode/pull/73713). [The restriction is still present in 2.6.7](https://github.com/anomalyco/opencode/issues/74678). With two full installations, activating the remote server hides the other servers from MCP Deck. Select a local project on Home to recover the full view, or switch the remote-only server to the no-GUI package to keep that view across server switches.
+
+On OpenCode 2.6.7, run the other install command to switch an existing global npm entry. Use `opencode plugin update opencode-mcp-deck@no-gui` for explicit updates on remote-only servers.
+
+### Changes
+
+- Clear stale server and search filters when returning Home or changing Home servers.
 - Identify a remote-only Desktop view by server name and explain where to open the full inventory.
 - Fix remote plugin startup by subscribing to group changes on listed servers only.
-
 - Make Desktop parent switches cover the same subtree as their counts. Distinguish the native startup default from the current or default folder's live connection state.
 - Add rename, move, nested drag targets, cross-server drop warnings and guarded undo for group edits. Report pending sync, failure reasons and the last confirmed sync time.
 

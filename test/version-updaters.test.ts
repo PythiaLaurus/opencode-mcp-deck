@@ -80,6 +80,7 @@ test('OpenCode 2 updates the current package target and rejects local MCP Deck s
   const target = '1.2.4'
   const updates: unknown[] = []
   let source: 'package' | 'local' = 'package'
+  let spec = 'opencode-mcp-deck'
   const context = {
     location: '/workspace',
     client: {
@@ -90,7 +91,7 @@ test('OpenCode 2 updates the current package target and rejects local MCP Deck s
               id: 'opencode-mcp-deck',
               source:
                 source === 'package'
-                  ? { type: 'package', target: 'opencode-mcp-deck', version: '1.2.3', path: '/plugins' }
+                  ? { type: 'package', target: spec, version: '1.2.3', path: '/plugins' }
                   : { type: 'local', path: '/workspace/plugin.ts' },
             },
           ],
@@ -106,6 +107,10 @@ test('OpenCode 2 updates the current package target and rejects local MCP Deck s
 
   await updater.mcpDeck(target)
   expect(updates).toEqual([{ location: '/workspace', targets: ['opencode-mcp-deck'] }])
+
+  spec = 'opencode-mcp-deck@no-gui'
+  await updater.mcpDeck(target)
+  expect(updates.at(-1)).toEqual({ location: '/workspace', targets: ['opencode-mcp-deck@no-gui'] })
 
   source = 'local'
   await Promise.resolve(expect(updater.mcpDeck(target)).rejects.toThrow('Unrecognized local MCP Deck source'))

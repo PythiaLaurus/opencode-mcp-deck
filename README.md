@@ -51,30 +51,31 @@ Use `.opencode/tui.json` for a project installation or `~/.config/opencode/tui.j
 
 ### OpenCode 2.x TUI and Desktop
 
-Install through OpenCode's plugin manager:
+Starting with MCP Deck 2.0.0, choose **one variant per OpenCode server**. Run the command on the machine hosting that server. Both variants of the same npm package include the TUI, server plugin and RPCs, and use the same preferences.
+
+**Full package (default)** — install on the computer running Desktop, including standalone installations. Also choose this if the machine sometimes runs its own Desktop.
 
 ```sh
 opencode plugin add opencode-mcp-deck
 ```
 
-Alternatively, add the package to the global server configuration, `~/.config/opencode/opencode.json` (or the equivalent XDG path):
+**No-GUI variant** — install on each remote-only server if you want one Desktop to manage all connected servers. If you open Desktop on that machine, it will have no local MCP Deck panel or settings page.
 
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": ["opencode-mcp-deck"]
-}
+```sh
+opencode plugin add opencode-mcp-deck@no-gui
 ```
 
-Merge the package entry with existing plugins rather than replacing the configuration. OpenCode Desktop 2.6.0 or newer loads the plugin's native GUI from this global configuration. On first use, Desktop asks you to approve the plugin's `server-write` capability before the panel can read preferences or change MCP connections.
+For example, if Windows runs Desktop and connects to WSL and Ubuntu, install the full package on Windows and use `@no-gui` inside WSL and on Ubuntu. Both tags come from the same release: for example, `2.0.0` and `2.0.0-no-gui`.
 
-TUI and Desktop share the same MCP preferences on the connected server. If you use both OpenCode 1.x and 2.x, keep each installation's configuration compatible with the OpenCode version that loads it.
+OpenCode adds the package to the global configuration. If you manage `~/.config/opencode/opencode.json` or `opencode.jsonc` directly, add the chosen package specifier to the existing `plugins` array. Desktop 2.6.0 or newer loads the full package's GUI from this configuration. Approve its `server-write` capability when prompted.
 
 ### Multiple servers in one Desktop
 
-Install the same package on every server, including Desktop's local server. To manage all servers in Desktop 2.6.6–2.6.7, select a local project on Home and open **Settings → MCP Deck**. Check that the local plugin is enabled in **Settings → Extensions → Plugins**.
+**Since OpenCode Desktop 2.6.6 (confirmed through 2.6.7)**, [Desktop prefers the active server's GUI when plugin IDs match](https://github.com/anomalyco/opencode/issues/74678). With the full package on both servers, switching to the remote server limits MCP Deck to that server. Other MCPs are still configured. To see them again, select a local project on Home and reopen **Settings → MCP Deck**. The no-GUI package keeps the local GUI in control across server switches.
 
-When a remote server also provides MCP Deck, those Desktop versions select its copy while that server is active. The remote copy sees only its own server and has separate Desktop storage. Switching back to a local project restores the local view. This [Desktop limitation](https://github.com/anomalyco/opencode/issues/74678) affects both Home and sessions.
+**Switching:** on OpenCode 2.6.7, run the other install command on that server. For npm entries in the global `plugins` array, OpenCode replaces the existing selection by package name. Keep just one entry. To upgrade a remote-only server, use `opencode plugin update opencode-mcp-deck@no-gui`. The custom tag requires an explicit update.
+
+Check `opencode plugin list` on each server and enable the local plugin in **Settings → Extensions → Plugins**. On Home, **Settings → MCP Deck → All servers** should list the connected servers.
 
 ### TUI corner font (optional)
 

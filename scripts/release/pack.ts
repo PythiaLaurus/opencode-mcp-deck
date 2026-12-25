@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+
+const destination = process.argv[2]
+
+if (!destination) throw new Error('Usage: bun scripts/release/pack.ts <new-directory>')
+
+const output = resolve(destination)
+const staging = join(output, 'staging')
+
+const npm = Bun.which('npm')
+const tar = Bun.which('tar')
+
+assert.ok(npm && tar)
+type PackResult = { filename: string; version: string; files: { path: string }[] }
+
+function pack(cwd: string): PackResult {
+  const [result] = JSON.parse(
+    execFileSync(npm!, ['pack', '--ignore-scripts', '--pack-destination', output, '--json'], { cwd, encoding: 'utf8' }),
+  ) as PackResult[]
+
+  return result
+}
+
+await mkdir(output)
+const full = pack(process.cwd())
+const files = full.files.map((entry) => entry.path)
+
+for (const name of ['gui/plugin.toml', 'dist/server.js', 'dist/rpc.js', 'dist/tui.js']) {
+  assert.ok(files.includes(name), `Missing ${name}; build before packing`)
+}
+
+// Derive the second archive from the exact files npm selected for this release.
+await mkdir(staging)
+try {
+  execFileSync(tar, ['-xzf', join(output, full.filename), '-C', staging, '--strip-components=1'])
+  const manifest = join(staging, 'package.json')
+  const metadata = JSON.parse(await readFile(manifest, 'utf8'))
+
+  assert.equal(metadata.name, 'opencode-mcp-deck')
+  assert.equal(metadata.exports['./gui-experimental'], './gui/plugin.toml')
+  metadata.version = `${full.version}-no-gui`
+  metadata.publishConfig.tag = 'no-gui'
+  metadata.description = 'MCP Deck for remote OpenCode servers and the TUI, without the Desktop GUI'
+  delete metadata.exports['./gui-experimental']
+  metadata.files = metadata.files.filter((file: string) => file !== 'gui')
+  await rm(join(staging, 'gui'), { recursive: true })
+  await writeFile(manifest, `${JSON.stringify(metadata, null, 2)}\n`)
+  const remote = pack(staging)
+
+  assert.equal(remote.version, `${full.version}-no-gui`)
+  assert.deepEqual(
+    remote.files.map((entry) => entry.path).sort(),
+    files.filter((path) => !path.startsWith('gui/')).sort(),
+  )
+  console.log(full.filename, remote.filename)
+} finally {
+  await rm(staging, { recursive: true, force: true })
+}
