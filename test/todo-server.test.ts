@@ -107,6 +107,7 @@ test('the MCP-only server restores read-only defaults without Todo, quota or wri
       'deletePreset',
       'groupLayout',
       'mergeGroups',
+      'moveGroup',
       'renamePreset',
       'savePreset',
       'setDesiredMcpState',
@@ -116,6 +117,7 @@ test('the MCP-only server restores read-only defaults without Todo, quota or wri
       'setPersistMcp',
       'state',
       'toggleFavorite',
+      'undoGroup',
       'updatePreset',
     ])
     const result = JSON.parse(await defaults.defaults({ sessionID: 'synthetic' }, context))

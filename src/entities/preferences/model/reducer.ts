@@ -607,6 +607,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) }),
       ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
+      ...(current.user.mcpGroupEdits && { mcpGroupEdits: current.user.mcpGroupEdits }),
       ...(groupPaths.size > 0 && { mcpServerGroupPaths: parseMcpGroupPaths([...groupPaths]) }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && {
         mcpServerGroupOrder: parseMcpGroupOrder(mcpServerGroupOrder),

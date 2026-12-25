@@ -72,6 +72,11 @@ export const McpDeckPreferencesRpc = {
       output: preferencesOutput,
     },
     toggleFavorite: { input: preferencesInput({ server: text }), output: preferencesOutput },
+    moveGroup: {
+      input: preferencesInput({ group: text, destination: text, anchor: text, after: { type: 'boolean' } }),
+      output: preferencesOutput,
+    },
+    undoGroup: { input: preferencesInput({ token: text }), output: preferencesOutput },
     setGroup: {
       input: preferencesInput({
         server: text,

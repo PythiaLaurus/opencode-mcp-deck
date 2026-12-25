@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createRequire } from 'node:module'
 
+import { moveGroup, recordTransition } from '../../src/entities/preferences/model/group-edit'
 import {
   applyGroupLayout,
   groupLayout,
@@ -199,4 +200,42 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   await drain()
   expect(values.get('groupSyncReady')).toEqual([])
   expect(calls).toHaveLength(6)
+})
+
+test('moves preserve descendants, empty siblings, case, and ordering across peers', () => {
+  const desktop = emptyPreferencesDocument()
+
+  desktop.user = {
+    mcpServerGroupPaths: ['Work', 'Work/One', 'Work/Two', 'Dest', 'Dest/first'],
+    mcpServerGroupOrder: { Work: ['Two', 'One'], Dest: ['first'] },
+    mcpServerGroups: { [a]: 'Work/One', [other]: 'Work/Two' },
+  }
+  const moved = moveGroup(desktop, 'Work', 'Dest/work', { anchor: 'Dest/first', after: false })
+
+  expect(moved.user.mcpServerGroupOrder).toEqual({ 'Dest/work': ['Two', 'One'], Dest: ['work', 'first'] })
+  expect(moved.user.mcpServerGroups?.[a]).toBe('Dest/work/One')
+  expect(() => moveGroup(desktop, 'Work', 'Work/One/Work')).toThrow('itself')
+  expect(() => moveGroup(desktop, 'Work', 'Dest')).toThrow('exists')
+  expect(() => moveGroup(desktop, 'Work', '@server/wsl/Work')).toThrow('same server')
+  const transition = { id: `${Date.now()}-${crypto.randomUUID()}`, from: 'Work', to: 'Dest/work' }
+  const next = groupLayout(recordTransition(moved, transition), server, true)
+  const merged = applyGroupLayout(desktop, server, false, next)
+
+  expect(merged.user.mcpServerGroups?.[other]).toBe('Dest/work/Two')
+  const deletion = { id: `${Date.now() + 10}-${crypto.randomUUID()}`, from: 'Dest' }
+  const removed = recordTransition(
+    applyPreferencesUpdate(merged, { user: { mcpServerGroupDelete: { path: 'Dest' } } }),
+    deletion,
+  )
+  const after = applyGroupLayout(merged, server, false, groupLayout(removed, server, true))
+
+  expect(after.user.mcpServerGroups?.[other]).not.toBe('Dest/work/Two')
+  const undo = recordTransition(
+    { ...merged, user: { ...merged.user, mcpGroupEdits: removed.user.mcpGroupEdits } },
+    { id: `${Date.now() + 20}-${crypto.randomUUID()}`, from: 'Dest', undo: deletion.id },
+  )
+
+  expect(applyGroupLayout(after, server, false, groupLayout(undo, server, true)).user.mcpServerGroups?.[other]).toBe(
+    'Dest/work/Two',
+  )
 })

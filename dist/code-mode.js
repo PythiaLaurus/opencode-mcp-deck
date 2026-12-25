@@ -30,7 +30,7 @@ import"./chunk-69y7155g.js";
 import {
   toolbarPinKey,
   toolbarPinIcons
-} from "./chunk-tb1ghwmz.js";
+} from "./chunk-r0fv0tx5.js";
 import {
   configurationFileCapabilities
 } from "./chunk-wpg75aah.js";

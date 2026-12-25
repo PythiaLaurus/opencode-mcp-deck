@@ -1,4 +1,13 @@
 import { parseServerGroupIdentity, scopedMcpIdentity, serverGroupScopeKey } from './group-assignments'
+import {
+  type GroupTransition,
+  groupFields,
+  knownPaths,
+  layoutKey,
+  moveGroup,
+  restoreGroups,
+  transitions,
+} from './group-edit'
 import { applyPreferencesUpdate } from './reducer'
 import {
   type PreferencesDocument,
@@ -13,6 +22,7 @@ type Layout = {
   paths: string[]
   order: Record<string, string[]>
   rows: string[]
+  edits?: GroupTransition[]
 }
 
 function same(left: unknown, right: unknown) {
@@ -79,6 +89,7 @@ export function groupLayout({ user }: PreferencesDocument, server: string, peer:
     groups: sorted([...groups]),
     paths: ancestors(paths.filter((path) => visible(path, server))),
     order: sorted(order),
+    ...(user.mcpGroupEdits?.length && { edits: user.mcpGroupEdits }),
     rows: (user.mcpRowOrder ?? []).filter((key) => scopedMcpIdentity(key)?.[0] === server),
   }
 }
@@ -91,6 +102,7 @@ export function parseGroupLayout(source: string, server: string) {
     groups: parseMcpServerGroups(value.groups),
     paths: parseMcpGroupPaths(value.paths),
     order: parseMcpGroupOrder(value.order),
+    ...(value.edits !== undefined && { edits: transitions(value.edits) }),
     rows: parseMcpRowOrder(value.rows),
   }
 
@@ -161,11 +173,14 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
     if (list.length > 0) order.set(parent, list)
   }
 
+  const edits = transitions([...(local.edits ?? []), ...(remote.edits ?? [])])
+
   return parseGroupLayout(
     JSON.stringify({
       groups: sorted([...groups]),
       paths: ancestors([...paths]),
       order: sorted([...order]),
+      ...(edits.length > 0 && { edits }),
       rows: mergeOrder(local.rows, remote.rows, base?.rows),
     }),
     server,
@@ -184,13 +199,42 @@ function spliceOrder(original: string[], incoming: string[], included: (value: s
   return [...result, ...incoming.slice(index)]
 }
 
+const priorLayouts = new Map<string, { before: PreferencesDocument['user']; expected: string }>()
+
+function replaySharedChanges(document: PreferencesDocument, current: Layout, next: Layout) {
+  const seen = new Set(current.edits?.map((item) => item.id))
+  let result = document
+  const incoming = (next.edits ?? []).filter((item) => !seen.has(item.id))
+
+  for (const edit of incoming) {
+    const previous = edit.undo && priorLayouts.get(edit.undo)
+
+    if (previous && next.paths.includes(edit.from) && layoutKey(result) === previous.expected) {
+      result = restoreGroups(result, previous.before)
+      continue
+    }
+
+    if (
+      edit.to &&
+      !edit.undo &&
+      knownPaths(result.user).has(edit.from) &&
+      !next.paths.includes(edit.from) &&
+      !knownPaths(result.user).has(edit.to)
+    ) {
+      result = moveGroup(result, edit.from, edit.to)
+    }
+  }
+
+  return result
+}
+
 export function applyGroupLayout(document: PreferencesDocument, server: string, peer: boolean, next: Layout) {
   const current = groupLayout(document, server, peer)
 
   if (same(current, next)) return document
 
   const kept = new Set(next.paths)
-  let result = document
+  let result = replaySharedChanges(document, current, next)
 
   // Reuse the normal deletion rules for legacy names and other servers' members.
   for (const path of current.paths) {
@@ -235,6 +279,8 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
     assignments[key] = group
   }
 
+  if (next.edits?.length) user.mcpGroupEdits = next.edits
+
   user.mcpServerGroups = assignments
   user.mcpServerGroupPaths = paths
   user.mcpServerGroupOrder = order
@@ -243,6 +289,27 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
   const updated = { ...result, user }
 
   if (!same(groupLayout(updated, server, peer), next)) throw new Error('MCP group layout changed during sync')
+
+  const edits = next.edits ?? []
+
+  for (const edit of edits) {
+    if (
+      edit.to ||
+      edit.undo ||
+      !current.paths.includes(edit.from) ||
+      next.paths.includes(edit.from) ||
+      current.edits?.some((item) => item.id === edit.id)
+    )
+      continue
+
+    priorLayouts.set(edit.id, {
+      before: groupFields(document.user),
+      expected: layoutKey(updated),
+    })
+    const oldest = priorLayouts.keys().next().value
+
+    if (priorLayouts.size > 32 && oldest) priorLayouts.delete(oldest)
+  }
 
   return updated
 }

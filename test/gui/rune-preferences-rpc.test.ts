@@ -78,6 +78,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       'deletePreset',
       'groupLayout',
       'mergeGroups',
+      'moveGroup',
       'renamePreset',
       'savePreset',
       'setDesiredMcpState',
@@ -87,6 +88,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       'setPersistMcp',
       'state',
       'toggleFavorite',
+      'undoGroup',
       'updatePreset',
     ])
 
@@ -366,7 +368,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const server = 'wsl'
     const before = await call('groupLayout', { server })
 
-    expect(Object.keys(before)).toEqual(['groups', 'paths', 'order', 'rows'])
+    expect(Object.keys(before)).toEqual(['groups', 'paths', 'order', 'edits', 'rows'])
     const expected = JSON.stringify(before)
     const layout = JSON.stringify({ ...before, paths: [...before.paths, 'ZZSync'].sort() })
 
@@ -385,6 +387,17 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     expect(idle.changed).toBe(false)
     expect((await call('state', scoped)).favoriteMcpServers).toEqual(['alpha'])
+    const moved = await call('moveGroup', { group: 'ZZSync', destination: 'zzSync' })
+
+    expect(moved.mcpGroupPaths).toContain('zzSync')
+    const restored = await call('undoGroup', { token: moved.groupUndo })
+
+    expect(restored.mcpGroupPaths).toContain('ZZSync')
+    const removed = await call('deleteGroup', { group: 'ZZSync' })
+
+    expect(removed.mcpGroupPaths).not.toContain('ZZSync')
+    await call('createGroup', { name: 'Later' })
+    await Promise.resolve(expect(call('undoGroup', { token: removed.groupUndo })).rejects.toThrow('changed elsewhere'))
     directory = '/synthetic/stale'
     await Promise.resolve(
       expect(

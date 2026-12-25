@@ -1,3 +1,12 @@
+export {
+  type GroupTransition,
+  recordTransition,
+  groupFields,
+  layoutKey,
+  restoreGroups,
+  moveGroup,
+} from './model/group-edit'
+export { applyPreferencesUpdate } from './model/reducer'
 export { builtInPreferences } from './model/built-ins'
 export { groupLayout, parseGroupLayout, applyGroupLayout, mergeGroupLayouts } from './model/group-sync'
 export {

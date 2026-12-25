@@ -29,6 +29,7 @@ import {
   serverGroupScopeKey,
   validGroupOrderName,
 } from './group-assignments'
+import { type GroupTransition, transitions } from './group-edit'
 import { type ToolbarPin, parseToolbarPins } from './toolbar-pins'
 
 export type {
@@ -80,6 +81,7 @@ export type PreferencesDocument = {
     recentQuickActions?: QuickActionId[]
     mcpServerGroups?: McpServerGroups
     mcpRowOrder?: string[]
+    mcpGroupEdits?: GroupTransition[]
     mcpServerGroupPaths?: string[]
     mcpServerGroupOrder?: Record<string, string[]>
     skillGroups?: SkillGroups
@@ -459,6 +461,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
   const recentQuickActions = parseRecentQuickActions(userInput?.recentQuickActions)
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups)
   const mcpRowOrder = parseMcpRowOrder(userInput?.mcpRowOrder)
+  const mcpGroupEdits = transitions(userInput?.mcpGroupEdits)
   const mcpServerGroupPaths = parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
   const mcpServerGroupOrder = parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
   const skillGroups = parseSkillGroups(userInput?.skillGroups)
@@ -489,6 +492,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups }),
       ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
+      ...(mcpGroupEdits.length > 0 && { mcpGroupEdits }),
       ...(mcpServerGroupPaths.length > 0 && { mcpServerGroupPaths }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && { mcpServerGroupOrder }),
       ...(Object.keys(skillGroups).length > 0 && { skillGroups }),

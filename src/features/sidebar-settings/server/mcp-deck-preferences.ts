@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import {
+  type GroupTransition,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_STORED_LENGTH,
   type PreferenceTarget,
@@ -9,18 +11,24 @@ import {
   type PreferencesUpdate,
   SERVER_GROUP_PREFIX,
   applyGroupLayout,
+  applyPreferencesUpdate,
   builtInPreferences,
   canonicalGroupStoragePath,
   createPreferencesStore,
+  groupFields,
   groupLayout,
   groupPathKey,
+  layoutKey,
   mergeGroupLayouts,
+  moveGroup,
   normalizeMcpGroupPath,
   normalizePresetName,
   parseDesiredMcpStates,
   parseGroupLayout,
   parseServerGroupIdentity,
+  recordTransition,
   resolvePreferences,
+  restoreGroups,
   scopedMcpIdentity,
   validGroupOrderName,
 } from '../../../entities/preferences/server'
@@ -104,7 +112,7 @@ async function readState(host: Context, input: PreferenceInput) {
   }
 }
 
-function serializeState(host: Context, state: PreferenceState) {
+function serializeState(host: Context, state: PreferenceState, groupUndo?: string) {
   const builtIns = builtInPreferences(pluginConfig(host.options))
   const global = scopedValues(state.document.global)
   const worktreeDocument = state.scopeKey ? state.document.worktrees[state.scopeKey] : undefined
@@ -121,6 +129,7 @@ function serializeState(host: Context, state: PreferenceState) {
       : resolvePreferences({ builtIns, pluginOptions: state.defaults, global })
 
   return JSON.stringify({
+    groupUndo,
     scopeKey: state.scopeKey ?? 'global',
     preferenceScope: state.preferenceScope,
     canUseWorktreeScope: Boolean(state.scopeKey),
@@ -276,6 +285,108 @@ function normalizeGroupInput(raw: string, allowScopeRoot: boolean) {
   return normalized
 }
 
+type UndoEntry = { transition?: GroupTransition; before: PreferencesDocument['user']; expected: string }
+const undoEntries = new Map<string, UndoEntry>()
+
+async function editGroups(
+  host: Context,
+  input: PreferenceInput,
+  change: (state: PreferenceState) => PreferencesDocument,
+) {
+  const state = await readState(host, input)
+  let undo: UndoEntry | undefined
+
+  const saved = await state.store.transform((current) => {
+    let next = change({
+      ...state,
+      document: current,
+      mcpServerGroups: { ...state.defaults.mcpServerGroups, ...current.user.mcpServerGroups },
+    })
+    const expected = layoutKey(next)
+
+    if (expected !== layoutKey(current)) {
+      const command = input as { group?: string; destination?: string; server?: string }
+      const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : ''
+      const to = command.destination ? normalizeMcpGroupPath(command.destination) : undefined
+      const transition =
+        from && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to)
+          ? { id: `${Date.now()}-${randomUUID()}`, from, to }
+          : undefined
+
+      if (transition) next = recordTransition(next, transition)
+
+      undo = { before: groupFields(current.user), expected, transition }
+    }
+
+    return next
+  })
+  const token = randomUUID()
+
+  if (undo) {
+    undoEntries.set(token, undo)
+    const oldest = undoEntries.keys().next().value
+
+    if (undoEntries.size > 32 && oldest) undoEntries.delete(oldest)
+  }
+
+  return serializeState(
+    host,
+    {
+      ...state,
+      document: saved,
+      mcpServerGroups: { ...state.defaults.mcpServerGroups, ...saved.user.mcpServerGroups },
+    },
+    undo ? token : undefined,
+  )
+}
+
+async function undoGroupRequest(host: Context, input: PreferenceInput & { token?: string }) {
+  const token = requireText(input.token, 'Undo token')
+  const entry = undoEntries.get(token)
+
+  if (!entry) throw new Error('Undo expired. Refresh the groups.')
+
+  const state = await readState(host, input)
+
+  await state.store.transform((current) => {
+    if (layoutKey(current) !== entry.expected) throw new Error('Groups changed elsewhere. Undo cancelled.')
+
+    const result = restoreGroups(current, entry.before)
+    const prior = entry.transition
+
+    if (!prior) return result
+
+    return recordTransition(result, {
+      id: `${Date.now()}-${randomUUID()}`,
+      from: prior.to ?? prior.from,
+      ...(prior.to ? { to: prior.from } : { undo: prior.id }),
+    })
+  })
+  undoEntries.delete(token)
+
+  return snapshot(host, input)
+}
+
+async function moveGroupRequest(
+  host: Context,
+  input: PreferenceInput & { group?: string; destination?: string; anchor?: string; after?: boolean },
+) {
+  const group = normalizeGroupInput(requireText(input.group, 'Group name'), false)
+  const destination = normalizeGroupInput(requireText(input.destination, 'Destination'), false)
+  const placement = input.anchor
+    ? { anchor: normalizeGroupInput(input.anchor, false), after: Boolean(input.after) }
+    : undefined
+
+  return editGroups(host, input, ({ document }) => moveGroup(document, group, destination, placement))
+}
+async function updateGroups(
+  host: Context,
+  input: PreferenceInput,
+  build: (state: PreferenceState) => PreferencesUpdate,
+) {
+  return editGroups(host, input, (state) => applyPreferencesUpdate(state.document, build(state)))
+}
+
 async function setGroupRequest(
   host: Context,
   input: PreferenceInput & { server?: string; group?: string; order?: string },
@@ -304,7 +415,7 @@ async function setGroupRequest(
     order = keys
   }
 
-  return apply(host, input, () => ({ user: { mcpServerGroup: { name: server, group, order } } }))
+  return updateGroups(host, input, () => ({ user: { mcpServerGroup: { name: server, group, order } } }))
 }
 
 function knownGroupPaths(state: PreferenceState) {
@@ -362,7 +473,7 @@ async function createGroupRequest(host: Context, input: PreferenceInput & { pare
 
   if (!initialParent && rawName.toLocaleLowerCase() === '@server') throw new Error('This group name is reserved.')
 
-  return apply(host, input, (state) => {
+  return updateGroups(host, input, (state) => {
     const existing = knownGroupPaths(state)
     let parent = initialParent
 
@@ -415,7 +526,7 @@ async function createGroupRequest(host: Context, input: PreferenceInput & { pare
 async function deleteGroupRequest(host: Context, input: PreferenceInput & { group?: string }) {
   const group = normalizeGroupInput(requireText(input.group, 'Group name'), false)
 
-  return apply(host, input, (state) => {
+  return updateGroups(host, input, (state) => {
     const existing = knownGroupPaths(state)
     const match = [...existing].find((path) => groupPathKey(path) === groupPathKey(group))
 
@@ -456,7 +567,7 @@ async function setGroupOrderRequest(host: Context, input: PreferenceInput & { pa
     order.push(name)
   }
 
-  return apply(host, input, () => ({ user: { mcpServerGroupOrder: { parent, order } } }))
+  return updateGroups(host, input, () => ({ user: { mcpServerGroupOrder: { parent, order } } }))
 }
 
 async function setPersistMcpRequest(host: Context, input: PreferenceInput & { value?: boolean }) {
@@ -572,6 +683,8 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
       changed(mergeGroupsRequest(input as GroupSyncInput), (output) => JSON.parse(output).changed),
     state: (input) => stateRequest(host, input as PreferenceInput),
     toggleFavorite: (input) => toggleFavoriteRequest(host, input as PreferenceInput & { server?: string }),
+    moveGroup: (input) => changed(moveGroupRequest(host, input as PreferenceInput)),
+    undoGroup: (input) => changed(undoGroupRequest(host, input as PreferenceInput)),
     setGroup: (input) =>
       changed(setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string; order?: string })),
     createGroup: (input) =>
