@@ -974,9 +974,10 @@ test('the return hint only appears during row drags and the drop target keeps it
   check(false)
 })
 
-test('MCP rows expose a hover drag handle and no longer show a group selector', () => {
+test('MCP rows offer keyboard group assignment and Edit beside a hover grip without an inline select', () => {
   const ui = createUi()
-  const runtime = baseRuntime()
+  const choices: string[][] = []
+  const runtime = baseRuntime({ chooseMcpGroup: (...args: string[]) => choices.push(args) })
 
   runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {} }
   const page = renderSettingsPage(view, runtime, ui)
@@ -984,7 +985,12 @@ test('MCP rows expose a hover drag handle and no longer show a group selector', 
   const control = find(row, (node) => node.props.key === 'control')!
   const drag = find(row, (node) => node.type === 'dragItem')!
 
-  expect(control.children.map((child) => (child.type === 'button' ? 'edit' : child.type))).toEqual(['edit'])
+  expect(control.children.map((child) => child.props.key)).toEqual(['assign', 'edit'])
+  const assign = find(control, (node) => node.props.key === 'assign')!
+
+  expect(assign.props).toMatchObject({ label: 'Choose a group for alpha', disabled: false })
+  assign.props.onPress()
+  expect(choices).toEqual([['local', 'alpha']])
   expect(find(row, (node) => node.type === 'select')).toBeUndefined()
   expect(row.props.hoverGroup).toBe(true)
   expect(drag.props).toMatchObject({
@@ -1919,9 +1925,11 @@ test('MCP settings list every server group once with paths, status, badges and e
   expect(find(alphaRow, (node) => node.props.content === 'alpha')).toBeDefined()
   expect(find(alphaRow, (node) => node.props.content === '/synthetic/work/opencode.jsonc')).toBeDefined()
   expect(find(page, (node) => node.props.key === 'connection-status')).toBeUndefined()
-  expect(find(alphaRow, (node) => node.type === 'button')?.props.text).toBe('Edit')
-  expect(find(alphaRow, (node) => node.type === 'button')?.props.label).toBe('Edit alpha native MCP settings')
-  expect(find(alphaRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
+  expect(find(alphaRow, (node) => node.type === 'button' && node.props.key === 'edit')?.props.text).toBe('Edit')
+  expect(find(alphaRow, (node) => node.type === 'button' && node.props.key === 'edit')?.props.label).toBe(
+    'Edit alpha native MCP settings',
+  )
+  expect(find(alphaRow, (node) => node.type === 'button' && node.props.key === 'edit')?.props.disabled).toBe(false)
   expect(find(alphaRow, (node) => node.type === 'select')).toBeUndefined()
   expect(find(alphaRow, (node) => node.type === 'dragItem')?.props.data).toBe(JSON.stringify(['local', 'alpha']))
   expect(find(betaRow, (node) => node.props.content === '/synthetic/work/opencode.json')).toBeDefined()
@@ -1933,11 +1941,12 @@ test('MCP settings list every server group once with paths, status, badges and e
   expect(
     find(gammaRow, (node) => node.props.content === 'No editable configuration file defines this server.'),
   ).toBeDefined()
-  expect(find(gammaRow, (node) => node.type === 'button')?.props.disabled).toBe(true)
+  expect(find(gammaRow, (node) => node.type === 'button' && node.props.key === 'edit')?.props.disabled).toBe(true)
+  expect(find(gammaRow, (node) => node.props.key === 'assign')?.props.disabled).toBe(false)
   expect(textContent(find(remoteRow, (node) => node.props.key === 'description')!)).toBe(
     '/home/ubuntu/.config/opencode/opencode.json',
   )
-  expect(find(remoteRow, (node) => node.type === 'button')?.props.disabled).toBe(false)
+  expect(find(remoteRow, (node) => node.type === 'button' && node.props.key === 'edit')?.props.disabled).toBe(false)
 
   const home = baseRuntime()
 

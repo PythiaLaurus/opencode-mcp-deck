@@ -114,6 +114,7 @@ type Runtime = {
   updatePreset: (name: string) => Promise<void>
   deletePreset: (name: string) => Promise<void>
   selectGroup: (serverKey: string, name: string, value: string) => Promise<boolean>
+  chooseMcpGroup: (serverKey: string, name: string) => Promise<boolean>
   deleteGroup: (path: string) => Promise<boolean>
   promptNewGroup: (parentPath?: string) => Promise<boolean>
   groupFilter: () => string
@@ -865,6 +866,11 @@ function createFixture(
 
       return (confirmations.shift() ?? (() => Promise.resolve(false)))()
     },
+    SelectAsync: (spec: Record<string, unknown>) => {
+      calls.prompts.push(spec)
+
+      return (prompts.shift() ?? (() => Promise.resolve(null)))()
+    },
     PromptAsync: (spec: Record<string, unknown>) => {
       calls.prompts.push(spec)
 
@@ -1322,6 +1328,52 @@ test('panel uses the server name as its default group and resolves server-scoped
   expect(panel.buckets.find((bucket) => bucket.name === 'WSL')?.allItems.map((item) => item.name)).toEqual(['alpha'])
   runtime.editors.filter.SetText('WSL')
   expect(runtime.panelView().filtered.map((item) => item.name)).toEqual(['alpha'])
+})
+
+test('the group picker retains server boundaries, empty groups, case, cancellation and atomic creation', async () => {
+  const fixture = createFixture()
+  const { runtime, backend, calls } = fixture
+  const key = JSON.stringify(['local', 'alpha'])
+  const choose = () => runtime.chooseMcpGroup('local', 'alpha')
+
+  backend.mcpGroupPaths = ['Shared', 'shared', '@server/local/Tools', '@server/other/Tools', '__new__']
+  runtime.start()
+  await fixture.drain()
+  fixture.queuePrompt(null)
+  expect(await choose()).toBe(false)
+  const spec = calls.prompts.at(-1)!
+
+  expect(spec.value).toBe('default')
+  expect((spec.options as { value: string }[]).map((option) => option.value)).toEqual([
+    'default',
+    'path:@server/local/Tools',
+    'path:Shared',
+    'path:__new__',
+    'path:shared',
+    'new',
+  ])
+  fixture.queuePrompt('path:@server/other/Tools')
+  expect(await choose()).toBe(false)
+  expect(await runtime.selectGroup('local', 'alpha', '@server/other/Tools')).toBe(false)
+  fixture.queuePrompt('path:@server/local/Tools')
+  expect(await choose()).toBe(true)
+  expect(backend.mcpServerGroups[key]).toBe('@server/local/Tools')
+  fixture.queuePrompt('default')
+  expect(await choose()).toBe(true)
+  expect(calls.prompts.at(-1)?.value).toBe('path:@server/local/Tools')
+  expect(backend.mcpServerGroups[key]).toBeUndefined()
+  fixture.queuePrompt('new')
+  fixture.queuePrompt('Project')
+  expect(await choose()).toBe(true)
+  expect(backend.mcpServerGroups[key]).toBe('Project')
+  expect(calls.rpc.some((call) => call.method === 'createGroup')).toBe(false)
+  fixture.queuePrompt(async () => {
+    fixture.setSession(undefined)
+
+    return 'path:Shared'
+  })
+  expect(await choose()).toBe(false)
+  expect(backend.mcpServerGroups[key]).toBe('Project')
 })
 
 test('new MCP groups are created from section or parent group dimensions without slash names', async () => {

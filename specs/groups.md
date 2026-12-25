@@ -8,6 +8,8 @@ Custom paths use `/`. Sibling names are case-sensitive. Preserve empty paths ind
 
 Both Desktop views share sibling order, MCP order, subgroup positions and collapse state in one plugin instance. Filtering or moving visible items must preserve hidden siblings. Put child headings closer to their parent than top-level sections and indent each child subtree as a unit.
 
+Keep a keyboard-accessible **Group…** action beside Edit in Settings. The searchable picker lists the server default, shared paths, that server's own paths and an option to create and assign a new group in one edit. Preserve case distinctions and empty groups. Canceling, picking the current group or switching targets must leave assignments unchanged. The picker and drag controls share assignment, undo and synchronization behavior.
+
 ## Drop targets
 
 | Drag | Destination | Result |

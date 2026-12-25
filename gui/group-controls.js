@@ -454,6 +454,7 @@ function groupGap(view, ui, runtime, block, height, end = false) {
 }
 
 module.exports = {
+  dragDisabled,
   groupContents,
   headingStyle,
   groupDrop,

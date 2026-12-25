@@ -17,6 +17,7 @@ const {
   normalizeMcpGroupPath,
   normalizeMcpItems,
   parseServerGroupIdentity,
+  resolveMcpGroup,
   sortedChildSegments,
   moveRelative,
   rowComparator,
@@ -1817,14 +1818,22 @@ function createRuntime(ctx) {
     })
   }
 
-  async function promptNewGroup(parentPath = '', rename = '') {
+  function groupPromptTitle(parent, rename, assignment) {
+    if (rename) return t('Rename {{group}}', { group: displayGroupPath(rename) })
+
+    if (assignment) return t('New group for {{server}}', { server: assignment.name })
+
+    return parent ? t('New group in {{group}}', { group: displayGroupPath(parent) }) : t('New MCP group')
+  }
+
+  async function promptNewGroup(parentPath = '', rename = '', assignment) {
     if (state.settings.busy) return false
 
     const target = state.target
     const rawParent = String(parentPath ?? '').trim()
     const parent = rawParent ? normalizeGroupStorageValue(rawParent, true) : ''
 
-    if (rawParent && !parent) {
+    if (rawParent && (!parent || !parentExistsForNewGroup(parent))) {
       Toast.Show({
         title: t('MCP groups'),
         description: t('Parent group no longer exists. Refresh and try again.'),
@@ -1834,19 +1843,7 @@ function createRuntime(ctx) {
       return false
     }
 
-    if (parent && !parentExistsForNewGroup(parent)) {
-      Toast.Show({
-        title: t('MCP groups'),
-        description: t('Parent group no longer exists. Refresh and try again.'),
-        variant: 'error',
-      })
-
-      return false
-    }
-
-    const parentName = parent ? displayGroupPath(parent) : ''
-    const createTitle = parent ? t('New group in {{group}}', { group: parentName }) : t('New MCP group')
-    const title = rename ? t('Rename {{group}}', { group: displayGroupPath(rename) }) : createTitle
+    const title = groupPromptTitle(parent, rename, assignment)
     let initial = rename ? mcpGroupSegment(rename) : ''
     let error = ''
 
@@ -1860,6 +1857,8 @@ function createRuntime(ctx) {
       })
 
       if (raw === null || raw === undefined) return false
+
+      if (assignment && !assignment.valid()) return false
 
       if (rename && raw.trim() === mcpGroupSegment(rename)) return false
 
@@ -1883,6 +1882,8 @@ function createRuntime(ctx) {
 
       try {
         if (rename) return editLayout('moveGroup', { group: rename, destination: candidate.storedFull })
+
+        if (assignment) return selectGroup(assignment.serverKey, assignment.name, candidate.storedFull)
 
         const prefs = await changeGroups(target, 'createGroup', {
           ...contextFor(target),
@@ -2087,7 +2088,63 @@ function createRuntime(ctx) {
   }
 
   async function selectGroup(serverKey, name, value) {
+    const scope = parseServerGroupIdentity(value)
+
+    if (scope && scope.serverKey !== serverKey) return false
+
     return setGroup(serverKey, name, value)
+  }
+
+  async function chooseMcpGroup(serverKey, name) {
+    const prefs = state.prefs
+    const target = state.target
+    const home = homeServer
+    const valid = () =>
+      prefs &&
+      prefs === state.prefs &&
+      sameTarget(target) &&
+      (target || home === Servers.Current()) &&
+      canWrite() &&
+      !state.settings.busy &&
+      !state.prefsLoading &&
+      !state.mcp.mutating &&
+      state.mcp.bulk?.status !== 'running'
+
+    if (!valid()) return false
+
+    const current = resolveMcpGroup(prefs.mcpServerGroups, serverKey, name)
+    const paths = collectMcpGroupPaths(prefs.mcpServerGroups, prefs.mcpGroupPaths)
+    const options = [
+      { value: 'default', label: serverTitleForGroup(serverKey), description: t('Server default group') },
+    ]
+
+    for (const path of [...paths].sort()) {
+      const scope = parseServerGroupIdentity(path)
+
+      if (scope && scope.serverKey !== serverKey) continue
+
+      options.push({
+        value: `path:${path}`,
+        label: displayGroupPath(path),
+        description: t(scope ? 'Server' : 'Shared group'),
+      })
+    }
+
+    const value = current ? `path:${current}` : 'default'
+    const choice = await Dialog.SelectAsync({
+      title: t('Choose a group for {{name}}', { name }),
+      placeholder: t('Search groups'),
+      value,
+      options: [...options, { value: 'new', label: t('New group…') }],
+    })
+
+    if (!choice || choice === value || !valid()) return false
+
+    if (choice === 'new') return promptNewGroup('', '', { serverKey, name, valid })
+
+    if (options.every((option) => option.value !== choice)) return false
+
+    return selectGroup(serverKey, name, choice === 'default' ? '' : choice.slice('path:'.length))
   }
 
   async function deleteGroup(path) {
@@ -2292,6 +2349,7 @@ function createRuntime(ctx) {
     updatePreset,
     deletePreset,
     selectGroup,
+    chooseMcpGroup,
     deleteGroup,
     promptNewGroup,
     groupFilter,
