@@ -62,9 +62,9 @@ function renderRow(view, ui, runtime, item, node) {
   const serverKey = at.target?.serverId
   const draggable = serverKey && node.kind !== 'favorites'
   const row = ui.row(
-    { key: item.name, hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 10 },
+    { key: item.name, hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 2 },
     [
-      draggable ? rowGrip(view, ui, runtime, serverKey, item.name) : null,
+      draggable ? rowGrip(view, ui, runtime, serverKey, item.name, true) : null,
       ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
         bookmarkAction(view, ui, {
           key: 'favorite',
@@ -119,7 +119,7 @@ function panelGroupTitle(group, depth, t) {
 }
 
 function panelDragGrip(view, ui, runtime, node) {
-  return node.custom || node.kind === 'server' ? groupGrip(view, ui, runtime, node) : null
+  return node.custom || node.kind === 'server' ? groupGrip(view, ui, runtime, node, true) : null
 }
 
 function panelCollapseButton(view, ui, runtime, collapseKey, label) {
@@ -164,7 +164,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
       ...headingStyle(runtime, node),
       w: 'full',
       pb: 2,
-      gap: 6,
+      gap: 2,
       align: 'center',
       justify: 'between',
       hoverGroup: true,
@@ -260,15 +260,17 @@ function renderScopeHint(ui, runtime) {
 
   if (!hidden && !runtime.folderPath()) return null
 
-  const label = hidden
-    ? t('{{group}} hidden from sidebar', { group: hidden.name })
-    : t('Folder: {{folder}}', { folder: runtime.folderName() })
+  const label = hidden ? t('{{group}} hidden from sidebar', { group: hidden.name }) : runtime.folderName()
 
   return ui.text(label, {
     key: hidden ? 'hidden-group' : 'scope-hint',
     size: 11,
     color: hidden ? 'text-base' : 'text-weak',
-    ...(hidden ? { role: 'status', truncate: true } : { wrap: true }),
+    minW: 0,
+    shrink: true,
+    truncate: true,
+    noWrap: true,
+    ...(hidden ? { role: 'status', help: label } : { help: runtime.folderPath() }),
     ...(runtime.isCjk?.() && { lineHeight: 16 }),
   })
 }
@@ -303,7 +305,6 @@ function renderBody(view, ui, runtime) {
         }),
     ui.field({
       key: 'filter',
-      mb: runtime.folderPath() ? gap - 2 : 0,
       editor: runtime.editors.filter,
       label: t('Search MCP'),
       placeholder: t('Search MCP servers or groups'),
@@ -312,7 +313,6 @@ function renderBody(view, ui, runtime) {
       clearable: runtime.editors.filter.Text().length > 0,
       w: 'full',
     }),
-    renderScopeHint(ui, runtime),
     mcp.error ? errorNotice(view, ui, 'error', mcp.error, t('Retry'), () => void runtime.refreshAll()) : null,
     mcp.bulk?.status === 'error'
       ? errorNotice(
@@ -371,13 +371,14 @@ function renderPanel(view, runtime, ui) {
       ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: runtime.isCjk?.() ? 6 : 4, w: 'full' }, [
         ui.row({ key: 'top', gap: 4, align: 'center', justify: 'between' }, [
           ui.row(
-            { key: 'title', gap: 4, align: 'center', h: 24 },
+            { key: 'title', gap: 5, align: 'center', h: 24, grow: 1, minW: 0, shrink: true },
             [
-              ui.text(t('MCP'), { weight: 'semibold', size: runtime.isCjk?.() ? 12 : 13 }),
+              ui.text(t('MCP'), { shrink: false, weight: 'semibold', size: runtime.isCjk?.() ? 12 : 13 }),
+              at.target ? renderScopeHint(ui, runtime) : null,
               undoButton(view, ui, runtime, true),
             ].filter(Boolean),
           ),
-          ui.row({ key: 'actions', gap: 4, align: 'center' }, [
+          ui.row({ key: 'actions', gap: 4, align: 'center', shrink: false }, [
             prefs
               ? presetTrigger(view, ui, runtime, matchingMcpPreset(mcp.items, prefs.mcpPresets) ?? t('Preset'))
               : null,

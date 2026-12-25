@@ -48,6 +48,8 @@ function gripDots(ui) {
 function dragHandle(view, ui, runtime, options) {
   if (typeof ui.dragItem !== 'function') return null
 
+  const width = options.compact ? 14 : 18
+
   return ui.dragItem(
     {
       key: options.key ?? 'drag',
@@ -57,8 +59,9 @@ function dragHandle(view, ui, runtime, options) {
       disabled: options.disabled,
       cursor: 'grab',
       shrink: false,
-      w: 18,
+      w: width,
       h: 24,
+      ...(options.compact && { ml: -8 }),
       onDragStart: view.Handler(() => runtime.setDragging(options.group, options.data)),
       onDragEnd: view.Handler(() => runtime.setDragging('')),
     },
@@ -66,7 +69,7 @@ function dragHandle(view, ui, runtime, options) {
       ui.box(
         {
           key: 'handle',
-          w: 18,
+          w: width,
           h: 24,
           center: true,
           shrink: false,
@@ -103,6 +106,7 @@ function undoButton(view, ui, runtime, compact = false) {
 
   return ui.button({
     key: 'undo-group',
+    shrink: false,
     opacity: view.reducedMotion ? 1 : (runtime.state.undoOpacity ?? 1),
     text: runtime.t(compact ? 'Undo' : 'Undo group change'),
     label: runtime.t('Undo group change'),
@@ -178,18 +182,20 @@ function groupDrop(view, ui, runtime, block, heading) {
   )
 }
 
-function groupGrip(view, ui, runtime, node) {
+function groupGrip(view, ui, runtime, node, compact = false) {
   return dragHandle(view, ui, runtime, {
     group: 'mcp-groups',
+    compact,
     data: node.path,
     label: node.title ?? node.name,
     disabled: dragDisabled(runtime),
   })
 }
 
-function rowGrip(view, ui, runtime, serverKey, name) {
+function rowGrip(view, ui, runtime, serverKey, name, compact = false) {
   return dragHandle(view, ui, runtime, {
     group: 'mcp-rows',
+    compact,
     data: mcpGroupPreferenceKey(serverKey, name),
     label: name,
     disabled: dragDisabled(runtime),

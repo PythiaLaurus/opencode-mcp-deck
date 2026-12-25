@@ -308,13 +308,16 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(presetTrigger?.props.label).toBe('Preset')
   expect(find(presetTrigger!, (node) => node.type === 'text' && node.props.content === 'Preset')?.props.size).toBe(12)
   expect(find(tree, (node) => node.type === 'button' && node.props.key === 'show-more')).toBeUndefined()
-  expect(find(tree, (node) => node.type === 'text' && node.props.content === 'Folder: work')).toBeDefined()
-  const body = find(tree, (node) => node.type === 'col' && node.props.key === 'body')!
-  const filterIndex = body.children.findIndex((node) => node.type === 'field' && node.props.key === 'filter')
-  const hintIndex = body.children.findIndex((node) => node.type === 'text' && node.props.key === 'scope-hint')
+  const header = find(tree, (node) => node.props.key === 'header')!
+  const folder = find(header, (node) => node.props.key === 'scope-hint')!
 
-  expect(hintIndex).toBeGreaterThan(filterIndex)
-
+  expect(folder.props).toMatchObject({ content: 'work', help: '/synthetic/work', truncate: true })
+  expect(
+    find(
+      find(tree, (node) => node.props.key === 'body')!,
+      (node) => node.props.key === 'scope-hint',
+    ),
+  ).toBeUndefined()
   const alphaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'alpha')
   const betaRow = find(tree, (node) => node.type === 'row' && node.props.key === 'beta')
   const groupsCol = find(tree, (node) => node.type === 'col' && node.props.key === 'groups')!
@@ -396,7 +399,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(
     find(guidance, (node) => node.type === 'text' && node.props.content === 'Open a session to manage MCP servers.'),
   ).toBeDefined()
-  expect(find(guidance, (node) => node.type === 'text' && node.props.content === 'Folder: work')).toBeUndefined()
+  expect(find(guidance, (node) => node.type === 'text' && node.props.key === 'scope-hint')).toBeUndefined()
 
   const unavailable = baseRuntime()
 
@@ -560,7 +563,7 @@ test('panel wraps custom group headings with drag and drop handlers', async () =
   const drag = find(tree, (node) => node.type === 'dragItem' && node.props.data === 'Work')!
   const drop = find(tree, (node) => node.type === 'dropZone' && node.props.key === 'drop-group-Work')!
 
-  expect(drag.props).toMatchObject({ group: 'mcp-groups', data: 'Work' })
+  expect(drag.props).toMatchObject({ group: 'mcp-groups', data: 'Work', w: 14, ml: -8 })
   drop.props.onDrop({ data: 'Work/Core', placement: 'before' })
   expect(calls).toEqual([['Work/Core', 'Work', 'before']])
 })
@@ -1519,7 +1522,8 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   const panel = renderPanel(view, runtime, ui)
   const panelJson = JSON.stringify(panel)
 
-  expect(panelJson).toContain('文件夹：work')
+  expect(panelJson).not.toContain('文件夹：work')
+  expect(find(panel, (node) => node.props.key === 'scope-hint')?.props.content).toBe('work')
   expect(panelJson).toContain('搜索 MCP')
   expect(panelJson).toContain('搜索 MCP 或分组')
   expect(panelJson).toContain('刷新 MCP')
