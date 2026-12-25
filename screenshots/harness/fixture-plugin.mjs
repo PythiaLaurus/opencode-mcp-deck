@@ -18,6 +18,7 @@ function service(target, methods) {
   return new Proxy(target, {
     get(value, property) {
       if (property in methods) return methods[property]
+
       const member = Reflect.get(value, property, value)
 
       return typeof member === 'function' ? member.bind(value) : member
@@ -27,41 +28,36 @@ function service(target, methods) {
 
 async function openScene(api) {
   const { dispatch } = createFixtureDispatch(api, { settle: 180 })
-  const select = async (index) => {
-    for (let i = 0; i < index; i++) await dispatch('opencode-mcp-deck.selection-menu.next')
-    await dispatch('opencode-mcp-deck.selection-menu.select')
-  }
 
   if (SCENE === 'mcp-error') {
     await dispatch('opencode-mcp-deck.focus.mcp')
     for (let i = 0; i < 4; i++) await dispatch('opencode-mcp-deck.navigation.next')
     // Move from the favorite control past the server toggle to error details.
     for (let i = 0; i < 2; i++) await dispatch('opencode-mcp-deck.navigation.right')
+
     return dispatch('opencode-mcp-deck.navigation.activate')
   }
+
   if (['hero', 'sidebar-mcp', 'text-fallback'].includes(SCENE)) return
+
+  // Zero-based menu choices starting at MCP settings.
+  const path = {
+    'settings-mcp': [],
+    'settings-mcp-groups': [0],
+    'mcp-assignment': [0, 1],
+    'settings-scope': [2],
+    'mcp-clear': [6],
+    'mcp-presets': [1],
+    'mcp-preset-actions': [1, 1],
+    'mcp-preset-preview': [1, 1, 0],
+  }[SCENE]
+
+  if (!path) throw new Error(`Unknown MCP scene: ${SCENE}`)
+
   await dispatch('opencode-mcp-deck.settings')
-  switch (SCENE) {
-    case 'settings-mcp':
-      return
-    case 'settings-mcp-groups':
-    case 'mcp-assignment':
-      await select(0)
-      if (SCENE === 'mcp-assignment') await select(1)
-      return
-    case 'settings-scope':
-      return select(2)
-    case 'mcp-clear':
-      return select(6)
-    case 'mcp-presets':
-    case 'mcp-preset-actions':
-    case 'mcp-preset-preview':
-      await select(1)
-      if (SCENE !== 'mcp-presets') await select(1)
-      if (SCENE === 'mcp-preset-preview') await select(0)
-      return
-    default:
-      throw new Error(`Unknown MCP scene: ${SCENE}`)
+  for (const index of path) {
+    for (let i = 0; i < index; i++) await dispatch('opencode-mcp-deck.selection-menu.next')
+    await dispatch('opencode-mcp-deck.selection-menu.select')
   }
 }
 
@@ -87,6 +83,7 @@ export default {
     setTimeout(() => {
       void openScene(api).then(() => {
         api.renderer.requestRender()
+
         return Bun.write('/tmp/mcp-deck-fixture.ready', 'ready\n')
       }).catch((error) => Bun.write('/tmp/mcp-deck-fixture.error', String(error)))
     }, 1800)
