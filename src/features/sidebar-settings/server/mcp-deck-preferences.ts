@@ -17,6 +17,8 @@ import {
   parseDesiredMcpStates,
   parseServerGroupIdentity,
   resolvePreferences,
+  scopedMcpIdentity,
+  validGroupOrderName,
 } from '../../../entities/preferences/server'
 import { pluginConfig } from '../../../shared/config'
 import { McpDeckPreferencesRpc } from '../rpc'
@@ -121,6 +123,7 @@ function serializeState(host: Context, state: PreferenceState) {
     favoriteMcpServers: state.document.user.favoriteMcpServers ?? [],
     mcpServerGroups: state.mcpServerGroups,
     mcpGroupPaths: state.document.user.mcpServerGroupPaths ?? [],
+    mcpRowOrder: state.document.user.mcpRowOrder ?? [],
     mcpGroupOrder: state.document.user.mcpServerGroupOrder ?? {},
     mcpPresets: state.mcpPresets,
     persistMcp: active.behavior.persistMcp,
@@ -224,12 +227,35 @@ function normalizeGroupInput(raw: string, allowScopeRoot: boolean) {
   return normalized
 }
 
-async function setGroupRequest(host: Context, input: PreferenceInput & { server?: string; group?: string }) {
+async function setGroupRequest(
+  host: Context,
+  input: PreferenceInput & { server?: string; group?: string; order?: string },
+) {
   const server = requireText(input.server, 'MCP server')
   const rawGroup = typeof input.group === 'string' ? input.group : undefined
   const group = rawGroup === undefined ? undefined : normalizeGroupInput(rawGroup, false)
 
-  return apply(host, input, () => ({ user: { mcpServerGroup: { name: server, group } } }))
+  const identity = scopedMcpIdentity(server)
+  const scope = parseServerGroupIdentity(group)
+
+  if (scope && identity && scope.serverKey !== identity[0]) throw new Error('MCP belongs to another server')
+
+  let order: string[] | undefined
+
+  if (input.order !== undefined) {
+    const keys: unknown = JSON.parse(input.order)
+
+    if (
+      !Array.isArray(keys) ||
+      !keys.includes(server) ||
+      keys.some((key) => typeof key !== 'string' || !scopedMcpIdentity(key))
+    )
+      throw new Error('MCP order is invalid')
+
+    order = keys
+  }
+
+  return apply(host, input, () => ({ user: { mcpServerGroup: { name: server, group, order } } }))
 }
 
 function knownGroupPaths(state: PreferenceState) {
@@ -363,6 +389,8 @@ async function setGroupOrderRequest(host: Context, input: PreferenceInput & { pa
 
   if (!Array.isArray(raw) || raw.length > 500) throw new Error('Group order is invalid')
 
+  const rawParent = typeof input.parent === 'string' ? input.parent : ''
+  const parent = rawParent.trim() ? normalizeGroupInput(rawParent, true) : ''
   const seen = new Set<string>()
   const order: string[] = []
 
@@ -371,16 +399,13 @@ async function setGroupOrderRequest(host: Context, input: PreferenceInput & { pa
 
     const name = item.trim()
 
-    if (!name || name.length > 64 || name.includes('/')) throw new Error('Group order is invalid')
+    if (!validGroupOrderName(name, parent)) throw new Error('Group order is invalid')
 
     if (seen.has(name)) continue
 
     seen.add(name)
     order.push(name)
   }
-
-  const rawParent = typeof input.parent === 'string' ? input.parent : ''
-  const parent = rawParent.trim() ? normalizeGroupInput(rawParent, true) : ''
 
   return apply(host, input, () => ({ user: { mcpServerGroupOrder: { parent, order } } }))
 }
@@ -483,7 +508,8 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
   const rpc = await host.rpc.register(McpDeckPreferencesRpc, {
     state: (input) => stateRequest(host, input as PreferenceInput),
     toggleFavorite: (input) => toggleFavoriteRequest(host, input as PreferenceInput & { server?: string }),
-    setGroup: (input) => setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string }),
+    setGroup: (input) =>
+      setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string; order?: string }),
     createGroup: (input) => createGroupRequest(host, input as PreferenceInput & { parent?: string; name?: string }),
     deleteGroup: (input) => deleteGroupRequest(host, input as PreferenceInput & { group?: string }),
     setGroupOrder: (input) =>

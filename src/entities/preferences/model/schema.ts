@@ -22,7 +22,13 @@ import {
 } from '../../../shared/config'
 
 import { migrateCodexAccountBindings as parseCodexAccountBindings } from './codex-account-bindings'
-import { groupPathKey, normalizeGroupStorageValue } from './group-assignments'
+import {
+  groupPathKey,
+  normalizeGroupStorageValue,
+  scopedMcpIdentity,
+  serverGroupScopeKey,
+  validGroupOrderName,
+} from './group-assignments'
 import { type ToolbarPin, parseToolbarPins } from './toolbar-pins'
 
 export type {
@@ -73,6 +79,7 @@ export type PreferencesDocument = {
     recentSkills?: string[]
     recentQuickActions?: QuickActionId[]
     mcpServerGroups?: McpServerGroups
+    mcpRowOrder?: string[]
     mcpServerGroupPaths?: string[]
     mcpServerGroupOrder?: Record<string, string[]>
     skillGroups?: SkillGroups
@@ -259,7 +266,11 @@ export function parseMcpServerGroups(value: unknown): McpServerGroups {
 
   return Object.fromEntries(
     Object.entries(input).flatMap(([server, rawGroup]) => {
-      const group = typeof rawGroup === 'string' ? normalizeGroupStorageValue(rawGroup) : ''
+      const scoped = scopedMcpIdentity(server)
+      const group =
+        typeof rawGroup === 'string'
+          ? normalizeGroupStorageValue(rawGroup, Boolean(scoped && rawGroup === serverGroupScopeKey(scoped[0])))
+          : ''
 
       return server.trim() && group ? [[server, group]] : []
     }),
@@ -287,7 +298,13 @@ export function parseMcpGroupPaths(value: unknown): string[] {
   return paths.slice(0, 500)
 }
 
-function parseGroupOrderNames(value: unknown) {
+export function parseMcpRowOrder(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+
+  return [...new Set(value.filter((key): key is string => typeof key === 'string' && Boolean(scopedMcpIdentity(key))))]
+}
+
+export function parseGroupOrderNames(value: unknown, parent: string) {
   if (!Array.isArray(value)) return []
 
   const seen = new Set<string>()
@@ -298,7 +315,7 @@ function parseGroupOrderNames(value: unknown) {
 
     const name = raw.trim()
 
-    if (!name || name.length > 64 || name.includes('/') || seen.has(name)) continue
+    if (!validGroupOrderName(name, parent) || seen.has(name)) continue
 
     seen.add(name)
     order.push(name)
@@ -321,7 +338,7 @@ export function parseMcpGroupOrder(value: unknown): Record<string, string[]> {
 
     if (rawParent.trim() && !parent) continue
 
-    const order = parseGroupOrderNames(rawOrder)
+    const order = parseGroupOrderNames(rawOrder, parent)
 
     if (order.length > 0) result[parent] = order
   }
@@ -441,6 +458,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
   const recentSkills = parseRecentSkills(userInput?.recentSkills)
   const recentQuickActions = parseRecentQuickActions(userInput?.recentQuickActions)
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups)
+  const mcpRowOrder = parseMcpRowOrder(userInput?.mcpRowOrder)
   const mcpServerGroupPaths = parseMcpGroupPaths(userInput?.mcpServerGroupPaths)
   const mcpServerGroupOrder = parseMcpGroupOrder(userInput?.mcpServerGroupOrder)
   const skillGroups = parseSkillGroups(userInput?.skillGroups)
@@ -470,6 +488,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
       ...(recentSkills.length > 0 && { recentSkills }),
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups }),
+      ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
       ...(mcpServerGroupPaths.length > 0 && { mcpServerGroupPaths }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && { mcpServerGroupOrder }),
       ...(Object.keys(skillGroups).length > 0 && { skillGroups }),

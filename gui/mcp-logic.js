@@ -104,6 +104,9 @@ function resolveMcpGroup(assignments, serverKey, name) {
 
 function mcpGroupParent(path) {
   const normalized = normalizeMcpGroupPath(path)
+
+  if (parseServerGroupIdentity(normalized)?.root === normalized) return ''
+
   const index = normalized.lastIndexOf('/')
 
   return index === -1 ? '' : normalized.slice(0, index)
@@ -111,6 +114,9 @@ function mcpGroupParent(path) {
 
 function mcpGroupSegment(path) {
   const normalized = normalizeMcpGroupPath(path)
+
+  if (parseServerGroupIdentity(normalized)?.root === normalized) return normalized
+
   const index = normalized.lastIndexOf('/')
 
   return index === -1 ? normalized : normalized.slice(index + 1)
@@ -161,7 +167,34 @@ function compareGroupChildren(left, right, parentPath, orderMap = {}) {
     return leftIndex - rightIndex
   }
 
+  // Unordered server roots follow custom groups. A saved position takes precedence.
+  if (!parentPath) {
+    const rank = Number(left.startsWith(SERVER_GROUP_PREFIX)) - Number(right.startsWith(SERVER_GROUP_PREFIX))
+
+    if (rank) return rank
+  }
+
   return left.localeCompare(right)
+}
+
+function rowComparator(order = [], serverKey = '') {
+  const ranks = new Map(order.map((key, index) => [key, index]))
+  const rank = (row) => ranks.get(mcpGroupPreferenceKey(row.serverKey || serverKey, row.name)) ?? ranks.size
+
+  return (a, b) =>
+    rank(a) - rank(b) || String(a.serverTitle || '').localeCompare(b.serverTitle || '') || a.name.localeCompare(b.name)
+}
+
+function moveRelative(keys, source, anchor, placement) {
+  if (anchor === source || !keys.includes(anchor)) return
+
+  const next = keys.filter((key) => key !== source)
+  const index = next.indexOf(anchor)
+  const before = placement === 'before' || (placement === 'inside' && keys.indexOf(source) > keys.indexOf(anchor))
+
+  next.splice(before ? index : index + 1, 0, source)
+
+  return next
 }
 
 function sortedChildSegments(paths, parentPath, orderMap = {}) {
@@ -312,6 +345,8 @@ function buildMcpGroupedView(items, favorites, assignments, options = {}) {
   const serverKey = options.serverKey || ''
   const defaultPath = options.defaultPath || (serverKey ? serverGroupScopeKey(serverKey) : defaultGroup)
 
+  const compare = rowComparator(options.rowOrder, serverKey)
+
   return items
     .map((item) => {
       const assigned = resolveMcpGroup(assignments, serverKey, item.name) || undefined
@@ -334,28 +369,23 @@ function buildMcpGroupedView(items, favorites, assignments, options = {}) {
         leftRank - rightRank ||
         left.bucket.localeCompare(right.bucket) ||
         left.bucketPath.localeCompare(right.bucketPath) ||
-        left.name.localeCompare(right.name)
+        compare(left, right)
       )
     })
 }
 
-function panelNodeRank(node) {
-  if (node.kind === 'favorites' || node.special === 'favorites') return 0
-
-  if (node.kind === 'server' || node.special === 'default') return 2
-
-  return 1
-}
-
 function panelTreeNodes(node, parentPath, orderMap) {
   const children = [...node.children.values()].sort((left, right) => {
-    if (parentPath === '') {
-      const rank = panelNodeRank(left) - panelNodeRank(right)
+    if (left.kind === 'favorites') return -1
 
-      if (rank !== 0) return rank
-    }
+    if (right.kind === 'favorites') return 1
 
-    return compareGroupChildren(left.name, right.name, parentPath, orderMap)
+    return compareGroupChildren(
+      left.kind === 'server' ? left.path : left.name,
+      right.kind === 'server' ? right.path : right.name,
+      parentPath,
+      orderMap,
+    )
   })
 
   return children.map((child) => {
@@ -376,7 +406,7 @@ function panelTreeNodes(node, parentPath, orderMap) {
   })
 }
 
-function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath = defaultGroup) {
+function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath = defaultGroup, paths = []) {
   const root = { children: new Map(), path: '', name: '' }
   const ensurePath = (start, basePath, segments, custom = true) => {
     let node = start
@@ -477,6 +507,14 @@ function buildPanelGroupTree(buckets, defaultGroup, orderMap = {}, defaultPath =
     leaf.bucket = bucket
   }
 
+  for (const path of paths) {
+    const parsed = parseServerGroupIdentity(path)
+
+    if (!parsed) ensurePath(root, '', path.split('/'))
+    else if (parsed.root === defaultPath && root.children.has(['@internal/server', defaultPath].join('/')))
+      ensurePath(serverNode(), defaultPath, parsed.segments)
+  }
+
   return panelTreeNodes(root, '', orderMap)
 }
 
@@ -489,11 +527,16 @@ function buildPanelView(options) {
     serverKey = '',
     defaultGroup = 'Ungrouped',
     groupOrder = {},
+    groupPaths = [],
+    rowOrder = [],
   } = options
   const defaultPath = serverKey ? serverGroupScopeKey(serverKey) : defaultGroup
-  const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup, defaultPath })
+  const all = buildMcpGroupedView(items, new Set(favorites), groups, { serverKey, defaultGroup, defaultPath, rowOrder })
   const filtered = all.filter((item) =>
     matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket, item.bucketPath),
+  )
+  const paths = [...collectMcpGroupPaths(groups, groupPaths)].filter(
+    (path) => !query.trim() || matchesFilter(query, path),
   )
   const bucketPaths = new Set(filtered.map((item) => item.bucketPath))
   const buckets = [...bucketPaths].map((path) => ({
@@ -509,7 +552,7 @@ function buildPanelView(options) {
     filtered,
     visible: filtered,
     buckets,
-    groupTree: buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath),
+    groupTree: buildPanelGroupTree(buckets, defaultGroup, groupOrder, defaultPath, paths),
   }
 }
 
@@ -575,6 +618,8 @@ module.exports = {
   matchesFilter,
   matchingMcpPreset,
   mcpBucketLabel,
+  moveRelative,
+  rowComparator,
   mcpGroupParent,
   mcpGroupPreferenceKey,
   mcpGroupSegment,

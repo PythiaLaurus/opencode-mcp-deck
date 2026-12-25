@@ -318,7 +318,7 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   const groupsCol = find(tree, (node) => node.type === 'col' && node.props.key === 'groups')!
   const favoritesGroup = find(groupsCol, (node) => node.type === 'col' && node.props.key === 'Favorites')!
 
-  expect(groupsCol.props.gap).toBe(14)
+  expect(find(groupsCol, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(14)
   expect(favoritesGroup.props.gap).toBe(2)
   expect(find(favoritesGroup, (node) => node.type === 'col' && node.props.key === 'rows')?.props.gap).toBe(1)
   expect(alphaRow?.props.py).toBe(2)
@@ -951,7 +951,8 @@ test('MCP rows expose a hover drag handle and no longer show a group selector', 
     group: 'mcp-rows',
     data: JSON.stringify(['local', 'alpha']),
     label: 'alpha',
-    pin: { left: 0, top: 10 },
+    w: 18,
+    h: 24,
   })
 
   const handle = find(drag, (node) => node.props.key === 'handle')!
@@ -1095,6 +1096,7 @@ test('MCP groups filter by server with current-session annotation and search row
   const homeFilter = find(homePage, (node) => node.type === 'select' && node.props.key === 'mcp-group-server-filter')!
 
   expect(homeFilter.props.value).toBe('all')
+  expect(find(homePage, (node) => node.props.key === 'group-owner')?.props.content).toBe('Groups saved on WSL')
   expect(homeFilter.props.options).toContainEqual({ value: 'local', label: 'WSL' })
 })
 
@@ -1252,12 +1254,48 @@ test('dropping an MCP row onto a group assigns it and server defaults clear over
 
   coreDrop.props.onDrop({ data: payload, placement: 'inside' })
   serverDrop.props.onDrop({ data: payload })
+  expect(find(rootDrop, (node) => node.props.key === 'MCP groups')).toBeUndefined()
+  expect(rootDrop.props.h).toBe(32)
+  expect(find(page, (node) => node.props.key === 'group-blocks')?.children.at(-1)).toBe(rootDrop)
+  expect(
+    find(serverDrop, (node) => node.type === 'dragItem' && node.props.data === '@server/local')?.props.pin,
+  ).toBeUndefined()
+  expect(find(serverDrop, (node) => node.type === 'dragItem' && node.props.data === '@server/local')?.props.h).toBe(24)
   rootDrop.props.onDrop({ data: payload })
   expect(calls).toEqual([
     [payload, '', 'Core'],
     [payload, 'local', ''],
     [payload, '', ''],
   ])
+})
+
+test('a drop on a row preserves placement, and saved row and root order survive rendering', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const calls: unknown[][] = []
+  const a = JSON.stringify(['local', 'alpha'])
+  const b = JSON.stringify(['local', 'beta'])
+  const c = JSON.stringify(['local', 'gamma'])
+
+  runtime.state.prefs = {
+    ...runtime.state.prefs,
+    mcpServerGroups: { [a]: 'Work', [b]: 'Work' },
+    mcpGroupOrder: { '': ['@server/local', 'Work'] },
+    mcpRowOrder: [b, a, c],
+  }
+  runtime.dropMcpIntoGroup = async (...args: unknown[]) => {
+    calls.push(args)
+
+    return true
+  }
+  const page = renderSettingsPage(view, runtime, ui)
+  const rows = findAll(page, (node) => node.type === 'dragItem' && node.props.group === 'mcp-rows')
+
+  expect(rows.map((node) => node.props.data)).toEqual([c, b, a])
+  const anchor = find(page, (node) => node.props.key === `drop-row-${b}`)!
+
+  anchor.props.onDrop({ data: a, placement: 'before' })
+  expect(calls).toEqual([[a, '', 'Work', b, 'before']])
 })
 
 test('groups collapse and expand their rows and nested children', () => {
@@ -1404,7 +1442,7 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(panelJson).toContain('搜索 MCP 或分组')
   expect(panelJson).toContain('刷新 MCP')
   expect(find(panel, (node) => node.type === 'text' && node.props.key === 'scope-hint')?.props.lineHeight).toBe(16)
-  expect(find(panel, (node) => node.type === 'col' && node.props.key === 'groups')?.props.gap).toBe(16)
+  expect(find(panel, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(16)
   const chinesePreset = find(panel, (node) => node.type === 'box' && node.props.key === 'preset')
 
   expect(find(chinesePreset!, (node) => node.type === 'text' && node.props.content === '预设')?.props.size).toBe(11)

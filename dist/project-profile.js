@@ -141,6 +141,14 @@ if(lower==="@server"||lower.startsWith(SERVER_GROUP_PREFIX))
 return ""
 return normalized.slice(0,MAX_GROUP_NAME_LENGTH)
 }
+function scopedMcpIdentity(key){if(!key.startsWith("["))
+return
+try{const parts=JSON.parse(key)
+if(Array.isArray(parts)&&parts.length===2&&parts.every((item)=>typeof item==="string"&&item)&&JSON.stringify(parts)===key)
+return [parts[0],parts[1]]
+} catch{}
+return
+}
 function record(value){if(!value||typeof value!=="object"||Array.isArray(value))
 return
 return value
@@ -190,7 +198,8 @@ return presets
 function parseMcpServerGroups(value){const input=record(value)
 if(!input)
 return{}
-return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const group=typeof rawGroup==="string"?normalizeGroupStorageValue(rawGroup):""
+return Object.fromEntries(Object.entries(input).flatMap(([server,rawGroup])=>{const scoped=scopedMcpIdentity(server)
+const group=typeof rawGroup==="string"?normalizeGroupStorageValue(rawGroup,Boolean(scoped&&rawGroup===serverGroupScopeKey(scoped[0]))):""
 return server.trim()&&group?[[server,group]]:[]
 }))
 }

@@ -9,6 +9,8 @@ export {
   normalizeMcpGroupPath,
   parseServerGroupIdentity,
   serverGroupScopeKey,
+  scopedMcpIdentity,
+  validGroupOrderName,
 } from './model/group-assignments'
 export { normalizePresetName } from './model/preset-name'
 export { type PreferencesDocument, parseDesiredMcpStates, resolvePreferences } from './model/schema'

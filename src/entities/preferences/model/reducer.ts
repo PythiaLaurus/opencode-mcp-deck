@@ -6,6 +6,8 @@ import {
   groupPathKey,
   normalizeGroupStorageValue,
   parseServerGroupIdentity,
+  scopedMcpIdentity,
+  serverGroupScopeKey,
 } from './group-assignments'
 import {
   type McpServerGroups,
@@ -15,10 +17,12 @@ import {
   parseCodexAccountBindings,
   parseDesiredMcpStates,
   parseFavoriteQuickActions,
+  parseGroupOrderNames,
   parseLayoutPresets,
   parseMcpGroupOrder,
   parseMcpGroupPaths,
   parseMcpPresets,
+  parseMcpRowOrder,
   parseMcpServerGroups,
   parsePluginSettings,
   parseRecentQuickActions,
@@ -80,22 +84,6 @@ function addMcpGroupPath(paths: Set<string>, path: string) {
   for (let index = 1; index <= segments.relative.length; index += 1) {
     paths.add(segments.relative.slice(0, index).join('/'))
   }
-}
-
-function parseGroupSegmentOrder(value: readonly string[]) {
-  const seen = new Set<string>()
-  const order: string[] = []
-
-  for (const raw of value) {
-    const name = typeof raw === 'string' ? raw.trim() : ''
-
-    if (!name || name.length > 64 || name.includes('/') || seen.has(name)) continue
-
-    seen.add(name)
-    order.push(name)
-  }
-
-  return order
 }
 
 function deletedGroupReplacement(
@@ -209,6 +197,13 @@ function rewriteDeletedGroupOrder(
   for (const entry of grouped.values()) order[entry.key] = entry.list
 }
 
+// An explicit server root masks a bare-name fallback only for the MCP being reset.
+function maskLegacyAssignment(assignments: McpServerGroups, key: string) {
+  const identity = scopedMcpIdentity(key)
+
+  if (identity && Object.hasOwn(assignments, identity[1])) assignments[key] = serverGroupScopeKey(identity[0])
+}
+
 function removeDeletedGroup(
   groupPaths: Set<string>,
   assignments: McpServerGroups,
@@ -230,14 +225,20 @@ function removeDeletedGroup(
   const parentIsScopeRoot = parentSegments.scoped && parentSegments.relative.length === 0
   const directReplacement = parentIsScopeRoot ? '' : parentPath
 
+  const cleared: string[] = []
+
   for (const key of Object.keys(assignments)) {
     const replacement = deletedGroupReplacement(assignments[key], target, parentPath, directReplacement)
 
     if (replacement === undefined) continue
 
     if (replacement) assignments[key] = replacement
-    else delete assignments[key]
+    else {
+      delete assignments[key]
+      cleared.push(key)
+    }
   }
+  for (const key of cleared) maskLegacyAssignment(assignments, key)
 
   const nextPaths = new Set<string>()
 
@@ -473,6 +474,20 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
     update.user?.mcpServerGroup?.group,
   )
   const groupPaths = new Set(parseMcpGroupPaths(current.user.mcpServerGroupPaths))
+  const move = update.user?.mcpServerGroup
+  const mcpRowOrder = parseMcpRowOrder(move?.order ?? current.user.mcpRowOrder)
+
+  if (move) {
+    // Older documents only recorded groups indirectly through member assignments.
+    const previous = current.user.mcpServerGroups ?? {}
+    const identity = scopedMcpIdentity(move.name)
+    const from = previous[move.name] ?? (identity && previous[identity[1]])
+
+    if (typeof from === 'string') addMcpGroupPath(groupPaths, from)
+
+    if (!move.group) maskLegacyAssignment(mcpServerGroups, move.name)
+  }
+
   const groupCreate = update.user?.mcpServerGroupCreate
 
   if (groupCreate?.name) {
@@ -497,7 +512,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
   if (groupOrderUpdate) {
     const rawParent = typeof groupOrderUpdate.parent === 'string' ? groupOrderUpdate.parent : ''
     const parent = normalizeGroupStorageValue(rawParent, true)
-    const order = parseGroupSegmentOrder(groupOrderUpdate.order)
+    const order = parseGroupOrderNames(groupOrderUpdate.order, parent)
 
     if (!rawParent.trim() || parent) {
       const existingKey = Object.keys(mcpServerGroupOrder).find((key) => groupPathKey(key) === groupPathKey(parent))
@@ -591,6 +606,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
       ...(recentSkills.length > 0 && { recentSkills }),
       ...(recentQuickActions.length > 0 && { recentQuickActions }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) }),
+      ...(mcpRowOrder.length > 0 && { mcpRowOrder }),
       ...(groupPaths.size > 0 && { mcpServerGroupPaths: parseMcpGroupPaths([...groupPaths]) }),
       ...(Object.keys(mcpServerGroupOrder).length > 0 && {
         mcpServerGroupOrder: parseMcpGroupOrder(mcpServerGroupOrder),

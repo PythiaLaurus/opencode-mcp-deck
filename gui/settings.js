@@ -1,3 +1,4 @@
+const { groupDrop, groupGrip, rootDrop, rowDrop, rowGrip, serverBadge } = require('./group-controls')
 const version = require('./version')
 const {
   collectMcpGroupPaths,
@@ -6,6 +7,7 @@ const {
   mcpStatusLabel,
   parseServerGroupIdentity,
   resolveMcpGroup,
+  rowComparator,
   serverGroupScopeKey,
 } = require('./mcp-logic')
 const { nativeErrorMessage } = require('./native-config')
@@ -49,28 +51,6 @@ function mcpGroupRowId(serverKey, name) {
   return ['mcp-deck-group', safeSegment(serverKey), safeSegment(name)].join('-')
 }
 
-function serverBadge(ui, t, cjk) {
-  return ui.box(
-    {
-      key: 'server-badge',
-      px: 6,
-      py: 1,
-      border: 'border-weak',
-      borderWidth: 1,
-      radius: 5,
-      center: true,
-      shrink: false,
-    },
-    [
-      ui.text(t('Server'), {
-        key: 'text',
-        size: cjk ? 10 : 11,
-        color: 'text-weak',
-      }),
-    ],
-  )
-}
-
 function nativeDisabledBadge(ui, t, cjk) {
   return ui.box(
     {
@@ -93,56 +73,6 @@ function nativeDisabledBadge(ui, t, cjk) {
   )
 }
 
-function gripDots(ui) {
-  const dot = (key) =>
-    ui.box({
-      key,
-      w: 2,
-      h: 2,
-      radius: 1,
-      fill: 'text-weak',
-    })
-
-  return ui.col({ key: 'grip', gap: 2, align: 'center' }, [
-    ui.row({ key: 'row-0', gap: 2, align: 'center' }, [dot('a'), dot('b')]),
-    ui.row({ key: 'row-1', gap: 2, align: 'center' }, [dot('c'), dot('d')]),
-    ui.row({ key: 'row-2', gap: 2, align: 'center' }, [dot('e'), dot('f')]),
-  ])
-}
-
-function dragHandle(view, ui, runtime, options) {
-  if (typeof ui.dragItem !== 'function') return null
-
-  return ui.dragItem(
-    {
-      key: options.key ?? 'drag',
-      group: options.group,
-      data: options.data,
-      label: options.label,
-      disabled: options.disabled,
-      cursor: 'grab',
-      shrink: false,
-      ...(options.pin && { pin: options.pin }),
-      onDragStart: view.Handler(() => runtime.setDragging?.(true)),
-      onDragEnd: view.Handler(() => runtime.setDragging?.(false)),
-    },
-    [
-      ui.box(
-        {
-          key: 'handle',
-          w: 18,
-          h: 24,
-          center: true,
-          shrink: false,
-          revealOnHover: true,
-          cursor: 'grab',
-        },
-        [gripDots(ui)],
-      ),
-    ],
-  )
-}
-
 function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
@@ -156,21 +86,14 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
       key: `${row.serverKey}:${row.name}`,
       id: mcpGroupRowId(row.serverKey, row.name),
       w: 'full',
-      px: 16,
+      pr: 16,
       py: 12,
-      gap: 12,
+      gap: 4,
       align: 'center',
       hoverGroup: true,
     },
     [
-      dragHandle(view, ui, runtime, {
-        key: 'drag',
-        group: 'mcp-rows',
-        data: JSON.stringify([row.serverKey, row.name]),
-        label: row.name,
-        disabled: busy(runtime),
-        pin: { left: 0, top: 10 },
-      }),
+      rowGrip(view, ui, runtime, row.serverKey, row.name),
       ui.col({ key: 'info', gap: 2, grow: 1, minW: 0 }, [
         ui.row(
           { key: 'name-row', gap: 8, align: 'center', wrap: true },
@@ -355,9 +278,7 @@ function customGroupBlocks(node, depth, orderMap, query, context = {}) {
 
   return children.flatMap((child) => {
     const nested = customGroupBlocks(child, depth + 1, orderMap, query, context)
-    const rows = child.rows.sort(
-      (left, right) => left.serverTitle.localeCompare(right.serverTitle) || left.name.localeCompare(right.name),
-    )
+    const rows = child.rows.sort(context.compare)
     const displayPath = context.serverTitle
       ? [context.serverTitle, child.relative].filter(Boolean).join('/')
       : child.path
@@ -506,7 +427,7 @@ function placeServerRow(entry, row, customRoot, serverStates, defaults) {
   else pushDefaultRow(defaults, entry.serverKey, row)
 }
 
-function serverGroupBlock(entry, state, defaults, orderMap, query) {
+function serverGroupBlock(entry, state, defaults, orderMap, query, compare) {
   const scopeRoot = state?.scopeRoot ?? serverGroupScopeKey(entry.serverKey)
 
   if (entry.error) {
@@ -527,9 +448,10 @@ function serverGroupBlock(entry, state, defaults, orderMap, query) {
     }
   }
 
-  const rows = [...(defaults.get(entry.serverKey) ?? [])].sort((left, right) => left.name.localeCompare(right.name))
+  const rows = [...(defaults.get(entry.serverKey) ?? [])].sort(compare)
   const children = state
     ? customGroupBlocks(state.root, 1, orderMap, query, {
+        compare,
         serverKey: entry.serverKey,
         serverTitle: entry.title,
       })
@@ -578,7 +500,7 @@ function buildMcpGroups(runtime, prefs, options = {}) {
     })
   }
 
-  const explicitPaths = collectMcpGroupPaths(undefined, prefs?.mcpGroupPaths)
+  const explicitPaths = collectMcpGroupPaths(assignments, prefs?.mcpGroupPaths)
 
   for (const path of explicitPaths) seedExplicitGroupPath(path, customRoot, serverStates)
 
@@ -588,12 +510,15 @@ function buildMcpGroups(runtime, prefs, options = {}) {
     for (const row of entry.rows) placeServerRow(entry, row, customRoot, serverStates, defaults)
   }
 
-  const customBlocks = customGroupBlocks(customRoot, 0, orderMap, query)
+  const compare = rowComparator(prefs?.mcpRowOrder)
+  const customBlocks = customGroupBlocks(customRoot, 0, orderMap, query, { compare })
   const serverBlocks = serverEntries
-    .map((entry) => serverGroupBlock(entry, serverStates.get(entry.serverKey), defaults, orderMap, query))
+    .map((entry) => serverGroupBlock(entry, serverStates.get(entry.serverKey), defaults, orderMap, query, compare))
     .filter(Boolean)
 
-  return { blocks: [...customBlocks, ...serverBlocks], warnings: [...warnings] }
+  const blocks = [...customBlocks, ...serverBlocks].sort((a, b) => compareGroupChildren(a.path, b.path, '', orderMap))
+
+  return { blocks, warnings: [...warnings] }
 }
 
 function groupHoverVisible(runtime, path) {
@@ -618,48 +543,13 @@ function groupHoverHandler(view, runtime, path, parentPath) {
   })
 }
 
-function groupMcpDropWrapper(view, ui, runtime, block, node) {
-  if (typeof ui.dropZone !== 'function') return node
-
-  const targetServerKey = block.kind === 'server' ? block.serverKey : block.serverKey || ''
-  const targetGroup = block.kind === 'server' ? '' : block.path || ''
-
-  return ui.dropZone(
-    {
-      key: ['drop-mcp', block.key || block.path || block.serverKey].join('-'),
-      group: 'mcp-rows',
-      disabled: busy(runtime),
-      onDrop: view.Handler((event) => {
-        void runtime.dropMcpIntoGroup(event?.data, targetServerKey, targetGroup)
-      }),
-    },
-    [node],
-  )
-}
-
-function groupDropWrapper(view, ui, runtime, block, node) {
-  if (block.kind !== 'custom' || !block.path || typeof ui.dropZone !== 'function') return node
-
-  return ui.dropZone(
-    {
-      key: ['drop-group', block.key || block.path].join('-'),
-      group: 'mcp-groups',
-      disabled: busy(runtime),
-      onDrop: view.Handler((event) => {
-        void runtime.reorderGroup(event?.data, block.path, event?.placement ?? 'after')
-      }),
-    },
-    [node],
-  )
-}
-
 function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const hoverPath = block.path || ''
   const displayPath = block.displayPath || (block.kind === 'server' ? block.title : block.path)
   const hoverVisible = hoverPath ? groupHoverVisible(runtime, hoverPath) : false
-  const collapseKey = block.kind === 'server' ? ['server', block.serverKey].join(':') : block.path
+  const collapseKey = block.path
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
   const groupName = displayPath
   let rows = null
@@ -690,23 +580,23 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       }),
     ]
   else if (block.rows.length > 0)
-    rows = block.rows.map((row) => renderGroupControl(view, ui, runtime, row, block.kind === 'custom'))
+    rows = block.rows.map((row) =>
+      rowDrop(
+        view,
+        ui,
+        runtime,
+        row.serverKey,
+        row.name,
+        block.path,
+        renderGroupControl(view, ui, runtime, row, block.kind === 'custom'),
+      ),
+    )
 
   const children = collapsed
     ? []
     : (block.children ?? []).map((child) => renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1))
   const count = block.kind === 'custom' ? block.count : block.rows.length
-  const grip =
-    block.kind === 'custom' && block.path
-      ? dragHandle(view, ui, runtime, {
-          key: 'drag',
-          group: 'mcp-groups',
-          data: block.path,
-          label: block.title,
-          disabled: busy(runtime),
-          pin: { left: -18, top: 6 },
-        })
-      : null
+  const grip = groupGrip(view, ui, runtime, block)
   const heading = ui.row(
     { key: 'heading', gap: 6, align: 'center', justify: 'between', w: 'full', px: 2, hoverGroup: true },
     [
@@ -784,7 +674,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
     ),
   )
 
-  return groupDropWrapper(view, ui, runtime, block, groupMcpDropWrapper(view, ui, runtime, block, node))
+  return groupDrop(view, ui, runtime, block, node)
 }
 
 function serverMetaLabel(group, t) {
@@ -833,7 +723,7 @@ function renderGroups(view, ui, runtime, prefs) {
   const nativeGroups = Array.isArray(native.groups) ? native.groups : []
   const query = runtime.editors.groupSearch?.Text?.() ?? ''
   const activeServerKey = at.target?.serverId ?? ''
-  const filterValue = runtime.groupFilter ? runtime.groupFilter() : (at.groupFilter ?? activeServerKey) || 'all'
+  const selected = runtime.groupFilter ? runtime.groupFilter() : (at.groupFilter ?? activeServerKey) || 'all'
   const optionCounts = serverOptionCounts(nativeGroups, t)
   const serverOptions = [
     { value: 'all', label: t('All servers') },
@@ -852,29 +742,46 @@ function renderGroups(view, ui, runtime, prefs) {
     })
   }
 
+  const owner = activeServerKey
+    ? nativeGroups.find((group) => group.key === activeServerKey)
+    : nativeGroups.find((group) => group.isLocal)
+  const filterValue = serverOptions.some((option) => option.value === selected) ? selected : 'all'
   const built = buildMcpGroups(runtime, prefs, {
     serverFilter: filterValue === 'all' ? '' : filterValue,
     query,
   })
-  const heading = ui.row({ key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full' }, [
-    ui.text(t('MCP groups'), {
-      key: 'title',
-      size: cjk ? 12 : 13,
-      weight: 'semibold',
-      color: 'text-strong',
-      grow: 1,
-    }),
-    ui.iconButton({
-      key: 'add-group',
-      icon: 'plus',
-      label: t('New MCP group'),
-      help: t('New MCP group'),
-      size: 'small',
-      variant: 'ghost-muted',
-      disabled: busy(runtime),
-      onPress: view.Handler(() => void runtime.promptNewGroup('')),
-    }),
-  ])
+  const heading = ui.row(
+    { key: 'heading', gap: 8, align: 'center', justify: 'between', w: 'full' },
+    [
+      ui.text(t('MCP groups'), {
+        key: 'title',
+        size: cjk ? 12 : 13,
+        weight: 'semibold',
+        color: 'text-strong',
+        grow: 1,
+      }),
+      owner
+        ? ui.text(t('Groups saved on {{server}}', { server: serverOptionLabel(owner, '', optionCounts, t) }), {
+            key: 'group-owner',
+            size: 11,
+            color: 'text-weak',
+            noWrap: true,
+            shrink: true,
+            minW: 0,
+          })
+        : null,
+      ui.iconButton({
+        key: 'add-group',
+        icon: 'plus',
+        label: t('New MCP group'),
+        help: t('New MCP group'),
+        size: 'small',
+        variant: 'ghost-muted',
+        disabled: busy(runtime),
+        onPress: view.Handler(() => void runtime.promptNewGroup('')),
+      }),
+    ].filter(Boolean),
+  )
   const controls = ui.row({ key: 'controls', gap: 8, align: 'center', w: 'full' }, [
     ui.field({
       key: 'mcp-group-search',
@@ -941,12 +848,12 @@ function renderGroups(view, ui, runtime, prefs) {
       ]),
     ]
   else {
-    const blocks = ui.col(
-      { key: 'group-blocks', gap: cjk ? 12 : 10, w: 'full' },
-      built.blocks.map((block) => renderGroupBlock(view, ui, runtime, block)),
-    )
+    const blocks = built.blocks.flatMap((block) => [
+      rootDrop(view, ui, runtime, `gap-${block.key}`, cjk ? 12 : 10),
+      renderGroupBlock(view, ui, runtime, block),
+    ])
 
-    content = [blocks]
+    content = [ui.col({ key: 'group-blocks', w: 'full' }, [...blocks, rootDrop(view, ui, runtime)].filter(Boolean))]
   }
 
   const warnings = built.warnings
@@ -974,20 +881,7 @@ function renderGroups(view, ui, runtime, prefs) {
     ].filter(Boolean),
   )
 
-  if (native.error || built.blocks.length === 0 || typeof ui.dropZone !== 'function') return groupsSection
-
-  return ui.dropZone(
-    {
-      key: 'drop-mcp-root',
-      group: 'mcp-rows',
-      disabled: busy(runtime),
-      w: 'full',
-      onDrop: view.Handler((event) => {
-        void runtime.dropMcpIntoGroup(event?.data, '', '')
-      }),
-    },
-    [groupsSection],
-  )
+  return groupsSection
 }
 
 function renderScopeCard(view, ui, runtime, prefs) {

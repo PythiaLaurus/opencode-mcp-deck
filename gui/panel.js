@@ -1,5 +1,7 @@
+const { groupDrop, groupGrip, rootDrop, rowDrop, rowGrip, serverBadge } = require('./group-controls')
 const {
   matchingMcpPreset,
+  parseServerGroupIdentity,
   mcpBucketLabel,
   mcpGroupStatus,
   mcpGroupToggleAction,
@@ -33,7 +35,7 @@ function presetTrigger(view, ui, runtime, label) {
   )
 }
 
-function renderRow(view, ui, runtime, item) {
+function renderRow(view, ui, runtime, item, node) {
   const at = runtime.state
   const t = runtime.t
   const pending = at.mcp.pending.has(item.name)
@@ -48,49 +50,57 @@ function renderRow(view, ui, runtime, item) {
   const showInfo = Boolean(error) || exceptional
   const statusText = exceptional ? mcpStatusLabel(item.status, t) : ''
 
-  return ui.row({ key: item.name, hoverGroup: true, gap: 4, align: 'start', py: 2 }, [
-    ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
-      bookmarkAction(view, ui, {
-        key: 'favorite',
-        name: item.name,
-        favorite,
-        loading: favoritePending,
-        disabled: !at.prefs || at.prefsLoading || favoritePending,
-        t,
-        onPress: () => void runtime.toggleFavorite(item.name),
-      }),
-    ]),
-    ui.row({ key: 'line', grow: 1, shrink: true, minW: 0, gap: 8, align: 'center', justify: 'between' }, [
-      ui.col({ key: 'copy', gap: 1, grow: 1, shrink: true, minW: 0 }, [
-        ui.text(item.name, { size: 12, color: 'text-base' }),
-        item.title && item.title !== item.name ? ui.text(item.title, { size: 11, color: 'text-muted' }) : null,
-        statusText
-          ? ui.text(statusText, {
-              size: 11,
-              color: item.status === 'pending' ? 'text-weak' : 'status-danger-strong',
-            })
-          : null,
-      ]),
-      ui.box({ key: 'info-slot', w: 24, shrink: false, opacity: showInfo ? 1 : 0 }, [
-        iconAction(view, ui, {
-          key: 'info',
-          icon: 'info',
-          label: t('Information about {{name}}', { name: item.name }),
-          disabled: !showInfo,
-          onPress: () => runtime.openInfo({ ...item, error }),
+  const serverKey = at.target?.serverId
+  const draggable = serverKey && node.kind !== 'favorites'
+  const row = ui.row(
+    { key: item.name, hoverGroup: true, gap: 4, align: 'center', py: 2 },
+    [
+      draggable ? rowGrip(view, ui, runtime, serverKey, item.name) : null,
+      ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
+        bookmarkAction(view, ui, {
+          key: 'favorite',
+          name: item.name,
+          favorite,
+          loading: favoritePending,
+          disabled: !at.prefs || at.prefsLoading || favoritePending,
+          t,
+          onPress: () => void runtime.toggleFavorite(item.name),
         }),
       ]),
-      pendingSwitch(view, ui, {
-        key: 'switch',
-        label: item.name,
-        checked: item.status === 'connected',
-        busy: pending,
-        disabled: switchDisabled,
-        t,
-        onChange: () => void runtime.toggleServer(item),
-      }),
-    ]),
-  ])
+      ui.row({ key: 'line', grow: 1, shrink: true, minW: 0, gap: 8, align: 'center', justify: 'between' }, [
+        ui.col({ key: 'copy', gap: 1, grow: 1, shrink: true, minW: 0 }, [
+          ui.text(item.name, { size: 12, color: 'text-base' }),
+          item.title && item.title !== item.name ? ui.text(item.title, { size: 11, color: 'text-muted' }) : null,
+          statusText
+            ? ui.text(statusText, {
+                size: 11,
+                color: item.status === 'pending' ? 'text-weak' : 'status-danger-strong',
+              })
+            : null,
+        ]),
+        ui.box({ key: 'info-slot', w: 24, shrink: false, opacity: showInfo ? 1 : 0 }, [
+          iconAction(view, ui, {
+            key: 'info',
+            icon: 'info',
+            label: t('Information about {{name}}', { name: item.name }),
+            disabled: !showInfo,
+            onPress: () => runtime.openInfo({ ...item, error }),
+          }),
+        ]),
+        pendingSwitch(view, ui, {
+          key: 'switch',
+          label: item.name,
+          checked: item.status === 'connected',
+          busy: pending,
+          disabled: switchDisabled,
+          t,
+          onChange: () => void runtime.toggleServer(item),
+        }),
+      ]),
+    ].filter(Boolean),
+  )
+
+  return draggable ? rowDrop(view, ui, runtime, serverKey, item.name, node.path, row) : row
 }
 
 function panelGroupTitle(group, depth, t) {
@@ -99,73 +109,8 @@ function panelGroupTitle(group, depth, t) {
   return mcpBucketLabel(group, t)
 }
 
-function panelNodeDraggable(runtime) {
-  const at = runtime.state
-
-  return !at.prefsLoading && at.mcp.mutating === 0 && at.mcp.bulk?.status !== 'running'
-}
-
-function panelServerBadge(ui, t, cjk) {
-  return ui.box(
-    {
-      key: 'server-badge',
-      px: 5,
-      py: 1,
-      border: 'border-weak',
-      borderWidth: 1,
-      radius: 5,
-      center: true,
-      shrink: false,
-    },
-    [
-      ui.text(t('Server'), {
-        key: 'text',
-        size: cjk ? 9 : 10,
-        color: 'text-weak',
-      }),
-    ],
-  )
-}
-
-function panelGripDots(ui) {
-  const dot = (key) =>
-    ui.box({
-      key,
-      w: 2,
-      h: 2,
-      radius: 1,
-      fill: 'text-weak',
-    })
-
-  return ui.col({ key: 'grip', gap: 2, align: 'center' }, [
-    ui.row({ key: 'row-0', gap: 2, align: 'center' }, [dot('a'), dot('b')]),
-    ui.row({ key: 'row-1', gap: 2, align: 'center' }, [dot('c'), dot('d')]),
-    ui.row({ key: 'row-2', gap: 2, align: 'center' }, [dot('e'), dot('f')]),
-  ])
-}
-
 function panelDragGrip(view, ui, runtime, node) {
-  if (!node.custom || typeof ui.dragItem !== 'function') return null
-
-  return ui.dragItem(
-    {
-      key: 'drag',
-      group: 'mcp-groups',
-      data: node.path,
-      label: node.bucket?.name ?? node.path,
-      disabled: !panelNodeDraggable(runtime),
-      cursor: 'grab',
-      shrink: false,
-      pin: { left: -14, top: 0 },
-      onDragStart: view.Handler(() => runtime.setDragging?.(true)),
-      onDragEnd: view.Handler(() => runtime.setDragging?.(false)),
-    },
-    [
-      ui.box({ key: 'handle', w: 18, h: 24, center: true, shrink: false, revealOnHover: true, cursor: 'grab' }, [
-        panelGripDots(ui),
-      ]),
-    ],
-  )
+  return node.custom || node.kind === 'server' ? groupGrip(view, ui, runtime, node) : null
 }
 
 function panelCollapseButton(view, ui, runtime, collapseKey, label) {
@@ -185,25 +130,13 @@ function panelCollapseButton(view, ui, runtime, collapseKey, label) {
 }
 
 function wrapPanelDropZone(view, ui, runtime, node, content) {
-  if (!node.custom || typeof ui.dropZone !== 'function') return content
+  if (!node.custom && node.kind !== 'server') return content
 
-  return ui.dropZone(
-    {
-      key: ['drop-group', node.path].join('-'),
-      group: 'mcp-groups',
-      disabled: !panelNodeDraggable(runtime),
-      onDrop: view.Handler((event) => {
-        void runtime.reorderGroup(event?.data, node.path, event?.placement ?? 'after')
-      }),
-    },
-    [content],
-  )
+  return groupDrop(view, ui, runtime, { ...node, serverKey: parseServerGroupIdentity(node.path)?.serverKey }, content)
 }
 
 function panelCollapseKey(node, group) {
-  if (node.kind === 'server') return ['server', node.path].join(':')
-
-  if (node.custom) return node.path
+  if (node.custom || node.kind === 'server') return node.path
 
   return ['bucket', group].join(':')
 }
@@ -230,7 +163,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
               color: 'text-weak',
               minW: 0,
             }),
-            node.kind === 'server' ? panelServerBadge(ui, t, cjk) : null,
+            node.kind === 'server' ? serverBadge(ui, t, cjk) : null,
           ].filter(Boolean),
         ),
       ].filter(Boolean),
@@ -257,7 +190,7 @@ function renderGroup(view, ui, runtime, node, depth = 0) {
   const busy = bulkBusy || full.some((item) => at.mcp.pending.has(item.name))
   const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
   const checked = mcpGroupStatus(full, busy) === 'connected'
-  const title = panelGroupTitle(group, depth, t)
+  const title = node.custom || node.kind === 'server' ? node.name : panelGroupTitle(group, depth, t)
   const collapseKey = panelCollapseKey(node, group)
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
   const heading = ui.row(
@@ -268,14 +201,14 @@ function renderGroup(view, ui, runtime, node, depth = 0) {
       ui.row(
         { key: 'title-row', gap: 6, align: 'center', grow: 1, minW: 0 },
         [
-          ui.text(`${title} ${full.length}`, {
+          ui.text(`${title} ${node.count ?? full.length}`, {
             key: 'title',
             size: runtime.isCjk?.() ? 11 : 12,
             weight: 'semibold',
             color: 'text-strong',
             minW: 0,
           }),
-          node.kind === 'server' ? panelServerBadge(ui, t, runtime.isCjk?.()) : null,
+          node.kind === 'server' ? serverBadge(ui, t, runtime.isCjk?.()) : null,
         ].filter(Boolean),
       ),
       pendingSwitch(view, ui, {
@@ -290,14 +223,14 @@ function renderGroup(view, ui, runtime, node, depth = 0) {
     ].filter(Boolean),
   )
   const content = ui.col(
-    { key: group, gap: 2, ...(depth > 0 && { pl: 12 }) },
+    { key: node.path ?? group, gap: 2, ...(depth > 0 && { pl: 12 }) },
     [
       heading,
       collapsed
         ? null
         : ui.col(
             { key: 'rows', gap: 1, pl: 10 },
-            buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item)),
+            buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item, node)),
           ),
       ...(collapsed ? [] : node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1))),
     ].filter(Boolean),
@@ -338,6 +271,7 @@ function renderBody(view, ui, runtime) {
   const mcp = at.mcp
   const panel = runtime.panelView()
   const hasFilter = runtime.editors.filter.Text().trim().length > 0
+  const gap = runtime.isCjk?.() ? 16 : 14
   const groupNodes =
     panel.groupTree ??
     panel.buckets.map((bucket) => ({
@@ -392,7 +326,7 @@ function renderBody(view, ui, runtime) {
           () => void runtime.retryBulk(),
         )
       : null,
-    panel.buckets.length === 0
+    groupNodes.length === 0
       ? ui.col({ key: 'empty', py: 8 }, [
           ui.text(t(hasFilter ? 'No matching MCP servers.' : 'No MCP servers configured.'), {
             color: 'text-weak',
@@ -400,8 +334,14 @@ function renderBody(view, ui, runtime) {
           }),
         ])
       : ui.col(
-          { key: 'groups', gap: runtime.isCjk?.() ? 16 : 14 },
-          groupNodes.map((node) => renderGroupNode(view, ui, runtime, node)),
+          { key: 'groups' },
+          [
+            ...groupNodes.flatMap((node, index) => [
+              index ? rootDrop(view, ui, runtime, `gap-${node.path}`, gap) : null,
+              renderGroupNode(view, ui, runtime, node),
+            ]),
+            rootDrop(view, ui, runtime),
+          ].filter(Boolean),
         ),
   ])
 }

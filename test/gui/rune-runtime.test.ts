@@ -124,7 +124,13 @@ type Runtime = {
   setHoveredGroup: (value: string) => void
   setDragging: (value: boolean) => void
   toggleGroupCollapsed: (key: string) => void
-  dropMcpIntoGroup: (data: string, targetServerKey: string, groupPath: string) => Promise<boolean>
+  dropMcpIntoGroup: (
+    data: string,
+    targetServerKey: string,
+    groupPath: string,
+    anchor?: string,
+    placement?: string,
+  ) => Promise<boolean>
   reorderGroup: (source: string, target: string, placement?: string) => Promise<boolean>
   panelView: () => {
     filtered: { name: string }[]
@@ -576,6 +582,7 @@ function createFixture(
       canUseWorktreeScope: true,
       favoriteMcpServers: ['alpha'] as string[],
       mcpServerGroups: {} as Record<string, string>,
+      mcpRowOrder: [] as string[],
       mcpGroupPaths: [] as string[],
       mcpGroupOrder: {} as Record<string, string[]>,
       mcpPresets: options.presets ?? {},
@@ -671,6 +678,8 @@ function createFixture(
 
         case 'setGroup': {
           const name = String(input.server)
+
+          if (typeof input.order === 'string') backend.mcpRowOrder = JSON.parse(input.order)
 
           if (typeof input.group === 'string' && input.group.trim()) backend.mcpServerGroups[name] = input.group
           else delete backend.mcpServerGroups[name]
@@ -1684,7 +1693,29 @@ test('panel exposes nested group paths as a tree with virtual parent folders', a
   expect(tree[1].bucket.allItems.map((item) => item.name)).toEqual(['beta'])
 })
 
-test('clearing a custom group removes both the server override and its legacy fallback', async () => {
+test('row and server moves preserve hidden siblings and share ordering with the panel', async () => {
+  const fixture = createFixture()
+  const { runtime, backend } = fixture
+  const a = JSON.stringify(['local', 'alpha'])
+  const b = JSON.stringify(['local', 'beta'])
+
+  backend.favoriteMcpServers = []
+  backend.mcpGroupPaths = ['Empty']
+  backend.mcpGroupOrder = { '': ['Empty', '@server/offline', '@server/local'] }
+  runtime.start()
+  await fixture.drain()
+  expect(await runtime.dropMcpIntoGroup(b, '', '@server/local', a, 'inside')).toBe(true)
+  expect(backend.mcpRowOrder).toEqual([b, a])
+  expect(runtime.panelView().visible.map((item) => item.name)).toEqual(['beta', 'alpha'])
+  expect(await runtime.dropMcpIntoGroup(b, '', '@server/local', a, 'after')).toBe(true)
+  expect(backend.mcpRowOrder).toEqual([a, b])
+  expect(await runtime.dropMcpIntoGroup(b, '', '@server/remote', a, 'before')).toBe(false)
+  expect(await runtime.reorderGroup('@server/local', 'Empty', 'before')).toBe(true)
+  expect(backend.mcpGroupOrder['']?.slice(0, 3)).toEqual(['@server/local', 'Empty', '@server/offline'])
+  expect(runtime.panelView().groupTree.map((node) => node.path)).toEqual(['@server/local', 'Empty'])
+})
+
+test('clearing a custom group sends one scoped mutation and preserves the legacy fallback for other servers', async () => {
   const fixture = createFixture()
   const alphaKey = JSON.stringify(['local', 'alpha'])
 
@@ -1692,11 +1723,11 @@ test('clearing a custom group removes both the server override and its legacy fa
   fixture.runtime.start()
   await fixture.drain()
   expect(await fixture.runtime.selectGroup('local', 'alpha', '')).toBe(true)
-  expect(fixture.backend.mcpServerGroups).toEqual({})
+  expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Legacy' })
 
   const calls = fixture.calls.rpc.filter((call) => call.method === 'setGroup')
 
-  expect(calls.map((call) => call.input.server)).toEqual([alphaKey, 'alpha'])
+  expect(calls.map((call) => call.input.server)).toEqual([alphaKey])
 })
 
 test('home settings stay global and folder scope resets when the routed folder changes', async () => {

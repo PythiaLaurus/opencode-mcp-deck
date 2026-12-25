@@ -109,7 +109,11 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     await Promise.resolve(
       expect(call('setGroup', { ...scoped, server: 'alpha', group: 'x'.repeat(65) })).rejects.toThrow(),
     )
-    expect((await call('setGroup', { ...scoped, server: 'alpha' })).mcpServerGroups).toEqual({})
+    const cleared = await call('setGroup', { ...scoped, server: 'alpha' })
+
+    expect(cleared.mcpServerGroups).toEqual({})
+    expect(cleared.mcpGroupPaths).toEqual(['Core'])
+    await call('deleteGroup', { ...scoped, group: 'Core' })
     expect((await call('setGroup', { ...scoped, server: 'alpha', group: ' Work / Core ' })).mcpServerGroups).toEqual({
       alpha: 'Work/Core',
     })
@@ -242,6 +246,27 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     await call('deleteGroup', { ...scoped, group: '@server/ssh%3Aubuntu/Tools' })
     await call('deleteGroup', { ...scoped, group: 'local' })
 
+    const localAlpha = JSON.stringify(['local', 'alpha'])
+    const otherAlpha = JSON.stringify(['ssh:ubuntu', 'alpha'])
+    const rowOrder = [otherAlpha, localAlpha]
+
+    await call('setGroup', { server: otherAlpha, group: 'Remote' })
+    await call('setGroup', { server: localAlpha, group: 'Temp/Core', order: JSON.stringify(rowOrder) })
+    const roots = ['@server/ssh%3Aubuntu', 'Remote', '@server/local', 'Work']
+
+    await call('setGroupOrder', { order: JSON.stringify(roots) })
+    const reset = await call('deleteGroup', { group: 'Temp' })
+
+    expect(reset.mcpRowOrder).toEqual(rowOrder)
+    expect(reset.mcpGroupOrder['']).toEqual(roots)
+    expect(reset.mcpServerGroups).toEqual({ alpha: 'Work/Core', [otherAlpha]: 'Remote', [localAlpha]: '@server/local' })
+    await Promise.resolve(
+      expect(call('setGroup', { server: localAlpha, group: '@server/ssh%3Aubuntu/Core' })).rejects.toThrow(),
+    )
+    await Promise.resolve(
+      expect(call('setGroupOrder', { parent: 'Work', order: JSON.stringify(roots) })).rejects.toThrow(),
+    )
+    await Promise.resolve(expect(call('setGroup', { server: localAlpha, order: '["alpha"]' })).rejects.toThrow())
     const persistent = await call('setPersistMcp', { ...scoped, value: false })
 
     expect(persistent.persistMcp).toBe(false)

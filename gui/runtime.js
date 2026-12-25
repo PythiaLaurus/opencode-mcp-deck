@@ -18,6 +18,9 @@ const {
   normalizeMcpItems,
   parseServerGroupIdentity,
   sortedChildSegments,
+  moveRelative,
+  rowComparator,
+  serverGroupScopeKey,
 } = require('./mcp-logic')
 const {
   buildNativeDraft,
@@ -1587,7 +1590,7 @@ function createRuntime(ctx) {
     })
   }
 
-  async function setGroup(serverKey, name, value) {
+  async function setGroup(serverKey, name, value, order) {
     const parsedTarget = readGroupTarget(value)
 
     if (parsedTarget.error) {
@@ -1605,22 +1608,14 @@ function createRuntime(ctx) {
     const key = mcpGroupPreferenceKey(serverKey, name)
 
     try {
-      let prefs = await preferencesCall(Server, target, 'setGroup', {
+      const prefs = await preferencesCall(Server, target, 'setGroup', {
+        ...(order && { order: JSON.stringify(order) }),
         ...contextFor(target),
         server: key,
         ...(group && { group }),
       })
 
       if (!sameTarget(target)) return false
-
-      if (!group && prefs?.mcpServerGroups && Object.hasOwn(prefs.mcpServerGroups, name)) {
-        prefs = await preferencesCall(Server, target, 'setGroup', {
-          ...contextFor(target),
-          server: name,
-        })
-
-        if (!sameTarget(target)) return false
-      }
 
       state.prefs = prefs
       notify()
@@ -1805,7 +1800,35 @@ function createRuntime(ctx) {
     notify()
   }
 
-  async function dropMcpIntoGroup(data, targetServerKey, groupPath) {
+  function rowOrderForDrop(source, anchor, placement) {
+    // Include rows hidden by search or the server filter, retaining ranks for offline MCPs.
+    const rows = []
+
+    for (const group of state.nativeConfig.groups) {
+      const servers = group.servers ?? []
+
+      for (const item of servers) rows.push({ serverKey: group.key, serverTitle: group.name, name: item.name })
+    }
+
+    if (state.target) {
+      for (const item of state.mcp.items)
+        rows.push({
+          serverKey: state.target.serverId,
+          serverTitle: serverTitleForGroup(state.target.serverId),
+          name: item.name,
+        })
+    }
+
+    const order = state.prefs?.mcpRowOrder ?? []
+    const keys = new Set(order)
+
+    rows.sort(rowComparator(order))
+    for (const row of rows) keys.add(mcpGroupPreferenceKey(row.serverKey, row.name))
+
+    return moveRelative([...keys], source, anchor, placement)
+  }
+
+  async function dropMcpIntoGroup(data, targetServerKey, groupPath, anchor, placement) {
     let parsed
 
     try {
@@ -1824,26 +1847,25 @@ function createRuntime(ctx) {
     if (targetServerKey && targetServerKey !== serverKey) return false
 
     const rawGroup = String(groupPath ?? '').trim()
-    const value = normalizeGroupStorageValue(rawGroup)
+    const value = normalizeGroupStorageValue(rawGroup, true)
 
     if (rawGroup && !value) return false
 
-    const parsedGroup = parseServerGroupIdentity(value)
+    const scope = parseServerGroupIdentity(value)
 
-    if (parsedGroup) {
-      if (parsedGroup.serverKey !== serverKey) return false
+    if (scope && scope.serverKey !== serverKey) return false
 
-      if (parsedGroup.segments.length === 0) return setGroup(serverKey, name, '')
-    }
+    const group = scope?.root === value ? '' : value
+    const order = anchor ? rowOrderForDrop(data, anchor, placement) : undefined
 
-    if (targetServerKey && !value) return setGroup(serverKey, name, '')
+    if (anchor && !order) return false
 
-    return setGroup(serverKey, name, value)
+    return setGroup(serverKey, name, group, order)
   }
 
   async function reorderGroup(sourcePath, targetPath, placement = 'after') {
-    const source = normalizeGroupStorageValue(sourcePath)
-    const targetPathName = normalizeGroupStorageValue(targetPath)
+    const source = normalizeGroupStorageValue(sourcePath, true)
+    const targetPathName = normalizeGroupStorageValue(targetPath, true)
 
     if (!source || !targetPathName || source === targetPathName) return false
 
@@ -1852,27 +1874,26 @@ function createRuntime(ctx) {
     if (parentPath !== mcpGroupParent(targetPathName)) return false
 
     const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
-    const siblings = sortedChildSegments(paths, parentPath, state.prefs?.mcpGroupOrder ?? {})
+    const order = state.prefs?.mcpGroupOrder ?? {}
+
+    if (!parentPath) {
+      const roots = order[''] ?? []
+
+      for (const root of roots) if (parseServerGroupIdentity(root)) paths.add(root)
+      for (const info of Servers.List()) paths.add(serverGroupScopeKey(info.key))
+
+      if (state.target) paths.add(serverGroupScopeKey(state.target.serverId))
+    }
+
+    const siblings = sortedChildSegments(paths, parentPath, order)
     const sourceSegment = mcpGroupSegment(source)
     const targetSegment = mcpGroupSegment(targetPathName)
 
     if (!siblings.includes(sourceSegment) || !siblings.includes(targetSegment)) return false
 
-    const next = [...siblings]
-    const sourceIndex = next.indexOf(sourceSegment)
+    const next = moveRelative(siblings, sourceSegment, targetSegment, placement)
 
-    if (sourceIndex === -1) return false
-
-    next.splice(sourceIndex, 1)
-    const targetIndex = next.indexOf(targetSegment)
-
-    if (targetIndex === -1) return false
-
-    const insertIndex = placement === 'before' ? targetIndex : targetIndex + 1
-
-    next.splice(insertIndex, 0, sourceSegment)
-
-    if (next.join('\u{0}') === siblings.join('\u{0}')) return false
+    if (!next || next.every((key, index) => key === siblings[index])) return false
 
     const target = state.target
 
@@ -1983,6 +2004,8 @@ function createRuntime(ctx) {
       favorites: prefs?.favoriteMcpServers ?? [],
       groups: prefs?.mcpServerGroups ?? {},
       groupOrder: prefs?.mcpGroupOrder ?? {},
+      groupPaths: prefs?.mcpGroupPaths ?? [],
+      rowOrder: prefs?.mcpRowOrder ?? [],
       query: filterEditor.Text(),
       serverKey,
       defaultGroup,
