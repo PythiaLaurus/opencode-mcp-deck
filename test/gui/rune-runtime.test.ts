@@ -553,6 +553,7 @@ function createFixture(
     persistMcp?: boolean
     localLayout?: { mcpGroupPaths: string[]; mcpServerGroups: Record<string, string> }
     preferencesFailures?: number
+    preferenceError?: string
     nativeEntries?: unknown[]
     nativeServers?: FixtureNativeServer[]
     nativeByServer?: Record<string, FixtureNativeBucket>
@@ -674,7 +675,7 @@ function createFixture(
         if (preferencesFailures > 0) {
           preferencesFailures--
 
-          return { ok: false, status: 400, json: { message: 'Preferences RPC unavailable' } }
+          return { ok: false, status: 400, json: { message: options.preferenceError ?? 'Preferences RPC unavailable' } }
         }
 
         return { ok: true, json: { output: JSON.stringify(snapshot(input)) } }
@@ -997,6 +998,26 @@ test('language changes refresh runtime version and translated messages', async (
   expect(fixture.runtime.isCjk()).toBe(true)
   expect(fixture.runtime.t('All folders')).toBe('所有文件夹')
   expect(fixture.runtime.t('Folder: {{folder}}', { folder: 'work' })).toBe('文件夹：work')
+})
+
+test('Desktop localizes preference errors and configuration warnings while preserving server text', async () => {
+  const fixture = createFixture({ preferencesFailures: 6, preferenceError: 'Group path is too long' })
+
+  fixture.setLocale('zh')
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(fixture.runtime.state.prefsError).toBe('分组路径过长。')
+
+  fixture.backend.warnings = [
+    'User MCP Deck defaults could not be loaded. Check its JSON and permissions, then reload MCP Deck preferences.',
+    'External diagnostic: xyz',
+  ]
+  fixture.failPreferences(0)
+  await fixture.runtime.refreshAll()
+  expect(fixture.calls.toasts).toContainEqual(
+    expect.objectContaining({ description: expect.stringContaining('无法加载用户级 MCP Deck 默认设置') }),
+  )
+  expect(fixture.calls.toasts).toContainEqual(expect.objectContaining({ description: 'External diagnostic: xyz' }))
 })
 
 test('preferences startup failures retry and restore remembered MCP states', async () => {

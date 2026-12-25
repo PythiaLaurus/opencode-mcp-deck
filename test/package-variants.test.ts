@@ -43,6 +43,29 @@ test('both install commands resolve to one package with matching builds and dist
       expect(rpc.McpDeckPreferencesRpc.id).toBe('opencode-mcp-deck.preferences')
       expect(rpc.NativeMcpConfigRpc.id).toBe('opencode-mcp-deck.native-config')
       expect(Object.keys(rpc.McpDeckDefaultsRpc.methods)).toEqual(['defaults'])
+      expect(Object.keys(rpc.McpDeckPreferencesRpc.methods)).toEqual(
+        expect.arrayContaining([
+          'state',
+          'groupLayout',
+          'mergeGroups',
+          'moveGroup',
+          'undoGroup',
+          'setGroup',
+          'createGroup',
+          'deleteGroup',
+          'setGroupOrder',
+          'setPersistMcp',
+          'savePreset',
+          'updatePreset',
+          'renamePreset',
+          'deletePreset',
+          'clearMcpStates',
+          'setDesiredMcpState',
+          'setDesiredMcpStates',
+        ]),
+      )
+      expect(rpc.McpDeckPreferencesRpc.events.groupsChanged).toBeDefined()
+      expect(Object.keys(rpc.NativeMcpConfigRpc.methods)).toEqual(expect.arrayContaining(['state', 'preview', 'save']))
       expect(Object.keys(pkg.bin)).toEqual(['opencode-mcp-deck-font'])
       expect(pkg.name).toBe(metadata.name)
       expect(pkg.version).toBe(version)

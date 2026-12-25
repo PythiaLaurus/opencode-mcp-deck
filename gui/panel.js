@@ -32,10 +32,13 @@ function renderRow(view, ui, runtime, item, node) {
       serverKey ? rowGrip(view, ui, runtime, serverKey, item.name) : null,
       ui.row({ key: 'line', grow: 1, shrink: true, minW: 0, gap: 8, align: 'center', justify: 'between' }, [
         ui.col({ key: 'copy', gap: 1, grow: 1, shrink: true, minW: 0 }, [
-          ui.text(item.name, { size: 12, color: 'text-base' }),
-          item.title && item.title !== item.name ? ui.text(item.title, { size: 11, color: 'text-muted' }) : null,
+          ui.text(item.name, { wrap: true, size: 12, color: 'text-base' }),
+          item.title && item.title !== item.name
+            ? ui.text(item.title, { wrap: true, size: 11, color: 'text-muted' })
+            : null,
           statusText
             ? ui.text(statusText, {
+                wrap: true,
                 size: 11,
                 color: item.status === 'pending' ? 'text-weak' : 'status-danger-strong',
               })
@@ -154,6 +157,8 @@ function renderGroupNode(view, ui, runtime, node, depth) {
         [
           ui.text(`${title} ${node.count ?? full.length}`, {
             key: 'title',
+            wrap: true,
+            shrink: true,
             size: runtime.isCjk?.() ? 11 : 12,
             weight: 'semibold',
             color: 'text-strong',
@@ -218,7 +223,7 @@ function errorNotice(view, ui, key, message, label, onAction) {
       radius: 8,
     },
     [
-      ui.text(message, { role: 'alert', color: 'status-danger-strong', size: 12 }),
+      ui.text(message, { wrap: true, role: 'alert', color: 'status-danger-strong', size: 12 }),
       ui.row({ key: 'actions', justify: 'start' }, [
         ui.button({
           key: 'retry',

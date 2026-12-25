@@ -242,18 +242,18 @@ function createRuntime(ctx) {
     const serverId = homeServer
     const local = !target && serverId && serverId !== 'local' && nativeTargetForServer('local')
 
-    if (!local) return preferencesCall(Server, target, method, input)
+    if (!local) return preferencesCall(Server, target, method, input, t)
 
     if (method === 'state') {
       const [prefs, layout] = await Promise.all([
-        preferencesCall(Server, { serverId }, method, input),
-        preferencesCall(Server, local, method, input),
+        preferencesCall(Server, { serverId }, method, input, t),
+        preferencesCall(Server, local, method, input, t),
       ])
 
       return withLayout(prefs, layout)
     }
 
-    const result = await preferencesCall(Server, layoutEdit ? local : { serverId }, method, input)
+    const result = await preferencesCall(Server, layoutEdit ? local : { serverId }, method, input, t)
 
     if (serverId !== homeServer || !state.prefs) throw new Error(t('Session or server changed. Try again.'))
 
@@ -363,7 +363,7 @@ function createRuntime(ctx) {
       if (warningsShown.has(warning)) continue
 
       warningsShown.add(warning)
-      Toast.Show({ title: t('MCP Deck configuration'), description: String(warning), variant: 'error' })
+      Toast.Show({ title: t('MCP Deck configuration'), description: t(String(warning)), variant: 'error' })
     }
   }
 
@@ -1783,7 +1783,7 @@ function createRuntime(ctx) {
 
       return true
     } catch (error) {
-      Toast.Show({ title: t('MCP groups'), description: t(errorMessage(error)), variant: 'error' })
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
 
       return false
     }

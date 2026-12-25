@@ -29,11 +29,13 @@ function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1', cj
     },
     [
       ui.text(title, {
+        wrap: true,
         size: cjk ? 11 : 12,
         weight: 'semibold',
         color: error ? 'status-danger-strong' : 'text-strong',
       }),
       ui.text(text, {
+        wrap: true,
         size: cjk ? 11 : 12,
         color: error ? 'status-danger-strong' : 'text-weak',
         ...(cjk && { lineHeight: 16 }),
@@ -247,7 +249,7 @@ function renderPresetPreview(view, runtime, ui) {
         { key: 'body', maxH: 340, scrollY: true, gap: cjk ? 12 : 10, w: 'full' },
         preview ? renderReviewRows(ui, preview, t, cjk) : [],
       ),
-      ui.row({ key: 'actions', justify: 'end', gap: 8 }, [
+      ui.row({ key: 'actions', justify: 'end', gap: 8, wrap: true }, [
         ui.button({
           key: 'back',
           size: 'small',

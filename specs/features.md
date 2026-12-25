@@ -1,5 +1,9 @@
 # Features and scope
 
+## Desktop presentation
+
+Use the same native settings list and row components for scope, persistence and clearing remembered choices. Keep like headings, descriptions, badges and actions consistent in size, weight, contrast, alignment and spacing. Preserve long paths, localized notices and actions in narrow windows. Check both the Home and in-session layouts in every shipped locale.
+
 ## Desktop settings
 
 - **Global inventory.** Home → Settings → MCP Deck opens with all connected OpenCode servers in one list. Selecting a different Home server or closing the last session must preserve that inventory. No session or project is required. Each MCP appears once per server and gives its source server and configuration path when available.
@@ -7,7 +11,7 @@
 - **Group management.** Show counts beside names. Keep the group heading free of storage-location notices. Expose create, rename, delete, collapse, drag, undo and optional synchronization as specified in `groups.md`.
 - **Native configuration.** Show the source path, Edit action and startup-disabled badge when applicable. The badge means the native definition sets `disabled: true`. Settings omits live connection labels. Read-only and failed sources retain their reason. Editing covers existing definitions only; see `host.md`.
 - **Connection settings.** Support remembering state, clearing remembered choices and choosing all folders or the current folder. Home offers all folders only. A folder override takes precedence and cannot leak to another folder or server.
-- **Presets.** Save, preview, apply, update, rename and delete named sets of connection states in Settings. Applying a confirmed preview changes live connections. Remember the result only when persistence is enabled. Deleting a preset leaves live connections alone. Reload reads changes saved by other clients.
+- **Presets.** Save, preview, apply, update, rename and delete named sets of connection states in Settings. Show the name of a matching preset in Settings when session states are loaded and stable. Applying a confirmed preview changes live connections. Remember the result only when persistence is enabled. Deleting a preset leaves live connections alone. Reload reads changes saved by other clients.
 
 ## Desktop session panel
 

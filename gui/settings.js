@@ -15,6 +15,7 @@ const { searchField } = require('./ui-helpers')
 const {
   collectMcpGroupPaths,
   compareGroupChildren,
+  matchingMcpPreset,
   matchesFilter,
   parseServerGroupIdentity,
   resolveMcpGroup,
@@ -88,7 +89,8 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
   const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
-  const source = row.editable && row.source ? row.source : t(row.reason || 'Read only')
+  const reason = row.reason ? nativeErrorMessage(row.reason, t) : t('Read only')
+  const source = row.editable && row.source ? row.source : reason
   const description = showServer ? `${row.serverTitle} · ${source}` : source
 
   return ui.row(
@@ -108,7 +110,7 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
         ui.row(
           { key: 'name-row', gap: 8, align: 'center', wrap: true },
           [
-            ui.text(row.name, { key: 'name', size: cjk ? 12 : 13, color: 'text-strong' }),
+            ui.text(row.name, { key: 'name', minW: 0, wrap: true, size: cjk ? 12 : 13, color: 'text-strong' }),
             row.fields?.disabled === true ? nativeDisabledBadge(ui, t, cjk) : null,
           ].filter(Boolean),
         ),
@@ -169,7 +171,7 @@ function runtimeOnlyRows(rows, activeItems, base) {
 function buildServerEntry(group, context) {
   const groupWarnings = Array.isArray(group.warnings) ? group.warnings : []
 
-  for (const warning of groupWarnings) context.warnings.add(String(warning))
+  for (const warning of groupWarnings) context.warnings.add(nativeErrorMessage(String(warning), context.t))
 
   const serverKey = String(group.key || group.name || '')
 
@@ -949,84 +951,56 @@ function renderGroupSync(view, ui, runtime, cjk) {
   )
 }
 
-function renderScopeCard(view, ui, runtime, prefs) {
+function renderScopeRow(view, ui, runtime, prefs) {
   const at = runtime.state
   const t = runtime.t
-  const cjk = Boolean(runtime.isCjk?.())
   const folder = runtime.folderPath()
   const name = runtime.folderName() || t('current folder')
   const canUseFolder = Boolean(prefs.canUseWorktreeScope && folder)
   const scope = canUseFolder && at.preferenceScope === 'worktree' ? 'worktree' : 'global'
+  const title = t('Remembered settings scope')
   let description = t(
     "Applies to every folder. Click the settings button at the top right of the MCP Deck sidebar in a session, then choose This folder in the dropdown to override that folder's settings.",
   )
 
-  if (canUseFolder) description = t(scope === 'worktree' ? 'Applies only to this folder.' : 'Applies to every folder.')
+  if (canUseFolder) {
+    const note = prefs.folderOverrides?.persistMcp ? t('This folder has its own remembered settings.') : ''
 
-  const hasFolderOverride = Boolean(prefs.folderOverrides?.persistMcp)
-
-  return ui.col(
-    {
-      key: 'scope-card',
-      w: 'full',
-      gap: cjk ? 12 : 10,
-      pad: cjk ? 16 : 14,
-      fill: 'surface-1',
-      border: 'border-weak',
-      borderWidth: 1,
-      radius: 10,
-    },
-    [
-      ui.row({ key: 'scope-row', gap: 12, align: 'center', justify: 'between', wrap: true }, [
-        ui.col({ key: 'scope-copy', gap: 2, grow: 1, minW: 0 }, [
-          ui.text(t('Remembered settings scope'), {
-            size: cjk ? 12 : 13,
-            weight: 'semibold',
-            color: 'text-strong',
-          }),
-          ui.text(description, {
-            size: 12,
-            color: 'text-weak',
-            wrap: true,
-            ...(cjk && { lineHeight: 17 }),
-          }),
-        ]),
-        canUseFolder
-          ? ui.select({
-              key: 'scope',
-              label: t('Remembered settings scope'),
-              value: scope,
-              options: [
-                { value: 'global', label: t('All folders') },
-                { value: 'worktree', label: t('This folder — {{name}}', { name }) },
-              ],
-              disabled: busy(runtime),
-              onChange: view.Handler((event) => runtime.setPreferenceScope(event?.value ?? 'global')),
-            })
-          : ui.row({ key: 'scope-static', align: 'center', justify: 'end', pr: 24 }, [
-              ui.text(t('All folders'), {
-                size: 13,
-                color: 'text-strong',
-              }),
-            ]),
-      ]),
+    description =
       scope === 'worktree'
-        ? ui.text(t('Folder: {{folder}}', { folder }), { size: 11, color: 'text-weak', wrap: true })
-        : null,
-      canUseFolder && scope === 'global' && hasFolderOverride
-        ? ui.text(t('This folder has its own remembered settings.'), {
-            size: 11,
-            color: 'text-weak',
-            wrap: true,
-          })
-        : null,
-      at.prefsLoading
-        ? ui.row({ key: 'scope-loading', gap: 6, align: 'center' }, [
-            ui.loader({ key: 'loader', size: 12 }),
-            ui.text(t('Loading settings…'), { size: 11, color: 'text-weak' }),
-          ])
-        : null,
-    ],
+        ? withNote(t('Applies only to this folder.'), t('Folder: {{folder}}', { folder }))
+        : withNote(t('Applies to every folder.'), note)
+  }
+
+  const control = canUseFolder
+    ? ui.select({
+        key: 'scope',
+        label: title,
+        value: scope,
+        options: [
+          { value: 'global', label: t('All folders') },
+          { value: 'worktree', label: t('This folder — {{name}}', { name }) },
+        ],
+        disabled: busy(runtime),
+        onChange: view.Handler((event) => runtime.setPreferenceScope(event?.value ?? 'global')),
+      })
+    : ui.row({ key: 'scope-static', align: 'center', justify: 'end', pr: 24 }, [
+        ui.text(t('All folders'), { size: 13, color: 'text-strong' }),
+      ])
+
+  return ui.settingsRow(
+    {
+      key: 'scope',
+      id: 'mcp-deck-scope',
+      title,
+      description: withNote(description, at.prefsLoading ? t('Loading settings…') : ''),
+    },
+    at.prefsLoading
+      ? ui.row({ key: 'scope-loading', gap: 6, align: 'center', wrap: true }, [
+          ui.loader({ key: 'loader', size: 12, label: t('Loading settings…') }),
+          control,
+        ])
+      : control,
   )
 }
 
@@ -1070,12 +1044,12 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
     overrideNote(runtime, prefs, 'persistMcp', t),
   )
 
-  return ui.col({ key: 'Connection settings', gap: cjk ? 8 : 6, w: 'full' }, [
-    ui.col({ key: 'heading', gap: cjk ? 4 : 2 }, [
-      ui.text(t('Connection settings'), { size: cjk ? 12 : 13, weight: 'semibold', color: 'text-strong' }),
-    ]),
-    renderScopeCard(view, ui, runtime, prefs),
-    ui.settingsList({ key: 'list', w: 'full' }, [
+  return section(
+    ui,
+    t,
+    'Connection settings',
+    [
+      renderScopeRow(view, ui, runtime, prefs),
       ui.settingsRow(
         {
           key: 'persist',
@@ -1106,8 +1080,10 @@ function renderConnectionPreferences(view, ui, runtime, prefs) {
           onPress: view.Handler(() => void runtime.clearMcpStates()),
         }),
       ),
-    ]),
-  ])
+    ],
+    undefined,
+    cjk,
+  )
 }
 
 function renderPresets(view, ui, runtime, prefs) {
@@ -1124,6 +1100,7 @@ function renderPresets(view, ui, runtime, prefs) {
     at.mcp.mutating === 0 &&
     at.mcp.bulk?.status !== 'running',
   )
+  const match = canSave && !at.prefsLoading ? matchingMcpPreset(at.mcp.items, prefs.mcpPresets) : undefined
   const names = Object.keys(prefs.mcpPresets ?? {}).sort((a, b) => a.localeCompare(b))
   const rows = [
     ui.settingsRow(
@@ -1137,7 +1114,7 @@ function renderPresets(view, ui, runtime, prefs) {
             : 'Open a session and wait for MCP states to finish loading.',
         ),
       },
-      ui.row({ gap: 8, align: 'center', justify: 'end' }, [
+      ui.row({ gap: 8, align: 'center', justify: 'end', wrap: true }, [
         ui.field({
           key: 'name',
           editor: runtime.editors.presetName,
@@ -1162,7 +1139,10 @@ function renderPresets(view, ui, runtime, prefs) {
         key: 'browse',
         id: 'mcp-deck-browse-presets',
         title: t('Apply a saved preset'),
-        description: t('Applying a preset immediately changes the current connection states.'),
+        description: withNote(
+          t('Applying a preset immediately changes the current connection states.'),
+          match ? t('Current connections match {{name}}.', { name: match }) : '',
+        ),
       },
       ui.button({
         key: 'browse',
@@ -1228,7 +1208,7 @@ function renderSettingsPage(view, runtime, ui) {
 
     if (at.prefsError)
       return ui.col({ key: 'error', gap: 12 }, [
-        ui.text(at.prefsError, { role: 'alert', color: 'status-danger' }),
+        ui.text(at.prefsError, { wrap: true, role: 'alert', color: 'status-danger' }),
         ui.row({ key: 'retry' }, [
           ui.button({
             key: 'retry',

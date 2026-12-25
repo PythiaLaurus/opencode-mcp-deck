@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Align the remembered-settings scope with the other connection settings. Wrap long MCP names, alerts and preset controls in narrow windows.
+- Translate folder overrides, preference errors and configuration warnings in Desktop. Show the matching preset in Settings when the current session matches a saved preset.
+
 ## [2.0.0] - 2026-12-25
 
 ### Installation (OpenCode 2.x)

@@ -1,13 +1,14 @@
 import { expect, test } from 'bun:test'
 import { createRequire } from 'node:module'
 
+import { desktopLocales } from '../../scripts/desktop-locales'
+
 // oxlint-disable-next-line typescript/no-require-imports
 const require = createRequire(import.meta.url)
 const { createTranslator, formatMessage } = require('../../gui/i18n.js') as {
   createTranslator: (service?: unknown) => (key: string, args?: Record<string, unknown>) => string
   formatMessage: (template: string, args?: Record<string, unknown>) => string
 }
-const en = require('../../gui/locales/en.json') as Record<string, string>
 const zh = require('../../gui/locales/zh.json') as Record<string, string>
 const { renderPanel } = require('../../gui/panel.js') as {
   renderPanel: (view: unknown, runtime: unknown, ui: unknown) => Node
@@ -629,24 +630,15 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   ).toBeGreaterThanOrEqual(2)
 
   const connectionSection = find(page, (node) => node.type === 'col' && node.props.key === 'Connection settings')!
-  const scopeCard = find(page, (node) => node.props.key === 'scope-card')
+  const list = find(connectionSection, (node) => node.type === 'settingsList')!
+  const [scopeRow] = list.children
 
-  expect(scopeCard).toBeDefined()
-  expect(find(connectionSection, (node) => node === scopeCard)).toBe(scopeCard)
-  expect(page.children.some((child) => child.props.key === 'scope-card')).toBe(false)
-  expect(
-    find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Remembered settings scope'),
-  ).toBeDefined()
-  expect(
-    find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Applies to every folder.'),
-  ).toBeDefined()
-  expect(JSON.stringify(scopeCard)).not.toContain('does not copy')
-  expect(JSON.stringify(scopeCard)).not.toContain('unless a folder')
-  expect(
-    find(scopeCard!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
-  ).toBeUndefined()
-
-  const scope = find(scopeCard!, (node) => node.type === 'select')
+  expect(list.children.map((row) => row.props.id)).toEqual(['mcp-deck-scope', 'mcp-deck-persist', 'mcp-deck-clear'])
+  expect(scopeRow.props).toMatchObject({
+    title: 'Remembered settings scope',
+    description: 'Applies to every folder.',
+  })
+  const scope = find(scopeRow, (node) => node.type === 'select')
   const rendered = JSON.stringify(page)
 
   expect(scope?.props.value).toBe('global')
@@ -669,23 +661,22 @@ test('settings pages expose groups, connection preferences, presets, scope and r
   home.state.target = undefined
   home.state.prefs = { ...runtime.state.prefs, canUseWorktreeScope: false }
   const homePage = renderSettingsPage(view, home, ui)
-  const homeScopeCard = find(homePage, (node) => node.props.key === 'scope-card')
+  const homeScopeRow = find(homePage, (node) => node.props.id === 'mcp-deck-scope')
 
   const homeDescription =
     "Applies to every folder. Click the settings button at the top right of the MCP Deck sidebar in a session, then choose This folder in the dropdown to override that folder's settings."
-  const homeScopeText = find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === homeDescription)
-  const homeStatic = find(homeScopeCard!, (node) => node.type === 'row' && node.props.key === 'scope-static')
+  const homeStatic = find(homeScopeRow!, (node) => node.type === 'row' && node.props.key === 'scope-static')
 
-  expect(find(homeScopeCard!, (node) => node.type === 'select')).toBeUndefined()
-  expect(find(homeScopeCard!, (node) => node.type === 'icon')).toBeUndefined()
+  expect(find(homeScopeRow!, (node) => node.type === 'select')).toBeUndefined()
+  expect(find(homeScopeRow!, (node) => node.type === 'icon')).toBeUndefined()
   expect(homeStatic?.props.pr).toBe(24)
-  expect(find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === 'All folders')).toBeDefined()
+  expect(find(homeScopeRow!, (node) => node.type === 'text' && node.props.content === 'All folders')).toBeDefined()
   expect(
     find(homeStatic!, (node) => node.type === 'text' && node.props.content === 'All folders')?.props,
   ).toMatchObject({ size: 13, color: 'text-strong' })
-  expect(homeScopeText?.props).toMatchObject({ size: 12, color: 'text-weak' })
-  expect(JSON.stringify(homeScopeCard)).not.toContain('Open a folder or session')
-  expect(JSON.stringify(homeScopeCard)).not.toContain('configure a folder override')
+  expect(homeScopeRow?.props.description).toBe(homeDescription)
+  expect(JSON.stringify(homeScopeRow)).not.toContain('Open a folder or session')
+  expect(JSON.stringify(homeScopeRow)).not.toContain('configure a folder override')
 
   const folderRuntime = baseRuntime()
 
@@ -695,14 +686,9 @@ test('settings pages expose groups, connection preferences, presets, scope and r
     folderOverrides: { persistMcp: true },
   }
   const folderPage = renderSettingsPage(view, folderRuntime, ui)
-  const folderPageScope = find(folderPage, (node) => node.props.key === 'scope-card')
+  const folderPageScope = find(folderPage, (node) => node.props.id === 'mcp-deck-scope')
 
-  expect(
-    find(folderPageScope!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
-  ).toBeDefined()
-  expect(
-    find(folderPageScope!, (node) => node.type === 'text' && node.props.content === 'Applies only to this folder.'),
-  ).toBeDefined()
+  expect(folderPageScope?.props.description).toBe('Applies only to this folder. Folder: /synthetic/work')
   expect(JSON.stringify(folderPage)).toContain('Overrides All folders.')
 
   const overrideRuntime = baseRuntime()
@@ -712,11 +698,9 @@ test('settings pages expose groups, connection preferences, presets, scope and r
     folderOverrides: { persistMcp: true },
   }
   const overridePage = renderSettingsPage(view, overrideRuntime, ui)
-  const overrideScope = find(overridePage, (node) => node.props.key === 'scope-card')
+  const overrideScope = find(overridePage, (node) => node.props.id === 'mcp-deck-scope')
 
-  expect(
-    find(overrideScope!, (node) => node.type === 'text' && node.props.content === 'Folder: /synthetic/work'),
-  ).toBeUndefined()
+  expect(overrideScope?.props.description).not.toContain('Folder: /synthetic/work')
   expect(JSON.stringify(overridePage)).toContain('This folder has its own remembered settings.')
 
   runtime.state.settings = {
@@ -1557,6 +1541,125 @@ test('custom MCP groups expose drag and drop handlers wired to reordering', asyn
   expect(find(page, (node) => node.props.content === 'Work')).toBeUndefined()
 })
 
+for (const locale of desktopLocales()) {
+  const catalog = require(`../../gui/locales/${locale}.json`) as Record<string, string>
+  const t = (key: string, args?: Record<string, unknown>) => {
+    expect(Object.hasOwn(catalog, key), `${locale}: ${key}`).toBe(true)
+    const result = formatMessage(catalog[key], args)
+
+    expect(result).not.toContain('{{')
+
+    return result
+  }
+
+  test(`${locale}: connection rows share the host typography, spacing and controls in both scopes`, () => {
+    const runtime = baseRuntime({ t, isCjk: () => locale === 'zh' })
+    const ui = createUi()
+    const page = () => renderSettingsPage(view, runtime, ui)
+    const row = (root: Node, id: string) => find(root, (node) => node.props.id === `mcp-deck-${id}`)!
+    const longFolder = 'project-with-a-long-name-'.repeat(3)
+
+    runtime.state.target.directory = `/work/${longFolder}`
+    runtime.state.preferenceScope = 'worktree'
+
+    for (const override of [false, true]) {
+      runtime.state.prefs.folderOverrides.persistMcp = override
+      const root = page()
+      const scope = row(root, 'scope')
+      const list = find(root, (node) => node.type === 'settingsList' && node.children.includes(scope))!
+
+      expect(list.children.map((child) => child.type)).toEqual(['settingsRow', 'settingsRow', 'settingsRow'])
+      expect(list.children.map((child) => child.props.title)).toEqual(
+        ['Remembered settings scope', 'Remember MCP states', 'Remembered MCP states'].map((key) => t(key)),
+      )
+      expect(scope.props.description).toContain(t('Folder: {{folder}}', { folder: runtime.state.target.directory }))
+      expect(find(scope, (node) => node.type === 'select')?.props.value).toBe('worktree')
+      expect(row(root, 'persist').props.description).toContain(
+        t(override ? 'Overrides All folders.' : 'Uses the All folders value.'),
+      )
+      expect(find(row(root, 'persist'), (node) => node.type === 'switch')).toBeDefined()
+      expect(find(row(root, 'clear'), (node) => node.type === 'button')).toBeDefined()
+      expect(row(root, 'save-preset').children.at(0)?.props.wrap).toBe(true)
+    }
+
+    runtime.state.prefsLoading = true
+    const loading = row(page(), 'scope')
+
+    expect(find(loading, (node) => node.type === 'loader')?.props.label).toBe(t('Loading settings…'))
+    expect(find(loading, (node) => node.type === 'select')?.props.disabled).toBe(true)
+  })
+
+  test(`${locale}: section titles agree and the matched preset stays visible in Settings`, () => {
+    const runtime = baseRuntime({ t, isCjk: () => locale === 'zh' })
+    const ui = createUi()
+    const page = () => renderSettingsPage(view, runtime, ui)
+    const match = t('Current connections match {{name}}.', { name: 'Daily' })
+
+    runtime.state.prefs.mcpPresets = { Daily: { alpha: 'enabled', beta: 'disabled', gamma: 'disabled' } }
+    const root = page()
+
+    for (const key of ['MCP groups', 'Connection settings', 'MCP presets', 'About']) {
+      const heading = find(root, (node) => node.type === 'text' && node.props.content === t(key))
+
+      expect(heading?.props).toMatchObject({
+        size: locale === 'zh' ? 12 : 13,
+        weight: 'semibold',
+        color: 'text-strong',
+      })
+    }
+    expect(find(root, (node) => node.props.id === 'mcp-deck-browse-presets')?.props.description).toContain(match)
+    expect(JSON.stringify(renderPanel(view, runtime, ui))).not.toContain(match)
+    runtime.state.mcp.loading = true
+    expect(JSON.stringify(page())).not.toContain(match)
+    runtime.state.mcp.loading = false
+    runtime.state.mcp.items[0].status = 'disabled'
+    expect(JSON.stringify(page())).not.toContain(match)
+    runtime.state.mcp.items[0].status = 'connected'
+    runtime.state.target = undefined
+    expect(JSON.stringify(page())).not.toContain(match)
+  })
+
+  test(`${locale}: long notices wrap and the server filter recovers when local inventory returns`, () => {
+    const runtime = baseRuntime({ t, isCjk: () => locale === 'zh' })
+    const ui = createUi()
+    const local = runtime.state.nativeConfig.groups[0]
+    const remote = {
+      ...local,
+      key: 'wsl',
+      isLocal: false,
+      name: 'wsl-'.repeat(15),
+      warnings: ['This configuration file could not be read.'],
+    }
+
+    runtime.state.target = undefined
+    runtime.state.nativeConfig.groups = [remote]
+    const home = renderSettingsPage(view, runtime, ui)
+    const message = find(home, (node) => node.props.key === 'remote-inventory')!
+
+    expect(message.props.wrap).toBe(true)
+    expect(message.props.content).toContain(remote.name)
+    expect(JSON.stringify(home)).toContain(t('This configuration file could not be read.'))
+    runtime.state.nativeConfig.groups = [local, remote]
+    const restored = renderSettingsPage(view, runtime, ui)
+
+    expect(find(restored, (node) => node.props.key === 'remote-inventory')).toBeUndefined()
+    expect(find(restored, (node) => node.props.key === 'mcp-group-server-filter')?.props.options).toContainEqual({
+      value: 'all',
+      label: t('All servers'),
+    })
+    for (const server of ['local', 'wsl']) {
+      expect(find(restored, (node) => node.props.id === `mcp-deck-group-${server}-alpha`)).toBeDefined()
+    }
+
+    runtime.state.dialog.nativeConfig.mode = 'edit'
+    runtime.state.dialog.nativeConfig.error = 'The configuration file changed. Try again.'
+    const edit = renderNativeConfigDialog(view, runtime, ui)
+    const error = find(edit, (node) => node.props.content === t('The configuration file changed. Try again.'))
+
+    expect(error?.props.wrap).toBe(true)
+  })
+}
+
 test('Chinese locale translates settings, panel scope hints and dialogs', () => {
   const ui = createUi()
   const runtime = baseRuntime()
@@ -1611,14 +1714,14 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   home.state.target = undefined
   home.state.prefs = { ...runtime.state.prefs, canUseWorktreeScope: false }
   const homePage = renderSettingsPage(view, home, ui)
-  const homeScopeCard = find(homePage, (node) => node.props.key === 'scope-card')
-  const homeScopeJson = JSON.stringify(homeScopeCard)
+  const homeScopeRow = find(homePage, (node) => node.props.id === 'mcp-deck-scope')
+  const homeScopeJson = JSON.stringify(homeScopeRow)
 
-  expect(find(homeScopeCard!, (node) => node.type === 'select')).toBeUndefined()
+  expect(find(homeScopeRow!, (node) => node.type === 'select')).toBeUndefined()
   expect(homeScopeJson).toContain(
     '应用于所有文件夹。在会话内点击 MCP Deck 侧边栏右上角的设置按钮，可在下拉框中选择“此文件夹”来覆盖该文件夹的设置。',
   )
-  expect(find(homeScopeCard!, (node) => node.type === 'text' && node.props.content === '所有文件夹')).toBeDefined()
+  expect(find(homeScopeRow!, (node) => node.type === 'text' && node.props.content === '所有文件夹')).toBeDefined()
   expect(JSON.stringify(homePage)).toContain('应用预设会立即改变当前的连接状态。')
 
   const info = renderInfoDialog(view, runtime, ui)
@@ -1627,20 +1730,6 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
   expect(infoJson).toContain('MCP · beta')
   expect(infoJson).toContain('状态：已关闭')
   expect(infoJson).toContain('关闭')
-})
-
-test('English and Chinese catalogs cover the same keys and placeholders', () => {
-  const englishKeys = Object.keys(en).sort()
-  const chineseKeys = Object.keys(zh).sort()
-
-  expect(chineseKeys).toEqual(englishKeys)
-
-  for (const key of englishKeys) {
-    const placeholders = (value: string) =>
-      [...value.matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g)].map((match) => match[1]).sort()
-
-    expect(placeholders(zh[key])).toEqual(placeholders(en[key]))
-  }
 })
 
 test('translator falls back to English when the host catalog lacks a key', () => {

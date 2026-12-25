@@ -27,14 +27,14 @@ function targetOptions(target) {
   return { server: target.serverId, ...(target.directory && { directory: target.directory }) }
 }
 
-async function preferencesCall(Server, target, method, input) {
+async function preferencesCall(Server, target, method, input, localize = t) {
   const response = await Server.RpcAsync(PREFERENCES_RPC, method, input, targetOptions(target))
 
-  if (!response?.ok) throw Object.assign(new Error(errorMessage(response)), { status: response?.status })
+  if (!response?.ok) throw Object.assign(new Error(localize(errorMessage(response))), { status: response?.status })
 
   const output = response.json?.output ?? response.json
 
-  if (typeof output !== 'string') throw new Error(t('MCP Deck preferences response was invalid.'))
+  if (typeof output !== 'string') throw new Error(localize('MCP Deck preferences response was invalid.'))
 
   return JSON.parse(output)
 }
