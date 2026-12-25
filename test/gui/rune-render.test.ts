@@ -148,6 +148,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
       hoveredGroup: '',
       collapsedGroups: [] as string[],
       dragging: '',
+      dropGap: '',
       nativeConfig: {
         loading: false,
         error: '',
@@ -229,6 +230,9 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     },
     setHoveredGroup: (value: string) => {
       runtime.state.hoveredGroup = value
+    },
+    setDropGap: (key: string) => {
+      runtime.state.dropGap = key
     },
     setDragging: (value: string) => {
       runtime.state.dragging = value
@@ -317,8 +321,8 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   const favoritesGroup = find(groupsCol, (node) => node.type === 'col' && node.props.key === 'Favorites')!
 
   expect(find(groupsCol, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(14)
-  expect(favoritesGroup.props.gap).toBe(2)
-  expect(find(favoritesGroup, (node) => node.type === 'col' && node.props.key === 'rows')?.props.gap).toBe(1)
+  expect(favoritesGroup.props.gap).toBe(0)
+  expect(find(favoritesGroup, (node) => node.type === 'col' && node.props.key === 'rows')?.props.gap).toBe(0)
   expect(alphaRow?.props.py).toBe(2)
   expect(alphaRow).toBeDefined()
   expect(betaRow).toBeDefined()
@@ -1229,7 +1233,7 @@ test('server groups show a Server badge, hide when empty and host scoped custom 
       node.type === 'dropZone' &&
       node.props.group === 'mcp-rows' &&
       node.props.key !== 'drop-mcp-root' &&
-      node.children.some((child) => child.props.key === 'group-block-@server/local/Tools'),
+      node.props.key === 'drop-mcp-group-block-@server/local/Tools',
   )!
   const dropCalls: unknown[][] = []
 
@@ -1308,16 +1312,14 @@ test('dropping an MCP row onto a group assigns it and server defaults clear over
   const coreDrop = find(
     page,
     (node) =>
-      node.type === 'dropZone' &&
-      node.props.group === 'mcp-rows' &&
-      node.children.some((child) => child.props.key === 'group-block-Core'),
+      node.type === 'dropZone' && node.props.group === 'mcp-rows' && node.props.key === 'drop-mcp-group-block-Core',
   )!
   const serverDrop = find(
     page,
     (node) =>
       node.type === 'dropZone' &&
       node.props.group === 'mcp-rows' &&
-      node.children.some((child) => child.props.key === 'server-group-block-local'),
+      node.props.key === 'drop-mcp-server-group-block-local',
   )!
 
   const rootDrop = find(
@@ -1871,4 +1873,87 @@ test('native MCP configuration dialog shows all fields directly and applies chan
   }
   find(edit, (node) => node.type === 'switch')?.props.onChange?.({ checked: false })
   expect(changed).toEqual(['disabled', true])
+})
+
+test('MCP heading edges, center and whitespace are separate targets in both views', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const payload = JSON.stringify(['local', 'alpha'])
+  const key = JSON.stringify(['local', 'beta'])
+  const calls: unknown[][] = []
+
+  runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: { [key]: 'Work/Core' } }
+  runtime.dropMcpIntoGroup = async (...args: unknown[]) => {
+    calls.push(args)
+
+    return true
+  }
+  runtime.reorderGroup = async (...args: unknown[]) => {
+    calls.push(args)
+
+    return true
+  }
+  const bucket = {
+    name: 'Work/Core',
+    visibleItems: [{ name: 'beta', status: 'disabled' }],
+    allItems: [{ name: 'beta', status: 'disabled' }],
+  }
+
+  runtime.panelView = () => ({
+    showKey: 'show',
+    expanded: false,
+    buckets: [bucket],
+    groupTree: [
+      {
+        name: 'Work',
+        path: 'Work',
+        custom: true,
+        bucket: null,
+        count: 1,
+        children: [{ name: 'Core', path: 'Work/Core', custom: true, bucket, count: 1, children: [] }],
+      },
+    ],
+  })
+  for (const render of [() => renderPanel(view, runtime, ui), () => renderSettingsPage(view, runtime, ui)]) {
+    Object.assign(runtime.state, { dragging: 'mcp-rows', dragSource: payload })
+    const tree = render()
+    const zone = (page: Node, prefix: string, suffix: string) =>
+      find(
+        page,
+        (node) =>
+          node.type === 'dropZone' &&
+          String(node.props.key).startsWith(prefix) &&
+          String(node.props.key).endsWith(suffix),
+      )!
+    const heading = zone(tree, 'drop-mcp-', 'Work/Core')
+
+    expect(find(heading, (node) => node.props.key === `drop-row-${key}`)).toBeUndefined()
+    for (const placement of ['before', 'inside', 'after']) heading.props.onDrop({ data: payload, placement })
+    const outer = zone(tree, 'gap-', 'Work')
+
+    expect(find(outer, (node) => node.props.content === 'Return to server group')).toBeUndefined()
+    outer.props.onDragOver({ placement: 'inside' })
+    expect(
+      find(zone(render(), 'gap-', 'Work'), (node) => node.props.content === 'Return to server group'),
+    ).toBeDefined()
+    heading.props.onDragOver({ placement: 'inside' })
+    expect(find(render(), (node) => node.props.content === 'Return to server group')).toBeUndefined()
+    outer.props.onDrop({ data: payload, placement: 'inside' })
+    zone(tree, 'gap-', 'Work/Core').props.onDrop({ data: payload, placement: 'inside' })
+    expect(calls).toEqual([
+      [payload, '', 'Work'],
+      [payload, '', 'Work/Core'],
+      [payload, '', 'Work/Core', key, 'before'],
+      [payload, '', ''],
+      [payload, '', 'Work'],
+    ])
+    calls.length = 0
+    Object.assign(runtime.state, { dragging: 'mcp-groups', dragSource: 'Tools' })
+    const groupGap = zone(render(), 'gap-', 'Work')
+
+    expect(groupGap.props.group).toBe('mcp-groups')
+    groupGap.props.onDrop({ data: 'Tools', placement: 'inside' })
+    expect(calls).toEqual([['Tools', 'Work', 'before']])
+    calls.length = 0
+  }
 })

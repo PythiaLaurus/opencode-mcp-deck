@@ -214,6 +214,10 @@ test('moves preserve descendants, empty siblings, case, and ordering across peer
 
   expect(moved.user.mcpServerGroupOrder).toEqual({ 'Dest/work': ['Two', 'One'], Dest: ['work', 'first'] })
   expect(moved.user.mcpServerGroups?.[a]).toBe('Dest/work/One')
+  const lifted = moveGroup(moved, 'Dest/work', 'work', { anchor: '@server/wsl', after: true })
+
+  expect(lifted.user.mcpServerGroupOrder?.['']).toEqual(['Dest', '@server/wsl', 'work'])
+  expect(lifted.user.mcpServerGroupPaths).not.toContain('@server/wsl')
   expect(() => moveGroup(desktop, 'Work', 'Work/One/Work')).toThrow('itself')
   expect(() => moveGroup(desktop, 'Work', 'Dest')).toThrow('exists')
   expect(() => moveGroup(desktop, 'Work', '@server/wsl/Work')).toThrow('same server')

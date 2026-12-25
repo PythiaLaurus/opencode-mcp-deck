@@ -1,17 +1,15 @@
 const {
   groupDrop,
-  groupDropWrapper,
+  groupGap,
   dropWarning,
   undoButton,
   groupGrip,
-  rootDrop,
   rowDrop,
   rowGrip,
   serverBadge,
 } = require('./group-controls')
 const {
   matchingMcpPreset,
-  parseServerGroupIdentity,
   mcpBucketLabel,
   mcpGroupStatus,
   mcpGroupToggleAction,
@@ -63,7 +61,7 @@ function renderRow(view, ui, runtime, item, node) {
   const serverKey = at.target?.serverId
   const draggable = serverKey && node.kind !== 'favorites'
   const row = ui.row(
-    { key: item.name, hoverGroup: true, gap: 4, align: 'center', py: 2 },
+    { key: item.name, hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 10 },
     [
       draggable ? rowGrip(view, ui, runtime, serverKey, item.name) : null,
       ui.box({ key: 'bookmark', w: 24, shrink: false, ...(!favorite && { revealOnHover: true }) }, [
@@ -139,12 +137,6 @@ function panelCollapseButton(view, ui, runtime, collapseKey, label) {
   })
 }
 
-function wrapPanelDropZone(view, ui, runtime, node, content) {
-  if (!node.custom && node.kind !== 'server') return content
-
-  return groupDrop(view, ui, runtime, { ...node, serverKey: parseServerGroupIdentity(node.path)?.serverKey }, content)
-}
-
 function panelCollapseKey(node, group) {
   if (node.custom || node.kind === 'server') return node.path
 
@@ -166,7 +158,7 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
   const collapseKey = panelCollapseKey(node, group)
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
   const heading = ui.row(
-    { key: 'heading', gap: 6, align: 'center', justify: 'between', hoverGroup: true },
+    { key: 'heading', w: 'full', pb: 2, gap: 6, align: 'center', justify: 'between', hoverGroup: true },
     [
       panelDragGrip(view, ui, runtime, node),
       panelCollapseButton(view, ui, runtime, collapseKey, title),
@@ -199,21 +191,30 @@ function renderGroupNode(view, ui, runtime, node, depth = 0) {
         }),
     ].filter(Boolean),
   )
-  const content = ui.col(
-    { key: buckets ? (node.path ?? group) : `group-folder-${node.path}`, gap: 2, ...(depth > 0 && { pl: 12 }) },
+
+  return ui.col(
+    {
+      key: buckets ? (node.path ?? group) : `group-folder-${node.path}`,
+      gap: 0,
+      w: 'full',
+      ...(depth > 0 && { pl: 12 }),
+    },
     [
-      node.custom || node.kind === 'server' ? groupDropWrapper(view, ui, runtime, node, heading) : heading,
+      node.custom || node.kind === 'server' ? groupDrop(view, ui, runtime, node, heading) : heading,
       collapsed || !buckets
         ? null
         : ui.col(
-            { key: 'rows', gap: 1, pl: 10 },
+            { key: 'rows', gap: 0, w: 'full' },
             buckets.visibleItems.map((item) => renderRow(view, ui, runtime, item, node)),
           ),
-      ...(collapsed ? [] : node.children.map((child) => renderGroupNode(view, ui, runtime, child, depth + 1))),
+      ...(collapsed
+        ? []
+        : node.children.flatMap((child) => [
+            groupGap(view, ui, runtime, child, 12),
+            renderGroupNode(view, ui, runtime, child, depth + 1),
+          ])),
     ].filter(Boolean),
   )
-
-  return wrapPanelDropZone(view, ui, runtime, node, content)
 }
 
 function errorNotice(view, ui, key, message, label, onAction) {
@@ -221,6 +222,7 @@ function errorNotice(view, ui, key, message, label, onAction) {
     {
       key,
       w: 'full',
+      mt: 10,
       pad: 8,
       gap: 6,
       fill: 'status-danger-bg',
@@ -262,7 +264,7 @@ function renderBody(view, ui, runtime) {
       parentPath: '',
     }))
 
-  return ui.col({ key: 'body', gap: runtime.isCjk?.() ? 14 : 12, w: 'full' }, [
+  return ui.col({ key: 'body', gap: 0, w: 'full' }, [
     runtime.canWrite()
       ? null
       : ui.text(t('Some MCP actions are unavailable on this server.'), {
@@ -272,6 +274,7 @@ function renderBody(view, ui, runtime) {
         }),
     ui.field({
       key: 'filter',
+      mb: runtime.folderPath() ? gap - 2 : 0,
       editor: runtime.editors.filter,
       label: t('Search MCP'),
       placeholder: t('Search MCP servers or groups'),
@@ -304,20 +307,20 @@ function renderBody(view, ui, runtime) {
         )
       : null,
     groupNodes.length === 0
-      ? ui.col({ key: 'empty', py: 8 }, [
+      ? ui.col({ key: 'empty', py: 8, mt: 8 }, [
           ui.text(t(hasFilter ? 'No matching MCP servers.' : 'No MCP servers configured.'), {
             color: 'text-weak',
             size: 12,
           }),
         ])
       : ui.col(
-          { key: 'groups' },
+          { key: 'groups', w: 'full', gap: 0 },
           [
-            ...groupNodes.flatMap((node, index) => [
-              index ? rootDrop(view, ui, runtime, `gap-${node.path}`, gap) : null,
+            ...groupNodes.flatMap((node) => [
+              groupGap(view, ui, runtime, node, gap),
               renderGroupNode(view, ui, runtime, node),
             ]),
-            rootDrop(view, ui, runtime),
+            groupGap(view, ui, runtime, groupNodes.at(-1), 32, true),
           ].filter(Boolean),
         ),
   ])

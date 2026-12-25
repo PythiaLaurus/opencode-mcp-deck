@@ -96,7 +96,15 @@ export function moveGroup(
   if (to && to !== scope?.root && !paths.has(to))
     throw new Error('Parent group no longer exists. Refresh and try again.')
 
-  if (placement && (parentOf(placement.anchor) !== to || !paths.has(placement.anchor) || inside(placement.anchor)))
+  // A server root may anchor a top-level insertion, but is never a custom path.
+  const rootAnchor = placement && parseServerGroupIdentity(placement.anchor)?.root === placement.anchor
+
+  if (
+    placement &&
+    (rootAnchor
+      ? to !== ''
+      : parentOf(placement.anchor) !== to || !paths.has(placement.anchor) || inside(placement.anchor))
+  )
     throw new Error('Group no longer exists. Refresh and try again.')
 
   const groups = Object.entries(user.mcpServerGroups ?? {}).map(([key, value]) => {
@@ -134,7 +142,11 @@ export function moveGroup(
       .sort((a, b) => a.localeCompare(b))
 
     siblings.push(...missing)
-    siblings.splice(siblings.indexOf(segment(placement.anchor)) + Number(placement.after), 0, name)
+    const anchor = rootAnchor ? placement.anchor : segment(placement.anchor)
+
+    if (!siblings.includes(anchor)) siblings.push(anchor)
+
+    siblings.splice(siblings.indexOf(anchor) + Number(placement.after), 0, name)
   } else if (from === to && index !== -1) siblings.splice(index, 0, name)
   else if (from !== to) siblings.push(name)
 

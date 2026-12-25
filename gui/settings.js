@@ -1,10 +1,9 @@
 const {
   groupDrop,
-  groupDropWrapper,
+  groupGap,
   dropWarning,
   undoButton,
   groupGrip,
-  rootDrop,
   rowDrop,
   rowGrip,
   serverBadge,
@@ -616,11 +615,23 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
 
   const children = collapsed
     ? []
-    : (block.children ?? []).map((child) => renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1))
+    : (block.children ?? []).flatMap((child) => [
+        groupGap(view, ui, runtime, child, 12),
+        renderGroupBlock(view, ui, runtime, child, child.depth ?? depth + 1),
+      ])
   const count = block.count
   const grip = groupGrip(view, ui, runtime, block)
   const heading = ui.row(
-    { key: 'heading', gap: 6, align: 'center', justify: 'between', w: 'full', px: 2, hoverGroup: true },
+    {
+      key: 'heading',
+      gap: 6,
+      align: 'center',
+      justify: 'between',
+      w: 'full',
+      px: 2,
+      pb: rows && !collapsed ? 4 : 0,
+      hoverGroup: true,
+    },
     [
       grip,
       ui.iconButton({
@@ -684,10 +695,11 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
         : null,
     ].filter(Boolean),
   )
-  const node = ui.col(
+
+  return ui.col(
     {
       key: block.key,
-      gap: cjk ? 8 : 6,
+      gap: 0,
       w: 'full',
       ...(depth > 0 && { pl: 16 }),
       ...(hoverPath && {
@@ -695,13 +707,11 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       }),
     },
     [
-      groupDropWrapper(view, ui, runtime, block, heading),
+      groupDrop(view, ui, runtime, block, heading),
       !collapsed && rows ? ui.settingsList({ key: 'list', w: 'full' }, rows) : null,
       ...children,
     ].filter(Boolean),
   )
-
-  return groupDrop(view, ui, runtime, block, node)
 }
 
 function serverMetaLabel(group, t) {
@@ -877,11 +887,16 @@ function renderGroups(view, ui, runtime, prefs) {
     ]
   else {
     const blocks = built.blocks.flatMap((block) => [
-      rootDrop(view, ui, runtime, `gap-${block.key}`, cjk ? 12 : 10),
+      groupGap(view, ui, runtime, block, cjk ? 16 : 14),
       renderGroupBlock(view, ui, runtime, block),
     ])
 
-    content = [ui.col({ key: 'group-blocks', w: 'full' }, [...blocks, rootDrop(view, ui, runtime)].filter(Boolean))]
+    content = [
+      ui.col(
+        { key: 'group-blocks', w: 'full', gap: 0 },
+        [...blocks, groupGap(view, ui, runtime, built.blocks.at(-1), 32, true)].filter(Boolean),
+      ),
+    ]
   }
 
   const warnings = built.warnings

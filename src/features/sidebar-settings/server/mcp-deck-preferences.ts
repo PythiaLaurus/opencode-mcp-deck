@@ -374,7 +374,7 @@ async function moveGroupRequest(
   const group = normalizeGroupInput(requireText(input.group, 'Group name'), false)
   const destination = normalizeGroupInput(requireText(input.destination, 'Destination'), false)
   const placement = input.anchor
-    ? { anchor: normalizeGroupInput(input.anchor, false), after: Boolean(input.after) }
+    ? { anchor: normalizeGroupInput(input.anchor, true), after: Boolean(input.after) }
     : undefined
 
   return editGroups(host, input, ({ document }) => moveGroup(document, group, destination, placement))
