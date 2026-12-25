@@ -47,7 +47,11 @@ module.exports = plugin.defineWindow((ctx) => {
     title: t('MCP Deck'),
     icon: 'mcp',
     renderActions: (view) => renderSettingsActions(view, runtime, ui),
-    render: (view, props) => renderSettingsPage(view, runtime, ui, props),
+    render: (view, props) => {
+      runtime.checkSettingsServer()
+
+      return renderSettingsPage(view, runtime, ui, props)
+    },
   })
 
   ctx.AddDialog({

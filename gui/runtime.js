@@ -984,6 +984,11 @@ function createRuntime(ctx) {
     }
   }
 
+  // Selecting a different Home project can change Current() without a Servers.Changed event.
+  function checkSettingsServer() {
+    if (!state.target && homeServer !== Servers.Current()) task.defer(() => syncTarget())
+  }
+
   function syncTarget(force = false) {
     const next = resolveTarget()
     const nextHomeServer = next ? undefined : Servers.Current()
@@ -2226,6 +2231,7 @@ function createRuntime(ctx) {
     folderName,
     scopeLabel,
     start,
+    checkSettingsServer,
     syncTarget,
     refreshAll,
     reloadFromFile,

@@ -117,6 +117,7 @@ type Runtime = {
   deleteGroup: (path: string) => Promise<boolean>
   promptNewGroup: (parentPath?: string) => Promise<boolean>
   groupFilter: () => string
+  checkSettingsServer: () => void
   setGroupFilter: (value: string) => void
   setHoveredGroup: (value: string) => void
   setDragging: (value: string) => void
@@ -1385,6 +1386,19 @@ test('Home clears session filters and resets them only when the Home server chan
   expect(runtime.groupFilter()).toBe('all')
   expect(runtime.editors.groupSearch.Text()).toBe('')
   expect(runtime.state.nativeConfig.groups.map((group) => group.key)).toEqual(['local', 'ssh:ubuntu'])
+
+  // Desktop can switch the Home project without changing the server inventory.
+  runtime.setGroupFilter('local')
+  runtime.editors.groupSearch.SetText('beta')
+  runtime.checkSettingsServer()
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('local')
+
+  for (const server of fixture.state.servers) server.current = !server.isLocal
+  runtime.checkSettingsServer()
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('all')
+  expect(runtime.editors.groupSearch.Text()).toBe('')
 
   runtime.setGroupFilter('local')
   fixture.setSession({ id: 'ses_remote', serverId: 'ssh:ubuntu', directory: '/srv/work' })
