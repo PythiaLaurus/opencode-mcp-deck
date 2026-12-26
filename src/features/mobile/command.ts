@@ -196,6 +196,10 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
     }
     const server = (typeof host.options?.mobileServerKey === 'string' && host.options.mobileServerKey) || 'local'
 
+    const configuredName = host.options?.mobileServerName
+    const fallback = server === 'local' ? text.local : text.ungrouped
+    const serverName = typeof configuredName === 'string' && configuredName.trim() ? configuredName.trim() : fallback
+
     async function review(
       target: Target,
       rows: Row[],
@@ -291,7 +295,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
       if (rows.length === 0) return report(text.empty)
 
       const layout = await readLayout(host, sessionID)
-      const entries = targets(rows, layout, server, text)
+      const entries = targets(rows, layout, server, text, serverName)
       // Native option descriptions always occupy a separate, unindented line.
       const options = entries.map(({ value, label, changes, group }) => {
         const action = changes[0]?.action

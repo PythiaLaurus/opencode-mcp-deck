@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the Desktop sidebar’s group tree and original MCP names in `/deck`. Increase indentation and support the Desktop server name on the automatic group.
+
 - Keep `/deck` choices in one language and put each action beside its status. Show the prompt and folder together on Desktop.
 
 - Show saved groups and live status in the OpenCode Mobile `/deck` command. Allow confirmed individual and group switches on approved services.

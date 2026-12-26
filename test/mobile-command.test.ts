@@ -75,6 +75,7 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
   const host = {
     options: {
       mobileLanguage,
+      mobileServerName: 'Workstation',
       mobileSettings: mode === 'write' || grouped ? file : undefined,
       mobileWritable: mode === 'managed' ? ['example'] : undefined,
       deckCommand: mode !== 'disabled',
@@ -210,7 +211,7 @@ test('/deck reads native status without a model, tools, HTTP or write opt-in', a
     const form = await f.open()
 
     expect(form.fields[0].title).toContain('read only')
-    expect(form.fields[0].options[0].label).toContain('0/2')
+    expect(form.fields[0].options[0].label).toBe('▾ Workstation · 0/2')
     expect(form.fields[0].options[1].label).toContain('example')
     expect(form.fields[0].description).toBe(`${form.fields[0].title} · ${f.state.directory}`)
     const details = await f.answer(form, '0')
@@ -423,6 +424,7 @@ test('mobile lists populated groups in sidebar order, using only this server’s
     },
     'peer',
     mobileLabels('zh-CN'),
+    '主机 A',
   )
 
   expect(result.map((item) => item.group ?? rows[Number(item.value)].name)).toEqual([
@@ -435,14 +437,43 @@ test('mobile lists populated groups in sidebar order, using only this server’s
     'Tools/Middle',
     'd',
     'a',
-    '默认分组',
+    '主机 A',
     'f',
     'h',
-    '默认分组/Media',
+    '主机 A/Media',
     'e',
   ])
   expect(result[2].label).toContain('0/4')
   expect(result.every((item) => item.changes.length === 0)).toBe(true)
+})
+
+test('the server heading and original MCP names follow the desktop tree after a move', () => {
+  const key = 'http://127.0.0.1:43210'
+  const root = `@server/${encodeURIComponent(key)}`
+  const scoped = JSON.stringify([key, 'Mail_Bridge-v2'])
+  const rows = [
+    { name: 'Mail_Bridge-v2', status: 'connected', title: 'A different display title' },
+    { name: 'orbit', status: 'connected' },
+    { name: 'Repo.Tools', status: 'disabled' },
+  ]
+  const groups: Record<string, string> = { 'Mail_Bridge-v2': 'Shared', [scoped]: `${root}/未归档`, 'Repo.Tools': 'wsl' }
+  const show = () => targets(rows, { mcpServerGroups: groups }, key, mobileLabels('zh'), 'wsl')
+
+  expect(show().map((item) => item.label)).toEqual([
+    '▾ wsl · 0/1',
+    '\u{3000}\u{3000}\u{3000}Repo.Tools · 已关闭',
+    '▾ wsl · 2/2',
+    '\u{3000}\u{3000}\u{3000}orbit · 已连接',
+    '\u{3000}\u{3000}▾ 未归档 · 1/1',
+    '\u{3000}\u{3000}\u{3000}\u{3000}\u{3000}Mail_Bridge-v2 · 已连接',
+  ])
+  groups[scoped] = 'Mail/主邮箱'
+  const after = show()
+
+  expect(after.filter((item) => item.group).map((item) => item.group)).toEqual(['Mail', 'Mail/主邮箱', 'wsl', 'wsl'])
+  expect(after.filter((item) => item.label.includes('Mail_Bridge-v2'))).toHaveLength(1)
+  expect(after.find((item) => item.value === '0')?.label).toContain('Mail_Bridge-v2')
+  expect(JSON.stringify(after)).not.toContain(key)
 })
 
 test('Chinese /deck keeps nested rows, actions and read-only indicators in one label', async () => {
@@ -454,10 +485,10 @@ test('Chinese /deck keeps nested rows, actions and read-only indicators in one l
 
     expect(options.map((option) => option.label)).toEqual([
       '▾ Work · 0/3 → 连接 × 2',
-      '\u{3000}example · 已关闭 → 连接',
-      '\u{3000}▾ Child · 0/2 → 连接 × 1',
-      '\u{3000}\u{3000}other · 连接失败 · 只读',
-      '\u{3000}\u{3000}second · 已关闭 → 连接',
+      '\u{3000}\u{3000}\u{3000}example · 已关闭 → 连接',
+      '\u{3000}\u{3000}▾ Child · 0/2 → 连接 × 1',
+      '\u{3000}\u{3000}\u{3000}\u{3000}\u{3000}other · 连接失败 · 只读',
+      '\u{3000}\u{3000}\u{3000}\u{3000}\u{3000}second · 已关闭 → 连接',
       '刷新',
       '关闭',
     ])
@@ -470,7 +501,7 @@ test('Chinese /deck keeps nested rows, actions and read-only indicators in one l
     expect(result.fields[0].title).toBe('Work · 2/2 · 已连接')
     const refreshed = await f.answer(result, 'refresh')
 
-    expect(refreshed.fields[0].options[1].label).toBe('\u{3000}example · 已连接 → 断开')
+    expect(refreshed.fields[0].options[1].label).toBe('\u{3000}\u{3000}\u{3000}example · 已连接 → 断开')
     for (const form of f.shown) {
       const field = form.fields[0]
 
