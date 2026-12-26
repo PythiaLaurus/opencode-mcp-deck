@@ -14,3 +14,9 @@ A feature change must update the relevant contract and regression tests together
 ## Product scope and proposals
 
 MCP Deck manages MCP service organization, configuration and connection choices for OpenCode. It remains usable on its own. [Optional runtime targets](runtime-targets.md) defines a proposed Desktop expansion and its ownership boundaries. See the [delivery plan](../PLAN.md) for sequencing. Proposed behavior does not change the shipped contracts above.
+
+## Public distribution
+
+MCP Deck is an independently installable public product. A new user must be able to install a published variant and use its documented features without a maintainer's checkout, private server names, local paths or optional integrations. Document prerequisites, permissions, supported host versions and limitations for each variant.
+
+Before release, verify clean installation, upgrade with existing preferences, and removal without damage to unrelated OpenCode configuration. Inspect both archives for machine-specific data and credentials. Use synthetic examples and redact diagnostics. Follow `verification.md` for package and release checks.
