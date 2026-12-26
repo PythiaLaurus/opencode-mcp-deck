@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import server from '../src/app/opencode-v2/server-plugin'
 import { setupDeckCommand } from '../src/features/mobile/command'
 import { targets } from '../src/features/mobile/groups'
+import { mobileLabels } from '../src/features/mobile/labels'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -27,7 +28,7 @@ type Command = { name: string; execute: (input: { sessionID: string; prompt: { t
 type Event = { type: string; data: { sessionID: string; id: string; answer: { choice: string } } }
 const sid = 'ses_deck_test'
 
-async function fixture(mode = 'read') {
+async function fixture(mode = 'read', mobileLanguage = 'en') {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-command-'))
   const file = join(directory, 'private.json')
   const state = {
@@ -73,6 +74,7 @@ async function fixture(mode = 'read') {
   })
   const host = {
     options: {
+      mobileLanguage,
       mobileSettings: mode === 'write' || grouped ? file : undefined,
       mobileWritable: mode === 'managed' ? ['example'] : undefined,
       deckCommand: mode !== 'disabled',
@@ -207,10 +209,10 @@ test('/deck reads native status without a model, tools, HTTP or write opt-in', a
     expect(f.registered?.name).toBe('deck')
     const form = await f.open()
 
-    expect(form.fields[0].title).toContain('只读')
+    expect(form.fields[0].title).toContain('read only')
     expect(form.fields[0].options[0].label).toContain('0/2')
     expect(form.fields[0].options[1].label).toContain('example')
-    expect(form.fields[0].description).toBe(f.state.directory)
+    expect(form.fields[0].description).toBe(`${form.fields[0].title} · ${f.state.directory}`)
     const details = await f.answer(form, '0')
 
     expect(details.fields[0].title).toContain('example')
@@ -372,12 +374,12 @@ test('managed service switching requires explicit names and the current process 
   try {
     process.env.XDG_STATE_HOME = root
     await register(process.pid + 1)
-    expect((await f.open()).fields[0].title).toContain('只读')
+    expect((await f.open()).fields[0].title).toContain('read only')
     await register(process.pid)
     const list = await f.open()
 
-    expect(list.fields[0].options[1].description).toContain('Connect')
-    expect(list.fields[0].options[2].description).toContain('Read only')
+    expect(list.fields[0].options[1].label).toContain('Connect')
+    expect(list.fields[0].options[2].label).toContain('Read only')
     const review = await f.answer(list, '0')
 
     await register(process.pid + 1)
@@ -420,6 +422,7 @@ test('mobile lists populated groups in sidebar order, using only this server’s
       mcpGroupAfterRow: { 'Tools/First': '@start', 'Tools/Middle': '["peer","b"]' },
     },
     'peer',
+    mobileLabels('zh-CN'),
   )
 
   expect(result.map((item) => item.group ?? rows[Number(item.value)].name)).toEqual([
@@ -432,14 +435,54 @@ test('mobile lists populated groups in sidebar order, using only this server’s
     'Tools/Middle',
     'd',
     'a',
-    '默认分组 · Server default',
+    '默认分组',
     'f',
     'h',
-    '默认分组 · Server default/Media',
+    '默认分组/Media',
     'e',
   ])
   expect(result[2].label).toContain('0/4')
   expect(result.every((item) => item.changes.length === 0)).toBe(true)
+})
+
+test('Chinese /deck keeps nested rows, actions and read-only indicators in one label', async () => {
+  const f = await fixture('group', 'zh-CN')
+
+  try {
+    const list = await f.open()
+    const options = list.fields[0].options
+
+    expect(options.map((option) => option.label)).toEqual([
+      '▾ Work · 0/3 → 连接 × 2',
+      '\u{3000}example · 已关闭 → 连接',
+      '\u{3000}▾ Child · 0/2 → 连接 × 1',
+      '\u{3000}\u{3000}other · 连接失败 · 只读',
+      '\u{3000}\u{3000}second · 已关闭 → 连接',
+      '刷新',
+      '关闭',
+    ])
+    const review = await f.answer(list, 'g0')
+
+    expect(review.fields[0].options[1].label).toBe('确认连接 example, second')
+    expect(review.fields[0].description).toContain('影响本目录所有会话')
+    const result = await f.answer(review, 'apply')
+
+    expect(result.fields[0].title).toBe('Work · 2/2 · 已连接')
+    const refreshed = await f.answer(result, 'refresh')
+
+    expect(refreshed.fields[0].options[1].label).toBe('\u{3000}example · 已连接 → 断开')
+    for (const form of f.shown) {
+      const field = form.fields[0]
+
+      expect(field.description).toBe(`${field.title} · ${f.state.directory}`)
+      for (const option of field.options) {
+        expect(option).not.toHaveProperty('description')
+        expect(option.label).not.toMatch(/[\r\n]|Connect|Disconnect|Close|Refresh|Read only|Off/u)
+      }
+    }
+  } finally {
+    await f.dispose()
+  }
 })
 
 test('a group connects eligible descendants once, then disconnects only enabled writable members', async () => {
@@ -450,8 +493,7 @@ test('a group connects eligible descendants once, then disconnects only enabled 
 
     expect(list.fields[0].options[0]).toMatchObject({
       value: 'g0',
-      label: '▸ Work · 0/3',
-      description: '连接 · Connect × 2',
+      label: '▾ Work · 0/3 → Connect × 2',
     })
     const review = await f.answer(list, 'g0')
 
@@ -466,14 +508,14 @@ test('a group connects eligible descendants once, then disconnects only enabled 
     f.send(confirm, 'apply')
     const result = await pending
 
-    expect(result.fields[0].title).toContain('2/2 · 已连接')
+    expect(result.fields[0].title).toContain('2/2 · Connected')
     const updated = await f.answer(result, 'refresh')
 
     expect(updated.fields[0].options[0].label).toContain('2/3')
     const off = await f.answer(updated, 'g0')
 
     expect(off.fields[0].title).toContain('Disconnect Work')
-    expect((await f.answer(off, 'apply')).fields[0].title).toContain('2/2 · 已关闭')
+    expect((await f.answer(off, 'apply')).fields[0].title).toContain('2/2 · Off')
     expect(f.writes.map((path) => path.split('?', 1)[0])).toEqual(
       ['example/connect', 'second/connect', 'example/disconnect', 'second/disconnect'].map(
         (part) => `/api/experimental/mcp/${part}`,

@@ -21,7 +21,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. The native form shows this folder’s saved groups and connection status. [Enable switches](specs/mobile.md#without-a-model) to connect or disconnect one server or a whole group, including subgroups.
+On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. The native form shows this folder’s saved groups, connection status and actions. Set the plugin option `mobileLanguage` to `zh` or `en` to override the server language. [Enable switches](specs/mobile.md#without-a-model) to connect or disconnect one server or a whole group, including subgroups.
 
 ### OpenCode 1.x TUI
 

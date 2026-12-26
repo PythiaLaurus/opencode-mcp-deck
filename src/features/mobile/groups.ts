@@ -6,6 +6,7 @@ import {
 
 import type { PreferencesDocument } from '../../entities/preferences/server'
 import type { Row } from './backend'
+import type { MobileLabels } from './labels'
 
 type Group = {
   path: string
@@ -16,16 +17,8 @@ type Group = {
 }
 export type Target = { value: string; label: string; changes: Row[]; group?: string }
 
-const status: Record<string, string> = {
-  connected: '已连接 · Connected',
-  disabled: '已关闭 · Off',
-  failed: '失败 · Failed',
-  needs_auth: '需要登录 · Sign in',
-  pending: '等待中 · Pending',
-  unknown: '未知 · Unknown',
-}
-
-export function targets(rows: Row[], layout: PreferencesDocument['user'], server: string) {
+export function targets(rows: Row[], layout: PreferencesDocument['user'], server: string, text: MobileLabels) {
+  const status: Record<string, string> = text.status
   const {
     mcpServerGroups: groups = {},
     mcpRowOrder = [],
@@ -57,7 +50,7 @@ export function targets(rows: Row[], layout: PreferencesDocument['user'], server
       let node = level.get(part)
 
       if (!node) {
-        const label = part === root ? '默认分组 · Server default' : part.replaceAll(/[\p{Cc}\p{Cf}]/gu, ' ')
+        const label = part === root ? text.defaultGroup : part.replaceAll(/[\p{Cc}\p{Cf}]/gu, ' ')
 
         node = { path: parent, label, children: new Map(), members: [], rows: [] }
         level.set(part, node)
@@ -91,7 +84,7 @@ export function targets(rows: Row[], layout: PreferencesDocument['user'], server
 
     result.push({
       value: `g${result.length}`,
-      label: `${indent}▸ ${group.label} · ${connected}/${members.length}`,
+      label: `${indent}▾ ${group.label} · ${connected}/${members.length}`,
       group: name,
       changes,
     })

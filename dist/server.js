@@ -2133,15 +2133,8 @@ function changeConnection(api, folder, row) {
 }
 
 // src/features/mobile/groups.ts
-var status = {
-  connected: "\u5DF2\u8FDE\u63A5 \xB7 Connected",
-  disabled: "\u5DF2\u5173\u95ED \xB7 Off",
-  failed: "\u5931\u8D25 \xB7 Failed",
-  needs_auth: "\u9700\u8981\u767B\u5F55 \xB7 Sign in",
-  pending: "\u7B49\u5F85\u4E2D \xB7 Pending",
-  unknown: "\u672A\u77E5 \xB7 Unknown"
-};
-function targets(rows, layout, server) {
+function targets(rows, layout, server, text) {
+  const status = text.status;
   const {
     mcpServerGroups: groups = {},
     mcpRowOrder = [],
@@ -2168,7 +2161,7 @@ function targets(rows, layout, server) {
       parent = parent ? `${parent}/${part}` : part;
       let node = level.get(part);
       if (!node) {
-        const label = part === root ? "\u9ED8\u8BA4\u5206\u7EC4 \xB7 Server default" : part.replaceAll(/[\p{Cc}\p{Cf}]/gu, " ");
+        const label = part === root ? text.defaultGroup : part.replaceAll(/[\p{Cc}\p{Cf}]/gu, " ");
         node = { path: parent, label, children: new Map, members: [], rows: [] };
         level.set(part, node);
       }
@@ -2193,7 +2186,7 @@ function targets(rows, layout, server) {
     const changes = members.filter((row) => row.action === action);
     result.push({
       value: `g${result.length}`,
-      label: `${indent}\u25B8 ${group.label} \xB7 ${connected}/${members.length}`,
+      label: `${indent}\u25BE ${group.label} \xB7 ${connected}/${members.length}`,
       group: name,
       changes
     });
@@ -2222,9 +2215,44 @@ function targets(rows, layout, server) {
   return result;
 }
 
+// src/features/mobile/labels.ts
+function mobileLabels(language) {
+  const locale = typeof language === "string" ? language : Intl.DateTimeFormat().resolvedOptions().locale;
+  const zh = /^zh(?:[-_]|$)/iu.test(locale);
+  return {
+    command: zh ? "MCP Deck \xB7 \u5206\u7EC4\u4E0E\u5F00\u5173" : "MCP Deck \xB7 Groups & switches",
+    list: zh ? "\u9009\u62E9\u5206\u7EC4\u6216\u670D\u52A1" : "Groups & servers",
+    statusOnly: zh ? "\u670D\u52A1\u72B6\u6001\uFF08\u53EA\u8BFB\uFF09" : "Server status (read only)",
+    readOnly: zh ? "\u53EA\u8BFB" : "Read only",
+    empty: zh ? "\u6CA1\u6709\u670D\u52A1" : "No servers",
+    defaultGroup: zh ? "\u9ED8\u8BA4\u5206\u7EC4" : "Server default",
+    refresh: zh ? "\u5237\u65B0" : "Refresh",
+    close: zh ? "\u5173\u95ED" : "Close",
+    back: zh ? "\u8FD4\u56DE" : "Back",
+    connect: zh ? "\u8FDE\u63A5" : "Connect",
+    disconnect: zh ? "\u65AD\u5F00" : "Disconnect",
+    status: zh ? {
+      connected: "\u5DF2\u8FDE\u63A5",
+      disabled: "\u5DF2\u5173\u95ED",
+      failed: "\u8FDE\u63A5\u5931\u8D25",
+      needs_auth: "\u9700\u8981\u767B\u5F55",
+      pending: "\u7B49\u5F85\u4E2D",
+      unknown: "\u672A\u77E5"
+    } : {
+      connected: "Connected",
+      disabled: "Off",
+      failed: "Failed",
+      needs_auth: "Sign in",
+      pending: "Pending",
+      unknown: "Unknown"
+    },
+    review: (action, target) => zh ? `${action} ${target}\uFF1F\u5C06\u5F71\u54CD\u672C\u76EE\u5F55\u6240\u6709\u4F1A\u8BDD` : `${action} ${target}? Affects all sessions in this folder`,
+    confirm: (action, names) => zh ? `\u786E\u8BA4${action} ${names}` : `Confirm: ${action} ${names}`,
+    unverified: (done, total) => zh ? `\u5DF2\u6838\u5B9E ${done}/${total}\uFF0C\u5176\u4F59\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0` : `Verified ${done}/${total}. Unverified changes, refresh to check.`
+  };
+}
+
 // src/features/mobile/command.ts
-var close = { value: "close", label: "\u5173\u95ED \xB7 Close" };
-var refresh = { value: "refresh", label: "\u5237\u65B0 \xB7 Refresh" };
 function matches(actual, expected) {
   const byName = new Map(expected.map((row) => [row.name, row]));
   return actual.length === expected.length && actual.every((row) => {
@@ -2232,7 +2260,6 @@ function matches(actual, expected) {
     return item?.status === row.status && item.action === row.action;
   });
 }
-var verb = (row) => row.action === "connect" ? "\u8FDE\u63A5 \xB7 Connect" : "\u65AD\u5F00 \xB7 Disconnect";
 async function scope(host, makeApi) {
   if (host.location.workspaceID)
     return null;
@@ -2271,6 +2298,9 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
   const existing = await host.command.list?.();
   if (existing?.data.some((item) => item.name === "deck"))
     return () => Promise.resolve();
+  const text = mobileLabels(host.options?.mobileLanguage);
+  const close = { value: "close", label: text.close };
+  const refresh = { value: "refresh", label: text.refresh };
   const directory = host.location.directory;
   const stop = new AbortController;
   const sessions = new Map;
@@ -2324,7 +2354,7 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
               key: "choice",
               type: "string",
               title: question.title,
-              description: directory,
+              description: `${question.title} \xB7 ${directory}`,
               required: true,
               custom: false,
               options: question.options
@@ -2357,7 +2387,7 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
       const { changes, group } = target;
       const names = changes.map((row) => row.name).join(", ");
       const action = changes[0].action;
-      const label = verb(changes[0]);
+      const label = text[action];
       const expected = action === "connect" ? "connected" : "disabled";
       const deadline = Date.now() + 60000;
       const remaining = rows.map((row) => ({ ...row }));
@@ -2400,12 +2430,8 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
         }
       }
       await ask({
-        title: `${label} ${group ?? names}? \u5F71\u54CD\u672C\u76EE\u5F55\u5168\u90E8\u4F1A\u8BDD \xB7 All sessions in this folder`,
-        options: [
-          { value: "refresh", label: "\u8FD4\u56DE \xB7 Back" },
-          { value: "apply", label: `\u786E\u8BA4 \xB7 ${label} ${names}` },
-          close
-        ],
+        title: text.review(label, group ?? names),
+        options: [{ value: "refresh", label: text.back }, { value: "apply", label: text.confirm(label, names) }, close],
         answer: async (decision) => {
           if (decision === "refresh")
             return list();
@@ -2413,10 +2439,10 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
             await apply();
           } catch {
             if (active())
-              await report(`\u5DF2\u6838\u5B9E ${verified}/${changes.length} \xB7 \u5176\u4F59\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0 \xB7 Unverified, refresh`);
+              await report(text.unverified(verified, changes.length));
             return;
           }
-          const result = expected === "connected" ? "\u5DF2\u8FDE\u63A5 \xB7 Connected" : "\u5DF2\u5173\u95ED \xB7 Off";
+          const result = text.status[expected];
           const summary = group ? `${group} \xB7 ${verified}/${changes.length}` : names;
           await report(`${summary} \xB7 ${result}`);
         }
@@ -2428,16 +2454,18 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
       const access = await scope(host, makeApi);
       const rows = await inventory(access?.allowed ?? new Set);
       if (rows.length === 0)
-        return report("\u6CA1\u6709\u670D\u52A1 \xB7 No servers");
+        return report(text.empty);
       const layout = await readLayout(host, sessionID);
-      const entries = targets(rows, layout, server);
+      const entries = targets(rows, layout, server, text);
       const options = entries.map(({ value, label, changes, group }) => {
-        if (changes.length === 0)
-          return { value, label, ...access && { description: "\u53EA\u8BFB \xB7 Read only" } };
-        return { value, label, description: group ? `${verb(changes[0])} \xD7 ${changes.length}` : verb(changes[0]) };
+        const action = changes[0]?.action;
+        if (!action)
+          return { value, label: access ? `${label} \xB7 ${text.readOnly}` : label };
+        const suffix = group ? `${text[action]} \xD7 ${changes.length}` : text[action];
+        return { value, label: `${label} \u2192 ${suffix}` };
       });
       await ask({
-        title: access ? "\u9009\u62E9\u5206\u7EC4\u6216\u670D\u52A1 \xB7 Groups & servers" : "\u53EA\u8BFB \xB7 Server status",
+        title: access ? text.list : text.statusOnly,
         options: [...options, refresh, close],
         answer: async (value) => {
           if (value === "refresh")
@@ -2497,7 +2525,7 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
   }
   const registration = await host.command.transform((editor) => editor.add({
     name: "deck",
-    description: "MCP Deck \xB7 \u5206\u7EC4\u4E0E\u5F00\u5173 / Groups & switches",
+    description: text.command,
     execute: async ({ sessionID }) => {
       if (stop.signal.aborted)
         throw new Error("MCP Deck unavailable");

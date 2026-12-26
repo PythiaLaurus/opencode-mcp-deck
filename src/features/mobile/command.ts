@@ -6,11 +6,12 @@ import { readSessionLayout, stateRoot } from '../sidebar-settings/server/mcp-dec
 
 import { allowedNames, changeConnection, localApi, localInventory, sanitize } from './backend'
 import { type Target, targets } from './groups'
+import { mobileLabels } from './labels'
 
 import type { Row } from './backend'
 import type { Context } from '@opencode/plugin/promise/plugin'
 
-type Choice = { value: string; label: string; description?: string }
+type Choice = { value: string; label: string }
 type Question = { title: string; options: Choice[]; answer: (choice: string) => Promise<void> }
 type Pending = {
   id: string
@@ -20,8 +21,6 @@ type Pending = {
   creating: boolean
   consumed: boolean
 }
-const close = { value: 'close', label: '关闭 · Close' }
-const refresh = { value: 'refresh', label: '刷新 · Refresh' }
 
 function matches(actual: Row[], expected: Row[]) {
   const byName = new Map(expected.map((row) => [row.name, row]))
@@ -35,7 +34,6 @@ function matches(actual: Row[], expected: Row[]) {
     })
   )
 }
-const verb = (row: Row) => (row.action === 'connect' ? '连接 · Connect' : '断开 · Disconnect')
 
 // Only the server operator supplies the allowlist. Commands accept no connection parameters.
 async function scope(host: Context, makeApi: typeof localApi) {
@@ -95,6 +93,9 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
 
   if (existing?.data.some((item) => item.name === 'deck')) return () => Promise.resolve()
 
+  const text = mobileLabels(host.options?.mobileLanguage)
+  const close = { value: 'close', label: text.close }
+  const refresh = { value: 'refresh', label: text.refresh }
   const directory = host.location.directory
   const stop = new AbortController()
   const sessions = new Map<string, { pending?: Pending }>()
@@ -155,15 +156,14 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
           id,
           sessionID,
           title: 'MCP Deck',
-          // Both phone apps show metadata.message above a single field's title.
-          // They only use its description when the title is missing.
+          // Phones display the message and title. Desktop uses the description alone.
           metadata: { message: directory },
           fields: [
             {
               key: 'choice',
               type: 'string',
               title: question.title,
-              description: directory,
+              description: `${question.title} · ${directory}`,
               required: true,
               custom: false,
               options: question.options,
@@ -204,8 +204,8 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
     ) {
       const { changes, group } = target
       const names = changes.map((row) => row.name).join(', ')
-      const action = changes[0].action
-      const label = verb(changes[0])
+      const action = changes[0].action!
+      const label = text[action]
       const expected = action === 'connect' ? 'connected' : 'disabled'
       const deadline = Date.now() + 60_000
       const remaining = rows.map((row) => ({ ...row }))
@@ -262,24 +262,19 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
       }
 
       await ask({
-        title: `${label} ${group ?? names}? 影响本目录全部会话 · All sessions in this folder`,
-        options: [
-          { value: 'refresh', label: '返回 · Back' },
-          { value: 'apply', label: `确认 · ${label} ${names}` },
-          close,
-        ],
+        title: text.review(label, group ?? names),
+        options: [{ value: 'refresh', label: text.back }, { value: 'apply', label: text.confirm(label, names) }, close],
         answer: async (decision) => {
           if (decision === 'refresh') return list()
 
           try {
             await apply()
           } catch {
-            if (active())
-              await report(`已核实 ${verified}/${changes.length} · 其余未确认，请刷新 · Unverified, refresh`)
+            if (active()) await report(text.unverified(verified, changes.length))
 
             return
           }
-          const result = expected === 'connected' ? '已连接 · Connected' : '已关闭 · Off'
+          const result = text.status[expected]
 
           const summary = group ? `${group} · ${verified}/${changes.length}` : names
 
@@ -293,18 +288,23 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
       const access = await scope(host, makeApi)
       const rows = await inventory(access?.allowed ?? new Set<string>())
 
-      if (rows.length === 0) return report('没有服务 · No servers')
+      if (rows.length === 0) return report(text.empty)
 
       const layout = await readLayout(host, sessionID)
-      const entries = targets(rows, layout, server)
+      const entries = targets(rows, layout, server, text)
+      // Native option descriptions always occupy a separate, unindented line.
       const options = entries.map(({ value, label, changes, group }) => {
-        if (changes.length === 0) return { value, label, ...(access && { description: '只读 · Read only' }) }
+        const action = changes[0]?.action
 
-        return { value, label, description: group ? `${verb(changes[0])} × ${changes.length}` : verb(changes[0]) }
+        if (!action) return { value, label: access ? `${label} · ${text.readOnly}` : label }
+
+        const suffix = group ? `${text[action]} × ${changes.length}` : text[action]
+
+        return { value, label: `${label} → ${suffix}` }
       })
 
       await ask({
-        title: access ? '选择分组或服务 · Groups & servers' : '只读 · Server status',
+        title: access ? text.list : text.statusOnly,
         options: [...options, refresh, close],
         answer: async (value) => {
           if (value === 'refresh') return list()
@@ -387,7 +387,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
   const registration = await host.command.transform((editor) =>
     editor.add({
       name: 'deck',
-      description: 'MCP Deck · 分组与开关 / Groups & switches',
+      description: text.command,
       execute: async ({ sessionID }) => {
         if (stop.signal.aborted) throw new Error('MCP Deck unavailable')
 

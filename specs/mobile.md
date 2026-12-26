@@ -5,10 +5,14 @@
 [OpenCode Mobile](https://opencode.ai/mobile) connects to OpenCode running on your computer. Install one MCP Deck plugin variant on the server the phone uses. Both variants register `/deck`. The server plugin cannot add a permanent button to the native Android or iOS composer.
 
 1. In an existing phone session, start with an empty input and type `/de` to filter the command menu. Tap **/deck** (MCP Deck). If it remains selected in the input, tap **Send**. Use the selected command by itself, without attachments. If no command is listed or the input remains plain text, stop. Sending a plain message can invoke the model. See [mobile issue #123](https://github.com/anomalyco/opencode-mobile/issues/123).
-2. Approve the read if asked. Check the folder, then look for **▸** group rows. Each shows connected / total, including nested groups. The indented rows show individual server states. Scroll down for **Refresh** or **Close**. Dismiss a request to cancel.
+2. Approve the read if asked. Check the folder, then look for **▾** group rows. Each shows connected / total, including nested groups. The indented rows show individual server states. Scroll down for **Refresh** or **Close**. Dismiss a request to cancel.
 3. With [switching enabled](#without-a-model), select a group or one server and submit. Check the operation and the exact server names in the second form. Choose **Confirm** or **Back**, then answer any host permission request. Changes affect all sessions in this folder. No model or MCP Apps support is needed.
 
 ### Session groups
+
+Use one language for each `/deck` session form. The command API does not supply a client locale. Set the server plugin option `mobileLanguage` to `zh` or `en` to choose explicitly. Otherwise, use the host process locale, with English as fallback. Keep names unchanged. Put the status and proposed action in the same indented label, for example `browse · Connected → Disconnect`. Omit option descriptions so the native client does not start a second line at the left edge. Let long labels wrap.
+
+On [Desktop 2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/crates/session-view/src/dock/question/shared.rs#L284), the client adds shortcut badges to the first nine choices. The server cannot hide them. The Android and iOS request rows do not add these badges. [Desktop prefers the field description](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/crates/session-view/src/dock/question/mod.rs#L344), so include the current prompt and folder there. This also keeps the confirmation scope and result visible on Desktop.
 
 Use the active server's saved MCP Deck assignments, sibling order, row order and subgroup anchors. Hide absent servers and empty groups. The optional `mobileServerKey` selects the Desktop identity for that server's saved layout (default `local`). Use the exact Desktop key when a peer has scoped overrides. This key only resolves preferences. The current session always determines the connection target. A scoped assignment overrides a bare name. The server default contains unassigned services and that server's own subgroups.
 
