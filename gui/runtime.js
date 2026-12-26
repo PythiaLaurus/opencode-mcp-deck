@@ -2333,6 +2333,7 @@ function createRuntime(ctx) {
     state,
     t,
     isCjk,
+    isNarrow: () => Layout.Narrow?.() === true,
     groupSync,
     formatSyncTime: (ms) => I18n.Date(ms, 'monthDayYearTime'),
     editors: {

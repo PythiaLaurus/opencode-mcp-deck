@@ -11,7 +11,7 @@ const { createTranslator, formatMessage } = require('../../gui/i18n.js') as {
 }
 const zh = require('../../gui/locales/zh.json') as Record<string, string>
 const { renderPanel } = require('../../gui/panel.js') as {
-  renderPanel: (view: unknown, runtime: unknown, ui: unknown) => Node
+  renderPanel: (view: unknown, runtime: unknown, ui: unknown, props?: unknown) => Node
 }
 const { renderPresetDialog, renderInfoDialog, renderNativeConfigDialog } = require('../../gui/dialogs.js') as {
   renderPresetDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
@@ -2526,3 +2526,49 @@ test('two registered windows stage only for their own visible panel; stale handl
     b.dispose()
   }
 })
+
+for (const locale of desktopLocales()) {
+  test(`${locale}: mobile drawer preserves all actions and narrow Settings needs no hover`, () => {
+    const catalog = require(`../../gui/locales/${locale}.json`) as Record<string, string>
+    const t = (key: string, args?: Record<string, unknown>) => formatMessage(catalog[key] ?? key, args)
+    const ui = createUi()
+    let narrow = true
+    const runtime = baseRuntime({ t, isNarrow: () => narrow })
+    const group = 'A/B/C/D/E'
+
+    runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: { [JSON.stringify(['local', 'alpha'])]: group } }
+    const page = () => renderSettingsPage(view, runtime, ui)
+    const settings = page()
+    const byKey = (root: Node, key: string) => find(root, (n) => n.props.key === key)!
+
+    expect(byKey(settings, 'controls').type).toBe('col')
+    expect(byKey(settings, 'mcp-group-search-slot').props.w).toBe('full')
+    expect(byKey(settings, 'mcp-group-server-filter').props.w).toBe('full')
+    expect(byKey(settings, 'rename-group').props.disabled).toBe(false)
+    expect(byKey(settings, 'delete-group').props.disabled).toBe(false)
+    expect(byKey(settings, 'group-block-A/B/C/D/E').props.pl).toBeUndefined()
+    const alpha = find(settings, (n) => n.props.id === 'mcp-deck-group-local-alpha')!
+
+    expect(alpha.type).toBe('col')
+    expect(byKey(alpha, 'assign').props.disabled).toBe(false)
+    expect(byKey(alpha, 'edit').props.disabled).toBe(false)
+    expect(findAll(settings, (n) => n.type === 'dragItem')).not.toHaveLength(0)
+    narrow = false
+    for (const props of [
+      { placement: 'mobile', width: 390 },
+      { placement: 'side', width: 300 },
+    ]) {
+      const mobile = renderPanel(view, runtime, ui, props)
+
+      expect(byKey(mobile, 'refresh').props.minH).toBe(44)
+      expect(byKey(mobile, 'settings').props.minH).toBe(44)
+      expect(byKey(mobile, 'filter').props.size).toBe('normal')
+      expect(findAll(mobile, (n) => n.type === 'switch').every((n) => n.props.minH === 44)).toBe(true)
+      expect(byKey(mobile, 'alpha').props.pl).toBe(4)
+      expect(byKey(mobile, 'beta').children.length).toBeGreaterThan(0)
+    }
+    expect(byKey(renderPanel(view, runtime, ui), 'alpha').props.pl).toBe(18)
+    expect(byKey(page(), 'controls').type).toBe('row')
+    expect(byKey(page(), 'rename-group').props.disabled).toBe(true)
+  })
+}

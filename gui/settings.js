@@ -12,7 +12,7 @@ const {
   serverBadge,
 } = require('./group-controls')
 const version = require('./version')
-const { pathParts, searchField, sourceText } = require('./ui-helpers')
+const { pathParts, searchField, sourceText, groupIndent, touchTarget } = require('./ui-helpers')
 const {
   collectMcpGroupPaths,
   compareGroupChildren,
@@ -90,13 +90,15 @@ function nativeDisabledBadge(ui, t, cjk) {
 function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
+  const narrow = runtime.isNarrow?.()
+  const stack = narrow ? ui.col : ui.row
   const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
   const path = row.editable && row.source
   const source = path || nativeErrorMessage(row.reason, t) || t('Read only')
   const description = showServer ? `${row.serverTitle} · ${source}` : source
   const details = { key: 'description', size: 13, lineHeight: 18, color: 'text-base', wrap: true }
 
-  return ui.row(
+  return stack(
     {
       key: `${row.serverKey}:${row.name}`,
       id: mcpGroupRowId(row.serverKey, row.name),
@@ -107,12 +109,13 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
       hoverGroup: true,
     },
     [
-      rowGrip(view, ui, runtime, row.serverKey, row.name),
-      ui.col({ key: 'info', gap: 4, grow: 1, minW: 0, shrink: true }, [
+      !narrow && rowGrip(view, ui, runtime, row.serverKey, row.name),
+      ui.col({ key: 'info', gap: 4, ...(narrow ? { w: 'full' } : { grow: 1 }), minW: 0, shrink: true }, [
         ui.row(
           { key: 'name-row', gap: 8, align: 'center', wrap: true },
           [
-            ui.text(row.name, {
+            narrow && rowGrip(view, ui, runtime, row.serverKey, row.name),
+            sourceText(ui, row.name, {
               key: 'name',
               minW: 0,
               wrap: true,
@@ -129,7 +132,8 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
       ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end', shrink: false, wrap: true }, [
         ui.button({
           key: 'assign',
-          size: 'small',
+          ...touchTarget(narrow),
+          size: narrow ? 'normal' : 'small',
           text: t('Group…'),
           label: t('Choose a group for {{name}}', { name: row.name }),
           disabled: !runtime.state.prefs || dragDisabled(runtime) || !runtime.canWrite(),
@@ -137,7 +141,8 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
         }),
         ui.button({
           key: 'edit',
-          size: 'small',
+          ...touchTarget(narrow),
+          size: narrow ? 'normal' : 'small',
           text: t('Edit'),
           label: t('Edit {{name}} native MCP settings', { name: row.name }),
           disabled: disabledEdit,
@@ -555,7 +560,8 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
   const cjk = Boolean(runtime.isCjk?.())
   const hoverPath = block.path || ''
   const displayPath = block.displayPath || (block.kind === 'server' ? block.title : block.path)
-  const hoverVisible = hoverPath ? groupHoverVisible(runtime, hoverPath) : false
+  const narrow = runtime.isNarrow?.()
+  const hoverVisible = Boolean(hoverPath && (narrow || groupHoverVisible(runtime, hoverPath)))
   const collapseKey = block.path
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
   const groupName = displayPath
@@ -618,6 +624,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
     {
       key: 'heading',
       ...headingStyle(runtime, block),
+      wrap: Boolean(narrow),
       gap: 2,
       align: 'center',
       justify: 'between',
@@ -630,6 +637,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       grip,
       ui.iconButton({
         key: 'collapse',
+        ...touchTarget(narrow),
         icon: collapsed ? 'chevron-right' : 'chevron-down',
         label: t(collapsed ? 'Expand {{group}}' : 'Collapse {{group}}', { group: groupName }),
         help: t(collapsed ? 'Expand {{group}}' : 'Collapse {{group}}', { group: groupName }),
@@ -638,9 +646,9 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
         onPress: view.Handler(() => runtime.toggleGroupCollapsed(collapseKey)),
       }),
       ui.row(
-        { key: 'title', gap: 6, align: 'center', grow: 1, minW: 0 },
+        { key: 'title', gap: 6, align: 'center', grow: 1, minW: narrow ? 128 : 0, wrap: Boolean(narrow) },
         [
-          ui.text(block.title, {
+          sourceText(ui, block.title, {
             key: 'name',
             size: cjk ? 12 : 13,
             weight: 'semibold',
@@ -653,40 +661,61 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
           block.kind === 'server' ? serverBadge(ui, t, cjk) : null,
         ].filter(Boolean),
       ),
-      block.kind === 'server' ? ui.text(block.meta, { key: 'meta', size: 11, color: 'text-weak' }) : null,
+      block.kind === 'server' ? ui.text(block.meta, { key: 'meta', wrap: true, size: 11, color: 'text-weak' }) : null,
       dropWarning(ui, runtime, block.path),
       ...(block.kind === 'custom' && block.path
         ? [
             ['rename-group', t('Rename'), t('Rename {{group}}', { group: displayPath }), runtime.renameGroup],
             ['delete-group', t('Delete'), t('Delete {{group}}', { group: displayPath }), runtime.deleteGroup],
           ].map(([key, text, label, action]) =>
-            ui.box({ key: `${key}-slot`, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) }, [
-              ui.button({
-                key,
-                text,
-                label,
-                help: label,
-                size: 'small',
-                variant: 'ghost-muted',
-                disabled: !hoverVisible || busy(runtime),
-                onPress: view.Handler(() => void action(block.path)),
-              }),
-            ]),
+            ui.box(
+              {
+                key: `${key}-slot`,
+                h: narrow ? 44 : 24,
+                center: true,
+                shrink: false,
+                ...(!hoverVisible && { opacity: 0 }),
+              },
+              [
+                ui.button({
+                  key,
+                  text,
+                  label,
+                  help: label,
+                  size: narrow ? 'normal' : 'small',
+                  ...touchTarget(narrow),
+                  variant: 'ghost-muted',
+                  disabled: !hoverVisible || busy(runtime),
+                  onPress: view.Handler(() => void action(block.path)),
+                }),
+              ],
+            ),
           )
         : []),
       hoverPath
-        ? ui.box({ key: 'add-slot', w: 24, h: 24, center: true, shrink: false, ...(!hoverVisible && { opacity: 0 }) }, [
-            ui.iconButton({
-              key: 'add-group',
-              icon: 'plus',
-              label: t('New group in {{group}}', { group: displayPath }),
-              help: t('New group in {{group}}', { group: displayPath }),
-              size: 'small',
-              variant: 'ghost-muted',
-              disabled: !hoverVisible || busy(runtime),
-              onPress: view.Handler(() => void runtime.promptNewGroup(hoverPath)),
-            }),
-          ])
+        ? ui.box(
+            {
+              key: 'add-slot',
+              w: narrow ? 44 : 24,
+              h: narrow ? 44 : 24,
+              center: true,
+              shrink: false,
+              ...(!hoverVisible && { opacity: 0 }),
+            },
+            [
+              ui.iconButton({
+                key: 'add-group',
+                icon: 'plus',
+                label: t('New group in {{group}}', { group: displayPath }),
+                help: t('New group in {{group}}', { group: displayPath }),
+                size: narrow ? 'normal' : 'small',
+                ...touchTarget(narrow),
+                variant: 'ghost-muted',
+                disabled: !hoverVisible || busy(runtime),
+                onPress: view.Handler(() => void runtime.promptNewGroup(hoverPath)),
+              }),
+            ],
+          )
         : null,
     ].filter(Boolean),
   )
@@ -696,7 +725,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
       key: block.key,
       gap: 0,
       w: 'full',
-      ...(depth > 0 && { pl: 28 }),
+      ...groupIndent(depth, narrow),
       ...(hoverPath && {
         onHover: groupHoverHandler(view, runtime, hoverPath, block.parentPath || ''),
       }),
@@ -748,6 +777,8 @@ function serverOptionLabel(group, activeServerKey, counts, t) {
 }
 
 function renderGroups(view, ui, runtime, prefs) {
+  const narrow = runtime.isNarrow?.()
+  const stack = narrow ? ui.col : ui.row
   const at = runtime.state
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
@@ -804,7 +835,7 @@ function renderGroups(view, ui, runtime, prefs) {
       }),
     ].filter(Boolean),
   )
-  const controls = ui.row({ key: 'controls', gap: 8, align: 'center', w: 'full' }, [
+  const controls = stack({ key: 'controls', gap: 8, align: 'center', w: 'full' }, [
     searchField(ui, runtime, 'mcp-group-search', runtime.editors.groupSearch),
     ui.select({
       key: 'mcp-group-server-filter',
@@ -813,8 +844,8 @@ function renderGroups(view, ui, runtime, prefs) {
       value: filter.value,
       options: serverOptions,
       disabled: remoteOnly || busy(runtime),
-      w: 172,
-      h: 30,
+      w: narrow ? 'full' : 172,
+      h: narrow ? 44 : 30,
       shrink: false,
       onChange: view.Handler((event) => runtime.setGroupFilter(event?.value ?? 'all')),
     }),
@@ -1013,7 +1044,7 @@ function renderScopeRow(view, ui, runtime, prefs) {
     ? ui.select({
         key: 'scope',
         label: title,
-        maxW: 172,
+        maxW: runtime.isNarrow?.() ? 126 : 172,
         help: folder,
         value: scope,
         options: [
