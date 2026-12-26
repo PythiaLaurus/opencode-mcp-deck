@@ -34,8 +34,8 @@ export const McpDeckPreferencesRpc = {
       input: {
         type: 'object',
         properties: {
-          server: { type: 'string', minLength: 1, maxLength: 2048 },
-          name: { type: 'string', minLength: 1, maxLength: 256 },
+          server: { type: 'string', minLength: 1, maxLength: 1_000_000 },
+          name: { type: 'string', minLength: 1, maxLength: 1_000_000 },
           language: { type: 'string', enum: ['en', 'zh'] },
         },
         required: ['server', 'name', 'language'],

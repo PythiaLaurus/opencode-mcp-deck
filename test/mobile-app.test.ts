@@ -1,13 +1,17 @@
 import { expect, test } from 'bun:test'
-import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 
 import { protocol } from '../scripts/mobile/protocol'
-import { controller, localApi, sanitize } from '../src/features/mobile/backend'
+import {
+  changeConnection,
+  localApi,
+  localInventory,
+  reviews,
+  sanitize,
+  switchable,
+} from '../src/features/mobile/backend'
 
 const app = readFileSync('scripts/mobile/panel.html', 'utf8')
 const folder = resolve('Synthetic + 工作')
@@ -181,41 +185,52 @@ function fixture(writable = ['example']) {
   const state = { now: 0, folder, status: 'disabled', archived: false, duplicate: false, deny: false, stuck: false }
   const attempts: string[] = []
   const writes: string[] = []
-  const backend = controller(
-    async (path, write) => {
-      attempts.push(path)
+  const api: ReturnType<typeof localApi> = async (path, write) => {
+    attempts.push(path)
 
-      if (path.startsWith('/api/session/'))
-        return {
-          data: {
-            id: path.split('/').at(-1),
-            time: state.archived ? { archived: 1 } : {},
-            location: { directory: state.folder },
-            title: 'PRIVATE',
-          },
-        }
-
-      if (write) {
-        writes.push(path)
-
-        if (state.deny) throw new Error('PRIVATE')
-
-        if (!state.stuck) state.status = path.includes('/connect?') ? 'connected' : 'disabled'
-
-        return null
+    if (path.startsWith('/api/session/'))
+      return {
+        data: {
+          id: path.split('/').at(-1),
+          time: state.archived ? { archived: 1 } : {},
+          location: { directory: state.folder },
+          title: 'PRIVATE',
+        },
       }
+
+    if (write) {
+      writes.push(path)
+
+      if (state.deny) throw new Error('PRIVATE')
+
+      if (!state.stuck) state.status = path.includes('/connect?') ? 'connected' : 'disabled'
+
+      return null
+    }
+
+    return {
+      location: { directory: folder },
+      data: [
+        { name: 'deck', status: { status: 'connected' } },
+        { name: 'example', status: { status: state.status, error: 'PRIVATE' }, command: 'PRIVATE' },
+        { name: state.duplicate ? 'example' : 'readOnly', status: { status: 'connected' } },
+      ],
+    }
+  }
+  const backend = reviews(
+    folder,
+    async (session) => {
+      const { rows } = await localInventory(api, folder, session, new Set(writable))
 
       return {
-        location: { directory: folder },
-        data: [
-          { name: 'deck', status: { status: 'connected' } },
-          { name: 'example', status: { status: state.status, error: 'PRIVATE' }, command: 'PRIVATE' },
-          { name: state.duplicate ? 'EXAMPLE' : 'readOnly', status: { status: 'connected' } },
-        ],
+        rows,
+        layout: {},
+        name: 'Host',
+        server: 'local',
+        revision: '',
+        write: (row) => changeConnection(api, folder, row),
       }
     },
-    folder,
-    writable,
     () => state.now,
   )
   const handler = protocol(app, backend)
@@ -378,7 +393,7 @@ test('local-only API and read-only default reject arbitrary hosts, paths and wri
     'https://example.com',
   ])
     expect(() => localApi({ origin })).toThrow()
-  for (const key of ['..', 'other/connect', 'deck', 'DECK']) expect(() => fixture([key])).toThrow()
+  for (const key of ['..', 'other/connect', 'deck', 'DECK']) expect(switchable(key)).toBe(false)
   const { initialize, call, writes } = fixture([])
 
   await initialize()
@@ -416,50 +431,4 @@ test('refresh supersedes previous reviews and changes accept only the reviewed a
     (await call('change', { name: 'example', action: 'connect', token: await load(), directory: folder })).isError,
   ).toBe(true)
   expect(writes).toEqual([])
-})
-
-test('Node stdio bundle embeds the sandbox and refuses app reads without a private target', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'mcp-deck-stdio-'))
-
-  try {
-    const result = await Bun.build({
-      entrypoints: ['scripts/mobile/stdio.ts'],
-      target: 'node',
-      outdir: dir,
-      naming: 'deck.mjs',
-    })
-
-    expect(result.success).toBe(true)
-    const lines = [
-      {
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-11-25',
-          capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [mime] } } },
-        },
-      },
-      { method: 'notifications/initialized' },
-      { id: 2, method: 'resources/read', params: { uri } },
-      { id: 3, method: 'tools/call', params: { name: 'inventory', _meta: { 'ai.opencode/sessionID': sid } } },
-    ]
-      .map((m) => JSON.stringify({ jsonrpc: '2.0', ...m }))
-      .join('\n')
-    const output = execFileSync(Bun.which('node')!, [join(dir, 'deck.mjs')], {
-      cwd: dir,
-      encoding: 'utf8',
-      input: `${lines}\n`,
-      timeout: 4000,
-    })
-    const replies = output
-      .trim()
-      .split('\n')
-      .map((s) => JSON.parse(s))
-
-    expect(replies.map((r) => r.id)).toEqual([1, 2, 3])
-    expect(replies[1].result.contents[0].text).toBe(app)
-    expect(replies[2].result.isError).toBe(true)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
 })

@@ -579,7 +579,7 @@ function parse(value) {
   if (!value || typeof value !== "object")
     return;
   const { server, name, language } = value;
-  if (typeof server !== "string" || !server.trim() || server.length > 2048 || typeof name !== "string" || !name.trim() || name.length > 256 || typeof language !== "string" || !/^(?:en|zh)$/u.test(language) || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(server + name) || /[?#@]/u.test(server) || /:\/\/[^/]*@/u.test(name))
+  if (typeof server !== "string" || !server.trim() || typeof name !== "string" || !name.trim() || typeof language !== "string" || !/^(?:en|zh)$/u.test(language) || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(server + name) || /[?#@]/u.test(server) || /:\/\/[^/]*@/u.test(name))
     return;
   return { server, name, language };
 }
@@ -601,12 +601,9 @@ function initialServer(registered, assignments) {
 }
 async function desktopPresentation(host, registered, assignments) {
   const desktop = parse(await host.storage?.get(key).catch(() => {}));
-  const options = host.options;
-  const server = typeof options?.mobileServerKey === "string" && options.mobileServerKey || desktop?.server || initialServer(registered, assignments);
-  const configured = options?.mobileServerName;
-  const label = desktop?.server === server ? desktop.name : undefined;
-  const name = typeof configured === "string" && configured.trim() || label || (server === "local" ? hostname() : "");
-  return { server, name, language: options?.mobileLanguage ?? desktop?.language };
+  const server = desktop?.server || initialServer(registered, assignments);
+  const name = desktop?.name || hostname();
+  return { server, name, language: desktop?.language };
 }
 
 // src/features/mobile/endpoint.ts
@@ -1285,9 +1282,7 @@ function protocol(html, backend, negotiation) {
 
 // src/features/mobile/inventory.ts
 import { createHash } from "crypto";
-import { readFile as readFile4 } from "fs/promises";
-import { hostname as hostname2 } from "os";
-import { isAbsolute as isAbsolute3 } from "path";
+import { isAbsolute as isAbsolute2 } from "path";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
@@ -2658,8 +2653,8 @@ var McpDeckPreferencesRpc = {
       input: {
         type: "object",
         properties: {
-          server: { type: "string", minLength: 1, maxLength: 2048 },
-          name: { type: "string", minLength: 1, maxLength: 256 },
+          server: { type: "string", minLength: 1, maxLength: 1e6 },
+          name: { type: "string", minLength: 1, maxLength: 1e6 },
           language: { type: "string", enum: ["en", "zh"] }
         },
         required: ["server", "name", "language"],
@@ -3300,10 +3295,9 @@ async function setupMcpDeckPreferencesServer(host) {
 }
 
 // src/features/mobile/backend.ts
+var import_mcp_logic2 = __toESM(require_mcp_logic(), 1);
 import { randomUUID as randomUUID3 } from "crypto";
 import { request } from "http";
-var import_mcp_logic2 = __toESM(require_mcp_logic(), 1);
-import { isAbsolute } from "path";
 
 // src/features/mobile/groups.ts
 var import_mcp_logic = __toESM(require_mcp_logic(), 1);
@@ -3357,9 +3351,8 @@ function targets(rows, layout, server, serverName) {
 }
 
 // src/features/mobile/backend.ts
-var safeName = /^[A-Za-z0-9_-]{1,128}$/u;
 function switchable(name) {
-  return /^[\p{L}\p{M}\p{N}_.-]{1,256}$/u.test(name) && name !== "." && name !== ".." && name.toLowerCase() !== "deck";
+  return /^[\p{L}\p{M}\p{N}_.-]+$/u.test(name) && name !== "." && name !== ".." && name.toLowerCase() !== "deck";
 }
 function localApi({ origin, username = "opencode", password }) {
   if (typeof origin !== "string" || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(origin))
@@ -3407,8 +3400,8 @@ function record3(value) {
     throw new Error("Invalid record");
   return value;
 }
-function sanitize(input, allowed, exact = false) {
-  if (!Array.isArray(input) || input.length > 1000)
+function sanitize(input, allowed) {
+  if (!Array.isArray(input))
     throw new Error("Invalid list");
   const names = new Set;
   return input.map((entry) => {
@@ -3417,25 +3410,19 @@ function sanitize(input, allowed, exact = false) {
     if (typeof name !== "string")
       throw new Error("Invalid name");
     const status = record3(item.status).status;
-    const key = exact ? name : name.toLowerCase();
-    if (!name.trim() || name.length > 256 || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(key) || typeof status !== "string")
+    if (!name.trim() || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(name) || typeof status !== "string")
       throw new Error("Ambiguous list");
-    names.add(key);
+    names.add(name);
     const action = import_mcp_logic2.mcpToggleAction(status);
     const visible = action ? status : "unknown";
-    const title = typeof item.title === "string" && item.title !== name && item.title.length <= 256 && !/[\p{Cc}\p{Cf}]/u.test(item.title) ? item.title : undefined;
+    const title = typeof item.title === "string" && item.title !== name && !/[\p{Cc}\p{Cf}]/u.test(item.title) ? item.title : undefined;
     return { name, title, status: visible, ...action && status !== "pending" && allowed.has(name) && { action } };
   });
-}
-function allowedNames(folder, writable = []) {
-  if (!isAbsolute(folder) || !Array.isArray(writable) || writable.some((name) => typeof name !== "string" || !safeName.test(name) || name.toLowerCase() === "deck"))
-    throw new Error("Invalid scope");
-  return new Set(writable);
 }
 function locationQuery(folder) {
   return `?location[directory]=${encodeURIComponent(folder)}`;
 }
-async function localInventory(api, folder, session, allowed, exact = false) {
+async function localInventory(api, folder, session, allowed) {
   if (!/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session))
     throw new Error("Invalid session");
   const query = locationQuery(folder);
@@ -3445,7 +3432,7 @@ async function localInventory(api, folder, session, allowed, exact = false) {
   const data = record3(await api(`/api/mcp${query}`));
   if (record3(data.location).directory !== folder)
     throw new Error("Stale folder");
-  const rows = sanitize(data.data, allowed, exact);
+  const rows = sanitize(data.data, allowed);
   return { directory: folder, rows };
 }
 function changeConnection(api, folder, row) {
@@ -3528,7 +3515,7 @@ function reviews(directory, inspect, clock = Date.now) {
 // src/features/mobile/service.ts
 import { readFile as readFile3 } from "fs/promises";
 import { homedir as homedir3 } from "os";
-import { isAbsolute as isAbsolute2, join as join4, resolve } from "path";
+import { isAbsolute, join as join4, resolve } from "path";
 import { setTimeout as delay2 } from "timers/promises";
 async function registeredService(makeApi = localApi) {
   const source = await readFile3(join4(stateRoot(), "service.json"), "utf8");
@@ -3540,7 +3527,7 @@ async function registeredService(makeApi = localApi) {
 }
 function installed(entry) {
   const spec = entry && typeof entry === "object" && "package" in entry ? entry.package : entry;
-  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute2(spec) && resolve(spec) === resolve(import.meta.dirname, ".."));
+  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute(spec) && resolve(spec) === resolve(import.meta.dirname, ".."));
 }
 function globalInstall(entries) {
   if (!Array.isArray(entries))
@@ -3644,7 +3631,7 @@ async function replacement(api, folder, pending) {
 }
 async function refreshLauncher(host, session, makeApi = localApi) {
   const folder = host.location.directory;
-  if (host.location.workspaceID || host.options?.mobileSettings !== undefined || !isAbsolute2(folder))
+  if (host.location.workspaceID || !isAbsolute(folder))
     return;
   if (waiting.has(folder))
     return "busy";
@@ -3670,7 +3657,7 @@ var setup = { initializing: false };
 async function enableDefaultApps(host, makeApi = localApi) {
   const overrides = process.env.OPENCODE_FLAGS ?? "";
   const folder = host.location.directory;
-  if (setup.initializing || host.location.workspaceID || !isAbsolute2(folder) || host.options?.mobileSettings !== undefined || overrides.split(",").some((value) => /^-?(?:mcp_apps|all)$/u.test(value.trim())))
+  if (setup.initializing || host.location.workspaceID || !isAbsolute(folder) || overrides.split(",").some((value) => /^-?(?:mcp_apps|all)$/u.test(value.trim())))
     return;
   setup.initializing = true;
   try {
@@ -3721,28 +3708,13 @@ async function configRevision(api, directory) {
 async function scope(host, makeApi) {
   if (host.location.workspaceID)
     return null;
-  const file = host.options?.mobileSettings;
   const folder = host.location.directory;
+  if (!isAbsolute2(folder))
+    return null;
   try {
-    if (file === undefined) {
-      const names = host.options?.mobileWritable;
-      if (names !== undefined && (!Array.isArray(names) || names.length === 0))
-        return null;
-      if (!isAbsolute3(folder))
-        return null;
-      const { source, api, registered } = await registeredService(makeApi);
-      if (names !== undefined)
-        return { source, allowed: allowedNames(folder, names), api, registered };
-      const revision = await configRevision(api, folder);
-      return { source: source + revision, allowed: { has: switchable }, api, registered };
-    }
-    if (typeof file !== "string" || !isAbsolute3(file))
-      return null;
-    const source = await readFile4(file, "utf8");
-    const settings = JSON.parse(source.replace(/^\u{FEFF}/u, ""));
-    if (settings.directory !== folder || !settings.writable?.length)
-      return null;
-    return { source, allowed: allowedNames(folder, settings.writable), api: makeApi(settings) };
+    const { source, api, registered } = await registeredService(makeApi);
+    const revision = await configRevision(api, folder);
+    return { source: source + revision, allowed: { has: switchable }, api, registered };
   } catch {
     return null;
   }
@@ -3762,9 +3734,9 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
     const listing = await host.mcp.list();
     if (listing.location.directory !== directory)
       throw new Error("Location changed");
-    const rows = sanitize(listing.data, access?.allowed ?? new Set, true);
+    const rows = sanitize(listing.data, access?.allowed ?? new Set);
     if (verify && access) {
-      const remote = await localInventory(access.api, directory, sessionID, access.allowed, true);
+      const remote = await localInventory(access.api, directory, sessionID, access.allowed);
       if (!matches(remote.rows, rows))
         throw new Error("Inventory changed");
     }
@@ -3772,8 +3744,8 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
       rows,
       layout,
       server: display.server,
-      name: display.name || hostname2(),
-      language: typeof display.language === "string" ? display.language : undefined,
+      name: display.name,
+      language: display.language,
       revision: createHash("sha256").update(access?.source ?? "").digest("hex"),
       remember: verify && access ? async (names, action) => {
         await check(sessionID);
@@ -4149,9 +4121,9 @@ async function setupDeckCommand(ctx) {
 
 // src/features/native-mcp-config/server.ts
 import { randomUUID as randomUUID6 } from "crypto";
-import { readFile as readFile5, writeFile as writeFile2 } from "fs/promises";
+import { readFile as readFile4, writeFile as writeFile2 } from "fs/promises";
 import { homedir as homedir4 } from "os";
-import { isAbsolute as isAbsolute4, join as join5, relative, resolve as resolve2, sep } from "path";
+import { isAbsolute as isAbsolute3, join as join5, relative, resolve as resolve2, sep } from "path";
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
 function createScanner(text, ignoreTrivia = false) {
@@ -5754,11 +5726,11 @@ function isPlainObject2(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 function isConfigPath(path) {
-  return isAbsolute4(path) && /\.jsonc?$/iu.test(path);
+  return isAbsolute3(path) && /\.jsonc?$/iu.test(path);
 }
 function isInside(parent, child) {
   const target = relative(resolve2(parent), resolve2(child));
-  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute4(target);
+  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute3(target);
 }
 function configScope(path, directory) {
   const configRoot = join5(process.env.XDG_CONFIG_HOME ?? join5(homedir4(), ".config"), "opencode");
@@ -5835,7 +5807,7 @@ function listServers(entries) {
   return [...merged].map(([name, value]) => ({ name, ...value })).sort((left, right) => left.name.localeCompare(right.name));
 }
 async function readSource(path) {
-  const source = await readFile5(path, "utf8");
+  const source = await readFile4(path, "utf8");
   if (source.length > MAX_CONFIG_BYTES)
     throw new Error("The configuration is too large to edit safely.");
   return source;

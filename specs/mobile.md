@@ -50,7 +50,7 @@ Match only the exact server and MCP name as described in `groups.md`. Unassigned
 
 The full Desktop plugin checks for an active MCP Deck server plugin and sends each visible, ready server only its own `Servers.List()` key, display name and the supported interface language through `desktopPresentation`. Repeat on changes and retry unavailable peers. This runs independently of optional group sync. Both server variants cache the last received values in plugin storage, shared by that server’s directories and clients. If several Desktops name the same server differently, the last update wins. Use the server key for the folder preference scope. A presentation update alone must never change preferences, choose an endpoint or grant permissions.
 
-Approve the Desktop plugin if OpenCode requests trust. Refresh `/deck` after a Desktop rename or first connection. Before first contact, use the client locale and service hostname. If the registered service address matches saved assignments and no local override exists, use those scoped groups until Desktop supplies the alias. `mobileServerKey`, `mobileServerName` and `mobileLanguage` remain optional explicit overrides. No server name or switch list is included in the package.
+Approve the Desktop plugin if OpenCode requests trust. Refresh `/deck` after a Desktop rename or first connection. Before first contact, use the client locale and service hostname. If the registered service address matches saved assignments and no local override exists, use those scoped groups until Desktop supplies the alias. No server name or switch list is included in the package.
 
 A group connects eligible disabled members first. Otherwise it disconnects eligible enabled members. Include each descendant once and skip pending, unknown and read-only rows. Keep the list visible and disable switches until the host responds. Preserve search and folding across changes.
 
@@ -61,84 +61,10 @@ Both plugin variants follow the Desktop sidebar’s effective `persistMcp` setti
 **On a registered OpenCode background service switching works without plugin options.** The [2.6.7 server plugin API](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/plugin/src/promise/mcp.ts) exposes listing, configuration transforms and reload only. Runtime switches use the existing authenticated loopback API. Require the current process ID, a loopback URL and a password in the account’s `service.json`. Use the registered service only for this process. Never persist its credentials.
 
 - **Automatic discovery:** use the current folder’s live MCP list, including dynamic plugin registrations. Require the plugin and loopback inventories to agree before switching. Preserve case. Names may contain letters, numbers, combining marks, dots, underscores and hyphens. Skip unsafe path segments and `deck`. Retain a digest of native definitions from `/api/config` to detect configuration edits. Plugin registrations need no matching native definition. Never show commands, headers or environment values. Only approve actions in trusted projects: connecting a local MCP can launch the project’s configured command.
-- **Optional restrictions:** set `mobileWritable` to `[]` for read-only access, or to an explicit list of reviewed names to replace discovery on that service. An invalid list, unavailable configuration or mismatched registration must never broaden access.
-- **One approved folder:** set the absolute `mobileSettings` path as below and follow the private file instructions in step 3 of the standalone instructions. This option takes precedence even when the file is invalid. Keep other plugins, options and stricter permissions. The `package` path points to the selected extracted package directory.
 
-```json
-{
-  "plugins": [
-    {
-      "package": "/home/example/.local/share/mcp-deck/full",
-      "options": { "mobileSettings": "/home/example/.config/mcp-deck/private.json" }
-    }
-  ],
-  "permissions": [
-    { "action": "deck_inventory", "resource": "*", "effect": "ask" },
-    { "action": "deck_change", "resource": "*", "effect": "ask" }
-  ]
-}
-```
+Use only the embedded app on the current registered service. No separate executable, credential file or mobile-specific list of writable services is used. Host permissions still apply. An unavailable configuration, unregistered process or remote workspace ID makes the inventory read-only.
 
-A one-use inventory token expires after 60 seconds. A refresh supersedes the previous token for that session. Recheck the session, registration or private file, layout, service identity and inventory against the inventory snapshot plus verified changes before each write. Stop on mismatch, failure or expiry. Verify each change by readback and report partial progress. Earlier successful changes remain in effect. The host lacks atomic compare-and-set; concurrent updates can intervene. Never retry automatically or write native configuration. Remote workspace IDs stay read-only.
-
-## Standalone stdio distribution
-
-This optional distribution uses the same panel for one explicitly approved folder. It has no plugin launcher, Desktop presentation or saved layout. Its host must open `deck_open` directly to avoid a model request. Use it separately from the integrated `deck` transport. The stdio process trusts its host to enforce permissions and supply session identity. Use an existing local endpoint and protect its private configuration. The plugin packages already include their own panel.
-
-1. Use the snapshot's `mobile/deck.mjs` with Node 22+ on Linux or WSL, or `mobile/deck.exe` on Windows x64. From a source checkout, `bun run build:mobile` and `bun run build:mobile:windows` emit those files under `vibe/mobile/`.
-2. Copy the desired file to a trusted directory. For example, from the extracted snapshot root, use one command:
-
-   ```sh
-   install -Dm644 mobile/deck.mjs "$HOME/.local/share/mcp-deck/deck.mjs"
-   ```
-
-   ```powershell
-   $dest = Join-Path $env:LOCALAPPDATA 'MCP-Deck'
-   New-Item -ItemType Directory -Force $dest | Out-Null
-   Copy-Item .\mobile\deck.exe $dest
-   ```
-
-3. Create a private UTF-8 JSON file outside the repository, readable only by the account running OpenCode. Replace the sample port with the **existing** port and the directory with the exact absolute local OpenCode location, including case. The only supported origin is `http://127.0.0.1:<port>` with no trailing slash. If Basic auth is required, supply the existing `password` in this private file only (`username` defaults to `opencode`). Never include credentials in tool arguments, project configuration or screenshots.
-
-   ```json
-   {
-     "origin": "http://127.0.0.1:4096",
-     "directory": "/home/example/work",
-     "writable": []
-   }
-   ```
-
-   Standalone switches affect runtime connections only. An absent or empty `writable` list keeps every server read-only. To permit a change, add only reviewed native server names, for example `["example"]`. Allowed names have 1–128 ASCII letters, digits, hyphens or underscores. `deck` cannot change itself. Approval applies by name; recheck it after changing server definitions. The file is read when the stdio process starts.
-
-4. Merge the following keys into trusted OpenCode configuration for the chosen folder. Preserve existing settings, other servers and stricter permission rules. Use the exact name `deck`, leave `cwd` unset and replace every sample path. Use the absolute path from `command -v node` in the server environment. For Windows use a two-element command such as `["C:\\Users\\example\\AppData\\Local\\MCP-Deck\\deck.exe", "C:\\Users\\example\\AppData\\Local\\MCP-Deck\\private.json"]` and a Windows folder in the private file. Keep both files on the server side of the connection.
-
-   ```json
-   {
-     "experimental": { "mcp_apps": true },
-     "mcp": {
-       "servers": {
-         "deck": {
-           "type": "local",
-           "protocol": "legacy",
-           "pool": false,
-           "codemode": false,
-           "command": [
-             "/usr/bin/node",
-             "/home/example/.local/share/mcp-deck/deck.mjs",
-             "/home/example/.config/mcp-deck/private.json"
-           ]
-         }
-       }
-     },
-     "permissions": [
-       { "action": "deck_inventory", "resource": "*", "effect": "ask" },
-       { "action": "deck_change", "resource": "*", "effect": "ask" }
-     ]
-   }
-   ```
-
-5. Open the panel in a compatible host. Refresh after a timeout or denial. Restart the process after editing the private file.
-6. To remove the standalone distribution, remove its server entry and only its own permission rules. Delete its executable and private file. Keep shared flags in use elsewhere.
+A refresh supersedes the previous one-use token for that session. Recheck the session, registration, layout, service identity and inventory against the snapshot plus verified changes before each write. Stop on mismatch or failure. Verify each change by readback and report partial progress. Earlier successful changes remain in effect. The host lacks atomic compare-and-set; concurrent updates can intervene. Never retry automatically or write native configuration.
 
 ## Phone verification scope
 

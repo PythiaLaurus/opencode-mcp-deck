@@ -17,10 +17,8 @@ function parse(value: unknown): Presentation | undefined {
   if (
     typeof server !== 'string' ||
     !server.trim() ||
-    server.length > 2048 ||
     typeof name !== 'string' ||
     !name.trim() ||
-    name.length > 256 ||
     typeof language !== 'string' ||
     !/^(?:en|zh)$/u.test(language) ||
     /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(server + name) ||
@@ -59,14 +57,8 @@ function initialServer(registered?: string, assignments?: Record<string, string>
 
 export async function desktopPresentation(host: Context, registered?: string, assignments?: Record<string, string>) {
   const desktop = parse(await host.storage?.get(key).catch(() => {}))
-  const options = host.options
-  const server =
-    (typeof options?.mobileServerKey === 'string' && options.mobileServerKey) ||
-    desktop?.server ||
-    initialServer(registered, assignments)
-  const configured = options?.mobileServerName
-  const label = desktop?.server === server ? desktop.name : undefined
-  const name = (typeof configured === 'string' && configured.trim()) || label || (server === 'local' ? hostname() : '')
+  const server = desktop?.server || initialServer(registered, assignments)
+  const name = desktop?.name || hostname()
 
-  return { server, name, language: options?.mobileLanguage ?? desktop?.language }
+  return { server, name, language: desktop?.language }
 }

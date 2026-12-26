@@ -6,6 +6,8 @@
 
 ### OpenCode Mobile
 
+- Use only the embedded MCP App. Remove the separate stdio build and mobile-specific server, language, credential and switch-list options. Access follows the registered OpenCode service and its permissions.
+
 - Select `/deck` from the command menu to open MCP Deck in clients that render MCP Apps. Both packages include the panel. It uses a local launcher, requires no model inference and leaves a tool record in the conversation.
 - Search, fold groups and switch individual MCPs or entire groups. The panel follows Desktop names, ordering, nesting and remembered connection settings. Switches act on the current folder, including other sessions there. Host permissions still apply.
 - On a registered OpenCode 2.6.7 service, a global installation enables MCP Apps for the server by default. Explicit opt-outs and environment overrides are preserved. If an open folder still has the old setting, `/deck` can refresh its services when idle. Finish active work and close terminals when safe before retrying.

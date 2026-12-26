@@ -13,9 +13,9 @@ import type { Context } from '@opencode/plugin/promise/plugin'
 
 const sid = 'ses_deck_test'
 
-async function fixture(mode = 'read', mobileLanguage = 'en') {
+async function fixture(mode = 'read') {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-command-'))
-  const file = join(directory, 'private.json')
+  const previous = process.env.XDG_STATE_HOME
   const state = {
     directory,
     connected: false,
@@ -39,10 +39,16 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
     mcpServerGroupOrder: undefined,
     mcpGroupAfterRow: undefined,
   }
-  const settings = async (writable: string[]) =>
-    writeFile(file, JSON.stringify({ directory, writable, password: 'PRIVATE' }))
 
-  await settings(grouped ? ['example', 'second'] : ['example'])
+  if (grouped) {
+    process.env.XDG_STATE_HOME = directory
+    await mkdir(join(directory, 'opencode'))
+    await writeFile(
+      join(directory, 'opencode/service.json'),
+      JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid: process.pid }),
+    )
+  }
+
   const reads: string[] = [],
     writes: string[] = []
   const remembered: { server: string; names: string[]; action: string; writes: number }[] = []
@@ -52,7 +58,7 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
       { name: 'example', status: { status: state.connected ? 'connected' : 'disabled', error: 'PRIVATE' } },
       ...(state.extra ? [{ name: state.extra, status: { status: 'disabled' } }] : []),
       ...(grouped ? [{ name: 'second', status: { status: state.second ? 'connected' : 'disabled' } }] : []),
-      { name: 'other', status: { status: 'failed', error: 'PRIVATE' } },
+      { name: 'other', status: { status: grouped ? 'unknown' : 'failed', error: 'PRIVATE' } },
     ],
   })
   const host = {
@@ -62,16 +68,7 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
         state.display = value
       },
     },
-    options:
-      mode === 'auto'
-        ? {}
-        : {
-            mobileLanguage,
-            mobileServerName: 'Workstation',
-            mobileSettings: mode === 'write' || grouped ? file : undefined,
-            mobileWritable: mode === 'managed' ? ['example'] : undefined,
-            deckCommand: mode !== 'disabled',
-          },
+    options: {},
     location: { directory },
     mcp: { list: async () => listing() },
     session: {
@@ -121,9 +118,16 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
   )
   const open = () => backend.list(sid)
   const change = (token: string, group: string, action = 'connect') => backend.change(sid, { token, group, action })
-  const dispose = () => rm(directory, { recursive: true, force: true })
+  const dispose = () => {
+    if (grouped) {
+      if (previous === undefined) delete process.env.XDG_STATE_HOME
+      else process.env.XDG_STATE_HOME = previous
+    }
 
-  return { state, open, change, dispose, host: host as unknown as Context, writes, layout, settings, reads, remembered }
+    return rm(directory, { recursive: true, force: true })
+  }
+
+  return { state, open, change, dispose, host: host as unknown as Context, writes, layout, reads, remembered }
 }
 
 test('a group switch connects eligible descendants once, then disconnects them', async () => {
@@ -198,7 +202,9 @@ test('session, scope, inventory and saved layout are rechecked before a group ch
     (f) => {
       f.layout.mcpServerGroups['["local","second"]'] = 'Elsewhere'
     },
-    (f) => f.settings([]),
+    (f) => {
+      f.state.configError = true
+    },
     (f) => {
       f.state.extra = 'new'
     },
@@ -355,10 +361,6 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
     f.state.configError = true
     expect((await f.open()).entries.some((e) => e.action)).toBe(false)
     f.state.configError = false
-    for (const options of [{ mobileWritable: [] }, { mobileWritable: false }, { mobileSettings: 'invalid' }]) {
-      Object.assign(f.host.options, options)
-      expect((await f.open()).entries.some((e) => e.action)).toBe(false)
-    }
   } finally {
     if (saved === undefined) delete process.env.XDG_STATE_HOME
     else process.env.XDG_STATE_HOME = saved
@@ -367,7 +369,7 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
     await rm(root, { recursive: true, force: true })
   }
 })
-test('an explicit switch list restricts the registered service to reviewed names', async () => {
+test('only the registered host process can switch live services', async () => {
   const saved = process.env.XDG_STATE_HOME
   const root = await mkdtemp(join(tmpdir(), 'deck-service-'))
   const dir = join(root, 'opencode')
@@ -375,14 +377,14 @@ test('an explicit switch list restricts the registered service to reviewed names
   await mkdir(dir)
   const register = async (pid: number) =>
     writeFile(join(dir, 'service.json'), JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid }))
-  const f = await fixture('managed')
+  const f = await fixture('auto')
 
   try {
     process.env.XDG_STATE_HOME = root
     await register(process.pid)
     const first = await f.open()
 
-    expect(first.entries.filter((v) => !v.group && v.action).map((v) => v.name)).toEqual(['example'])
+    expect(first.entries.filter((v) => !v.group && v.action).map((v) => v.name)).toEqual(['example', 'other'])
     await register(process.pid + 1)
     expect((await f.open()).entries.every((e) => !e.action)).toBe(true)
   } finally {

@@ -60,8 +60,6 @@
   },
   "scripts": {
     "build": "bun run build.ts",
-    "build:mobile": "bun build scripts/mobile/stdio.ts --target=node --outfile=vibe/mobile/deck.mjs",
-    "build:mobile:windows": "bun build scripts/mobile/stdio.ts --compile --target=bun-windows-x64 --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile=vibe/mobile/deck.exe",
     "bundle:size": "bun run build && bun run scripts/check-bundle-size.ts",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",

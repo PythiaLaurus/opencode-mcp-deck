@@ -1,12 +1,10 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { hostname } from 'node:os'
 import { isAbsolute } from 'node:path'
 
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
 import { readSessionPreferences } from '../sidebar-settings/server/mcp-deck-preferences'
 
-import { allowedNames, changeConnection, localApi, localInventory, reviews, sanitize, switchable } from './backend'
+import { changeConnection, localApi, localInventory, reviews, sanitize, switchable } from './backend'
 import { registeredService } from './service'
 
 import type { Row } from './backend'
@@ -53,34 +51,15 @@ async function configRevision(api: ReturnType<typeof localApi>, directory: strin
 async function scope(host: Context, makeApi: typeof localApi) {
   if (host.location.workspaceID) return null
 
-  const file: unknown = host.options?.mobileSettings
   const folder = host.location.directory
 
+  if (!isAbsolute(folder)) return null
+
   try {
-    if (file === undefined) {
-      const names = host.options?.mobileWritable
+    const { source, api, registered } = await registeredService(makeApi)
+    const revision = await configRevision(api, folder)
 
-      if (names !== undefined && (!Array.isArray(names) || names.length === 0)) return null
-
-      if (!isAbsolute(folder)) return null
-
-      const { source, api, registered } = await registeredService(makeApi)
-
-      if (names !== undefined) return { source, allowed: allowedNames(folder, names), api, registered }
-
-      const revision = await configRevision(api, folder)
-
-      return { source: source + revision, allowed: { has: switchable }, api, registered }
-    }
-
-    if (typeof file !== 'string' || !isAbsolute(file)) return null
-
-    const source = await readFile(file, 'utf8')
-    const settings = JSON.parse(source.replace(/^\u{FEFF}/u, ''))
-
-    if (settings.directory !== folder || !settings.writable?.length) return null
-
-    return { source, allowed: allowedNames(folder, settings.writable), api: makeApi(settings) }
+    return { source: source + revision, allowed: { has: switchable }, api, registered }
   } catch {
     return null
   }
@@ -115,10 +94,10 @@ export function appController(
 
     if (listing.location.directory !== directory) throw new Error('Location changed')
 
-    const rows = sanitize(listing.data, access?.allowed ?? new Set<string>(), true)
+    const rows = sanitize(listing.data, access?.allowed ?? new Set<string>())
 
     if (verify && access) {
-      const remote = await localInventory(access.api, directory, sessionID, access.allowed, true)
+      const remote = await localInventory(access.api, directory, sessionID, access.allowed)
 
       if (!matches(remote.rows, rows)) throw new Error('Inventory changed')
     }
@@ -127,8 +106,8 @@ export function appController(
       rows,
       layout,
       server: display.server,
-      name: display.name || hostname(),
-      language: typeof display.language === 'string' ? display.language : undefined,
+      name: display.name,
+      language: display.language,
       revision: createHash('sha256')
         .update(access?.source ?? '')
         .digest('hex'),

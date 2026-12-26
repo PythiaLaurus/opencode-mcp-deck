@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
-import { hostname } from 'node:os'
-import { isAbsolute } from 'node:path'
 
 import { mcpToggleAction } from '../../../gui/mcp-logic'
 
@@ -12,10 +10,8 @@ export type Inventory = { directory: string; rows: Row[] }
 type Settings = { origin: string; username?: string; password?: string }
 type Write = { method: 'POST' | 'DELETE' } | { method: 'PATCH'; body: { experimental: { mcp_apps: true } } }
 type Api = (path: string, write?: Write) => Promise<unknown>
-const safeName = /^[A-Za-z0-9_-]{1,128}$/u
-
 export function switchable(name: string) {
-  return /^[\p{L}\p{M}\p{N}_.-]{1,256}$/u.test(name) && name !== '.' && name !== '..' && name.toLowerCase() !== 'deck'
+  return /^[\p{L}\p{M}\p{N}_.-]+$/u.test(name) && name !== '.' && name !== '..' && name.toLowerCase() !== 'deck'
 }
 
 export function localApi({ origin, username = 'opencode', password }: Settings): Api {
@@ -80,8 +76,8 @@ function record(value: unknown): Record<string, unknown> {
 
 type Access = Pick<Set<string>, 'has'>
 
-export function sanitize(input: unknown, allowed: Access, exact = false): Row[] {
-  if (!Array.isArray(input) || input.length > 1000) throw new Error('Invalid list')
+export function sanitize(input: unknown, allowed: Access): Row[] {
+  if (!Array.isArray(input)) throw new Error('Invalid list')
 
   const names = new Set<string>()
 
@@ -92,26 +88,16 @@ export function sanitize(input: unknown, allowed: Access, exact = false): Row[] 
     if (typeof name !== 'string') throw new Error('Invalid name')
 
     const status = record(item.status).status
-    const key = exact ? name : name.toLowerCase()
 
-    if (
-      !name.trim() ||
-      name.length > 256 ||
-      /[\p{Cc}\p{Cf}]/u.test(name) ||
-      names.has(key) ||
-      typeof status !== 'string'
-    )
+    if (!name.trim() || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(name) || typeof status !== 'string')
       throw new Error('Ambiguous list')
 
-    names.add(key)
+    names.add(name)
     const action = mcpToggleAction(status)
     const visible = action ? status : 'unknown'
 
     const title =
-      typeof item.title === 'string' &&
-      item.title !== name &&
-      item.title.length <= 256 &&
-      !/[\p{Cc}\p{Cf}]/u.test(item.title)
+      typeof item.title === 'string' && item.title !== name && !/[\p{Cc}\p{Cf}]/u.test(item.title)
         ? item.title
         : undefined
 
@@ -119,22 +105,11 @@ export function sanitize(input: unknown, allowed: Access, exact = false): Row[] 
   })
 }
 
-export function allowedNames(folder: string, writable: string[] = []) {
-  if (
-    !isAbsolute(folder) ||
-    !Array.isArray(writable) ||
-    writable.some((name) => typeof name !== 'string' || !safeName.test(name) || name.toLowerCase() === 'deck')
-  )
-    throw new Error('Invalid scope')
-
-  return new Set(writable)
-}
-
 export function locationQuery(folder: string) {
   return `?location[directory]=${encodeURIComponent(folder)}`
 }
 
-export async function localInventory(api: Api, folder: string, session: string, allowed: Access, exact = false) {
+export async function localInventory(api: Api, folder: string, session: string, allowed: Access) {
   if (!/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session)) throw new Error('Invalid session')
 
   const query = locationQuery(folder)
@@ -147,7 +122,7 @@ export async function localInventory(api: Api, folder: string, session: string, 
 
   if (record(data.location).directory !== folder) throw new Error('Stale folder')
 
-  const rows = sanitize(data.data, allowed, exact)
+  const rows = sanitize(data.data, allowed)
 
   return { directory: folder, rows }
 }
@@ -267,29 +242,4 @@ export function reviews(
   }
 
   return { list, change }
-}
-
-// Standalone stdio installations keep their explicit, folder-bound policy.
-export function controller(api: Api, folder: string, writable: string[] = [], clock = Date.now) {
-  const allowed = allowedNames(folder, writable)
-
-  return reviews(
-    folder,
-    async (session) => {
-      const { rows } = await localInventory(api, folder, session, allowed)
-
-      if (rows.every((row) => !(row.name === 'deck' && row.status === 'connected')))
-        throw new Error('Missing local app')
-
-      return {
-        rows,
-        layout: {},
-        name: hostname(),
-        server: 'local',
-        revision: '',
-        write: (row) => changeConnection(api, folder, row),
-      }
-    },
-    clock,
-  )
 }

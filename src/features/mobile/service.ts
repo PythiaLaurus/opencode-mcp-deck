@@ -194,7 +194,7 @@ async function replacement(api: Api, folder: string, pending: Pending) {
 export async function refreshLauncher(host: Context, session: Session.ID, makeApi = localApi) {
   const folder = host.location.directory
 
-  if (host.location.workspaceID || host.options?.mobileSettings !== undefined || !isAbsolute(folder)) return
+  if (host.location.workspaceID || !isAbsolute(folder)) return
 
   if (waiting.has(folder)) return 'busy'
 
@@ -231,7 +231,6 @@ export async function enableDefaultApps(host: Context, makeApi = localApi) {
     setup.initializing ||
     host.location.workspaceID ||
     !isAbsolute(folder) ||
-    host.options?.mobileSettings !== undefined ||
     overrides.split(',').some((value) => /^-?(?:mcp_apps|all)$/u.test(value.trim()))
   )
     return

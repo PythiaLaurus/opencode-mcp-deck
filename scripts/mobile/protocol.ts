@@ -1,4 +1,4 @@
-import type { controller } from '../../src/features/mobile/backend'
+import type { reviews } from '../../src/features/mobile/backend'
 
 const uri = 'ui://deck/panel.html'
 const mimeType = 'text/html;profile=mcp-app'
@@ -55,7 +55,7 @@ function exact(value: unknown, keys: string[]) {
 }
 export function protocol(
   html: string,
-  backend: ReturnType<typeof controller> | undefined,
+  backend: ReturnType<typeof reviews> | undefined,
   negotiation?: (enabled: boolean) => void,
 ) {
   let initialized = false
