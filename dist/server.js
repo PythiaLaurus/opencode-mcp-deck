@@ -3946,7 +3946,7 @@ async function setupDeckCommand(ctx) {
         await updateLanguage();
         await panel.start();
         if (!panel.ready())
-          throw new Error(zh ? "\u8BF7\u68C0\u67E5 deck \u670D\u52A1\u548C experimental.mcp_apps \u662F\u5426\u542F\u7528" : "Check the deck server and experimental.mcp_apps");
+          throw new Error(zh ? "\u8BF7\u5728\u684C\u9762\u7AEF\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 \u79FB\u52A8\u7AEF\u8BBF\u95EE\u300D\u5F00\u542F\u6B64\u670D\u52A1\u5668\u7684 MCP Apps\uFF0C\u91CD\u65B0\u52A0\u8F7D\u540E\u518D\u9009 /deck\u3002\u82E5\u4ECD\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u9879\u76EE\u7684 experimental.mcp_apps \u8BBE\u7F6E\u3002" : "Enable MCP Apps for this server in Desktop \u2192 Settings \u2192 MCP Deck \u2192 Mobile access. Reload, then select /deck again. If unavailable, check experimental.mcp_apps in this project.");
         if (stopped || active.has(sessionID))
           return;
         const token = `deck-${randomUUID5()}`;

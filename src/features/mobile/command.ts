@@ -279,8 +279,8 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
             if (!panel.ready())
               throw new Error(
                 zh
-                  ? '请检查 deck 服务和 experimental.mcp_apps 是否启用'
-                  : 'Check the deck server and experimental.mcp_apps',
+                  ? '请在桌面端「设置 → MCP Deck → 移动端访问」开启此服务器的 MCP Apps，重新加载后再选 /deck。若仍不可用，请检查项目的 experimental.mcp_apps 设置。'
+                  : 'Enable MCP Apps for this server in Desktop → Settings → MCP Deck → Mobile access. Reload, then select /deck again. If unavailable, check experimental.mcp_apps in this project.',
               )
 
             if (stopped || active.has(sessionID)) return

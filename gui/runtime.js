@@ -451,6 +451,100 @@ function createRuntime(ctx) {
     }
   }
 
+  // Read the same server-wide flag used by OpenCode's Experimental settings.
+  // Passing the routed directory here could display a project override.
+  async function readMcpApps(server) {
+    try {
+      const response = await Server.RequestAsync('GET', '/api/experimental/flag', undefined, { server })
+      const enabled = response?.json?.data?.mcp_apps
+
+      if (response?.ok && typeof enabled === 'boolean') return enabled
+    } catch {
+      // Older servers may not expose flags. Keep their MCP inventory usable.
+    }
+  }
+
+  async function setMcpApps(server, enabled) {
+    const target = nativeTargetForServer(server)
+    const group = state.nativeConfig.groups.find((item) => item.key === server)
+
+    if (
+      !target ||
+      !canWrite() ||
+      typeof group?.mcpApps !== 'boolean' ||
+      typeof enabled !== 'boolean' ||
+      group.mcpApps === enabled ||
+      state.nativeConfig.loading
+    )
+      return false
+
+    return settingsAction(async () => {
+      const before = await readMcpApps(server)
+
+      if (!canWrite() || !sameNativeTarget(target) || !state.nativeConfig.groups.includes(group)) return false
+
+      if (before === undefined) throw new Error(t('MCP Apps status unavailable.'))
+
+      if (before === group.mcpApps) {
+        const saved = await Server.RequestAsync(
+          'PATCH',
+          '/api/experimental/config',
+          { experimental: { mcp_apps: enabled } },
+          { server },
+        ).catch(() => {})
+
+        if (!saved?.ok) throw new Error(t('Could not save MCP Apps on {{server}}.', { server: group.name }))
+      }
+
+      if (!sameNativeTarget(target)) return false
+
+      const actual = await readMcpApps(server)
+
+      if (!sameNativeTarget(target)) return false
+
+      const current = state.nativeConfig.groups.find((item) => item.key === server)
+
+      if (current) current.mcpApps = actual
+
+      if (actual !== enabled)
+        throw new Error(t('Could not verify MCP Apps on {{server}}. Check server overrides.', { server: group.name }))
+    })
+  }
+
+  async function reloadMcpApps(server) {
+    const target = nativeTargetForServer(server)
+    const group = state.nativeConfig.groups.find((item) => item.key === server)
+
+    if (!target || !canWrite() || typeof group?.mcpApps !== 'boolean') return false
+
+    return settingsAction(async () => {
+      const confirmed = await Dialog.ConfirmAsync({
+        title: t('Reload configuration on {{server}}?', { server: group.name }),
+        body: t(
+          'This reloads every open project on this server and cancels pending permission requests and forms. Running sessions continue at the next step.',
+        ),
+        confirmLabel: t('Reload configuration'),
+        destructive: true,
+      })
+
+      if (
+        !confirmed ||
+        !canWrite() ||
+        !sameNativeTarget(target) ||
+        state.nativeConfig.groups.every(
+          (item) => !(item.key === server && item.name === group.name && item.mcpApps === group.mcpApps),
+        )
+      )
+        return false
+
+      const response = await Server.RequestAsync('POST', '/api/location/reload', undefined, { server }).catch(() => {})
+
+      if (!response?.ok) throw new Error(t('Could not reload configuration on {{server}}.', { server: group.name }))
+
+      if (sameNativeTarget(target)) await loadNativeConfig(true)
+    })
+  }
+
   async function loadNativeGroup(info, generation) {
     const target = nativeServerTarget(info)
     const base = {
@@ -461,12 +555,15 @@ function createRuntime(ctx) {
     }
 
     try {
-      const [entriesResult, itemsResult] = await Promise.allSettled([
+      const [entriesResult, itemsResult, flagResult] = await Promise.allSettled([
         requestNativeConfigEntries(Server, target),
         mcpList(Server, target),
+        readMcpApps(info.key),
       ])
 
       if (generation !== nativeGeneration) return
+
+      base.mcpApps = flagResult.status === 'fulfilled' ? flagResult.value : undefined
 
       if (entriesResult.status === 'rejected') throw entriesResult.reason
 
@@ -2374,6 +2471,8 @@ function createRuntime(ctx) {
     applyPresetPreview,
     presetBackToMenu,
     setPreferenceScope,
+    setMcpApps,
+    reloadMcpApps,
     setPersistMcp,
     clearMcpStates,
     savePresetFromCurrent,

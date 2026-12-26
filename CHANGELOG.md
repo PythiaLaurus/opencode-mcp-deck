@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add **Mobile access** to Desktop settings. Enable or disable MCP Apps per server, reload open projects with confirmation, and show setup instructions when `/deck` cannot negotiate the app.
+
 - Remove the extra MCP App confirmation for individual and group switches. Support dynamically registered MCPs and honor Desktop’s folder connection preferences in both plugin packages. Keep host permissions and explicit restrictions.
 
 - Remove switch outlines from the MCP App. Let the mobile WebView scroll long lists, make room for the keyboard during search and use the Desktop host's wheel capture height.

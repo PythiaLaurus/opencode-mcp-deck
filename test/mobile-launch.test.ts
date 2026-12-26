@@ -103,6 +103,10 @@ test('command collisions and opt-out leave the host alone; unsupported, busy or 
 
     try {
       if (mode === 'off' || mode === 'taken') expect(h.command.name).toBeUndefined()
+      else if (mode === 'unsupported')
+        await Promise.resolve(
+          expect(h.execute()).rejects.toThrow(/MCP Deck → Mobile access.*Reload.*experimental\.mcp_apps/u),
+        )
       else await Promise.resolve(expect(h.execute()).rejects.toThrow())
 
       expect(h.prompts).toHaveLength(0)

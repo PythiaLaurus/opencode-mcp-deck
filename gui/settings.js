@@ -1067,6 +1067,58 @@ function renderStatus(ui, at) {
   )
 }
 
+function renderMobileAccess(view, ui, runtime, cjk) {
+  const groups = runtime.state.nativeConfig?.groups ?? []
+
+  if (groups.length === 0) return null
+
+  const t = runtime.t
+  const counts = serverOptionCounts(groups, t)
+
+  return section(
+    ui,
+    t,
+    'Mobile access',
+    groups.map((group) => {
+      const name = serverOptionLabel(group, '', counts, t)
+      const available = typeof group.mcpApps === 'boolean'
+      const disabled = busy(runtime) || runtime.state.nativeConfig.loading || !runtime.canWrite()
+
+      return ui.settingsRow(
+        {
+          key: group.key,
+          id: `mcp-deck-apps-${safeSegment(group.key)}`,
+          title: name,
+          description: available ? undefined : t('MCP Apps status unavailable.'),
+        },
+        available
+          ? ui.row({ key: 'controls', gap: 10, align: 'center' }, [
+              ui.button({
+                key: 'reload',
+                size: 'small',
+                text: t('Reload'),
+                label: t('Reload configuration on {{server}}', { server: name }),
+                disabled,
+                onPress: view.Handler(() => void runtime.reloadMcpApps(group.key)),
+              }),
+              ui.switch({
+                key: 'switch',
+                label: t('MCP Apps on {{server}}', { server: name }),
+                checked: group.mcpApps,
+                disabled,
+                onChange: view.Handler((event) => void runtime.setMcpApps(group.key, event.checked)),
+              }),
+            ])
+          : undefined,
+      )
+    }),
+    t(
+      'Enable MCP Apps on the server your phone connects to. This sets the default for all MCP Apps. Reload for open projects, then select /deck on your phone.',
+    ),
+    cjk,
+  )
+}
+
 function renderConnectionPreferences(view, ui, runtime, prefs) {
   const disabled = busy(runtime)
   const t = runtime.t
@@ -1291,6 +1343,7 @@ function renderSettingsPage(view, runtime, ui) {
       renderGroups(view, ui, runtime, prefs),
       renderGroupSync(view, ui, runtime, cjk),
       renderConnectionPreferences(view, ui, runtime, prefs),
+      renderMobileAccess(view, ui, runtime, cjk),
       renderPresets(view, ui, runtime, prefs),
       section(
         ui,

@@ -586,6 +586,30 @@ test('settings and panels register drop zones on every render instead of caching
   expect(() => renderPanel(strictView, runtime, ui)).not.toThrow()
 })
 
+test('mobile access shows server-specific switches and separates reload from the switch', () => {
+  const ui = createUi()
+  const calls: unknown[] = []
+  const runtime = baseRuntime({
+    setMcpApps: (key: string, enabled: boolean) => calls.push([key, enabled]),
+    reloadMcpApps: (key: string) => calls.push([key]),
+  })
+  const row = () => find(renderSettingsPage(view, runtime, ui), (node) => node.props.id === 'mcp-deck-apps-local')!
+
+  expect(row().props.description).toContain('unavailable')
+  expect(row().children).toHaveLength(0)
+  Object.assign(runtime.state.nativeConfig.groups[0], { mcpApps: false })
+  const toggle = find(row(), (node) => node.type === 'switch')!
+
+  expect(toggle.props).toMatchObject({ label: 'MCP Apps on WSL', disabled: false, checked: false })
+  toggle.props.onChange({ checked: true })
+  expect(calls).toEqual([['local', true]])
+  find(row(), (node) => node.type === 'button')!.props.onPress()
+  expect(calls).toEqual([['local', true], ['local']])
+  runtime.canWrite = () => false
+  expect(find(row(), (node) => node.type === 'switch')!.props.disabled).toBe(true)
+  expect(find(row(), (node) => node.type === 'button')!.props.disabled).toBe(true)
+})
+
 test('settings pages expose groups, connection preferences, presets, scope and reload actions', () => {
   const ui = createUi()
   const runtime = baseRuntime()

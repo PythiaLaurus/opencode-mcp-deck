@@ -21,7 +21,13 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-On [OpenCode Mobile](https://opencode.ai/mobile), enable `experimental.mcp_apps` on the service and select **/deck** from the command menu in an idle session. Both plugin variants include the [MCP App](specs/mobile.md). It opens locally without inference and leaves a tool record in chat. Search or fold groups and tap a switch to change a service or group for all sessions in this folder. OpenCode may request permission. A registered service discovers live MCPs, including those supplied by plugins. The panel follows the Desktop sidebar’s setting for remembering connections. Set `mobileWritable` to `[]` for read-only access. The client must render MCP Apps; Android 0.9.15 includes a bridge, and iOS rendering is unconfirmed.
+### OpenCode Mobile (2.1.0 candidate)
+
+1. Install either 2.1.0 variant on the OpenCode server your phone connects to. On Desktop, open **Settings → MCP Deck → Mobile access** and enable **MCP Apps** for that server. This changes the server default for all MCP Apps. Without Desktop, set `experimental.mcp_apps` to `true` in the server configuration.
+2. For projects already open, choose **Reload** beside the server when safe. This reloads all open projects on that server and cancels pending permissions and forms. Without Desktop, use OpenCode’s `/reload` in the TUI.
+3. In an idle [OpenCode Mobile](https://opencode.ai/mobile) session, select **/deck** from the command menu. If the panel still cannot open, check project overrides and `OPENCODE_FLAGS`.
+
+Both variants include the [MCP App](specs/mobile.md). It opens locally without inference and leaves a tool record in chat. Search or fold groups and tap a switch to change a service or group for all sessions in this folder. OpenCode may request permission. A registered service discovers live MCPs, including those supplied by plugins. The panel follows the Desktop sidebar’s setting for remembering connections. Set `mobileWritable` to `[]` for read-only access. The client must render MCP Apps; Android 0.9.15 includes a bridge, and iOS rendering is unconfirmed.
 
 ### OpenCode 1.x TUI
 

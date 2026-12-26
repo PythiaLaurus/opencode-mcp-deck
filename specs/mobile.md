@@ -4,11 +4,19 @@
 
 Install either MCP Deck package on the OpenCode service the phone connects to. Enable `experimental.mcp_apps` on that service if it is off. Both packages embed the complete panel. The phone needs an MCP Apps renderer and its usual connection to OpenCode. No additional executable, service alias, credential file, model subscription or extra plugin is required for the registered service.
 
+On Desktop, go to **Settings → MCP Deck → Mobile access**, find the server the phone uses and enable MCP Apps. If a project was already open, choose **Reload** on that row when it is safe to cancel pending permissions and forms across the server. The full GUI can manage servers running the no-GUI package. Without the GUI, set `experimental.mcp_apps` to `true` in the server configuration and use the TUI’s `/reload` for open projects.
+
 1. In an idle session, type `/de`, select **/deck** in the command menu and send the selected command. If the entry is missing, wait for plugin activation and reopen the menu. Sending plain text can start an ordinary model turn.
 2. Approve the host's requests if prompted. The panel reads the current folder when mounted. Check the server heading, search by group or MCP name, expand a group or refresh the list.
 3. Tap a switch to change a service or a whole group immediately. Deck shows no extra confirmation. OpenCode may ask for permission. A change affects **all sessions in this folder**. Refresh after a refusal, timeout or expired inventory before deciding whether to retry.
 
 [Android 0.9.15](https://github.com/anomalyco/opencode-mobile/blob/34e14353b5925e324426523cb4be295436eaab98/android/feature/media/src/main/kotlin/ai/opencode/feature/media/mcpapp/McpApp.kt) has an inline MCP Apps bridge. [iOS 0.575.12](https://github.com/anomalyco/opencode-mobile/blob/d69d73fecc6e42e604935010a5dd6aa18b0e854f/ios/OpenCode/Server/OpenCodeClient%2BCatalog.swift) supports the command menu; an MCP Apps renderer is unconfirmed. A client without a renderer may show only the tool record. There is no native form fallback.
+
+## Server setting and first use
+
+Read `GET /api/experimental/flag` on each visible server without the session directory. Show the effective server default and identify the scope in the UI. An unavailable flag has no switch. On explicit user input, recheck write access, target and current status. Send only `{"experimental":{"mcp_apps":true}}` or its `false` equivalent to `PATCH /api/experimental/config` on that server. Verify by reading back the flag. The setting applies to every MCP App. Project configuration and `OPENCODE_FLAGS` can override it. Installation, opening Settings and invoking `/deck` must never change the flag or reload projects.
+
+[OpenCode 2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/mcp/index.ts) reads the flag when constructing a location’s MCP service. Offer `POST /api/location/reload` separately, with explicit confirmation naming the server and explaining cancellation of pending permissions and forms. Recheck the target and write access after confirmation. A failed negotiation must point to Mobile access, reload and project overrides without submitting a turn.
 
 ## Without a model
 
@@ -127,6 +135,7 @@ This optional distribution uses the same panel for one explicitly approved folde
 ## Phone verification scope
 
 - Test both package variants with an isolated OpenCode 2.6.7 service. Verify the command, local-only turn, zero usage, MCP App metadata, HTML, session permission checks, app-only visibility and absence of forms. Disable MCP Apps and verify that no turn is submitted.
+- Start with the flag absent. Verify the guidance, enable it from the plugin, reload and open `/deck` in the original project. Disable it, reload and check refusal. Preserve unrelated configuration and JSONC comments. Exercise write denial, an overridden flag, cancellation and removal of a server during confirmation.
 - Compare names, ordering and levels against the Desktop sidebar. Test a renamed server, stale inventory, mixed nested group, plugin-only MCPs, read-only rows, direct individual and group changes, and Desktop preference readback with persistence on and off. Use disposable services for writes.
 - Use the official Android command serializer and MCP Apps bridge with a sandboxed WebView fixture. Check themes, narrow screens, long names, folding, filtering, single-tap changes, duplicate taps, denial and verified changes. Keep simulated results separate from real Android and iOS device checks. Confirm actual rendering and interaction on each supported release before claiming device support.
 - Archive and delete dedicated test sessions on the original host by exact ID.

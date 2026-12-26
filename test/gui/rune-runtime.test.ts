@@ -108,6 +108,8 @@ type Runtime = {
   presetBackToMenu: () => void
   setPreferenceScope: (scope: string) => void
   setPersistMcp: (value: boolean) => Promise<void>
+  setMcpApps: (server: string, value: boolean) => Promise<boolean>
+  reloadMcpApps: (server: string) => Promise<boolean>
   clearMcpStates: () => Promise<void>
   savePresetFromCurrent: () => Promise<void>
   renamePreset: (name: string) => Promise<void>
@@ -571,6 +573,9 @@ function createFixture(
     routed: session as { id: string; serverId: string; directory: string } | undefined,
     sessions: [session],
     canWrite: true,
+    apps: new Map<string, boolean>(),
+    appsOverride: false,
+    denyConfig: false,
     items: options.items ?? [
       { name: 'alpha', status: 'connected', title: 'Alpha' },
       { name: 'beta', status: 'disabled', error: 'not ready' },
@@ -640,6 +645,23 @@ function createFixture(
     }
   }
 
+  function mobileRequest(method: string, path: string, body: unknown, requestOptions: unknown) {
+    const key = (requestOptions as { server?: string } | undefined)?.server ?? state.defaultServerKey
+
+    if (method === 'GET' && path === '/api/experimental/flag')
+      return { ok: true, json: { data: { mcp_apps: state.apps.get(key) } } }
+
+    if (method === 'PATCH' && path === '/api/experimental/config') {
+      if (state.denyConfig) return { ok: false, status: 403 }
+
+      if (!state.appsOverride)
+        state.apps.set(key, (body as { experimental: { mcp_apps: boolean } }).experimental.mcp_apps)
+
+      return { ok: true, status: 204 }
+    }
+
+    if (method === 'POST' && path === '/api/location/reload') return { ok: true, status: 204 }
+  }
   const server = {
     CanWrite: () => state.canWrite,
     Connected: runtimeSignals.server,
@@ -783,6 +805,9 @@ function createFixture(
     },
     async RequestAsync(method: string, path: string, body: unknown, requestOptions: unknown) {
       calls.requests.push({ method, path, body, options: requestOptions })
+      const apps = mobileRequest(method, path, body, requestOptions)
+
+      if (apps) return apps
 
       if (method === 'GET' && path === '/api/mcp') {
         if (listError) return { ok: false, status: 503, json: { message: listError } }
@@ -990,6 +1015,75 @@ function createFixture(
     waitFor,
   }
 }
+
+test('mobile access edits only the selected server flag and reloads only after explicit consent', async () => {
+  const fixture = createFixture({
+    servers: [
+      { key: 'local', name: 'Local', isLocal: true, current: true },
+      { key: 'ssh:peer', name: 'Peer', isLocal: false },
+    ],
+  })
+  const { state, runtime, calls } = fixture
+  const writes = () => calls.requests.filter((req) => req.method !== 'GET')
+
+  state.apps.set('ssh:peer', false)
+  runtime.start()
+  await fixture.drain()
+  expect(writes()).toEqual([])
+  expect(await runtime.setMcpApps('local', true)).toBe(false)
+  expect(await runtime.setMcpApps('missing', true)).toBe(false)
+  fixture.setCanWrite(false)
+  expect(await runtime.setMcpApps('ssh:peer', true)).toBe(false)
+  fixture.setCanWrite(true)
+  expect(writes()).toEqual([])
+  expect(await runtime.setMcpApps('ssh:peer', true)).toBe(true)
+  expect(writes()).toEqual([
+    {
+      method: 'PATCH',
+      path: '/api/experimental/config',
+      options: { server: 'ssh:peer' },
+      body: { experimental: { mcp_apps: true } },
+    },
+  ])
+  expect(runtime.state.nativeConfig.groups[1].mcpApps).toBe(true)
+  fixture.queueConfirm(false)
+  expect(await runtime.reloadMcpApps('ssh:peer')).toBe(false)
+  expect(calls.confirms.at(-1)?.body).toContain('pending permission requests')
+  expect(writes()).toHaveLength(1)
+  fixture.queueConfirm(true)
+  expect(await runtime.reloadMcpApps('ssh:peer')).toBe(true)
+  expect(writes()[1]).toEqual({
+    method: 'POST',
+    path: '/api/location/reload',
+    body: undefined,
+    options: { server: 'ssh:peer' },
+  })
+  fixture.queueConfirm(async () => {
+    state.servers.pop()
+
+    return true
+  })
+  expect(await runtime.reloadMcpApps('ssh:peer')).toBe(false)
+  expect(writes()).toHaveLength(2)
+})
+
+test('mobile access fails safely on denied writes and when a server override wins', async () => {
+  const { state, runtime } = createFixture()
+
+  state.apps.set('local', true)
+  await runtime.refreshAll()
+  state.denyConfig = true
+  expect(await runtime.setMcpApps('local', false)).toBe(false)
+  expect(runtime.state.settings.status).toContain('Could not save')
+  state.denyConfig = false
+  state.appsOverride = true
+  expect(await runtime.setMcpApps('local', false)).toBe(false)
+  expect(runtime.state.settings.status).toContain('overrides')
+  expect(runtime.state.nativeConfig.groups[0].mcpApps).toBe(true)
+  state.appsOverride = false
+  expect(await runtime.setMcpApps('local', false)).toBe(true)
+  expect(runtime.state.nativeConfig.groups[0].mcpApps).toBe(false)
+})
 
 test('language changes refresh runtime version and translated messages', async () => {
   const fixture = createFixture()
