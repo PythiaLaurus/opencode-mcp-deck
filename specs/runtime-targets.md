@@ -1,6 +1,12 @@
 # Optional runtime targets
 
-**Proposal.** This specifies an additional Desktop surface. The shipped OpenCode inventory, session panel, settings, TUI, storage and package exports retain their existing contracts.
+The optional Desktop surface uses the window protocol below. The OpenCode inventory, session panel, settings, TUI, storage and package exports retain their existing contracts.
+
+## Window protocol v1
+
+The provider supplies an active `<plugin>.mcp-target-v1` contract in the requesting Rune window. Its synchronous `inspect()` returns null outside a user-opened foreground panel. Otherwise it returns `{version: 1, generation, host, services, active, selected}`. The generation is an opaque nonempty string unique to that opening and connection. The public host label is not an address. Each service has a unique opaque string `ref`, a display `name` and optional `group` and `kind`. Only these fields are retained. Both lists contain unique visible references. Missing references, incompatible versions, asynchronous results and invalid or revoked data disable selection. Provider exceptions stay private.
+
+Use the window-local live handle's generation to reject a replacement even when its host and display names match. Never enumerate other providers for a fallback. A provider without enforceable window and foreground scoping is unsupported. The proposed RPC interface below is separate.
 
 ## Product boundary
 

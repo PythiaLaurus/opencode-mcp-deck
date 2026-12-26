@@ -30,6 +30,6 @@ Build exactly three runtime files: `dist/tui.js`, `dist/server.js` and `dist/rpc
 
 Use the `./server`, `./rpc`, `./tui` and `./gui-experimental` exports for the full package. Retain the OpenCode 1.x (from 1.19.5) and 2.x terminal adapters. Check optional host capabilities at their API boundaries. Keep shared preference and MCP logic independent of UI rendering. See `verification.md` for packaged and live checks.
 
-## Optional adapter boundary (proposal)
+## Optional window contracts
 
-The [runtime adapter protocol](runtime-targets.md) requires explicit window and target binding. It grants no access to private plugin stores. Existing package exports and server routing remain authoritative until a separately tested change is approved.
+Use the Rune window's Contracts service for the [session picker](runtime-targets.md). Resolve only the supplied active contract in that window. The window handle scopes discovery; Summary and Use do not authenticate the caller or prove a contribution came from a foreground tab. Only trusted plugins may participate. The provider must enforce visibility and revoke generations on tab or connection changes. The caller gains no native commands, preferences or session data. No app-level contribution, RPC, additional capability, package export or server routing change is required.
