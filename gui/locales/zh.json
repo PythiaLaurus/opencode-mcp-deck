@@ -171,6 +171,7 @@
   "MCP groups changed during sync": "同步期间 MCP 分组发生了变化。",
   "MCP order is invalid": "MCP 排序无效。",
   "MCP persistence value is required": "请指定是否记住 MCP 状态。",
+  "MCP preferences changed. Refresh and try again.": "MCP 偏好已更改。请刷新后重试。",
   "MCP preferences": "MCP 偏好设置",
   "MCP preset no longer exists": "MCP 预设已不存在。",
   "MCP preset no longer exists.": "MCP 预设已不存在。",

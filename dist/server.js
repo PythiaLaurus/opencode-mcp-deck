@@ -924,13 +924,13 @@ var panel_default = `<!doctype html>
             'Open this panel in a client that supports MCP Apps.',
             '\u8BF7\u5728\u652F\u6301 MCP Apps \u7684\u5BA2\u6237\u7AEF\u6253\u5F00\u6B64\u9762\u677F\u3002',
           ],
-          verified: ['Connection state verified.', '\u5DF2\u6838\u5BF9\u8FDE\u63A5\u72B6\u6001\u3002'],
           uncertain: ['Change unverified. Refresh before retrying.', '\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u53D8\u66F4\u3002\u8BF7\u5237\u65B0\u540E\u518D\u8BD5\u3002'],
           readonly: ['Read only', '\u53EA\u8BFB'],
           connected: ['Connected', '\u5DF2\u8FDE\u63A5'],
           disabled: ['Off', '\u5DF2\u5173\u95ED'],
           failed: ['Failed', '\u8FDE\u63A5\u5931\u8D25'],
-          pending: ['Pending', '\u7B49\u5F85\u4E2D'],
+          pending: ['Connecting', '\u6B63\u5728\u8FDE\u63A5'],
+          disconnect_failed: ['Disconnect failed', '\u65AD\u5F00\u5931\u8D25'],
           needs_client_registration: ['Client registration required', '\u9700\u8981\u6CE8\u518C\u5BA2\u6237\u7AEF'],
           needs_auth: ['Sign-in required', '\u9700\u8981\u767B\u5F55'],
           unknown: ['Unknown', '\u672A\u77E5'],
@@ -942,6 +942,7 @@ var panel_default = `<!doctype html>
           seq = 0,
           pending = null,
           data = null,
+          changing = null,
           ready = false
         const t = (key) => (strings[key] || strings.unknown)[lang]
         function context(c) {
@@ -974,9 +975,11 @@ var panel_default = `<!doctype html>
           const init = !ready
           if (pending) clearTimeout(pending.timer)
           pending = null
-          data = null
-          el('list').hidden = true
-          el('rows').replaceChildren()
+          changing = null
+          if (data) {
+            data.token = null
+            show()
+          }
           el('load').disabled = init
           status(init ? 'disconnected' : 'unavailable', true)
         }
@@ -1004,10 +1007,12 @@ var panel_default = `<!doctype html>
           return element
         }
         function change(item) {
-          if (!data || pending || !item.action) return
+          if (!data?.token || pending || !item.action) return
           finishSearch()
           const { name, group, action } = item
+          changing = item
           call('change', { ...(group ? { group } : { name }), action, token: data.token })
+          show()
         }
         function show() {
           const rows = el('rows')
@@ -1036,6 +1041,8 @@ var panel_default = `<!doctype html>
               if (item.group) parents.push('')
               continue
             }
+            const updating = changing && (changing === item || (!item.group && changing.changes?.includes(item.name)))
+            const checked = updating ? changing.action === 'connect' : item.checked
             const li = node('li')
             li.style.setProperty('--depth', item.depth)
             const label = node('span', item.name)
@@ -1060,17 +1067,16 @@ var panel_default = `<!doctype html>
               const copy = node('div', '', 'copy')
               copy.append(label)
               if (item.title) copy.append(node('small', item.title))
-              if (!['connected', 'disabled'].includes(item.status)) copy.append(node('small', t(item.status)))
+              let result = item.result
+              if (updating) result = checked ? 'pending' : null
+              if (result) copy.append(node('small', t(result)))
               li.append(copy)
             }
             const toggle = node('button')
             toggle.setAttribute('role', 'switch')
-            toggle.setAttribute(
-              'aria-checked',
-              item.group ? item.connected === item.count : item.status === 'connected',
-            )
+            toggle.setAttribute('aria-checked', checked)
             toggle.setAttribute('aria-label', item.name + ' \xB7 ' + t(item.action || 'readonly'))
-            toggle.disabled = !!pending || !item.action
+            toggle.disabled = !!pending || !data.token || !item.action
             toggle.append(node('span'))
             toggle.onclick = () => change(item)
             li.append(toggle)
@@ -1132,20 +1138,22 @@ var panel_default = `<!doctype html>
             resize()
             return
           }
-          data = m.result.structuredContent
+          const next = m.result.structuredContent
           if (
-            !data ||
-            typeof data.token !== 'string' ||
-            typeof data.directory !== 'string' ||
-            !Array.isArray(data.entries) ||
-            typeof data.name !== 'string'
+            !next ||
+            typeof next.token !== 'string' ||
+            typeof next.directory !== 'string' ||
+            !Array.isArray(next.entries) ||
+            typeof next.name !== 'string'
           )
             return fail()
+          data = next
+          changing = null
           context({})
           document.querySelector('h1').textContent = data.name
           el('load').disabled = el('list').hidden = false
           status(data.entries.some((s) => s.action) || !data.entries.length ? '' : 'readonly')
-          if (typeof data.verified === 'boolean') status(data.verified ? 'verified' : 'uncertain', !data.verified)
+          if (data.verified === false && data.total > 1) status('uncertain', true)
           show()
         })
         if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(document.querySelector('main'))
@@ -1281,7 +1289,7 @@ function protocol(html, backend, negotiation) {
 }
 
 // src/features/mobile/inventory.ts
-import { createHash } from "crypto";
+import { createHash as createHash2 } from "crypto";
 import { isAbsolute as isAbsolute2 } from "path";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
@@ -2877,13 +2885,21 @@ async function readSessionPreferences(host, sessionID) {
   const { document, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, true);
   const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user;
   const directory = host.location.directory;
+  const scope = (server) => server === "local" ? directory : JSON.stringify([server, directory]);
+  function choices(server) {
+    const active = effectivePreferences(host, defaults, document, scope(server));
+    return active.behavior.persistMcp ? active.desiredMcpStates : undefined;
+  }
   async function remember(server, names, action) {
-    const key = server === "local" ? directory : JSON.stringify([server, directory]);
+    const key = scope(server);
     const desired = action === "connect" ? "enabled" : "disabled";
+    const previous = choices(server);
     await store.transform((current) => {
       if (layoutKey(current) !== layoutKey(document))
         throw new Error("MCP groups changed during sync");
       const active = effectivePreferences(host, defaults, current, key);
+      if (active.behavior.persistMcp !== Boolean(previous) || previous && names.some((name) => previous[name] !== active.desiredMcpStates[name]))
+        throw new Error("MCP preferences changed. Refresh and try again.");
       if (!active.behavior.persistMcp)
         return current;
       return applyPreferencesUpdate(current, {
@@ -2892,7 +2908,7 @@ async function readSessionPreferences(host, sessionID) {
       });
     });
   }
-  return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, remember };
+  return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, choices, remember };
 }
 function serializeState(host, state, groupUndo) {
   const worktreeDocument = state.scopeKey ? state.document.worktrees[state.scopeKey] : undefined;
@@ -3296,14 +3312,17 @@ async function setupMcpDeckPreferencesServer(host) {
 
 // src/features/mobile/backend.ts
 var import_mcp_logic2 = __toESM(require_mcp_logic(), 1);
-import { randomUUID as randomUUID3 } from "crypto";
+import { createHash, randomUUID as randomUUID3 } from "crypto";
 import { request } from "http";
 
 // src/features/mobile/groups.ts
 var import_mcp_logic = __toESM(require_mcp_logic(), 1);
-function targets(rows, layout, server, serverName) {
+function targets(rows, layout, server, serverName, desired = {}) {
   const { groupTree } = import_mcp_logic.buildPanelView({
-    items: rows.filter((row) => row.name !== "deck"),
+    items: rows.filter((row) => row.name !== "deck").map((row) => {
+      const { checked, action, result } = import_mcp_logic.mcpSwitchState(row.status, desired[row.name]);
+      return { ...row, checked, result, action: row.action && action };
+    }),
     serverKey: server,
     defaultGroup: serverName,
     groups: layout.mcpServerGroups,
@@ -3311,18 +3330,19 @@ function targets(rows, layout, server, serverName) {
     rowOrder: layout.mcpRowOrder
   });
   const anchors = layout.mcpGroupAfterRow ?? {};
-  const result = [];
+  const entries = [];
   function add(group, depth) {
     const { members, children } = group;
     const name = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ");
     const action = members.some((row) => row.action === "connect") ? "connect" : "disconnect";
     const changes = members.filter((row) => row.action === action).map((row) => row.name);
-    result.push({
-      group: `g${result.length}`,
+    entries.push({
+      group: `g${entries.length}`,
       name,
       depth,
       automatic: group.kind === "server",
       count: members.length,
+      checked: changes.length > 0 ? action === "disconnect" : members.every((row) => row.checked),
       connected: members.filter((row) => row.status === "connected").length,
       action: changes.length > 0 ? action : undefined,
       members: members.filter((row) => row.action).map((row) => row.name),
@@ -3339,15 +3359,24 @@ function targets(rows, layout, server, serverName) {
     }
     place("@start");
     const items = group.bucket?.visibleItems ?? [];
-    for (const { name: service, status, action: toggle, title } of items) {
-      result.push({ depth: depth + 1, name: service, status, title, action: toggle, changes: toggle ? [service] : [] });
+    for (const { name: service, status, checked, result, action: toggle, title } of items) {
+      entries.push({
+        depth: depth + 1,
+        name: service,
+        status,
+        title,
+        checked,
+        result,
+        action: toggle,
+        changes: toggle ? [service] : []
+      });
       place(JSON.stringify([server, service]));
     }
     place();
   }
   for (const group of groupTree)
     add(group, 0);
-  return result;
+  return entries;
 }
 
 // src/features/mobile/backend.ts
@@ -3442,17 +3471,33 @@ function changeConnection(api, folder, row) {
     method: "POST"
   });
 }
-function reviews(directory, inspect, clock = Date.now) {
+function fingerprint(state) {
+  const { revision, server, name, layout, rows, desired } = state;
+  const inventory = rows.map((row) => [row.name, row.title, row.status, row.action, desired?.[row.name]]);
+  inventory.sort(([a], [b]) => {
+    if (a === b)
+      return 0;
+    return a < b ? -1 : 1;
+  });
+  return createHash("sha256").update(JSON.stringify([revision, server, name, layout, !!desired, inventory])).digest("hex");
+}
+function reviews(directory, inspect) {
   const tickets = new Map;
   let writing = false;
-  async function list(session) {
+  async function list(session, previous = tickets.get(session)) {
     tickets.delete(session);
     const state = await inspect(session, false);
-    const entries = targets(state.rows, state.layout, state.server, state.name);
+    const transient = Object.create(null);
+    if (!state.desired && previous?.server === state.server) {
+      for (const row of state.rows) {
+        const intent = previous.transient[row.name];
+        if (intent && import_mcp_logic2.mcpSwitchState(row.status, intent).result)
+          transient[row.name] = intent;
+      }
+    }
+    const entries = targets(state.rows, state.layout, state.server, state.name, state.desired ?? transient);
     const token = randomUUID3();
-    if (tickets.size >= 64)
-      tickets.clear();
-    tickets.set(session, { token, until: clock() + 60000, state, entries });
+    tickets.set(session, { token, fingerprint: fingerprint(state), transient, server: state.server });
     return {
       token,
       directory,
@@ -3463,51 +3508,55 @@ function reviews(directory, inspect, clock = Date.now) {
   }
   async function change(session, input) {
     const ticket = tickets.get(session);
-    if (writing || !ticket || input.token !== ticket.token || clock() >= ticket.until)
+    if (writing || !ticket || input.token !== ticket.token)
       throw new Error("Refresh required");
     tickets.delete(session);
-    const entry = ticket.entries.find((item) => item.group ? item.group === input.group : item.name === input.name);
-    if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
-      throw new Error("Invalid change");
-    const expected = new Map(ticket.state.rows.map((row) => [row.name, row]));
-    const matches = (state) => state.revision === ticket.state.revision && state.name === ticket.state.name && state.server === ticket.state.server && JSON.stringify(state.layout) === JSON.stringify(ticket.state.layout) && state.rows.length === expected.size && state.rows.every((row) => {
-      const item = expected.get(row.name);
-      return item?.status === row.status && item.action === row.action && item.title === row.title;
-    });
-    const status = entry.action === "connect" ? "connected" : "disabled";
-    let completed = 0;
     writing = true;
     try {
+      const expected = await inspect(session, true);
+      if (!expected.write || fingerprint(expected) !== ticket.fingerprint)
+        throw new Error("Stale inventory");
+      const choices = expected.desired ?? ticket.transient;
+      const entries = targets(expected.rows, expected.layout, expected.server, expected.name, choices);
+      const entry = entries.find((item) => item.group ? item.group === input.group : item.name === input.name);
+      if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
+        throw new Error("Invalid change");
+      const action = entry.action;
+      const desired = action === "connect" ? "enabled" : "disabled";
+      const status = action === "connect" ? "connected" : "disabled";
+      const members = entry.members ?? [entry.name];
+      await expected.remember?.(members, action);
+      for (const name of members)
+        Object.defineProperty(choices, name, { value: desired, enumerable: true, configurable: true });
+      let completed = 0;
       for (const name of entry.changes) {
         const current = await inspect(session, true);
         const row = current.rows.find((item) => item.name === name);
-        if (!matches(current) || !current.write || !row || row.action !== entry.action || clock() >= ticket.until)
-          throw new Error("Stale inventory");
-        if (!completed && current.remember) {
-          await current.remember(entry.members ?? [entry.name], entry.action);
-          if (clock() >= ticket.until)
-            throw new Error("Expired inventory");
-        }
-        await current.write(row);
-        const next = await inspect(session, false);
-        const updated = next.rows.find((item) => item.name === name);
-        if (updated?.status !== status)
+        if (!current.write || !row?.action || fingerprint(current) !== fingerprint(expected))
           break;
+        if (row.status !== status) {
+          try {
+            await current.write({ ...row, action });
+          } catch {}
+          const next = await inspect(session, false);
+          const updated = next.rows.find((item) => item.name === name);
+          if (updated?.status !== status)
+            break;
+          const original = expected.rows.find((item) => item.name === name);
+          original.status = updated.status;
+          original.action = updated.action;
+        }
         completed++;
-        expected.set(name, updated);
       }
-    } catch (error) {
-      if (!completed)
-        throw error;
+      return {
+        ...await list(session, ticket),
+        verified: completed === entry.changes.length,
+        completed,
+        total: entry.changes.length
+      };
     } finally {
       writing = false;
     }
-    return {
-      ...await list(session),
-      verified: completed === entry.changes.length,
-      completed,
-      total: entry.changes.length
-    };
   }
   return { list, change };
 }
@@ -3692,7 +3741,7 @@ async function configRevision(api, directory) {
   const documents = await api(`/api/config?location[directory]=${encodeURIComponent(directory)}`);
   if (!Array.isArray(documents))
     throw new Error("Missing configuration");
-  const revision = createHash("sha256");
+  const revision = createHash2("sha256");
   for (const document of documents) {
     if (document?.type !== "document")
       continue;
@@ -3729,7 +3778,7 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
   return reviews(directory, async (sessionID, verify) => {
     await check(sessionID);
     const access = await scope(host, makeApi);
-    const { layout, remember } = await preferences(host, sessionID);
+    const { layout, choices, remember } = await preferences(host, sessionID);
     const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups);
     const listing = await host.mcp.list();
     if (listing.location.directory !== directory)
@@ -3744,9 +3793,10 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
       rows,
       layout,
       server: display.server,
+      desired: choices(display.server),
       name: display.name,
       language: display.language,
-      revision: createHash("sha256").update(access?.source ?? "").digest("hex"),
+      revision: createHash2("sha256").update(access?.source ?? "").digest("hex"),
       remember: verify && access ? async (names, action) => {
         await check(sessionID);
         await remember(display.server, names, action);

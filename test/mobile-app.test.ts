@@ -182,7 +182,7 @@ test('pending and unknown statuses stay read-only even with write access', () =>
 })
 
 function fixture(writable = ['example']) {
-  const state = { now: 0, folder, status: 'disabled', archived: false, duplicate: false, deny: false, stuck: false }
+  const state = { folder, status: 'disabled', archived: false, duplicate: false, deny: false, stuck: false }
   const attempts: string[] = []
   const writes: string[] = []
   const api: ReturnType<typeof localApi> = async (path, write) => {
@@ -217,22 +217,18 @@ function fixture(writable = ['example']) {
       ],
     }
   }
-  const backend = reviews(
-    folder,
-    async (session) => {
-      const { rows } = await localInventory(api, folder, session, new Set(writable))
+  const backend = reviews(folder, async (session) => {
+    const { rows } = await localInventory(api, folder, session, new Set(writable))
 
-      return {
-        rows,
-        layout: {},
-        name: 'Host',
-        server: 'local',
-        revision: '',
-        write: (row) => changeConnection(api, folder, row),
-      }
-    },
-    () => state.now,
-  )
+    return {
+      rows,
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: (row) => changeConnection(api, folder, row),
+    }
+  })
   const handler = protocol(app, backend)
   let id = 0
 
@@ -327,11 +323,8 @@ test('host metadata, local approval and a fresh, one-use review gate each runtim
   )
 })
 
-test('expired, stale, archived, ambiguous and unapproved requests fail closed', async () => {
+test('stale, archived, ambiguous and unapproved requests fail closed', async () => {
   const cases: Record<string, (s: ReturnType<typeof fixture>['state']) => void> = {
-    expired: (s) => {
-      s.now = 60_000
-    },
     moved: (s) => {
       s.folder += '2'
     },
@@ -377,8 +370,19 @@ test('rejection and uncertain readback never trigger retries or expose raw error
     const input = { token, name: 'example', action: 'connect' }
     const result = await call('change', input)
 
-    if (deny) expect(result.isError).toBe(true)
-    else expect(result.structuredContent.verified).toBe(false)
+    expect(result.structuredContent.verified).toBe(false)
+    expect(result.structuredContent.entries.find((row: any) => row.name === 'example')).toMatchObject({
+      checked: true,
+      action: 'disconnect',
+      result: 'failed',
+    })
+    const reverse = await call('change', {
+      token: result.structuredContent.token,
+      name: 'example',
+      action: 'disconnect',
+    })
+
+    expect(reverse.structuredContent.verified).toBe(true)
 
     expect((await call('change', input)).isError).toBe(true)
     expect(writes).toHaveLength(1)
@@ -431,4 +435,77 @@ test('refresh supersedes previous reviews and changes accept only the reviewed a
     (await call('change', { name: 'example', action: 'connect', token: await load(), directory: folder })).isError,
   ).toBe(true)
   expect(writes).toEqual([])
+})
+
+test('an unrelated session cannot evict an unchanged panel and large inventories retain exact names', async () => {
+  const { initialize, call } = fixture()
+
+  await initialize()
+  const { token } = (await call('inventory')).structuredContent
+
+  for (let i = 0; i < 70; i++) await call('inventory', {}, `ses_other_${i}`)
+
+  const result = await call('change', { token, name: 'example', action: 'connect' })
+
+  expect(result.structuredContent.verified).toBe(true)
+  const long = '资料'.repeat(200)
+  const servers = Array.from({ length: 1100 }, (_, i) => ({ name: `${long}${i}`, status: { status: 'disabled' } }))
+
+  expect(sanitize(servers, { has: switchable }).at(-1)).toMatchObject({ name: `${long}1099`, action: 'connect' })
+})
+
+test('a rejected disconnect stays off and can be reversed without reconnecting a live MCP', async () => {
+  const { initialize, call, state, writes } = fixture()
+
+  await initialize()
+  state.status = 'connected'
+  state.deny = true
+  const { token } = (await call('inventory')).structuredContent
+  const off = await call('change', { token, name: 'example', action: 'disconnect' })
+  const row = off.structuredContent.entries.find((item: any) => item.name === 'example')
+
+  expect(row).toMatchObject({ checked: false, result: 'disconnect_failed', action: 'connect' })
+  const on = await call('change', { token: off.structuredContent.token, name: 'example', action: 'connect' })
+
+  expect(on.structuredContent.verified).toBe(true)
+  expect(writes).toHaveLength(1)
+})
+
+test('the mobile panel keeps the selected position during connection, after failure and on reversal', () => {
+  const { element, reply, switches, calls } = panel('mobile', 480)
+  const row = { name: 'docs', depth: 0, status: 'disabled', checked: false, action: 'connect', changes: ['docs'] }
+  const inventory = { name: 'Host', directory: folder, entries: [row], token: 'one' }
+  const text = () =>
+    element('rows')
+      .children.at(0)
+      .children.at(0)
+      .children.map((item: any) => item.textContent)
+
+  reply(2, { structuredContent: inventory })
+  switches[0].onclick()
+  expect(switches[0]['aria-checked']).toBe(true)
+  expect(text()).toContain('正在连接')
+  reply(3, {
+    structuredContent: {
+      ...inventory,
+      token: 'two',
+      verified: false,
+      total: 1,
+      entries: [{ ...row, checked: true, result: 'failed', action: 'disconnect' }],
+    },
+  })
+  expect(text()).toContain('连接失败')
+  expect(switches[0].disabled).toBe(false)
+  expect(switches[0]['aria-checked']).toBe(true)
+  switches[0].onclick()
+  expect(calls.at(-1)).toMatchObject({ arguments: { action: 'disconnect', token: 'two' } })
+  reply(4, { structuredContent: { ...inventory, verified: true, token: 'three' } })
+  expect(switches[0]['aria-checked']).toBe(false)
+  expect(text()).toEqual(['docs'])
+  expect(element('message').textContent).toBe('')
+  switches[0].onclick()
+  reply(5, { isError: true })
+  expect(element('list').hidden).toBe(false)
+  expect(switches[0].disabled).toBe(true)
+  expect(element('load').disabled).toBe(false)
 })

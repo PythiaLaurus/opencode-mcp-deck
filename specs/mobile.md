@@ -8,7 +8,7 @@ To change the default, open **Settings → MCP Deck → MCP Apps (Experimental)*
 
 1. In an idle session, type `/de`, select **/deck** in the command menu and send the selected command. If the entry is missing, wait for plugin activation and reopen the menu. Sending plain text can start an ordinary model turn.
 2. Approve the host's requests if prompted. The panel reads the current folder when mounted. Check the server heading, search by group or MCP name, expand a group or refresh the list.
-3. Tap a switch to change a service or a whole group immediately. Deck shows no extra confirmation. OpenCode may ask for permission. A change affects **all sessions in this folder**. Refresh after a refusal, timeout or expired inventory before deciding whether to retry.
+3. Tap a switch to change a service or a whole group immediately. Deck shows no extra confirmation. OpenCode may ask for permission. A change affects **all sessions in this folder**. Refresh after a refusal, timeout or changed inventory before deciding whether to retry.
 
 [Android 0.9.15](https://github.com/anomalyco/opencode-mobile/blob/34e14353b5925e324426523cb4be295436eaab98/android/feature/media/src/main/kotlin/ai/opencode/feature/media/mcpapp/McpApp.kt) has an inline MCP Apps bridge. [iOS 0.575.12](https://github.com/anomalyco/opencode-mobile/blob/d69d73fecc6e42e604935010a5dd6aa18b0e854f/ios/OpenCode/Server/OpenCodeClient%2BCatalog.swift) supports the command menu; an MCP Apps renderer is unconfirmed. A client without a renderer may show only the tool record. There is no native form fallback.
 
@@ -64,7 +64,9 @@ Both plugin variants follow the Desktop sidebar’s effective `persistMcp` setti
 
 Use only the embedded app on the current registered service. No separate executable, credential file or mobile-specific list of writable services is used. Host permissions still apply. An unavailable configuration, unregistered process or remote workspace ID makes the inventory read-only.
 
-A refresh supersedes the previous one-use token for that session. Recheck the session, registration, layout, service identity and inventory against the snapshot plus verified changes before each write. Stop on mismatch or failure. Verify each change by readback and report partial progress. Earlier successful changes remain in effect. The host lacks atomic compare-and-set; concurrent updates can intervene. Never retry automatically or write native configuration.
+Keep switches in the requested position. Show Connecting, Failed or Disconnect failed on the affected row, without a success message. A runtime failure returns a refreshed, usable panel. If the host denies access or cannot supply a fresh inventory, keep the list visible and disable changes until refresh.
+
+A refresh supersedes the previous one-use token for that session. Store a digest and revalidate the live inventory and effective connection choices instead of expiring a still-current panel on a timer or when other sessions open. Recheck the session, registration, layout, service identity and inventory against the snapshot plus verified changes before each write. Stop on mismatch or failure. Verify each change by readback and report partial progress. Earlier successful changes remain in effect. The host lacks atomic compare-and-set; concurrent updates can intervene. Never retry automatically or write native configuration.
 
 ## Phone verification scope
 

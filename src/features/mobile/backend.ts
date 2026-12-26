@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { request } from 'node:http'
 
-import { mcpToggleAction } from '../../../gui/mcp-logic'
+import { mcpSwitchState, mcpToggleAction } from '../../../gui/mcp-logic'
 
-import { type Entry, type Layout, targets } from './groups'
+import { type Layout, targets } from './groups'
 
 export type Row = { name: string; title?: string; status: string; action?: 'connect' | 'disconnect' }
 export type Inventory = { directory: string; rows: Row[] }
@@ -141,30 +141,53 @@ export type Snapshot = {
   server: string
   layout: Layout
   revision: string
+  desired?: Choices
   language?: string
   remember?: (names: string[], action: NonNullable<Row['action']>) => Promise<void>
   write?: (row: Row) => Promise<unknown>
 }
 
-type Ticket = { token: string; until: number; state: Snapshot; entries: Entry[] }
+type Choices = Record<string, string>
+type Ticket = { token: string; fingerprint: string; transient: Choices; server: string }
 
-export function reviews(
-  directory: string,
-  inspect: (session: string, verify: boolean) => Promise<Snapshot>,
-  clock = Date.now,
-) {
+// Store a digest rather than a live Snapshot: a snapshot holds the host API,
+// session closures and every row. Refresh replaces only this session's token.
+function fingerprint(state: Snapshot) {
+  const { revision, server, name, layout, rows, desired } = state
+  const inventory = rows.map((row) => [row.name, row.title, row.status, row.action, desired?.[row.name]] as const)
+
+  inventory.sort(([a], [b]) => {
+    if (a === b) return 0
+
+    return a < b ? -1 : 1
+  })
+
+  return createHash('sha256')
+    .update(JSON.stringify([revision, server, name, layout, !!desired, inventory]))
+    .digest('hex')
+}
+
+export function reviews(directory: string, inspect: (session: string, verify: boolean) => Promise<Snapshot>) {
   const tickets = new Map<string, Ticket>()
   let writing = false
 
-  async function list(session: string) {
+  async function list(session: string, previous = tickets.get(session)) {
     tickets.delete(session)
     const state = await inspect(session, false)
-    const entries = targets(state.rows, state.layout, state.server, state.name)
+    const transient: Choices = Object.create(null)
+
+    if (!state.desired && previous?.server === state.server) {
+      for (const row of state.rows) {
+        const intent = previous.transient[row.name]
+
+        if (intent && mcpSwitchState(row.status, intent).result) transient[row.name] = intent
+      }
+    }
+
+    const entries = targets(state.rows, state.layout, state.server, state.name, state.desired ?? transient)
     const token = randomUUID()
 
-    if (tickets.size >= 64) tickets.clear()
-
-    tickets.set(session, { token, until: clock() + 60_000, state, entries })
+    tickets.set(session, { token, fingerprint: fingerprint(state), transient, server: state.server })
 
     return {
       token,
@@ -178,66 +201,69 @@ export function reviews(
   async function change(session: string, input: Record<string, unknown>) {
     const ticket = tickets.get(session)
 
-    if (writing || !ticket || input.token !== ticket.token || clock() >= ticket.until)
-      throw new Error('Refresh required')
+    if (writing || !ticket || input.token !== ticket.token) throw new Error('Refresh required')
 
     tickets.delete(session)
-    const entry = ticket.entries.find((item) => (item.group ? item.group === input.group : item.name === input.name))
-
-    if (!entry?.action || entry.action !== input.action || entry.changes.length === 0) throw new Error('Invalid change')
-
-    const expected = new Map(ticket.state.rows.map((row) => [row.name, row]))
-    const matches = (state: Snapshot) =>
-      state.revision === ticket.state.revision &&
-      state.name === ticket.state.name &&
-      state.server === ticket.state.server &&
-      JSON.stringify(state.layout) === JSON.stringify(ticket.state.layout) &&
-      state.rows.length === expected.size &&
-      state.rows.every((row) => {
-        const item = expected.get(row.name)
-
-        return item?.status === row.status && item.action === row.action && item.title === row.title
-      })
-    const status = entry.action === 'connect' ? 'connected' : 'disabled'
-    let completed = 0
-
     writing = true
     try {
+      const expected = await inspect(session, true)
+
+      if (!expected.write || fingerprint(expected) !== ticket.fingerprint) throw new Error('Stale inventory')
+
+      const choices = expected.desired ?? ticket.transient
+      const entries = targets(expected.rows, expected.layout, expected.server, expected.name, choices)
+      const entry = entries.find((item) => (item.group ? item.group === input.group : item.name === input.name))
+
+      if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
+        throw new Error('Invalid change')
+
+      const action = entry.action
+      const desired = action === 'connect' ? 'enabled' : 'disabled'
+      const status = action === 'connect' ? 'connected' : 'disabled'
+      const members = entry.members ?? [entry.name]
+
+      // Remember the entire writable subtree, including already matching rows.
+      await expected.remember?.(members, action)
+      for (const name of members)
+        Object.defineProperty(choices, name, { value: desired, enumerable: true, configurable: true })
+
+      let completed = 0
+
       for (const name of entry.changes) {
         const current = await inspect(session, true)
         const row = current.rows.find((item) => item.name === name)
 
-        if (!matches(current) || !current.write || !row || row.action !== entry.action || clock() >= ticket.until)
-          throw new Error('Stale inventory')
+        if (!current.write || !row?.action || fingerprint(current) !== fingerprint(expected)) break
 
-        if (!completed && current.remember) {
-          // Desktop saves the whole writable subtree once, including members
-          // already in the desired state, before starting runtime changes.
-          await current.remember(entry.members ?? [entry.name], entry.action)
+        // Cancelling a failed choice can be a preference-only operation.
+        if (row.status !== status) {
+          try {
+            await current.write({ ...row, action })
+          } catch {
+            // The request might have reached the host. Only read back; never retry.
+          }
+          const next = await inspect(session, false)
+          const updated = next.rows.find((item) => item.name === name)
 
-          if (clock() >= ticket.until) throw new Error('Expired inventory')
+          if (updated?.status !== status) break
+
+          const original = expected.rows.find((item) => item.name === name)!
+
+          original.status = updated.status
+          original.action = updated.action
         }
 
-        await current.write(row)
-        const next = await inspect(session, false)
-        const updated = next.rows.find((item) => item.name === name)
-
-        if (updated?.status !== status) break
-
         completed++
-        expected.set(name, updated)
       }
-    } catch (error) {
-      if (!completed) throw error
+
+      return {
+        ...(await list(session, ticket)),
+        verified: completed === entry.changes.length,
+        completed,
+        total: entry.changes.length,
+      }
     } finally {
       writing = false
-    }
-
-    return {
-      ...(await list(session)),
-      verified: completed === entry.changes.length,
-      completed,
-      total: entry.changes.length,
     }
   }
 

@@ -51,6 +51,7 @@ async function fixture(mode = 'read') {
 
   const reads: string[] = [],
     writes: string[] = []
+  const desired: Record<string, 'enabled' | 'disabled'> = {}
   const remembered: { server: string; names: string[]; action: string; writes: number }[] = []
   const listing = () => ({
     location: { directory },
@@ -109,9 +110,11 @@ async function fixture(mode = 'read') {
     },
     async () => ({
       layout: structuredClone(layout),
+      choices: () => structuredClone(desired),
       async remember(key, names, action) {
         if (state.failSave) throw new Error('Preferences unavailable')
 
+        for (const name of names) desired[name] = action === 'connect' ? 'enabled' : 'disabled'
         remembered.push({ server: key, names, action, writes: writes.length })
       },
     }),
@@ -127,7 +130,7 @@ async function fixture(mode = 'read') {
     return rm(directory, { recursive: true, force: true })
   }
 
-  return { state, open, change, dispose, host: host as unknown as Context, writes, layout, reads, remembered }
+  return { state, desired, open, change, dispose, host: host as unknown as Context, writes, layout, reads, remembered }
 }
 
 test('a group switch connects eligible descendants once, then disconnects them', async () => {
@@ -183,7 +186,12 @@ test('a group skips enabled members and stops on a partial failure', async () =>
     const result = await f.change((await f.open()).token, 'g0')
 
     expect(result).toMatchObject({ verified: false, completed: 1, total: 2 })
-    expect(result.entries[0].changes).toEqual(['second'])
+    expect(result.entries[0]).toMatchObject({ action: 'disconnect', checked: true })
+    expect(result.entries.find((row) => row.name === 'second')).toMatchObject({
+      checked: true,
+      result: 'failed',
+      action: 'disconnect',
+    })
     expect(f.writes).toHaveLength(2)
   } finally {
     await f.dispose()
@@ -193,6 +201,9 @@ test('a group skips enabled members and stops on a partial failure', async () =>
 test('session, scope, inventory and saved layout are rechecked before a group change', async () => {
   type Fixture = Awaited<ReturnType<typeof fixture>>
   const changes: ((f: Fixture) => unknown)[] = [
+    (f) => {
+      f.desired.example = 'enabled'
+    },
     (f) => {
       f.state.archived = true
     },
@@ -256,10 +267,14 @@ test('mobile uses Desktop folder persistence, including overrides and remote sco
 
     expect(prefs.worktrees[key].mcp).toEqual({ other: 'enabled', orbit: 'disabled' })
     expect(prefs.worktrees[directory]).toBeUndefined()
+    const { choices } = await readSessionPreferences(f.host, sid)
+
+    expect(choices('local')).toBeUndefined()
+    expect(choices('peer')).toMatchObject({ orbit: 'disabled', other: 'enabled' })
     expect(prefs.user.mcpServerGroups).toEqual({ orbit: 'Shared' })
     prefs.global.behavior.persistMcp = true
     await writeFile(file, JSON.stringify(prefs))
-    await remember('local', ['orbit'], 'connect')
+    await (await readSessionPreferences(f.host, sid)).remember('local', ['orbit'], 'connect')
     expect(JSON.parse(await readFile(file, 'utf8')).worktrees[directory].mcp).toEqual({ orbit: 'enabled' })
     prefs.user.mcpServerGroups.orbit = 'Moved'
     await writeFile(file, JSON.stringify(prefs))
@@ -535,5 +550,27 @@ test('a failed optional command leaves all desktop RPCs available and disposable
     expect(disposed).toEqual([])
     await dispose?.()
     expect(disposed).toEqual(registered)
+  }
+})
+
+test('failed group choices remain reversible after refresh with persistence enabled', async () => {
+  const f = await fixture('group')
+
+  try {
+    f.state.stuck = true
+    const result = await f.change((await f.open()).token, 'g0')
+
+    expect(result.verified).toBe(false)
+    expect(f.desired).toEqual({ example: 'enabled', second: 'enabled' })
+    const refreshed = await f.open()
+
+    expect(refreshed.entries[0]).toMatchObject({ checked: true, action: 'disconnect' })
+    const off = await f.change(refreshed.token, 'g0', 'disconnect')
+
+    expect(off.verified).toBe(true)
+    expect(f.desired).toEqual({ example: 'disabled', second: 'disabled' })
+    expect(f.writes).toHaveLength(1)
+  } finally {
+    await f.dispose()
   }
 })

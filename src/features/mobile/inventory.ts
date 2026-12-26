@@ -88,7 +88,7 @@ export function appController(
   return reviews(directory, async (sessionID, verify) => {
     await check(sessionID)
     const access = await scope(host, makeApi)
-    const { layout, remember } = await preferences(host, sessionID)
+    const { layout, choices, remember } = await preferences(host, sessionID)
     const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
     const listing = await host.mcp.list()
 
@@ -106,6 +106,7 @@ export function appController(
       rows,
       layout,
       server: display.server,
+      desired: choices(display.server),
       name: display.name,
       language: display.language,
       revision: createHash('sha256')

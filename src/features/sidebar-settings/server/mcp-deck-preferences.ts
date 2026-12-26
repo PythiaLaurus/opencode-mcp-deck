@@ -131,14 +131,30 @@ export async function readSessionPreferences(host: Context, sessionID: string) {
   const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user
   const directory = host.location.directory
 
+  const scope = (server: string) => (server === 'local' ? directory : JSON.stringify([server, directory]))
+
+  function choices(server: string) {
+    const active = effectivePreferences(host, defaults, document, scope(server))
+
+    return active.behavior.persistMcp ? active.desiredMcpStates : undefined
+  }
+
   async function remember(server: string, names: string[], action: 'connect' | 'disconnect') {
-    const key = server === 'local' ? directory : JSON.stringify([server, directory])
+    const key = scope(server)
     const desired = action === 'connect' ? 'enabled' : 'disabled'
+
+    const previous = choices(server)
 
     await store.transform((current) => {
       if (layoutKey(current) !== layoutKey(document)) throw new Error('MCP groups changed during sync')
 
       const active = effectivePreferences(host, defaults, current, key)
+
+      if (
+        active.behavior.persistMcp !== Boolean(previous) ||
+        (previous && names.some((name) => previous[name] !== active.desiredMcpStates[name]))
+      )
+        throw new Error('MCP preferences changed. Refresh and try again.')
 
       if (!active.behavior.persistMcp) return current
 
@@ -149,7 +165,7 @@ export async function readSessionPreferences(host: Context, sessionID: string) {
     })
   }
 
-  return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, remember }
+  return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, choices, remember }
 }
 
 function serializeState(host: Context, state: PreferenceState, groupUndo?: string) {

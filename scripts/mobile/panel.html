@@ -310,13 +310,13 @@
             'Open this panel in a client that supports MCP Apps.',
             '请在支持 MCP Apps 的客户端打开此面板。',
           ],
-          verified: ['Connection state verified.', '已核对连接状态。'],
           uncertain: ['Change unverified. Refresh before retrying.', '暂时无法确认变更。请刷新后再试。'],
           readonly: ['Read only', '只读'],
           connected: ['Connected', '已连接'],
           disabled: ['Off', '已关闭'],
           failed: ['Failed', '连接失败'],
-          pending: ['Pending', '等待中'],
+          pending: ['Connecting', '正在连接'],
+          disconnect_failed: ['Disconnect failed', '断开失败'],
           needs_client_registration: ['Client registration required', '需要注册客户端'],
           needs_auth: ['Sign-in required', '需要登录'],
           unknown: ['Unknown', '未知'],
@@ -328,6 +328,7 @@
           seq = 0,
           pending = null,
           data = null,
+          changing = null,
           ready = false
         const t = (key) => (strings[key] || strings.unknown)[lang]
         function context(c) {
@@ -360,9 +361,11 @@
           const init = !ready
           if (pending) clearTimeout(pending.timer)
           pending = null
-          data = null
-          el('list').hidden = true
-          el('rows').replaceChildren()
+          changing = null
+          if (data) {
+            data.token = null
+            show()
+          }
           el('load').disabled = init
           status(init ? 'disconnected' : 'unavailable', true)
         }
@@ -390,10 +393,12 @@
           return element
         }
         function change(item) {
-          if (!data || pending || !item.action) return
+          if (!data?.token || pending || !item.action) return
           finishSearch()
           const { name, group, action } = item
+          changing = item
           call('change', { ...(group ? { group } : { name }), action, token: data.token })
+          show()
         }
         function show() {
           const rows = el('rows')
@@ -422,6 +427,8 @@
               if (item.group) parents.push('')
               continue
             }
+            const updating = changing && (changing === item || (!item.group && changing.changes?.includes(item.name)))
+            const checked = updating ? changing.action === 'connect' : item.checked
             const li = node('li')
             li.style.setProperty('--depth', item.depth)
             const label = node('span', item.name)
@@ -446,17 +453,16 @@
               const copy = node('div', '', 'copy')
               copy.append(label)
               if (item.title) copy.append(node('small', item.title))
-              if (!['connected', 'disabled'].includes(item.status)) copy.append(node('small', t(item.status)))
+              let result = item.result
+              if (updating) result = checked ? 'pending' : null
+              if (result) copy.append(node('small', t(result)))
               li.append(copy)
             }
             const toggle = node('button')
             toggle.setAttribute('role', 'switch')
-            toggle.setAttribute(
-              'aria-checked',
-              item.group ? item.connected === item.count : item.status === 'connected',
-            )
+            toggle.setAttribute('aria-checked', checked)
             toggle.setAttribute('aria-label', item.name + ' · ' + t(item.action || 'readonly'))
-            toggle.disabled = !!pending || !item.action
+            toggle.disabled = !!pending || !data.token || !item.action
             toggle.append(node('span'))
             toggle.onclick = () => change(item)
             li.append(toggle)
@@ -518,20 +524,22 @@
             resize()
             return
           }
-          data = m.result.structuredContent
+          const next = m.result.structuredContent
           if (
-            !data ||
-            typeof data.token !== 'string' ||
-            typeof data.directory !== 'string' ||
-            !Array.isArray(data.entries) ||
-            typeof data.name !== 'string'
+            !next ||
+            typeof next.token !== 'string' ||
+            typeof next.directory !== 'string' ||
+            !Array.isArray(next.entries) ||
+            typeof next.name !== 'string'
           )
             return fail()
+          data = next
+          changing = null
           context({})
           document.querySelector('h1').textContent = data.name
           el('load').disabled = el('list').hidden = false
           status(data.entries.some((s) => s.action) || !data.entries.length ? '' : 'readonly')
-          if (typeof data.verified === 'boolean') status(data.verified ? 'verified' : 'uncertain', !data.verified)
+          if (data.verified === false && data.total > 1) status('uncertain', true)
           show()
         })
         if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(document.querySelector('main'))

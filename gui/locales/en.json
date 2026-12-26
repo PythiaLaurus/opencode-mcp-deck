@@ -171,6 +171,7 @@
   "MCP groups changed during sync": "MCP groups changed during sync",
   "MCP order is invalid": "MCP order is invalid",
   "MCP persistence value is required": "MCP persistence value is required",
+  "MCP preferences changed. Refresh and try again.": "MCP preferences changed. Refresh and try again.",
   "MCP preferences": "MCP preferences",
   "MCP preset no longer exists": "MCP preset no longer exists",
   "MCP preset no longer exists.": "MCP preset no longer exists.",
