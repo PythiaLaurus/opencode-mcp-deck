@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
 
 import { protocol } from '../scripts/mobile/protocol'
 import { controller, localApi } from '../src/features/mobile/backend'
@@ -13,6 +14,67 @@ const folder = resolve('Synthetic + 工作')
 const sid = 'ses_mobileFixture'
 const uri = 'ui://deck/panel.html'
 const mime = 'text/html;profile=mcp-app'
+
+test('the embedded panel labels search with the current Desktop folder and locale', () => {
+  const fields = new Map<string, any>()
+
+  function element(id: string) {
+    if (!fields.has(id))
+      fields.set(id, {
+        dataset: {},
+        value: '',
+        children: [],
+        replaceChildren() {},
+        setAttribute(name: string, value: string) {
+          fields.get(id)[name] = value
+        },
+        getBoundingClientRect: () => ({ height: 100 }),
+      })
+
+    return fields.get(id)
+  }
+  let receive!: (event: unknown) => void
+  const parent = { postMessage() {} }
+  const window = {
+    parent,
+    addEventListener: (_: string, listener: typeof receive) => {
+      receive = listener
+    },
+  }
+  const document = { documentElement: { dataset: {} }, getElementById: element, querySelector: element }
+  const script = app.slice(app.indexOf('<script>') + 8, app.indexOf('</script>'))
+
+  // Only the checked-in panel script runs here; fixtures arrive later via the bridge.
+  // oxlint-disable-next-line sonarjs/code-eval
+  runInNewContext(script, {
+    window,
+    document,
+    setTimeout() {},
+    clearTimeout() {},
+  })
+  const reply = (id: number, result: unknown) => receive({ source: parent, data: { jsonrpc: '2.0', id, result } })
+
+  reply(1, { hostContext: { locale: 'zh-CN' }, hostCapabilities: { serverTools: {} } })
+  const cases = [
+    ['zh', 'C:\\Work\\测试\\', '测试'],
+    ['en', '/home/example/My $& project/', 'My $& project'],
+    ['en', '/', '/'],
+    ['zh', '', ''],
+  ]
+
+  for (const [index, [language, directory, folderName]] of cases.entries()) {
+    if (index) element('load').onclick()
+
+    reply(index + 2, { structuredContent: { language, directory, name: 'Server', token: 'test', entries: [] } })
+    const catalog = JSON.parse(readFileSync(`gui/locales/${language}.json`, 'utf8'))
+    const expected = folderName
+      ? catalog['Search in {{folder}}'].replace('{{folder}}', () => folderName)
+      : catalog['Search MCP servers or groups']
+
+    expect(element('search').placeholder).toBe(expected)
+    expect(element('search')['aria-label']).toBe(expected)
+  }
+})
 
 function fixture(writable = ['example']) {
   const state = { now: 0, folder, status: 'disabled', archived: false, duplicate: false, deny: false, stuck: false }

@@ -610,7 +610,7 @@ var panel_default = `<!doctype html>
         --weak: light-dark(#707070, #aaa);
         --strong: light-dark(#171717, #f5f5f5);
         --line: light-dark(#dedede, #494949);
-        --off: light-dark(#c4c4c4, #606060);
+        --selection: #3b5cf6;
         --on: light-dark(#252525, #eee);
         --thumb: light-dark(white, #222);
         --highlight: light-dark(#00000008, #ffffff0d);
@@ -630,13 +630,30 @@ var panel_default = `<!doctype html>
       body {
         margin: 0;
         font:
-          12px/1.45 system-ui,
+          15px/1.4 system-ui,
           sans-serif;
         color: var(--text);
         overflow-wrap: anywhere;
       }
       main {
-        padding: 4px 6px 6px;
+        display: flex;
+        flex-direction: column;
+        max-height: var(--panel-height, 480px);
+        padding: 2px 8px 8px;
+      }
+      #list {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      header,
+      input,
+      p {
+        flex: none;
+      }
+      h1 {
+        max-height: 4.2em;
+        overflow: auto;
       }
       button,
       input {
@@ -652,7 +669,7 @@ var panel_default = `<!doctype html>
         touch-action: manipulation;
       }
       button:disabled {
-        opacity: 0.52;
+        opacity: 0.5;
         cursor: default;
       }
       button:enabled:active,
@@ -677,7 +694,7 @@ var panel_default = `<!doctype html>
       }
       h1,
       h2 {
-        font-size: 13px;
+        font-size: 17px;
         font-weight: 600;
         margin: 0;
         color: var(--strong);
@@ -685,18 +702,20 @@ var panel_default = `<!doctype html>
       #load {
         display: grid;
         place-items: center;
-        width: 32px;
-        height: 32px;
+        width: 48px;
+        height: 48px;
         flex: none;
       }
       svg {
-        height: 15px;
-        width: 15px;
+        height: 20px;
+        width: 20px;
       }
       input {
         border: 1px solid var(--line);
         width: 100%;
-        padding: 6px 9px;
+        padding: 9px 12px;
+        border-radius: 8px;
+        font-size: 16px;
         margin-bottom: 4px;
         background: var(--highlight);
       }
@@ -705,15 +724,14 @@ var panel_default = `<!doctype html>
       }
       #rows,
       #review {
-        max-height: 354px;
         overflow: auto;
         overscroll-behavior: contain;
         padding: 0;
         margin: 0;
       }
       li {
-        min-height: 32px;
-        padding-inline-start: min(calc(var(--depth) * 18px), 45%);
+        min-height: 48px;
+        padding-inline-start: min(calc(var(--depth) * 22px), 45%);
         justify-content: space-between;
       }
       .group,
@@ -725,7 +743,7 @@ var panel_default = `<!doctype html>
       .group {
         font-weight: 600;
         color: var(--strong);
-        min-height: 32px;
+        min-height: 48px;
         gap: 6px;
       }
       .group:before {
@@ -733,8 +751,8 @@ var panel_default = `<!doctype html>
         border-right: 1.4px solid;
         border-bottom: 1.4px solid;
         transform: rotate(-45deg);
-        width: 5px;
-        height: 5px;
+        width: 7px;
+        height: 7px;
         margin: 0 4px;
         flex: none;
       }
@@ -750,7 +768,7 @@ var panel_default = `<!doctype html>
       small,
       p {
         color: var(--weak);
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 400;
         display: block;
       }
@@ -763,36 +781,55 @@ var panel_default = `<!doctype html>
       [data-error='true'] {
         color: light-dark(#b33522, #ff9987);
       }
+      /* Android OpenCodeSwitch: a 40 \xD7 24 track inside a 48px touch target. */
       [role='switch'] {
-        width: 36px;
-        min-height: 32px;
+        width: 48px;
+        height: 48px;
         display: grid;
         place-items: center;
         flex: none;
       }
       [role='switch'] span {
         display: block;
-        border-radius: 12px;
-        width: 28px;
-        height: 16px;
+        box-sizing: border-box;
+        width: 40px;
+        height: 24px;
+        border: 1px solid light-dark(#818181, #808080);
+        border-radius: 7px;
         padding: 2px;
-        background: var(--off);
+        background: light-dark(#d8d8d7, #313030);
       }
       [aria-checked='true'] span {
-        background: var(--on);
+        background: var(--selection);
+        border-color: var(--selection);
       }
       [role='switch'] span:after {
         content: '';
         display: block;
-        width: 12px;
-        height: 12px;
-        background: white;
-        border-radius: 50%;
-        box-shadow: 0 1px 2px #0002;
+        width: 18px;
+        height: 18px;
+        background: light-dark(#f8f8f8, #a0a0a0);
+        border-radius: 4px;
+        box-shadow:
+          inset 0 0 0 0.5px light-dark(#0000001a, transparent),
+          0 1px 2px light-dark(#0003, transparent);
       }
       [aria-checked='true'] span:after {
-        transform: translateX(12px);
-        background: var(--thumb);
+        transform: translateX(16px);
+        background: white;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        [role='switch'] span:after {
+          transition:
+            width 150ms,
+            transform 150ms;
+        }
+      }
+      [role='switch']:enabled:active span:after {
+        width: 21px;
+      }
+      [aria-checked='true']:enabled:active span:after {
+        transform: translateX(13px);
       }
       #names {
         white-space: pre-wrap;
@@ -804,7 +841,8 @@ var panel_default = `<!doctype html>
         justify-content: flex-end;
       }
       .actions button {
-        padding: 7px 14px;
+        min-height: 48px;
+        padding: 8px 18px;
         border: 1px solid var(--line);
       }
       #confirm {
@@ -852,7 +890,8 @@ var panel_default = `<!doctype html>
         const strings = {
           refresh: ['Refresh', '\u5237\u65B0'],
           server: ['Server', '\u670D\u52A1\u5668'],
-          search: ['Search MCP servers or groups', '\u641C\u7D22 MCP \u670D\u52A1\u6216\u5206\u7EC4'],
+          search: ['Search MCP servers or groups', '\u641C\u7D22 MCP \u6216\u5206\u7EC4'],
+          searchIn: ['Search in {{folder}}', '\u5728 {{folder}} \u4E2D\u641C\u7D22'],
           loading: ['Waiting for OpenCode\u2026', '\u6B63\u5728\u7B49\u5F85 OpenCode\u2026'],
           unavailable: [
             'The host did not complete this request. Check access and refresh before trying again.',
@@ -896,8 +935,13 @@ var panel_default = `<!doctype html>
           el('cancel').textContent = t('cancel')
           el('confirm').textContent = t('confirm')
           el('scope').textContent = t('note')
-          el('search').placeholder = t('search')
-          el('search').setAttribute('aria-label', t('search'))
+          const path = data?.directory || ''
+          const folder = path.split(/[\\\\/]/).filter(Boolean).at(-1) || path
+          const placeholder = folder ? t('searchIn').replace('{{folder}}', () => folder) : t('search')
+          el('search').placeholder = placeholder
+          el('search').setAttribute('aria-label', placeholder)
+          const height = c.containerDimensions?.maxHeight
+          if (height > 0) document.documentElement.style.setProperty('--panel-height', Math.min(height, 480) + 'px')
           el('load').setAttribute('aria-label', t('refresh'))
         }
         function status(key, error = false) {

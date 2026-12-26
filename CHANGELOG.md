@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Match the mobile search prompt to the Desktop folder, enlarge text and touch targets, and style switches after the Android OpenCode controls.
+
 - Discover configured MCP switches automatically on the registered service. Follow Desktop server names, scoped assignments and language on refresh. Preserve explicit restrictions and reject changes after a configuration edit.
 
 - Replace the mobile native forms with an embedded MCP App in both packages. Open `/deck` locally without inference on OpenCode 2.6.7 with MCP Apps enabled. Follow the Desktop sidebar’s names, group order and indentation, with search, folding and confirmed individual and group switches. Omit editing and drag controls.
