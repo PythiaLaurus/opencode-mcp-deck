@@ -11,7 +11,24 @@ function sessionInventory(snapshot, query, defaultGroup) {
   })
 }
 
-function createPicker(contracts, changed) {
+function conflicts(services) {
+  const names = services.map(({ name }) => name.trim().toLowerCase())
+
+  return new Set(names).size !== names.length
+}
+
+function difference({ snapshot, desired }) {
+  return snapshot.services.map(({ ref, name, kind }) => {
+    const requested = desired.includes(ref)
+    const active = snapshot.active.includes(ref)
+    const effect = requested ? 'add' : 'remove'
+    const change = requested === active ? 'same' : effect
+
+    return { ref, name, kind, requested, change }
+  })
+}
+
+function createPicker(contracts, changed, allowed, clock = Date.now) {
   let state
   let binding
 
@@ -56,6 +73,12 @@ function createPicker(contracts, changed) {
   function check(expected, refresh = false) {
     if (!binding || expected !== state) return false
 
+    if (!refresh && expected.mode === 'review' && clock() >= expected.expires) {
+      update({ mode: 'stale' })
+
+      return false
+    }
+
     const snapshot = binding.read()
     const same = snapshot && JSON.stringify(snapshot) === JSON.stringify(expected.snapshot)
 
@@ -94,7 +117,49 @@ function createPicker(contracts, changed) {
     update({ ...expected, collapsed: paths.includes(path) ? paths.filter((key) => key !== path) : [...paths, path] })
   }
 
-  return { open, dismiss, check, choose, collapse, state: () => state }
+  function review(expected) {
+    if (expected.mode !== 'choose' || !check(expected)) return
+
+    update({ ...expected, mode: 'review', expires: clock() + 60_000 })
+  }
+
+  function back(expected) {
+    if (expected.mode === 'review' && check(expected)) update({ ...expected, mode: 'choose' })
+  }
+
+  function canStage(expected) {
+    try {
+      return expected.mode === 'review' && !conflicts(expected.snapshot.services) && allowed() === true
+    } catch {
+      return false
+    }
+  }
+
+  function confirm(expected) {
+    if (state !== expected || !canStage(expected) || !check(expected)) return
+
+    const { snapshot, desired } = expected
+    const pending = { ...expected, mode: 'sending' }
+
+    state = pending
+    const target = binding
+    // The provider exposes only a synchronous draft operation. Even true
+    // requires readback; an ambiguous outcome must never trigger a retry.
+    const accepted = JSON.stringify(desired) === JSON.stringify(snapshot.selected) || target.stage(desired)
+    const fresh = target.read()
+
+    if (state !== pending || target !== binding) return
+
+    if (!accepted || JSON.stringify(fresh) !== JSON.stringify({ ...snapshot, selected: desired })) {
+      update({ mode: 'unknown' })
+
+      return
+    }
+
+    update({ ...expected, snapshot: fresh, mode: 'staged' })
+  }
+
+  return { open, dismiss, check, choose, collapse, review, back, canStage, confirm, state: () => state }
 }
 
-module.exports = { createPicker, sessionInventory }
+module.exports = { createPicker, sessionInventory, conflicts, difference }

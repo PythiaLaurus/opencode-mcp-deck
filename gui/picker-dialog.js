@@ -1,4 +1,4 @@
-const { createPicker, sessionInventory } = require('./picker')
+const { createPicker, sessionInventory, conflicts, difference } = require('./picker')
 const { pendingSwitch, searchField, sourceText } = require('./ui-helpers')
 
 const dialogId = 'mcp-deck-picker'
@@ -79,7 +79,10 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
     for (const child of node.children) group(child, depth + 1)
   }
 
-  if (snapshot) {
+  const choosing = at?.mode === 'choose'
+  let hint = t('Draft only. Submitted tools may load on demand. Built-in tools and connection status are unknown.')
+
+  if (choosing) {
     const tree = sessionInventory(snapshot, editor.Text(), t('Ungrouped')).groupTree
 
     for (const node of tree) group(node, 0)
@@ -92,10 +95,47 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
         ),
       )
 
-    actions.push(button('discard', t('Discard'), () => picker.check(at, true)))
+    actions.push(
+      button('discard', t('Discard'), () => picker.check(at, true)),
+      button('review', t('Review'), () => picker.review(at)),
+    )
+  } else if (snapshot) {
+    renderReview()
   }
 
-  if (at) actions.push(button('refresh', t('Refresh'), () => picker.check(at, true)))
+  function renderReview() {
+    const conflict = conflicts(snapshot.services)
+    const blocked = !picker.canStage(at)
+    const done = at.mode === 'staged'
+
+    if (done)
+      hint = t('Draft verified. Return to the tab for final preview and confirmation. No connection has been verified.')
+    else if (conflict) hint = t('Duplicate service names. Resolve the conflict in the current tab before continuing.')
+    else if (blocked) hint = t('Permission to stage this selection is unavailable.')
+    else hint = t('Replace the tab’s draft only. Review and confirm any idle reload in that tab.')
+
+    for (const row of difference(at)) {
+      const change = t(row.change === 'remove' ? 'Remove' : 'Unchanged')
+      const action = row.change === 'add' ? t('Add') : change
+      const member = t(row.requested ? 'Selected' : 'Not selected')
+
+      rows.push(
+        ui.col({ key: row.ref, gap: 3, w: 'full', py: 3 }, [
+          label('name', row.name, strong),
+          label('effect', [row.kind, action, member].filter(Boolean).join(' · ')),
+        ]),
+      )
+    }
+
+    if (!done) {
+      actions.push(
+        button('back', t('Back'), () => picker.back(at)),
+        button('stage', t('Confirm draft'), () => picker.confirm(at), blocked),
+      )
+    }
+  }
+
+  if (at && at.mode !== 'staged') actions.push(button('refresh', t('Refresh'), () => picker.check(at, true)))
 
   actions.push(button('close', t('Close'), close))
 
@@ -112,11 +152,8 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
               }),
               strong,
             ),
-            label(
-              'hint',
-              t('Draft only. Submitted tools may load on demand. Built-in tools and connection status are unknown.'),
-            ),
-            searchField(ui, runtime, 'filter', editor),
+            label('hint', hint),
+            choosing ? searchField(ui, runtime, 'filter', editor) : null,
             ui.col({ key: 'services', gap: 6, w: 'full', maxH: 314, shrink: true, minH: 0, scrollY: true }, rows),
             label(
               'pending',
@@ -127,11 +164,19 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
             ),
           ]
         : [
-            label('stale', t('The session changed or is unavailable. Refresh or reopen from the current tab.'), {
-              ...small,
-              role: 'alert',
-              color: 'status-warning',
-            }),
+            label(
+              'stale',
+              t(
+                at?.mode === 'unknown'
+                  ? 'Could not verify the draft. Refresh before trying again.'
+                  : 'The session changed or is unavailable. Refresh or reopen from the current tab.',
+              ),
+              {
+                ...small,
+                role: 'alert',
+                color: 'status-warning',
+              },
+            ),
           ]),
       ui.row({ key: 'actions', gap: 6, wrap: true, justify: 'end' }, actions),
     ]),
@@ -149,7 +194,11 @@ function registerPicker(ctx, runtime, ui) {
     const dialog = ctx.GetService('Dialog')
     const editor = ctx.CreateEditor('')
     const changed = ctx.CreateSignal()
-    const picker = createPicker(contracts, () => changed.Fire())
+    const picker = createPicker(
+      contracts,
+      () => changed.Fire(),
+      () => dialog.IsOpen(dialogId) && runtime.canWrite(),
+    )
     let timer
 
     function dismiss() {

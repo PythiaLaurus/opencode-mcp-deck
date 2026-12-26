@@ -32,7 +32,10 @@ function bindTarget(contracts: unknown, name: string) {
 }
 function windowFixture(host = 'One') {
   const state = { revision: 1, active: true, data: listing(host) as unknown }
-  const provider = { inspect: () => state.data, stage: () => false }
+  const provider = {
+    inspect: () => state.data,
+    stage: ((_generation: string, _refs: string[]) => false) as (generation: string, refs: string[]) => unknown,
+  }
   const contracts = {
     Summary: () => ({ [id]: state.active ? 'active' : 'inactive' }),
     Use: () => ({ Generation: () => state.revision, Get: () => provider }),
@@ -99,11 +102,15 @@ type Picker = {
   check: (expected: PickerState, refresh?: boolean) => boolean
   choose: (expected: PickerState, refs: string[], checked: boolean) => void
   collapse: (expected: PickerState, path: string) => void
+  canStage: (expected: PickerState) => boolean
+  confirm: (expected: PickerState) => void
+  back: (expected: PickerState) => void
+  review: (expected: PickerState) => void
   dismiss: () => void
 }
 
 const { createPicker, sessionInventory } = require('../../gui/picker.js') as {
-  createPicker: (contracts: unknown, changed: () => void) => Picker
+  createPicker: (contracts: unknown, changed: () => void, allowed?: () => boolean, clock?: () => number) => Picker
   sessionInventory: (
     snapshot: Listing,
     query: string,
@@ -204,4 +211,136 @@ test('return from the caller VM before inspecting and revoke pending opens on re
   tasks.shift()!()
   expect(reads).toBe(1)
   expect(callbacks).toEqual([false, true])
+})
+
+function reviewed() {
+  const win = windowFixture()
+  const controls = { allowed: true, now: 10 }
+  const calls: unknown[][] = []
+  const picker = createPicker(
+    win.contracts,
+    () => {},
+    () => controls.allowed,
+    () => controls.now,
+  )
+
+  win.provider.stage = (generation, refs) => {
+    calls.push([generation, refs])
+    win.state.data = { ...listing('One'), selected: [...refs] }
+
+    return true
+  }
+  picker.open(
+    id,
+    (fn) => fn(),
+    () => {},
+  )
+  picker.choose(picker.state(), ['a'], true)
+  picker.review(picker.state())
+
+  return { ...win, controls, calls, picker, preview: picker.state() }
+}
+
+test('only a confirmed complete set is staged, then verified separately from submitted status', () => {
+  const { picker, calls, preview } = reviewed()
+
+  expect(calls).toEqual([])
+  picker.confirm(preview)
+  picker.confirm(preview)
+  expect(calls).toEqual([['g1', ['a', 'b']]])
+  expect(picker.state().mode).toBe('staged')
+  expect(picker.state().snapshot.active).toEqual(['a'])
+  expect(picker.state().snapshot.selected).toEqual(['a', 'b'])
+  expect(JSON.stringify(picker.state())).not.toContain('SECRET')
+  picker.check(picker.state(), true)
+  picker.review(picker.state())
+  picker.confirm(picker.state())
+  expect(calls).toHaveLength(1)
+})
+
+test('expiry, provider replacement, permission loss, busy panels and changed catalogs block confirmation', () => {
+  const data = listing('One')
+  const cases: Record<string, (f: ReturnType<typeof reviewed>) => void> = {
+    time: ({ controls }) => {
+      controls.now += 60_000
+    },
+    permission: ({ controls }) => {
+      controls.allowed = false
+    },
+    replacement: ({ state }) => {
+      state.revision++
+    },
+    host: ({ state }) => {
+      state.data = { ...data, host: 'Two' }
+    },
+    session: ({ state }) => {
+      state.data = { ...data, generation: 'g2' }
+    },
+    busy: ({ state }) => {
+      state.data = null
+    },
+    draft: ({ state }) => {
+      state.data = { ...data, selected: [] }
+    },
+    catalog: ({ state }) => {
+      state.data = { ...data, services: data.services.toReversed() }
+    },
+    denied: ({ state }) => {
+      state.data = { ...data, canStage: false }
+    },
+    eligibility: ({ state }) => {
+      state.data = { ...data, services: data.services.map((s) => ({ ...s, eligible: false })) }
+    },
+    back: ({ picker, preview }) => picker.back(preview),
+  }
+
+  for (const [name, change] of Object.entries(cases)) {
+    const fixture = reviewed()
+
+    change(fixture)
+    fixture.picker.confirm(fixture.preview)
+    expect(fixture.calls, name).toEqual([])
+  }
+})
+
+test('uncertain results require reconciliation, never disclose errors or retry automatically', () => {
+  for (const result of ['throw', 'partial', 'timeout', 'denied', 'dismiss']) {
+    const { picker, provider, preview } = reviewed()
+    let attempts = 0
+
+    provider.stage = () => {
+      attempts++
+
+      if (result === 'throw') throw new Error('SECRET')
+
+      if (result === 'dismiss') picker.dismiss()
+      else if (result === 'timeout') return Promise.resolve(true)
+
+      return result !== 'denied'
+    }
+    picker.confirm(preview)
+    picker.confirm(preview)
+    expect(attempts).toBe(1)
+
+    if (result === 'dismiss') expect(picker.state()).toBeUndefined()
+    else {
+      expect(picker.state()).toEqual({ mode: 'unknown' })
+      picker.check(picker.state(), true)
+      expect(picker.state().desired).toEqual(['b'])
+      expect(attempts).toBe(1)
+    }
+  }
+})
+
+test('same-name conflicts cannot be confirmed even with distinct opaque references', () => {
+  const { picker, calls, state } = reviewed()
+  const data = listing('One')
+
+  data.services[1].name = 'ALPHA'
+  state.data = data
+  picker.check(picker.state(), true)
+  picker.review(picker.state())
+  expect(picker.canStage(picker.state())).toBe(false)
+  picker.confirm(picker.state())
+  expect(calls).toEqual([])
 })

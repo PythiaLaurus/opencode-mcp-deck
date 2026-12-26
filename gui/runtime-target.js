@@ -12,7 +12,8 @@ function publicText(value) {
 // Window contracts are synchronous. Never keep a provider-owned list, an
 // exception message, or transport configuration in the picker model.
 function snapshot(value) {
-  if (value?.version !== 1 || !publicText(value.generation) || !publicText(value.host)) return
+  if (value?.version !== 1 || value.canStage === false || !publicText(value.generation) || !publicText(value.host))
+    return
 
   if (!Array.isArray(value.services) || value.services.length > 512) return
 
@@ -22,7 +23,7 @@ function snapshot(value) {
   for (const item of value.services) {
     const { ref, name, group = '', kind = '' } = item
 
-    if (!publicText(ref) || !publicText(name) || refs.has(ref)) return
+    if (item.eligible === false || !publicText(ref) || !publicText(name) || refs.has(ref)) return
 
     if (group !== '' && !publicText(group)) return
 
@@ -98,7 +99,19 @@ function prepareTarget(contracts, id) {
         if (next?.generation === generation && next.host === host) return next
       }
 
-      return { id, first, read }
+      function stage(refs) {
+        try {
+          const result = current()?.stage(generation, [...refs])
+
+          if (typeof result?.then === 'function') result.catch?.(() => {})
+
+          return result === true
+        } catch {
+          return false
+        }
+      }
+
+      return { id, first, read, stage }
     }
 
     function safeInspect() {

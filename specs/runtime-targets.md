@@ -10,6 +10,12 @@ Use the window-local live handle's generation to reject a replacement even when 
 
 The full Desktop plugin provides `opencode-mcp-deck.mcp-picker-v1` with a single `open(providerId)` method. Set the plugin option `sessionPicker: false` to omit this contribution. The dialog shows the provider id, public host and current-session scope. The provider supplies no session title or connection health. Membership in `active` means submitted only. Start from `selected`, keep search, collapse and edits in the dialog, and include hidden descendants in a group change. While visible, check the provider every 750 ms and again on interaction. A changed listing clears the draft. Refresh reloads the same binding; a changed generation requires opening again from the originating panel. Closing drops the draft and stops checks.
 
+### Draft confirmation
+
+Review the complete desired set against submitted additions (`active`), including unchanged and excluded rows. Clear search filters from the review. Disable confirmation for case-insensitive duplicate names, denied writes or invalid snapshots. A declared denial or ineligible entry makes the v1 listing unusable. Recheck the original window dialog, provider revision, generation, host, public catalog, selected and submitted sets at confirmation. Local review expires after 60 seconds. A callback from a previous render has no effect.
+
+Send only `stage(generation, refs)` for an explicitly confirmed change to the provider draft. Skip an identical selection. Require synchronous true and an immediate matching readback, with the rest of the snapshot unchanged. On rejection, timeout, lost access or a mismatch, suppress raw errors, clear controls and require refresh and new review. Never auto-retry. The executing tab owns final preview, idle checks, confirmation, reload and verification. V1 cannot determine readiness, authentication, built-in conflicts, tool availability or application outcomes. There is no live apply, restart or implicit undo.
+
 ## Product boundary
 
 MCP Deck organizes MCP services, presents their scope and state, and lets a user preview and request changes. It works independently with OpenCode. A runtime adapter may expose another execution context through an explicitly authorized host interface. No particular adapter is required.
