@@ -369,10 +369,21 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(stored.user.mcpPresets).toBeUndefined()
     expect(stored.worktrees).toBeDefined()
 
+    const configured = JSON.stringify(['local', 'configured'])
+
+    host.options = { mcpServerGroups: { [configured]: 'Default' } }
+    await call('setGroup', { ...scoped, server: configured, group: 'Override' })
+    const returned = await call('setGroup', { ...scoped, server: configured })
+
+    expect(returned.mcpServerGroups[configured]).toBe('@server/local')
+    await call('setGroup', { ...scoped, server: configured, group: 'Override' })
+    await call('deleteGroup', { ...scoped, group: 'Override' })
+    expect((await call('state', scoped)).mcpServerGroups[configured]).toBe('@server/local')
+
     const server = 'wsl'
     const before = await call('groupLayout', { server })
 
-    expect(Object.keys(before)).toEqual(['groups', 'paths', 'order', 'edits', 'rows'])
+    expect(Object.keys(before)).toEqual(['scoped', 'groups', 'paths', 'order', 'edits', 'rows'])
     const expected = JSON.stringify(before)
     const layout = JSON.stringify({ ...before, paths: [...before.paths, 'ZZSync'].sort() })
 

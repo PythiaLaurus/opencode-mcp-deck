@@ -16,6 +16,7 @@
 - **Settings → MCP Deck → MCP Apps (Experimental)** controls all MCP Apps on each server, independently of the current session and group filter. If the host retires the experimental switch, Deck skips its setup and uses negotiated app support when available.
 - In a compatible Desktop window, the optional session picker lets you review a selection or map a preset to a pending session draft. Confirm in the originating tab. Native connections and saved presets remain separate.
 - Remove the **Group…** button, the **Saved group defaults** section and their pickers from Settings. Drag MCPs to change groups. **Edit** still opens native settings.
+- Protect shared groups during upgrades by establishing a fresh sync baseline for server-specific assignments. Upgrade both ends before synchronizing.
 - Desktop, Mobile and group sync now match MCPs only by server and name. Unassigned MCPs stay in their own server group. TUI assignments remain available in the TUI.
 - The experimental mobile forms, composer shortcut, extra switch confirmation and server-wide reload button from development builds have been removed.
 

@@ -30,6 +30,7 @@ import {
   resolvePreferences,
   restoreGroups,
   scopedMcpIdentity,
+  serverGroupScopeKey,
   validGroupOrderName,
 } from '../../../entities/preferences/server'
 import { pluginConfig } from '../../../shared/config'
@@ -318,16 +319,37 @@ async function editGroups(
   let undo: UndoEntry | undefined
 
   const saved = await state.store.transform((current) => {
+    const command = input as { group?: string; destination?: string; server?: string }
+    const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : ''
+    const defaults = Object.keys(state.defaults.mcpServerGroups ?? {})
+    const assignments = { ...current.user.mcpServerGroups }
+
+    for (const key of defaults) {
+      const path = state.defaults.mcpServerGroups?.[key]
+
+      if (from && scopedMcpIdentity(key) && (path === from || path?.startsWith(`${from}/`))) assignments[key] ??= path
+    }
     let next = change({
       ...state,
-      document: current,
+      document: { ...current, user: { ...current.user, mcpServerGroups: assignments } },
       mcpServerGroups: { ...state.defaults.mcpServerGroups, ...current.user.mcpServerGroups },
     })
+
+    // A deliberate return to the server must override a configured assignment
+    // for this exact pair, even after the custom group itself is removed.
+    for (const key of defaults) {
+      const identity = scopedMcpIdentity(key)
+
+      if (!identity || next.user.mcpServerGroups?.[key]) continue
+
+      if (command.server === key || assignments[key]) {
+        next.user.mcpServerGroups ??= {}
+        next.user.mcpServerGroups[key] = serverGroupScopeKey(identity[0])
+      }
+    }
     const expected = layoutKey(next)
 
     if (expected !== layoutKey(current)) {
-      const command = input as { group?: string; destination?: string; server?: string }
-      const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : ''
       const to = command.destination ? normalizeMcpGroupPath(command.destination) : undefined
       const transition =
         from && from !== to && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to)

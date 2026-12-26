@@ -113,7 +113,9 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     running.add(key)
 
     try {
-      const baseline = store.Value(`groupSyncBase:${key}`, '')
+      // Old snapshots also contained inferred TUI assignments. Missing entries
+      // after an upgrade are not evidence that someone deleted a shared group.
+      const baseline = store.Value(`scopedGroupSyncBase:${key}`, '')
       const base = baseline.Get()
       const peer = { serverId: key }
       const expected = JSON.stringify(await preferencesCall(server, peer, 'groupLayout', { server: key }))

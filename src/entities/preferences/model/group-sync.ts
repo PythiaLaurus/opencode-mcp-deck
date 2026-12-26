@@ -19,6 +19,7 @@ import {
 } from './schema'
 
 type Layout = {
+  scoped: true
   groups: Record<string, string>
   paths: string[]
   order: Record<string, string[]>
@@ -86,6 +87,7 @@ export function groupLayout({ user }: PreferencesDocument, server: string): Layo
   )
 
   return {
+    scoped: true,
     groups: sorted([...groups]),
     paths: projectedPaths,
     order: sorted(order),
@@ -100,6 +102,7 @@ export function groupLayout({ user }: PreferencesDocument, server: string): Layo
 export function parseGroupLayout(source: string, server: string) {
   const value = JSON.parse(source)
   const layout: Layout = {
+    scoped: true,
     groups: parseMcpServerGroups(value.groups),
     paths: parseMcpGroupPaths(value.paths),
     order: parseMcpGroupOrder(value.order),
@@ -192,6 +195,7 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
 
   return parseGroupLayout(
     JSON.stringify({
+      scoped: true,
       groups: sorted([...groups]),
       paths: ancestors([...paths]),
       order: sorted([...order]),

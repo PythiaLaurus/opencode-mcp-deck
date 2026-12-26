@@ -2196,6 +2196,7 @@ function groupLayout({ user }, server) {
   const projectedPaths = [...knownPaths(user)].filter((path) => visible(path, server)).sort();
   const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => projectedPaths.includes(path) && includesAnchor(row, server));
   return {
+    scoped: true,
     groups: sorted([...groups]),
     paths: projectedPaths,
     order: sorted(order),
@@ -2207,6 +2208,7 @@ function groupLayout({ user }, server) {
 function parseGroupLayout(source, server) {
   const value = JSON.parse(source);
   const layout = {
+    scoped: true,
     groups: parseMcpServerGroups(value.groups),
     paths: parseMcpGroupPaths(value.paths),
     order: parseMcpGroupOrder(value.order),
@@ -2269,6 +2271,7 @@ function mergeGroupLayouts(local, remote, base, server) {
   }
   const edits = transitions([...local.edits ?? [], ...remote.edits ?? []]);
   return parseGroupLayout(JSON.stringify({
+    scoped: true,
     groups: sorted([...groups]),
     paths: ancestors([...paths]),
     order: sorted([...order]),
@@ -3001,15 +3004,31 @@ async function editGroups(host, input, change) {
   const state = await readState(host, input);
   let undo;
   const saved = await state.store.transform((current) => {
+    const command = input;
+    const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : "";
+    const defaults = Object.keys(state.defaults.mcpServerGroups ?? {});
+    const assignments = { ...current.user.mcpServerGroups };
+    for (const key of defaults) {
+      const path = state.defaults.mcpServerGroups?.[key];
+      if (from && scopedMcpIdentity(key) && (path === from || path?.startsWith(`${from}/`)))
+        assignments[key] ??= path;
+    }
     let next = change({
       ...state,
-      document: current,
+      document: { ...current, user: { ...current.user, mcpServerGroups: assignments } },
       mcpServerGroups: { ...state.defaults.mcpServerGroups, ...current.user.mcpServerGroups }
     });
+    for (const key of defaults) {
+      const identity = scopedMcpIdentity(key);
+      if (!identity || next.user.mcpServerGroups?.[key])
+        continue;
+      if (command.server === key || assignments[key]) {
+        next.user.mcpServerGroups ??= {};
+        next.user.mcpServerGroups[key] = serverGroupScopeKey(identity[0]);
+      }
+    }
     const expected = layoutKey(next);
     if (expected !== layoutKey(current)) {
-      const command = input;
-      const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : "";
       const to = command.destination ? normalizeMcpGroupPath(command.destination) : undefined;
       const transition = from && from !== to && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to) ? { id: `${Date.now()}-${randomUUID2()}`, from, to } : undefined;
       if (transition)

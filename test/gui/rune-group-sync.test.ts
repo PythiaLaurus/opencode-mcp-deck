@@ -160,6 +160,11 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
     while (tasks.length > 0) await tasks.shift()?.()
   }
   const values = new Map<string, unknown>()
+  const old = JSON.stringify({ groups: { [a]: 'Work' }, paths: ['Work'], order: {}, rows: [] })
+
+  values.set('groupSyncBase:wsl', old)
+  expect(() => parseGroupLayout(old, server)).toThrow()
+
   const value = (name: string, fallback: unknown) => ({
     Get: () => values.get(name) ?? fallback,
     Set: (next: unknown) => values.set(name, next),
@@ -192,7 +197,19 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
       RpcAsync: async (_id: string, method: string, input: Record<string, string>, target: { server: string }) => {
         calls.push(`${target.server}:${method}`)
 
-        if (method === 'mergeGroups') return { ok: true, json: JSON.stringify({ layout, changed: false }) }
+        if (method === 'mergeGroups') {
+          const local = emptyPreferencesDocument()
+
+          local.user = { mcpServerGroupPaths: ['Work'], mcpServerGroups: { [other]: 'Work' } }
+          const merged = mergeGroupLayouts(
+            groupLayout(local, server),
+            empty,
+            input.base && JSON.parse(input.base),
+            server,
+          )
+
+          return { ok: true, json: JSON.stringify({ layout: JSON.stringify(merged), changed: false }) }
+        }
 
         if (!input.layout) return { ok: true, json: JSON.stringify(empty) }
 
@@ -216,12 +233,13 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   listeners[0]()
   await drain()
   expect(calls).toEqual(['wsl:groupLayout', 'local:mergeGroups', 'wsl:groupLayout'])
-  expect(values.has('groupSyncBase:wsl')).toBe(false)
+  expect(values.has('scopedGroupSyncBase:wsl')).toBe(false)
   expect(values.get('groupSyncReasons')).toEqual({ wsl: 'Layout changed. Retrying…' })
   reject = false
   listeners[0]()
   await drain()
-  expect(values.get('groupSyncBase:wsl')).toBe(layout)
+  expect(values.get('scopedGroupSyncBase:wsl')).toBe(layout)
+  expect(values.get('groupSyncBase:wsl')).toBe(old)
   expect(values.get('groupSyncReady')).toEqual([server])
   expect(values.get('groupSyncTimes')).toEqual({ wsl: 123_456 })
   values.set('groupSyncPeers', [])
