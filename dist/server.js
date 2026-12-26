@@ -1263,9 +1263,9 @@ function protocol(html, backend, negotiation) {
 
 // src/features/mobile/inventory.ts
 import { createHash } from "crypto";
-import { readFile as readFile3 } from "fs/promises";
+import { readFile as readFile4 } from "fs/promises";
 import { hostname as hostname2 } from "os";
-import { isAbsolute as isAbsolute2, join as join4 } from "path";
+import { isAbsolute as isAbsolute3 } from "path";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
@@ -3393,12 +3393,13 @@ function localApi({ origin, username = "opencode", password }) {
   if (typeof username !== "string" || password !== undefined && typeof password !== "string")
     throw new Error("Invalid auth");
   const port = Number(new URL(origin).port || 80);
-  return (path, write = false) => new Promise((resolve, reject) => {
+  return (path, write) => new Promise((resolve, reject) => {
     const req = request({
       hostname: "127.0.0.1",
       port,
       path,
-      method: write ? "POST" : "GET",
+      method: write?.method ?? "GET",
+      ...write?.method === "PATCH" && { headers: { "Content-Type": "application/json" } },
       signal: AbortSignal.timeout(1e4),
       ...password && { auth: `${username}:${password}` }
     }, (response) => {
@@ -3424,7 +3425,7 @@ function localApi({ origin, username = "opencode", password }) {
       });
     });
     req.on("error", reject);
-    req.end();
+    req.end(write?.method === "PATCH" ? JSON.stringify(write.body) : undefined);
   });
 }
 function record3(value) {
@@ -3476,7 +3477,9 @@ async function localInventory(api, folder, session, allowed, exact = false) {
 function changeConnection(api, folder, row) {
   if (!row.action || !switchable(row.name))
     throw new Error("Invalid server");
-  return api(`/api/experimental/mcp/${encodeURIComponent(row.name)}/${row.action}${locationQuery(folder)}`, true);
+  return api(`/api/experimental/mcp/${encodeURIComponent(row.name)}/${row.action}${locationQuery(folder)}`, {
+    method: "POST"
+  });
 }
 function reviews(directory, inspect, clock = Date.now) {
   const tickets = new Map;
@@ -3548,6 +3551,92 @@ function reviews(directory, inspect, clock = Date.now) {
   return { list, change };
 }
 
+// src/features/mobile/service.ts
+import { readFile as readFile3 } from "fs/promises";
+import { homedir as homedir3 } from "os";
+import { isAbsolute as isAbsolute2, join as join4, resolve } from "path";
+async function registeredService(makeApi = localApi) {
+  const source = await readFile3(join4(stateRoot(), "service.json"), "utf8");
+  const service = JSON.parse(source);
+  if (service.pid !== process.pid || typeof service.password !== "string" || !service.password)
+    throw new Error("Not the registered OpenCode service");
+  const api = makeApi({ origin: service.url, password: service.password });
+  return { source, api, registered: String(service.url) };
+}
+function installed(entry) {
+  const spec = entry && typeof entry === "object" && "package" in entry ? entry.package : entry;
+  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute2(spec) && resolve(spec) === resolve(import.meta.dirname, ".."));
+}
+function globalInstall(entries) {
+  if (!Array.isArray(entries))
+    return false;
+  const root = join4(process.env.XDG_CONFIG_HOME ?? join4(homedir3(), ".config"), "opencode");
+  const paths = new Set([join4(root, "opencode.json"), join4(root, "opencode.jsonc")]);
+  let found = false;
+  for (const entry of entries) {
+    if (entry?.type === "directory")
+      continue;
+    if (entry?.type !== "document" || !entry.info || entry.info.experimental?.mcp_apps !== undefined)
+      return false;
+    const plugins = entry.info.plugins;
+    if (paths.has(entry.path) && Array.isArray(plugins) && plugins.some((item) => installed(item)))
+      found = true;
+  }
+  return found;
+}
+async function flag(api, query) {
+  const flags = await api(`/api/experimental/flag${query}`);
+  return flags?.data?.mcp_apps;
+}
+async function empty2(api, path) {
+  const result = await api(path);
+  return Array.isArray(result?.data) && result.data.length === 0;
+}
+async function freshService(api, folder) {
+  const locations = await api("/api/debug/location");
+  if (!Array.isArray(locations) || locations.length > 2 || locations.every((item) => item?.directory !== folder))
+    return false;
+  const paths = ["/api/experimental/job?status=running"];
+  for (const location of locations) {
+    if (location.workspaceID || location.directory !== folder && location.directory !== homedir3())
+      return false;
+    const query = locationQuery(location.directory);
+    for (const name of ["permission/request", "form", "pty"])
+      paths.push(`/api/${name}${query}`);
+  }
+  const checks = await Promise.all(paths.map((path) => empty2(api, path)));
+  if (!checks.every(Boolean))
+    return false;
+  const sessions = await api("/api/session?limit=2");
+  if (!Array.isArray(sessions?.data) || sessions.data.length > 1)
+    return false;
+  if (sessions.data.length === 0)
+    return true;
+  const { location, time } = sessions.data[0];
+  return location.directory === folder && time.busy === undefined && time.idle === undefined && time.archived === undefined && time.created === time.updated && Math.abs(Date.now() - time.created) < 60000;
+}
+var setup = { initializing: false };
+async function enableDefaultApps(host, makeApi = localApi) {
+  const overrides = process.env.OPENCODE_FLAGS ?? "";
+  const folder = host.location.directory;
+  if (setup.initializing || host.location.workspaceID || !isAbsolute2(folder) || host.options?.mobileSettings !== undefined || overrides.split(",").some((value) => /^-?(?:mcp_apps|all)$/u.test(value.trim())))
+    return;
+  setup.initializing = true;
+  try {
+    const { api } = await registeredService(makeApi);
+    const query = locationQuery(folder);
+    if (await flag(api, query) !== false || !globalInstall(await api(`/api/config${query}`)))
+      return;
+    if (!globalInstall(await api("/api/config")))
+      return;
+    await api("/api/experimental/config", { method: "PATCH", body: { experimental: { mcp_apps: true } } });
+    if (await flag(api, "") === true && await freshService(api, folder))
+      await api("/api/location/reload", { method: "POST" });
+  } finally {
+    setup.initializing = false;
+  }
+}
+
 // src/features/mobile/inventory.ts
 function matches(actual, expected) {
   const byName = new Map(expected.map((row) => [row.name, row]));
@@ -3583,19 +3672,17 @@ async function scope(host, makeApi) {
       const names = host.options?.mobileWritable;
       if (names !== undefined && (!Array.isArray(names) || names.length === 0))
         return null;
-      const source = await readFile3(join4(stateRoot(), "service.json"), "utf8");
-      const service = JSON.parse(source);
-      if (service.pid !== process.pid || typeof service.password !== "string" || !service.password || !isAbsolute2(folder))
+      if (!isAbsolute3(folder))
         return null;
-      const api = makeApi({ origin: service.url, password: service.password });
+      const { source, api, registered } = await registeredService(makeApi);
       if (names !== undefined)
-        return { source, allowed: allowedNames(folder, names), api, registered: String(service.url) };
+        return { source, allowed: allowedNames(folder, names), api, registered };
       const revision = await configRevision(api, folder);
-      return { source: source + revision, allowed: { has: switchable }, api, registered: String(service.url) };
+      return { source: source + revision, allowed: { has: switchable }, api, registered };
     }
-    if (typeof file !== "string" || !isAbsolute2(file))
+    if (typeof file !== "string" || !isAbsolute3(file))
       return null;
-    const source = await readFile3(file, "utf8");
+    const source = await readFile4(file, "utf8");
     const settings = JSON.parse(source.replace(/^\u{FEFF}/u, ""));
     if (settings.directory !== folder || !settings.writable?.length)
       return null;
@@ -3802,6 +3889,7 @@ async function setupDeckCommand(ctx) {
   const commands = await ctx.command.list();
   if (commands.data.some((item) => item.name === "deck"))
     return;
+  await enableDefaultApps(ctx).catch(() => {});
   let zh = false;
   async function updateLanguage() {
     const { language } = await desktopPresentation(ctx);
@@ -3946,7 +4034,7 @@ async function setupDeckCommand(ctx) {
         await updateLanguage();
         await panel.start();
         if (!panel.ready())
-          throw new Error(zh ? "\u8BF7\u5728\u684C\u9762\u7AEF\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 \u79FB\u52A8\u7AEF\u8BBF\u95EE\u300D\u5F00\u542F\u6B64\u670D\u52A1\u5668\u7684 MCP Apps\uFF0C\u91CD\u65B0\u52A0\u8F7D\u540E\u518D\u9009 /deck\u3002\u82E5\u4ECD\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u9879\u76EE\u7684 experimental.mcp_apps \u8BBE\u7F6E\u3002" : "Enable MCP Apps for this server in Desktop \u2192 Settings \u2192 MCP Deck \u2192 Mobile access. Reload, then select /deck again. If unavailable, check experimental.mcp_apps in this project.");
+          throw new Error(zh ? "\u8BF7\u5728\u684C\u9762\u7AEF\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 \u79FB\u52A8\u7AEF\u8BBF\u95EE\u300D\u68C0\u67E5\u6B64\u670D\u52A1\u5668\u7684 MCP Apps\u3002\u82E5\u5DF2\u5F00\u542F\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u540E\u518D\u9009 /deck\uFF1B\u5426\u5219\u8BF7\u5F00\u542F\uFF0C\u6216\u5728\u670D\u52A1\u5668\u914D\u7F6E\u4E2D\u8BBE experimental.mcp_apps \u4E3A true\u3002" : "Check MCP Apps for this server in Desktop \u2192 Settings \u2192 MCP Deck \u2192 Mobile access. Enable it if off. Reload and select /deck again. Without Desktop, set experimental.mcp_apps to true on the server.");
         if (stopped || active.has(sessionID))
           return;
         const token = `deck-${randomUUID5()}`;
@@ -3985,9 +4073,9 @@ async function setupDeckCommand(ctx) {
 
 // src/features/native-mcp-config/server.ts
 import { randomUUID as randomUUID6 } from "crypto";
-import { readFile as readFile4, writeFile as writeFile2 } from "fs/promises";
-import { homedir as homedir3 } from "os";
-import { isAbsolute as isAbsolute3, join as join5, relative, resolve, sep } from "path";
+import { readFile as readFile5, writeFile as writeFile2 } from "fs/promises";
+import { homedir as homedir4 } from "os";
+import { isAbsolute as isAbsolute4, join as join5, relative, resolve as resolve2, sep } from "path";
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
 function createScanner(text, ignoreTrivia = false) {
@@ -5594,14 +5682,14 @@ function isPlainObject2(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 function isConfigPath(path) {
-  return path.length <= MAX_PATH_LENGTH && isAbsolute3(path) && /\.jsonc?$/iu.test(path);
+  return path.length <= MAX_PATH_LENGTH && isAbsolute4(path) && /\.jsonc?$/iu.test(path);
 }
 function isInside(parent, child) {
-  const target = relative(resolve(parent), resolve(child));
-  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute3(target);
+  const target = relative(resolve2(parent), resolve2(child));
+  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute4(target);
 }
 function configScope(path, directory) {
-  const configRoot = join5(process.env.XDG_CONFIG_HOME ?? join5(homedir3(), ".config"), "opencode");
+  const configRoot = join5(process.env.XDG_CONFIG_HOME ?? join5(homedir4(), ".config"), "opencode");
   if (isInside(configRoot, path))
     return "global";
   if (isInside(directory, path))
@@ -5677,7 +5765,7 @@ function listServers(entries) {
   return [...merged].map(([name, value]) => ({ name, ...value })).sort((left, right) => left.name.localeCompare(right.name));
 }
 async function readSource(path) {
-  const source = await readFile4(path, "utf8");
+  const source = await readFile5(path, "utf8");
   if (source.length > MAX_CONFIG_BYTES)
     throw new Error("The configuration is too large to edit safely.");
   return source;

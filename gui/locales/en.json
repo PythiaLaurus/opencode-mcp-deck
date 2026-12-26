@@ -168,7 +168,7 @@
   "Could not reload configuration on {{server}}.": "Could not reload configuration on {{server}}.",
   "Reload": "Reload",
   "Reload configuration on {{server}}": "Reload configuration on {{server}}",
-  "Enable MCP Apps on the server your phone connects to. This sets the default for all MCP Apps. Reload for open projects, then select /deck on your phone.": "Enable MCP Apps on the server your phone connects to. This sets the default for all MCP Apps. Reload for open projects, then select /deck on your phone.",
+  "MCP Apps is on by default for new installations. This switch affects all MCP Apps on the server. If an open project still uses the old setting, reload it and select /deck on your phone.": "MCP Apps is on by default for new installations. This switch affects all MCP Apps on the server. If an open project still uses the old setting, reload it and select /deck on your phone.",
   "Could not save MCP Apps on {{server}}.": "Could not save MCP Apps on {{server}}.",
   "Could not verify MCP Apps on {{server}}. Check server overrides.": "Could not verify MCP Apps on {{server}}. Check server overrides.",
   "MCP Deck": "MCP Deck",

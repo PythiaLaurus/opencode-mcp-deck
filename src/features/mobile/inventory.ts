@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
 
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
-import { readSessionPreferences, stateRoot } from '../sidebar-settings/server/mcp-deck-preferences'
+import { readSessionPreferences } from '../sidebar-settings/server/mcp-deck-preferences'
 
 import { allowedNames, changeConnection, localApi, localInventory, reviews, sanitize, switchable } from './backend'
+import { registeredService } from './service'
 
 import type { Row } from './backend'
 import type { Context } from '@opencode/plugin/promise/plugin'
@@ -61,25 +62,15 @@ async function scope(host: Context, makeApi: typeof localApi) {
 
       if (names !== undefined && (!Array.isArray(names) || names.length === 0)) return null
 
-      const source = await readFile(join(stateRoot(), 'service.json'), 'utf8')
-      const service = JSON.parse(source)
+      if (!isAbsolute(folder)) return null
 
-      if (
-        service.pid !== process.pid ||
-        typeof service.password !== 'string' ||
-        !service.password ||
-        !isAbsolute(folder)
-      )
-        return null
+      const { source, api, registered } = await registeredService(makeApi)
 
-      const api = makeApi({ origin: service.url, password: service.password })
-
-      if (names !== undefined)
-        return { source, allowed: allowedNames(folder, names), api, registered: String(service.url) }
+      if (names !== undefined) return { source, allowed: allowedNames(folder, names), api, registered }
 
       const revision = await configRevision(api, folder)
 
-      return { source: source + revision, allowed: { has: switchable }, api, registered: String(service.url) }
+      return { source: source + revision, allowed: { has: switchable }, api, registered }
     }
 
     if (typeof file !== 'string' || !isAbsolute(file)) return null

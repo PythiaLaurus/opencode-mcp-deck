@@ -168,7 +168,7 @@
   "Could not reload configuration on {{server}}.": "无法重新加载 {{server}} 的配置。",
   "Reload": "重新加载",
   "Reload configuration on {{server}}": "重新加载 {{server}} 的配置",
-  "Enable MCP Apps on the server your phone connects to. This sets the default for all MCP Apps. Reload for open projects, then select /deck on your phone.": "在手机连接的服务器上开启 MCP Apps。此开关会更改该服务器上所有 MCP Apps 的默认设置。已打开的项目请先重新加载，再在手机上选择 /deck。",
+  "MCP Apps is on by default for new installations. This switch affects all MCP Apps on the server. If an open project still uses the old setting, reload it and select /deck on your phone.": "全新安装时默认开启 MCP Apps。此开关影响该服务器上的所有 MCP Apps。已打开的项目若仍沿用旧设置，请重新加载后在手机上选择 /deck。",
   "Could not save MCP Apps on {{server}}.": "无法保存 {{server}} 上的 MCP Apps 设置。",
   "Could not verify MCP Apps on {{server}}. Check server overrides.": "无法确认 {{server}} 上的 MCP Apps 设置是否生效。请检查服务器上的覆盖设置。",
   "MCP Deck": "MCP Deck",

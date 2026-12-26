@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Enable MCP Apps by default on first activation of either global package on a registered OpenCode service. Preserve explicit off and reload automatically only on a fresh, idle service.
+
 - Add **Mobile access** to Desktop settings. Enable or disable MCP Apps per server, reload open projects with confirmation, and show setup instructions when `/deck` cannot negotiate the app.
 
 - Remove the extra MCP App confirmation for individual and group switches. Support dynamically registered MCPs and honor Desktop’s folder connection preferences in both plugin packages. Keep host permissions and explicit restrictions.

@@ -10,14 +10,15 @@ import { type Entry, type Layout, targets } from './groups'
 export type Row = { name: string; title?: string; status: string; action?: 'connect' | 'disconnect' }
 export type Inventory = { directory: string; rows: Row[] }
 type Settings = { origin: string; username?: string; password?: string }
-type Get = (path: string, write?: boolean) => Promise<unknown>
+type Write = { method: 'POST' } | { method: 'PATCH'; body: { experimental: { mcp_apps: true } } }
+type Api = (path: string, write?: Write) => Promise<unknown>
 const safeName = /^[A-Za-z0-9_-]{1,128}$/u
 
 export function switchable(name: string) {
   return /^[\p{L}\p{M}\p{N}_.-]{1,256}$/u.test(name) && name !== '.' && name !== '..' && name.toLowerCase() !== 'deck'
 }
 
-export function localApi({ origin, username = 'opencode', password }: Settings): Get {
+export function localApi({ origin, username = 'opencode', password }: Settings): Api {
   if (typeof origin !== 'string' || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(origin))
     throw new Error('Invalid loopback origin')
 
@@ -26,14 +27,15 @@ export function localApi({ origin, username = 'opencode', password }: Settings):
 
   const port = Number(new URL(origin).port || 80)
 
-  return (path, write = false) =>
+  return (path, write) =>
     new Promise((resolve, reject) => {
       const req = request(
         {
           hostname: '127.0.0.1',
           port,
           path,
-          method: write ? 'POST' : 'GET',
+          method: write?.method ?? 'GET',
+          ...(write?.method === 'PATCH' && { headers: { 'Content-Type': 'application/json' } }),
           signal: AbortSignal.timeout(10_000),
           ...(password && { auth: `${username}:${password}` }),
         },
@@ -66,7 +68,7 @@ export function localApi({ origin, username = 'opencode', password }: Settings):
       )
 
       req.on('error', reject)
-      req.end()
+      req.end(write?.method === 'PATCH' ? JSON.stringify(write.body) : undefined)
     })
 }
 
@@ -128,11 +130,11 @@ export function allowedNames(folder: string, writable: string[] = []) {
   return new Set(writable)
 }
 
-function locationQuery(folder: string) {
+export function locationQuery(folder: string) {
   return `?location[directory]=${encodeURIComponent(folder)}`
 }
 
-export async function localInventory(api: Get, folder: string, session: string, allowed: Access, exact = false) {
+export async function localInventory(api: Api, folder: string, session: string, allowed: Access, exact = false) {
   if (!/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session)) throw new Error('Invalid session')
 
   const query = locationQuery(folder)
@@ -150,10 +152,12 @@ export async function localInventory(api: Get, folder: string, session: string, 
   return { directory: folder, rows }
 }
 
-export function changeConnection(api: Get, folder: string, row: Row) {
+export function changeConnection(api: Api, folder: string, row: Row) {
   if (!row.action || !switchable(row.name)) throw new Error('Invalid server')
 
-  return api(`/api/experimental/mcp/${encodeURIComponent(row.name)}/${row.action}${locationQuery(folder)}`, true)
+  return api(`/api/experimental/mcp/${encodeURIComponent(row.name)}/${row.action}${locationQuery(folder)}`, {
+    method: 'POST',
+  })
 }
 
 export type Snapshot = {
@@ -266,7 +270,7 @@ export function reviews(
 }
 
 // Standalone stdio installations keep their explicit, folder-bound policy.
-export function controller(api: Get, folder: string, writable: string[] = [], clock = Date.now) {
+export function controller(api: Api, folder: string, writable: string[] = [], clock = Date.now) {
   const allowed = allowedNames(folder, writable)
 
   return reviews(

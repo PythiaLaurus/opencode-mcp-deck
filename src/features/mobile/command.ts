@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
 
 import { servePanel } from './endpoint'
+import { enableDefaultApps } from './service'
 
 import type { AISDKHooks } from '@opencode/plugin/promise/aisdk'
 
@@ -79,6 +80,8 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
   const commands = await ctx.command.list()
 
   if (commands.data.some((item) => item.name === 'deck')) return
+
+  await enableDefaultApps(ctx).catch(() => {})
 
   let zh = false
 
@@ -279,8 +282,8 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
             if (!panel.ready())
               throw new Error(
                 zh
-                  ? '请在桌面端「设置 → MCP Deck → 移动端访问」开启此服务器的 MCP Apps，重新加载后再选 /deck。若仍不可用，请检查项目的 experimental.mcp_apps 设置。'
-                  : 'Enable MCP Apps for this server in Desktop → Settings → MCP Deck → Mobile access. Reload, then select /deck again. If unavailable, check experimental.mcp_apps in this project.',
+                  ? '请在桌面端「设置 → MCP Deck → 移动端访问」检查此服务器的 MCP Apps。若已开启，请重新加载后再选 /deck；否则请开启，或在服务器配置中设 experimental.mcp_apps 为 true。'
+                  : 'Check MCP Apps for this server in Desktop → Settings → MCP Deck → Mobile access. Enable it if off. Reload and select /deck again. Without Desktop, set experimental.mcp_apps to true on the server.',
               )
 
             if (stopped || active.has(sessionID)) return
