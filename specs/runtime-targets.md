@@ -14,6 +14,8 @@ The full Desktop plugin provides `opencode-mcp-deck.mcp-picker-v1` with a single
 
 Review the complete desired set against submitted additions (`active`), including unchanged and excluded rows. Clear search filters from the review. Disable confirmation for case-insensitive duplicate names, denied writes or invalid snapshots. A declared denial or ineligible entry makes the v1 listing unusable. Recheck the original window dialog, provider revision, generation, host, public catalog, selected and submitted sets at confirmation. Local review expires after 60 seconds. A callback from a previous render has no effect.
 
+Require a positive host write permission at review and confirmation. This check cannot authorize the external session; the provider must separately enforce access on inspection and staging. Revocation and expiry clear the preview with distinct recovery instructions. Permission restoration requires fresh consent. If native preferences are unavailable, explain how to reload them and keep manual selection available.
+
 Send only `stage(generation, refs)` for an explicitly confirmed change to the provider draft. Skip an identical selection. Require synchronous true and an immediate matching readback, with the rest of the snapshot unchanged. On rejection, timeout, lost access or a mismatch, suppress raw errors, clear controls and require refresh and new review. Never auto-retry. The executing tab owns final preview, idle checks, confirmation, reload and verification. V1 cannot determine readiness, authentication, built-in conflicts, tool availability or application outcomes. There is no live apply, restart or implicit undo.
 
 ### Preset mapping

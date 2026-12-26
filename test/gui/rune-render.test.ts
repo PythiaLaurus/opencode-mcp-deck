@@ -2316,6 +2316,10 @@ for (const locale of desktopLocales()) {
     expect(findAll(tree, (n) => n.type === 'switch').map((n) => n.props.checked)).toEqual([false, false])
     expect(find(tree, (n) => n.props.text === t('Edit'))).toBeUndefined()
     expect(findAll(render({ mode: 'stale' }), (n) => n.type === 'switch')).toHaveLength(0)
+    expect(textContent(render({ mode: 'revoked' }))).toContain(
+      t('Write access was lost. Refresh and review again when access returns.'),
+    )
+    expect(textContent(render({ mode: 'expired' }))).toContain(t('Review expired. Refresh and review the draft again.'))
   })
 }
 
@@ -2359,5 +2363,166 @@ for (const locale of desktopLocales()) {
     expect(textContent(tree)).toContain(t('Already mapped to another member.'))
     expect(find(tree, (n) => n.props.key === 'preview')?.props.disabled).toBe(true)
     expect(findAll(tree, (n) => n.type === 'select')).toHaveLength(2)
+    const unavailable = renderPicker(
+      view,
+      ui,
+      runtime,
+      { state: () => ({ ...state, catalog: undefined, mapping: undefined }) },
+      { Text: () => '' },
+      () => {},
+    )
+
+    expect(textContent(unavailable)).toContain(
+      t('OpenCode presets are unavailable. Reload preferences in Settings and try again.'),
+    )
   })
 }
+
+const { registerPicker } = require('../../gui/picker-dialog.js') as {
+  registerPicker: (ctx: unknown, runtime: unknown, ui: unknown) => void
+}
+
+function pickerWindow(host: string, enabled = true) {
+  const id = 'test.window.mcp-target-v1'
+  const calls: unknown[] = []
+  const contracts = new Map<string, { open: (provider: string) => void }>()
+  const data = {
+    version: 1,
+    generation: 'window:1',
+    host,
+    services: [
+      { ref: 'x', name: 'Search', group: 'Utilities', kind: 'http' },
+      { ref: 'y', name: 'Write', group: 'Utilities/Other', kind: 'stdio' },
+    ],
+    active: ['x'],
+    selected: ['x'],
+  }
+  let foreground = true
+  let open = false
+  let dialog: { render: (view: unknown) => Node; onDismiss: () => void }
+  let resolve!: () => void
+  const visible = new Promise<void>((done) => {
+    resolve = done
+  })
+  const service = {
+    inspect: () => (foreground ? structuredClone(data) : null),
+    stage: (generation: string, refs: string[]) => {
+      if (!foreground || generation !== data.generation) return false
+
+      calls.push([generation, refs])
+      data.selected = refs
+
+      return true
+    },
+  }
+  const services: Record<string, unknown> = {
+    Contracts: {
+      Summary: () => ({ [id]: 'active', 'other.mcp-target-v1': 'inactive', unrelated: 'active' }),
+      Provide: (key: string, value: { open: (provider: string) => void }) => contracts.set(key, value),
+      Use: (key: string) => ({ Get: () => (key === id ? service : undefined), Generation: () => 1 }),
+    },
+    Dialog: {
+      AnyOpen: () => open,
+      IsOpen: () => open,
+      Open: () => {
+        open = true
+        resolve()
+      },
+      Close: () => {
+        open = false
+        dialog.onDismiss()
+      },
+    },
+    Server: { CanWrite: () => true },
+  }
+  const ctx = {
+    id: 'opencode-mcp-deck',
+    options: { sessionPicker: enabled },
+    CreateEditor: () => ({ Text: () => '', Version: () => 0, SetText: () => {} }),
+    CreateSignal: () => ({ Version: () => 0, Fire: () => {} }),
+    GetService: (name: string) => services[name],
+    AddDialog: (spec: typeof dialog) => {
+      dialog = spec
+    },
+  }
+  const runtime = baseRuntime()
+
+  registerPicker(ctx, runtime, createUi())
+  const contract = contracts.get('opencode-mcp-deck.mcp-picker-v1')
+  const render = () => dialog.render(view)
+  const press = (key: string) => find(render(), (node) => node.props.key === key)?.props.onPress as () => void
+  const select = () => {
+    const switchNode = find(render(), (node) => node.type === 'switch' && node.props.label === 'Write')
+    const edit = switchNode!.props.onChange as (event: { checked: boolean }) => void
+
+    edit({ checked: true })
+    press('review')()
+
+    return press('stage')
+  }
+
+  return {
+    runtime,
+    contract,
+    visible,
+    render,
+    calls,
+    press,
+    select,
+    data,
+    show: () => contract!.open(id),
+    leave: () => {
+      foreground = false
+    },
+    returnToTab: () => {
+      foreground = true
+    },
+    dispose: () => dialog?.onDismiss(),
+  }
+}
+
+test('two registered windows stage only for their own visible panel; stale handlers cannot write', async () => {
+  const a = pickerWindow('Alpha')
+  const b = pickerWindow('Beta')
+  const disabled = pickerWindow('Off', false)
+
+  expect(disabled.contract).toBeUndefined()
+  expect(disabled.runtime.sessionPicker).toBeUndefined()
+  expect(Object.keys(a.contract!)).toEqual(['open'])
+  expect(a.runtime.sessionPicker?.providers()).toEqual(['test.window.mcp-target-v1'])
+  try {
+    a.show()
+    b.show()
+    await Promise.all([a.visible, b.visible])
+    const native = JSON.stringify(a.runtime.state)
+
+    expect(textContent(a.render())).toContain('Alpha')
+    expect(textContent(b.render())).toContain('Beta')
+    const stale = a.select()
+    const confirm = b.select()
+
+    a.leave()
+    stale()
+    expect(a.calls).toEqual([])
+    expect(findAll(a.render(), (n) => n.type === 'switch')).toHaveLength(0)
+    confirm()
+    confirm()
+    expect(b.calls).toEqual([['window:1', ['x', 'y']]])
+    expect(b.data.active).toEqual(['x'])
+    expect(textContent(b.render())).toContain('Draft verified')
+    a.returnToTab()
+    a.press('refresh')()
+    const replaced = a.select()
+
+    a.data.generation = 'next'
+    replaced()
+    expect(a.calls).toEqual([])
+    a.press('close')()
+    stale()
+    expect(a.calls).toEqual([])
+    expect(JSON.stringify(a.runtime.state)).toBe(native)
+  } finally {
+    a.dispose()
+    b.dispose()
+  }
+})

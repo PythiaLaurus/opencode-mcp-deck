@@ -310,13 +310,47 @@ test('expiry, provider replacement, permission loss, busy panels and changed cat
     back: ({ picker, preview }) => picker.back(preview),
   }
 
+  const failures: Record<string, string> = { time: 'expired', permission: 'revoked' }
+
   for (const [name, change] of Object.entries(cases)) {
     const fixture = reviewed()
 
     change(fixture)
     fixture.picker.confirm(fixture.preview)
     expect(fixture.calls, name).toEqual([])
+
+    if (failures[name]) expect(fixture.picker.state()).toEqual({ mode: failures[name] })
+
+    fixture.controls.allowed = true
+    fixture.picker.confirm(fixture.preview)
+    expect(fixture.calls, name).toEqual([])
   }
+})
+
+test('permission restoration needs new consent, even when a check fails during inspection', () => {
+  const { controls, picker, preview, provider, state, calls } = reviewed()
+
+  provider.inspect = () => {
+    controls.allowed = false
+
+    return state.data
+  }
+  picker.confirm(preview)
+  expect(picker.state()).toEqual({ mode: 'revoked' })
+  provider.inspect = () => state.data
+  picker.check(picker.state(), true)
+  picker.review(picker.state())
+  const denied = picker.state()
+
+  controls.allowed = true
+  picker.confirm(denied)
+  picker.confirm(preview)
+  expect(calls).toEqual([])
+  picker.back(denied)
+  picker.choose(picker.state(), ['a'], true)
+  picker.review(picker.state())
+  picker.confirm(picker.state())
+  expect(calls).toEqual([['g1', ['a', 'b']]])
 })
 
 test('uncertain results require reconciliation, never disclose errors or retry automatically', () => {

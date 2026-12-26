@@ -1,6 +1,8 @@
 # MCP Deck delivery plan
 
-The current release manages OpenCode MCP services independently. The following Desktop expansion is proposed. See [specifications](specs/README.md) for behavior and acceptance criteria. No release number or external installation is required by this plan.
+The current release manages OpenCode MCP services independently. See [specifications](specs/README.md) for behavior and acceptance criteria. No release number or external installation is required by this plan.
+
+The local Desktop implementation covers stages 1–3, draft confirmation and readback in stage 4, and explicit in-memory preset mapping in stage 5. The [window protocol](specs/runtime-targets.md) ends at the executing tab's pending selection. Isolated Desktop testing reached that tab's final preview with synthetic services. Live application, idle reload and per-tool results remain unverified and disabled in MCP Deck. They require an authorized execution protocol and dedicated runtime before the stage 4 execution criteria can pass.
 
 | Stage | Deliverable | Exit decision |
 | --- | --- | --- |

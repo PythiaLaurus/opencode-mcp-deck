@@ -44,7 +44,11 @@ Only after this review, enter the full reviewed SHA followed by `features:pass` 
 
 Keep the native-only baseline in `test/gui/rune-runtime.test.ts` (three Home sources, a routed folder, synchronized case-sensitive groups, overrides and presets). Exercise both packaged terminal mounts in `test/plugin-smoke.test.tsx` and `test/plugin-v2.test.tsx` without a window service. No external UI, new preference keys or startup writes are required.
 
-Use a standalone fixture for the [adapter protocol](runtime-targets.md). Add live checks for each advertised mode before enabling it.
+Run `bun test --conditions browser test/gui/runtime-target.test.ts test/gui/rune-render.test.ts` to exercise the [window protocol](runtime-targets.md). Register two windows with identical provider ids, generations and service refs. Revoke one while confirming in the other. Check that one draft changed exactly once, submitted membership stayed fixed and native state did not change. Deny access before and during confirmation; restoring permission must never reactivate an old confirmation.
+
+In isolated Desktop profiles, try a missing provider, an incompatible version and the plugin option `sessionPicker: false`. Reopen native Settings and verify a saved preset. With a trusted test panel, filter a nested group, select its parent and review the hidden members. Map a preset from both Settings and the picker. Compare the provider's final preview with the confirmed draft. Change the session during review and check that Refresh cannot adopt its replacement. Keep execution disabled for this fixture.
+
+The remaining execution checks require a separate authorized runtime. Add live checks for each advertised mode before enabling it.
 
 | Case | Required evidence |
 | --- | --- |

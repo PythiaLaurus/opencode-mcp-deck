@@ -49,7 +49,9 @@ function renderMapping({ at, ui, view, button, label, t, picker, rows, actions, 
 
   actions.push(button('back', t('Back'), () => picker.back(at)))
 
-  if (!catalog?.presets.length) return t('No saved presets yet.')
+  if (!catalog) return t('OpenCode presets are unavailable. Reload preferences in Settings and try again.')
+
+  if (catalog.presets.length === 0) return t('No saved presets yet.')
 
   rows.push(label('source', t('OpenCode presets · {{server}}', { server: catalog.server }), strong))
 

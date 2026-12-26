@@ -5,6 +5,16 @@ const { providers } = require('./runtime-target')
 
 const dialogId = 'mcp-deck-picker'
 
+function recoveryMessage(t, mode) {
+  if (mode === 'expired') return t('Review expired. Refresh and review the draft again.')
+
+  if (mode === 'revoked') return t('Write access was lost. Refresh and review again when access returns.')
+
+  if (mode === 'unknown') return t('Could not verify the draft. Refresh before trying again.')
+
+  return t('The session changed or is unavailable. Refresh or reopen from the current tab.')
+}
+
 function renderPicker(view, ui, runtime, picker, editor, close) {
   const at = picker.state()
   const t = runtime.t
@@ -111,7 +121,7 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
 
   function renderReview() {
     const conflict = conflicts(snapshot.services)
-    const blocked = !picker.canStage(at)
+    const blocked = !at.authorized || !picker.canStage(at)
     const done = at.mode === 'staged'
 
     if (done)
@@ -187,19 +197,11 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
                 ),
           ]
         : [
-            label(
-              'stale',
-              t(
-                at?.mode === 'unknown'
-                  ? 'Could not verify the draft. Refresh before trying again.'
-                  : 'The session changed or is unavailable. Refresh or reopen from the current tab.',
-              ),
-              {
-                ...small,
-                role: 'alert',
-                color: 'status-warning',
-              },
-            ),
+            label('stale', recoveryMessage(t, at?.mode), {
+              ...small,
+              role: 'alert',
+              color: 'status-warning',
+            }),
           ]),
       ui.row({ key: 'actions', gap: 6, wrap: true, justify: 'end' }, actions),
     ]),
@@ -220,7 +222,7 @@ function registerPicker(ctx, runtime, ui) {
     const picker = createPicker(
       contracts,
       () => changed.Fire(),
-      () => dialog.IsOpen(dialogId) && runtime.canWrite(),
+      () => dialog.IsOpen(dialogId) && ctx.GetService('Server').CanWrite() === true,
       Date.now,
       runtime.presetSource,
     )
