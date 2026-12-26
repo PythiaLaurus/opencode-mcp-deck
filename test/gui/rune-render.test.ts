@@ -382,7 +382,14 @@ test('panel renders guidance, grouped rows, stable info slots and the intended s
     expect(textContent(copy)).not.toContain(label)
     expect(status.children.map((node) => node.props.key)).toEqual(['info-slot', 'message', 'retry-slot'])
     expect(textContent(status)).toBe(label)
-    expect(find(status, (node) => node.props.key === 'message')?.props.color).toBe('status-danger-strong')
+    expect(status.props.align).toBe('center')
+    for (const key of ['info-slot', 'retry-slot', 'switch']) {
+      expect(find(line, (node) => node.props.key === key)?.props).toMatchObject({ h: 24, center: true })
+    }
+    expect(find(status, (node) => node.props.key === 'message')?.props).toMatchObject({
+      lineHeight: 16,
+      color: 'status-danger-strong',
+    })
     expect(find(status, (node) => node.props.key === 'info')?.props.color).toBe('status-danger-strong')
     expect(find(status, (node) => node.props.key === 'retry')?.props).toMatchObject({
       color: 'status-danger-strong',

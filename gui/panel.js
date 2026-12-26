@@ -21,7 +21,7 @@ function rowStatus(view, ui, runtime, item, result, error, disabled) {
   const retry = result === 'failed' || result === 'disconnect_failed'
 
   return ui.row({ key: 'status', gap: 2, align: 'center', shrink: false }, [
-    ui.box({ key: 'info-slot', w: 24, shrink: false, opacity: showInfo ? 1 : 0 }, [
+    ui.box({ key: 'info-slot', w: 24, h: 24, center: true, shrink: false, opacity: showInfo ? 1 : 0 }, [
       iconAction(view, ui, {
         key: 'info',
         icon: 'info',
@@ -37,6 +37,7 @@ function rowStatus(view, ui, runtime, item, result, error, disabled) {
           wrap: true,
           maxW: 100,
           size: 11,
+          lineHeight: 16,
           color: result === 'pending' ? 'text-weak' : danger,
         })
       : null,
