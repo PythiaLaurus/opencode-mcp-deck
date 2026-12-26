@@ -40,7 +40,9 @@ For each catalog in `gui/locales`, select that language in the real Desktop wind
 
 Only after this review, enter the full reviewed SHA followed by `features:pass` and one `<locale>:pass` for every catalog in the Release workflow's `review` input. The current format is `<full SHA> features:pass en:pass zh:pass`. This is a manual declaration. Never generate it from test outcomes. Release records the reviewer and results in its job summary. Both npm Publish triggers verify that one Release run for this commit passed review and source CI.
 
-## Optional runtime acceptance (proposal)
+## Optional runtime acceptance
+
+Keep the native-only baseline in `test/gui/rune-runtime.test.ts` (three Home sources, a routed folder, synchronized case-sensitive groups, overrides and presets). Exercise both packaged terminal mounts in `test/plugin-smoke.test.tsx` and `test/plugin-v2.test.tsx` without a window service. No external UI, new preference keys or startup writes are required.
 
 Use a standalone fixture for the [adapter protocol](runtime-targets.md). Add live checks for each advertised mode before enabling it.
 

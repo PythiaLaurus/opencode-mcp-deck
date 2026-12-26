@@ -163,6 +163,7 @@ test('the packaged plugin mounts every slot and aborts in-flight work on disposa
     expect(frame).toContain('MCP Deck')
     expect(frame).toContain(`${sectionIcon('mcp')} MCP`)
     expect(frame).toContain('Settings')
+    expect(frame).not.toMatch(/mcp-picker|mcp-target|External session/iu)
     for (const removed of ['TODO', 'SKILLS', 'QUICK ACTIONS', 'LSP', 'SUBAGENTS', 'LIMITS'])
       expect(frame).not.toContain(removed)
     expect(requestSignals.length).toBeGreaterThanOrEqual(1)

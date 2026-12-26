@@ -253,6 +253,7 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     expect(frame).not.toContain('OpenCode 2 session')
     expect(frame).toContain('MCP')
     expect(frame).toContain('Settings')
+    expect(frame).not.toMatch(/mcp-picker|mcp-target|External session/iu)
     for (const removed of ['TODO', 'LIMITS', 'SUBAGENTS', 'SKILLS', 'QUICK ACTIONS', 'LSP'])
       expect(frame).not.toContain(removed)
     expect(rendererSubscriptions).toContain('focused_renderable')

@@ -2479,3 +2479,54 @@ test('only empty sidebar groups get a short notice, even when searching and movi
     scheduler.delay = delay
   }
 })
+
+test('without a picker, Home and routed sessions keep distinct same-name rows and synchronized groups', async () => {
+  const keys = ['local', 'remote-a', 'remote-b']
+  const fixture = createFixture({
+    servers: keys.map((key) => ({ key, name: 'Host', isLocal: key === 'local', current: key === 'local' })),
+    nativeByServer: Object.fromEntries(
+      keys.map((key) => [
+        key,
+        {
+          entries: [
+            {
+              type: 'document',
+              path: `/${key}/config`,
+              info: { mcp: { servers: { alpha: { type: 'local', command: ['fixture'] } } } },
+            },
+          ],
+          servers: [{ name: 'alpha', type: 'local', source: `/${key}/config`, editable: true, fields: {} }],
+        },
+      ]),
+    ),
+    presets: { Work: { alpha: 'enabled' } },
+  })
+  const { runtime, backend } = fixture
+
+  backend.mcpGroupPaths = ['Tools', 'tools', 'Empty']
+  backend.mcpServerGroups[JSON.stringify(['remote-b', 'alpha'])] = 'Tools'
+  backend.folderOverrides.persistMcp = true
+  const before = structuredClone(backend)
+
+  fixture.setSession(undefined)
+  runtime.start()
+  await fixture.drain()
+  expect(runtime.state.nativeConfig.groups.map((group) => [group.key, group.servers[0]?.source])).toEqual(
+    keys.map((key) => [key, `/${key}/config`]),
+  )
+  fixture.setSession({ id: 'session-b', serverId: 'remote-b', directory: '/b' })
+  await fixture.drain()
+  runtime.setPreferenceScope('worktree')
+  await fixture.drain()
+  expect(runtime.groupFilter()).toBe('remote-b')
+  expect(runtime.state.prefs?.folderOverrides?.persistMcp).toBe(true)
+  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toContain('Tools')
+  expect(backend).toEqual(before)
+  backend.mcpServerGroups[JSON.stringify(['remote-b', 'alpha'])] = 'tools'
+  fixture.signals.groupEvent.Fire({ serverId: 'remote-b' })
+  await fixture.drain()
+  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toContain('tools')
+  expect(runtime.state.prefs?.mcpGroupPaths).toEqual(before.mcpGroupPaths)
+  expect(runtime.state.prefs?.mcpPresets).toEqual(before.mcpPresets)
+  expect(fixture.calls.posts).toEqual([])
+})
