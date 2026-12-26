@@ -45,6 +45,12 @@ test('both install commands resolve to one package with matching builds and dist
       ])
       const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'))
 
+      for (const file of ['README.md', 'specs/mobile.md', 'dist/server.js', 'package.json']) {
+        const content = await readFile(join(installed, file), 'utf8')
+
+        expect(content).not.toMatch(/mobile(?:Writable|Settings|ServerKey|ServerName|Language)|scripts\/mobile\/stdio/u)
+      }
+
       const rpc = await import(join(installed, 'dist/rpc.js'))
 
       expect(Object.keys(rpc).sort()).toEqual(['McpDeckDefaultsRpc', 'McpDeckPreferencesRpc', 'NativeMcpConfigRpc'])

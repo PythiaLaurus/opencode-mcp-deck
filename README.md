@@ -28,7 +28,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 To turn access off or back on, use **Settings → MCP Deck → MCP Apps (Experimental)** on Desktop. On OpenCode 2.6.7 you can also set `experimental.mcp_apps` in the server configuration. On first use, Deck automatically refreshes the current folder’s services if they still have the old setting. This works with existing sessions and can reconnect MCPs in that folder. If the folder is busy, wait for pending work to finish, close any open terminals when safe and select **/deck** again. If the panel still cannot open, check project overrides and `OPENCODE_FLAGS`.
 
-Both variants include the [MCP App](specs/mobile.md). It opens locally without inference and leaves a tool record in chat. Search or fold groups and tap a switch to change a service or group for all sessions in this folder. OpenCode may request permission. A registered service discovers live MCPs, including those supplied by plugins. The panel follows the Desktop sidebar’s setting for remembering connections. Set `mobileWritable` to `[]` for read-only access. The client must render MCP Apps; Android 0.9.15 includes a bridge, and iOS rendering is unconfirmed.
+Both variants include the [MCP App](specs/mobile.md). It opens locally without inference and leaves a tool record in chat. Search or fold groups and tap a switch to change a service or group for all sessions in this folder. OpenCode may request permission. A registered service discovers live MCPs, including those supplied by plugins. The panel follows the Desktop sidebar’s setting for remembering connections. Switches show your last choice. If a connection fails, turn it off to cancel future attempts. The client must render MCP Apps; Android 0.9.15 includes a bridge, and iOS rendering is unconfirmed.
 
 ### OpenCode 1.x TUI
 
@@ -128,7 +128,7 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 
 - The panel header has refresh and settings controls. Manage and apply presets in Settings. When the session's current connections match a saved preset, Settings shows its name.
 - Search filters the visible MCP servers and groups while keeping the full server list available for connection actions.
-- Each server row has a connection switch and status information. Errors open a details dialog with the full server error.
+- Each switch shows your last choice. A pending or failed connection stays on, and a failed disconnect stays off. The status appears separately. Errors open a details dialog with the full server error.
 - Group headings show the server count and a group-wide connection switch. Group switches act on all servers in the group, including servers hidden by a search filter.
 - MCP presets list the planned connection changes before you confirm **Apply**. Applying a preset changes the current connection states immediately; if **Remember MCP states** is enabled, the preset also updates the remembered states for the selected scope.
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.

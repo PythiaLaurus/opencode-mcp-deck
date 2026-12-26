@@ -14,7 +14,7 @@ To change the default, open **Settings → MCP Deck → MCP Apps (Experimental)*
 
 ## Server setting and first use
 
-On command registration, initialize an unset `experimental.mcp_apps` to `true` for a global Deck installation in the registered service. Require the current process ID, authenticated loopback service and an effective `false` with no explicit value in the project or server configuration. Respect `OPENCODE_FLAGS`, explicit off, disabled mobile access and existing command names. Skip project-only installations, workspace remotes and custom `mobileSettings`. A failed check or denied write leaves the manual setup path available.
+On command registration, initialize an unset `experimental.mcp_apps` to `true` for a global Deck installation in the registered service. Require the current process ID, authenticated loopback service and an effective `false` with no explicit value in the project or server configuration. Respect `OPENCODE_FLAGS`, explicit off, disabled mobile access and existing command names. Skip project-only installations and remote workspaces. A failed check or denied write leaves the manual setup path available.
 
 Read `GET /api/experimental/flag` on each visible server without the session directory. Show the effective server default and identify the scope in the UI. An unavailable flag has no switch. On explicit user input, recheck write access, target and current status. Send only `{"experimental":{"mcp_apps":true}}` or its `false` equivalent to `PATCH /api/experimental/config` on that server. Verify by reading back the flag. The setting applies to every MCP App. Project configuration and `OPENCODE_FLAGS` can override it. Opening Settings and invoking `/deck` never write the flag or request a server-wide reload.
 
