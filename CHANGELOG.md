@@ -2,23 +2,22 @@
 
 ## Unreleased
 
-- Enable MCP Apps by default on first activation of either global package on a registered OpenCode service. Preserve explicit off. Open `/deck` directly in existing sessions after an install or upgrade by refreshing only the current idle folder when needed.
+## [2.1.0] - 2026-12-27
 
-- Keep dormant shell results on the local launch path, preserve queued input and register `/deck` with early mobile startup enabled.
+### OpenCode Mobile
 
-- Add **MCP Apps (Experimental)** to Desktop settings. Keep a switch for each supported server and remove the server-wide reload action. Skip automatic setup when the experimental setting is missing or read-only. Allow `/deck` to use negotiated app support after the host retires the flag.
+- Select `/deck` from the command menu to open MCP Deck in clients that render MCP Apps. Both packages include the panel. It uses a local launcher, requires no model inference and leaves a tool record in the conversation.
+- Search, fold groups and switch individual MCPs or entire groups. The panel follows Desktop names, ordering, nesting and remembered connection settings. Switches act on the current folder, including other sessions there. Host permissions still apply.
+- On a registered OpenCode 2.6.7 service, a global installation enables MCP Apps for the server by default. Explicit opt-outs and environment overrides are preserved. If an open folder still has the old setting, `/deck` can refresh its services when idle. Finish active work and close terminals when safe before retrying.
+- Android 0.9.15 includes an MCP Apps bridge. Testing covered the Android bridge and a sandboxed panel; physical-device behavior and iOS rendering remain unverified.
 
-- Remove the extra MCP App confirmation for individual and group switches. Support dynamically registered MCPs and honor Desktop’s folder connection preferences in both plugin packages. Keep host permissions and explicit restrictions.
+### Desktop
 
-- Remove switch outlines from the MCP App. Let the mobile WebView scroll long lists, make room for the keyboard during search and use the Desktop host's wheel capture height.
+- **Settings → MCP Deck → MCP Apps (Experimental)** controls all MCP Apps on each server, independently of the current session and group filter. If the host retires the experimental switch, Deck skips its setup and uses negotiated app support when available.
+- In a compatible Desktop window, the optional session picker lets you review a selection or map a preset to a pending session draft. Confirm in the originating tab. Native connections and saved presets remain separate.
+- Retain the existing Desktop layout and controls at all widths. The experimental mobile forms, composer shortcut, extra switch confirmation and server-wide reload button from development builds have been removed.
 
-- Match the mobile search prompt to the Desktop folder, enlarge text and touch targets, and style switches after the Android OpenCode controls.
-
-- Discover live MCP switches automatically on the registered service. Follow Desktop server names, scoped assignments and language on refresh. Preserve explicit restrictions and reject changes after a configuration edit.
-
-- Replace the mobile native forms with an embedded MCP App in both packages. Open `/deck` locally without inference on OpenCode 2.6.7 with MCP Apps enabled. Follow the Desktop sidebar’s names, group order and indentation, with search, folding and individual and group switches. Omit editing and drag controls.
-
-- Restore the original Desktop layout and controls at all widths. Remove the experimental composer button and alternate touch layout. The server command remains independent of the Desktop GUI.
+Use `opencode-mcp-deck@2.1.0` on the Desktop machine and `opencode-mcp-deck@0.0.1-no-gui.2.1.0` on remote-only servers. Existing `@latest` and `@^0.0.1-no-gui` installations keep their update channels.
 
 ## [2.0.1] - 2026-12-25
 

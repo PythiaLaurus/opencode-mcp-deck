@@ -1,6 +1,6 @@
 # OpenCode MCP Deck
 
-OpenCode MCP Deck is an MCP-only plugin for OpenCode TUI and OpenCode Desktop. It provides a focused place to review, organize, connect, disconnect, and save the state of your MCP servers.
+OpenCode MCP Deck is an MCP management plugin for OpenCode TUI, Desktop and Mobile. It provides a focused place to review, organize, connect, disconnect, and save the state of your MCP servers.
 
 Existing MCP Deck preferences, group assignments, presets, and remembered MCP states are retained across updates.
 
@@ -15,13 +15,13 @@ See the [changelog](CHANGELOG.md) for release notes.
 - Save shared MCP presets, preview their changes, and apply them to the current connection states.
 - Remember MCP server states globally or per folder, with automatic reconnection and disconnection on future sessions.
 - Clear remembered states without changing the current connections.
-- Use the Desktop settings page for MCP groups with per-MCP configuration, organized connection settings, presets, reload, and version information.
+- Use the Desktop settings page for MCP groups with per-MCP configuration, organized connection settings, presets, MCP Apps, and version information.
 - Review and edit each MCP server's native OpenCode fields from its MCP group row while preserving JSON/JSONC comments and unrelated settings.
 - English and Simplified Chinese Desktop translations, with English fallback for other interface languages.
 
 ## Installation
 
-### OpenCode Mobile (2.1.0 candidate)
+### OpenCode Mobile
 
 1. Install either 2.1.0 variant globally on the registered OpenCode service your phone connects to. On first activation, Deck enables **MCP Apps** by default for all apps on that server. An explicit `experimental.mcp_apps: false` or `OPENCODE_FLAGS` override is preserved.
 2. In an idle [OpenCode Mobile](https://opencode.ai/mobile) session, select **/deck** from the command menu.
