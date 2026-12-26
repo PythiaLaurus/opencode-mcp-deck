@@ -29,3 +29,7 @@ Publish one npm package name with two dist-tags from the same build. `latest` po
 Build exactly three runtime files: `dist/tui.js`, `dist/server.js` and `dist/rpc.js`. Export only the terminal plugin and the registered MCP RPC definitions (defaults, preferences and native configuration). Read only MCP Deck configuration and state. Leave other plugins' data and fonts untouched.
 
 Use the `./server`, `./rpc`, `./tui` and `./gui-experimental` exports for the full package. Retain the OpenCode 1.x (from 1.19.5) and 2.x terminal adapters. Check optional host capabilities at their API boundaries. Keep shared preference and MCP logic independent of UI rendering. See `verification.md` for packaged and live checks.
+
+## Optional adapter boundary (proposal)
+
+The [runtime adapter protocol](runtime-targets.md) requires explicit window and target binding. It grants no access to private plugin stores. Existing package exports and server routing remain authoritative until a separately tested change is approved.

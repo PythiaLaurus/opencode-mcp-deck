@@ -10,3 +10,7 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 | How do we verify a change? | `verification.md` | `bun run check` and live Desktop checks |
 
 A feature change must update the relevant contract and regression tests together. Record any deliberate removals in the changelog. A failed acceptance check is a regression to investigate. Keep the expected behavior intact until a change is explicitly agreed.
+
+## Product scope and proposals
+
+MCP Deck manages MCP service organization, configuration and connection choices for OpenCode. It remains usable on its own. [Optional runtime targets](runtime-targets.md) defines a proposed Desktop expansion and its ownership boundaries. See the [delivery plan](../PLAN.md) for sequencing. Proposed behavior does not change the shipped contracts above.

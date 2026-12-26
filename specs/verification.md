@@ -39,3 +39,16 @@ For each catalog in `gui/locales`, select that language in the real Desktop wind
 4. Record the candidate SHA, Desktop version, platforms, widths, scaling, themes, per-language results and feature comparisons in the release report. Restore the previous language and display settings. Fix defects and repeat on the new commit. Block release for unavailable, incomplete or failed checks. Render fixtures cannot establish the appearance of a real window.
 
 Only after this review, enter the full reviewed SHA followed by `features:pass` and one `<locale>:pass` for every catalog in the Release workflow's `review` input. The current format is `<full SHA> features:pass en:pass zh:pass`. This is a manual declaration. Never generate it from test outcomes. Release records the reviewer and results in its job summary. Both npm Publish triggers verify that one Release run for this commit passed review and source CI.
+
+## Optional runtime acceptance (proposal)
+
+Use a standalone fixture for the [adapter protocol](runtime-targets.md). Add live checks for each advertised mode before enabling it.
+
+| Case | Required evidence |
+| --- | --- |
+| Missing, incompatible or unauthorized adapter | Native Home, session panel, Settings, TUI and existing preferences remain usable. No external writes. |
+| Two windows, same service name, different hosts | Correct scope labels, independent selections and no cross-host calls. Switching foreground context invalidates previews. |
+| Stale generation, expired preview, busy target or lost permission | Rejected apply, no restart, no fallback and a clear recovery action. |
+| Lazy loading, duplicate request, partial failure or timeout | Unknown state is visible, no duplicate execution, retry follows reconciliation. |
+| Preset with missing or ambiguous services | Preview blocks application until resolved. No inferred bindings or copied secrets. |
+| Exit and re-entry | No external state appears in native group sync, Home inventory, folder overrides, logs or persisted session references. Inspect both locales, keyboard navigation and narrow layouts. |
