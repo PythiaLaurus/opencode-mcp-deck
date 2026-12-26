@@ -197,7 +197,18 @@ test('open the original session through the replacement Deck after refreshing on
     const previous = { ...f.session, id: 'ses_older', time: { created: 1, updated: 5, busy: 3, idle: 5 } }
 
     f.endpoints.set(f.sessions, { data: [previous], cursor: { next: 'next+page' } })
-    f.endpoints.set('/api/session?cursor=next%2Bpage&limit=100', { data: [f.session], cursor: {} })
+    let cursor = 'next+page'
+
+    for (let i = 0; i < 101; i++) {
+      const next = `cursor${i}`
+
+      f.endpoints.set(`/api/session?cursor=${encodeURIComponent(cursor)}&limit=100`, {
+        data: [{ ...previous, id: `ses_${i}` }],
+        cursor: { next },
+      })
+      cursor = next
+    }
+    f.endpoints.set(`/api/session?cursor=${cursor}&limit=100`, { data: [f.session], cursor: {} })
     f.endpoints.set('/api/experimental/job?status=running', { data: [{ sessionID: 'ses_other_folder' }] })
     const launch = await f.refresh()
 

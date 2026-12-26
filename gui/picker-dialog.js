@@ -6,8 +6,6 @@ const { providers } = require('./runtime-target')
 const dialogId = 'mcp-deck-picker'
 
 function recoveryMessage(t, mode) {
-  if (mode === 'expired') return t('Review expired. Refresh and review the draft again.')
-
   if (mode === 'revoked') return t('Write access was lost. Refresh and review again when access returns.')
 
   if (mode === 'unknown') return t('Could not verify the draft. Refresh before trying again.')
@@ -223,7 +221,6 @@ function registerPicker(ctx, runtime, ui) {
       contracts,
       () => changed.Fire(),
       () => dialog.IsOpen(dialogId) && ctx.GetService('Server').CanWrite() === true,
-      Date.now,
       runtime.presetSource,
     )
     let timer

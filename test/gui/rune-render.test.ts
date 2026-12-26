@@ -2396,7 +2396,6 @@ for (const locale of desktopLocales()) {
     expect(textContent(render({ mode: 'revoked' }))).toContain(
       t('Write access was lost. Refresh and review again when access returns.'),
     )
-    expect(textContent(render({ mode: 'expired' }))).toContain(t('Review expired. Refresh and review the draft again.'))
   })
 }
 

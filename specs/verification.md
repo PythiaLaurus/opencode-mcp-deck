@@ -62,7 +62,7 @@ The remaining execution checks require a separate authorized runtime. Add live c
 | --- | --- |
 | Missing, incompatible or unauthorized adapter | Native Home, session panel, Settings, TUI and existing preferences remain usable. No external writes. |
 | Two windows, same service name, different hosts | Correct scope labels, independent selections and no cross-host calls. Switching foreground context invalidates previews. |
-| Stale generation, expired preview, busy target or lost permission | Rejected apply, no restart, no fallback and a clear recovery action. |
+| Stale generation, changed preview, busy target or lost permission | Rejected apply, no restart, no fallback and a clear recovery action. |
 | Lazy loading, duplicate request, partial failure or timeout | Unknown state is visible, no duplicate execution, retry follows reconciliation. |
 | Preset with missing or ambiguous services | Preview blocks application until resolved. No inferred bindings or copied secrets. |
 | Exit and re-entry | No external state appears in native group sync, Home inventory, folder overrides, logs or persisted session references. Inspect both locales, keyboard navigation and narrow layouts. |

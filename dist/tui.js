@@ -1973,7 +1973,7 @@ function moveGroup(document, source, destination, placement, afterRow) {
   if (!valid(source) || !paths.has(source))
     throw new Error("Group no longer exists. Refresh and try again.");
   if (!valid(destination))
-    throw new Error("Invalid group path or name too long.");
+    throw new Error("Invalid group path.");
   const reposition = source === destination && (placement !== undefined || afterRow !== undefined);
   if (inside(destination) && !reposition)
     throw new Error("A group cannot be moved into itself or its children.");
@@ -1994,7 +1994,7 @@ function moveGroup(document, source, destination, placement, afterRow) {
   });
   const nextPaths = [...paths].map((path) => replace(path));
   if (nextPaths.some((path) => !valid(path)))
-    throw new Error("Invalid group path or name too long.");
+    throw new Error("Invalid group path.");
   const order = new Map(Object.entries(user.mcpServerGroupOrder ?? {}).map(([path, names]) => [replace(path), [...names]]));
   const old = order.get(from) ?? [];
   const index = old.indexOf(segment(source));
@@ -2054,7 +2054,7 @@ function transitions(raw) {
       ...item.undo && { undo: item.undo }
     });
   }
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-16);
+  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 function recordTransition(document, entry) {
   const edits = transitions([...document.user.mcpGroupEdits ?? [], entry]);

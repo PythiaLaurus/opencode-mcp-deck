@@ -16,7 +16,7 @@ function errorMessage(response) {
 
   if (typeof response?.error === 'string' && response.error) return response.error
 
-  if (typeof response?.text === 'string' && response.text) return response.text.slice(0, 500)
+  if (typeof response?.text === 'string' && response.text) return response.text
 
   return t('Request failed ({{status}})', { status: response?.status ?? 0 })
 }

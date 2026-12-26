@@ -112,6 +112,18 @@ test('reject foreign IDs, unknown fields, and lossy normalization before a sync 
   }
 })
 
+test('edits from offline peers survive more than sixteen group changes', () => {
+  let doc = emptyPreferencesDocument()
+
+  for (let i = 0; i < 40; i++)
+    doc = recordTransition(doc, { id: `${Date.now() + i}-${crypto.randomUUID()}`, from: `Group ${i}` })
+
+  const remote = groupLayout(doc, server)
+  const merged = mergeGroupLayouts(empty, remote, empty, server)
+
+  expect(parseGroupLayout(JSON.stringify(merged), server).edits).toHaveLength(40)
+})
+
 test('a deleted ancestor stays deleted after a competing offline addition, while unrelated edits survive', () => {
   const base = { ...empty, paths: ['Work', 'Work/Core'] }
   const local = { ...empty, paths: ['Other'] }

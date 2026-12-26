@@ -132,7 +132,7 @@ async function sessionsIdle(api: Api, folder: string, session: Session.ID) {
   let found = false
   const seen = new Set<string>()
 
-  while (seen.size < 100) {
+  while (true) {
     const page = (await api(path)) as SessionsResponse
 
     if (!Array.isArray(page?.data) || !page.cursor) return false
@@ -147,15 +147,15 @@ async function sessionsIdle(api: Api, folder: string, session: Session.ID) {
 
     const cursor = page.cursor.next
 
-    if (!cursor || page.data.length === 0) return found
+    if (!cursor) return found
+
+    if (typeof cursor !== 'string' || page.data.length === 0) return false
 
     if (seen.has(cursor)) return false
 
     seen.add(cursor)
     path = `/api/session?cursor=${encodeURIComponent(cursor)}&limit=100`
   }
-
-  return false
 }
 
 const waiting = new Map<string, Pending | null>()

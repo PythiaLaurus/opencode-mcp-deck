@@ -137,7 +137,7 @@ export function moveGroup(
 
   if (!valid(source) || !paths.has(source)) throw new Error('Group no longer exists. Refresh and try again.')
 
-  if (!valid(destination)) throw new Error('Invalid group path or name too long.')
+  if (!valid(destination)) throw new Error('Invalid group path.')
 
   const reposition = source === destination && (placement !== undefined || afterRow !== undefined)
 
@@ -171,7 +171,7 @@ export function moveGroup(
   })
   const nextPaths = [...paths].map((path) => replace(path))
 
-  if (nextPaths.some((path) => !valid(path))) throw new Error('Invalid group path or name too long.')
+  if (nextPaths.some((path) => !valid(path))) throw new Error('Invalid group path.')
 
   const order = new Map(
     Object.entries(user.mcpServerGroupOrder ?? {}).map(([path, names]) => [replace(path), [...names]]),
@@ -249,7 +249,7 @@ export function transitions(raw: unknown) {
     })
   }
 
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-16)
+  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
 
 export function recordTransition(document: PreferencesDocument, entry: GroupTransition) {

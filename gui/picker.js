@@ -29,7 +29,7 @@ function difference({ snapshot, desired }) {
   })
 }
 
-function createPicker(contracts, changed, allowed, clock = Date.now, source) {
+function createPicker(contracts, changed, allowed, source) {
   let state
   let binding
 
@@ -74,18 +74,10 @@ function createPicker(contracts, changed, allowed, clock = Date.now, source) {
   function check(expected, refresh = false) {
     if (!binding || expected !== state) return false
 
-    if (!refresh && expected.mode === 'review') {
-      if (clock() >= expected.expires) {
-        update({ mode: 'expired' })
+    if (!refresh && expected.mode === 'review' && expected.authorized && !canStage(expected)) {
+      update({ mode: 'revoked' })
 
-        return false
-      }
-
-      if (expected.authorized && !canStage(expected)) {
-        update({ mode: 'revoked' })
-
-        return false
-      }
+      return false
     }
 
     const snapshot = binding.read()
@@ -160,7 +152,7 @@ function createPicker(contracts, changed, allowed, clock = Date.now, source) {
 
     if (!desired) return
 
-    const preview = { ...expected, desired, mode: 'review', expires: clock() + 60_000 }
+    const preview = { ...expected, desired, mode: 'review' }
 
     update({ ...preview, authorized: canStage(preview) })
   }

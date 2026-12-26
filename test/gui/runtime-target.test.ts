@@ -120,13 +120,7 @@ type Picker = {
 }
 
 const { createPicker, sessionInventory } = require('../../gui/picker.js') as {
-  createPicker: (
-    contracts: unknown,
-    changed: () => void,
-    allowed?: () => boolean,
-    clock?: () => number,
-    source?: () => unknown,
-  ) => Picker
+  createPicker: (contracts: unknown, changed: () => void, allowed?: () => boolean, source?: () => unknown) => Picker
   sessionInventory: (
     snapshot: Listing,
     query: string,
@@ -231,13 +225,12 @@ test('return from the caller VM before inspecting and revoke pending opens on re
 
 function reviewed() {
   const win = windowFixture()
-  const controls = { allowed: true, now: 10 }
+  const controls = { allowed: true }
   const calls: unknown[][] = []
   const picker = createPicker(
     win.contracts,
     () => {},
     () => controls.allowed,
-    () => controls.now,
   )
 
   win.provider.stage = (generation, refs) => {
@@ -274,12 +267,9 @@ test('only a confirmed complete set is staged, then verified separately from sub
   expect(calls).toHaveLength(1)
 })
 
-test('expiry, provider replacement, permission loss, busy panels and changed catalogs block confirmation', () => {
+test('provider replacement, permission loss, busy panels and changed catalogs block confirmation', () => {
   const data = listing('One')
   const cases: Record<string, (f: ReturnType<typeof reviewed>) => void> = {
-    time: ({ controls }) => {
-      controls.now += 60_000
-    },
     permission: ({ controls }) => {
       controls.allowed = false
     },
@@ -310,7 +300,7 @@ test('expiry, provider replacement, permission loss, busy panels and changed cat
     back: ({ picker, preview }) => picker.back(preview),
   }
 
-  const failures: Record<string, string> = { time: 'expired', permission: 'revoked' }
+  const failures: Record<string, string> = { permission: 'revoked' }
 
   for (const [name, change] of Object.entries(cases)) {
     const fixture = reviewed()
@@ -411,7 +401,6 @@ function mappingFixture() {
     contracts,
     () => {},
     () => true,
-    Date.now,
     () => source,
   )
   const sent: unknown[] = []

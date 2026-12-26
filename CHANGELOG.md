@@ -19,7 +19,8 @@
 - Keep preset preview read-only and exclude the embedded panel transport from Desktop connection changes.
 
 - Remove the TUI item limit and separate TUI group choices from Desktop assignments. Keep all matching MCPs visible.
-- Preserve long group and preset names and large collections without truncation.
+- Preserve long group and preset names, large collections and offline group edits without truncation.
+- Revalidate session drafts and mobile panels on use. Unchanged reviews no longer expire after a minute. Check all pages of project history before a first-use refresh.
 
 ### Desktop
 
