@@ -1742,8 +1742,6 @@ function normalizeMcpGroupPath(value) {
 }
 var GROUP_START = "@start";
 var SERVER_GROUP_PREFIX = "@server/";
-var MAX_GROUP_NAME_LENGTH = 64;
-var MAX_GROUP_STORED_LENGTH = 512;
 function serverGroupScopeKey(serverKey) {
   return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ""));
 }
@@ -1783,17 +1781,13 @@ function normalizeGroupStorageValue(value, allowScopeRoot = false) {
   const parsed = parseServerGroupIdentity(normalized);
   if (parsed) {
     if (parsed.segments.length === 0)
-      return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : "";
-    const relative = parsed.segments.join("/");
-    if (relative.length > MAX_GROUP_NAME_LENGTH)
-      return "";
-    const stored = [parsed.root, ...parsed.segments].join("/");
-    return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : "";
+      return allowScopeRoot ? parsed.root : "";
+    return [parsed.root, ...parsed.segments].join("/");
   }
   const lower = normalized.toLocaleLowerCase();
   if (lower === "@server" || lower.startsWith(SERVER_GROUP_PREFIX))
     return "";
-  return normalized.slice(0, MAX_GROUP_NAME_LENGTH);
+  return normalized;
 }
 function scopedMcpIdentity(key) {
   if (!key.startsWith("["))
@@ -1807,8 +1801,8 @@ function scopedMcpIdentity(key) {
 }
 function validGroupOrderName(name, parent) {
   if (!name.includes("/"))
-    return name.length > 0 && name.length <= MAX_GROUP_NAME_LENGTH;
-  return !parent && name.length <= MAX_GROUP_STORED_LENGTH && parseServerGroupIdentity(name)?.root === name;
+    return name.length > 0;
+  return !parent && parseServerGroupIdentity(name)?.root === name;
 }
 function assignMcpGroup(groups, key, value) {
   const next = { ...groups };
@@ -1836,8 +1830,6 @@ function normalizePresetName(value) {
   const name = value.trim();
   if (!name)
     throw new Error("Enter a preset name");
-  if (name.length > 64)
-    throw new Error("Preset names can contain at most 64 characters");
   return name;
 }
 
@@ -1851,8 +1843,6 @@ function createPreferencePresetActions(input) {
       const name = normalizePresetName(value);
       if (Object.keys(input.mcpPresets()).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()))
         throw new Error("A preset with this name already exists");
-      if (Object.keys(input.mcpPresets()).length >= 50)
-        throw new Error("You can save at most 50 MCP presets");
       const preset = { ...states };
       input.persistMcpPresets({ ...input.mcpPresets(), [name]: preset }, { operation: "save", name, states: preset });
       return name;
@@ -2003,7 +1993,7 @@ function moveGroup(document, source, destination, placement, afterRow) {
     return [key, replace(value)];
   });
   const nextPaths = [...paths].map((path) => replace(path));
-  if (nextPaths.length > 500 || nextPaths.some((path) => !valid(path)))
+  if (nextPaths.some((path) => !valid(path)))
     throw new Error("Invalid group path or name too long.");
   const order = new Map(Object.entries(user.mcpServerGroupOrder ?? {}).map(([path, names]) => [replace(path), [...names]]));
   const old = order.get(from) ?? [];
@@ -2109,10 +2099,10 @@ function parseMcpPresets(value) {
   const names = new Set;
   const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right));
   for (const [candidate, preset] of entries) {
-    const name = candidate.trim().slice(0, 64);
+    const name = candidate.trim();
     const states = parseDesiredMcpStates(preset);
     const key = name.toLocaleLowerCase();
-    if (name && !names.has(key) && Object.keys(states).length > 0 && Object.keys(presets).length < 50) {
+    if (name && !names.has(key) && Object.keys(states).length > 0) {
       names.add(key);
       presets[name] = states;
     }
@@ -2149,7 +2139,7 @@ function parseMcpGroupPaths(value) {
     seen.add(key);
     paths.push(path);
   }
-  return paths.slice(0, 500);
+  return paths;
 }
 function parseGroupAfterRow(value) {
   const entries = Object.entries(record(value) ?? {}).filter(([path, row]) => {
@@ -2161,7 +2151,7 @@ function parseGroupAfterRow(value) {
     const scope = parseServerGroupIdentity(path);
     return identity && (!scope || scope.serverKey === identity[0]);
   });
-  return Object.fromEntries(entries.slice(0, 500));
+  return Object.fromEntries(entries);
 }
 function parseMcpRowOrder(value) {
   if (!Array.isArray(value))
@@ -2502,9 +2492,9 @@ function updatePresets(current, update) {
   const mcpPresets = { ...update.user?.mcpPresets ?? current.user.mcpPresets };
   const mcpPresetUpdate = update.user?.mcpPreset;
   if (mcpPresetUpdate) {
-    const requested = mcpPresetUpdate.name.trim().slice(0, 64);
+    const requested = mcpPresetUpdate.name.trim();
     const existingName = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase());
-    if (mcpPresetUpdate.operation === "save" && requested && !existingName && Object.keys(mcpPresets).length < 50) {
+    if (mcpPresetUpdate.operation === "save" && requested && !existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states);
       if (Object.keys(states).length > 0)
         mcpPresets[requested] = states;
@@ -2581,7 +2571,7 @@ function createGroup(groupPaths, update) {
     const rawParent = typeof groupCreate.parent === "string" ? groupCreate.parent : "";
     const parent = normalizeGroupStorageValue(rawParent, true);
     const name = groupCreate.name.trim();
-    if (name && name.length <= 64 && !name.includes("/") && (!rawParent.trim() || parent)) {
+    if (name && !name.includes("/") && (!rawParent.trim() || parent)) {
       const fullPath = parent ? [parent, name].join("/") : name;
       const stored = normalizeGroupStorageValue(fullPath);
       if (stored)
@@ -2661,7 +2651,8 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
   const [preferenceScope, setPreferenceScope] = createSignal5("global");
   const [mcpPresets, setMcpPresets] = createSignal5(configured.mcpPresets ?? {});
   const [favoriteMcpServers, setFavoriteMcpServers] = createSignal5(new Set);
-  const [mcpServerGroups, setMcpServerGroups] = createSignal5(configured.mcpServerGroups ?? {});
+  const tuiGroups = (groups) => Object.fromEntries(Object.entries(groups).filter(([key]) => !scopedMcpIdentity(key)));
+  const [mcpServerGroups, setMcpServerGroups] = createSignal5(tuiGroups(configured.mcpServerGroups ?? {}));
   const [ready, setReady] = createSignal5(false);
   const [revision, setRevision] = createSignal5(0);
   const sessionLayouts = new Map;
@@ -2741,7 +2732,7 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
     document = value;
     setMcpPresets({ ...configured.mcpPresets, ...value.user.mcpPresets });
     setFavoriteMcpServers(new Set(value.user.favoriteMcpServers));
-    setMcpServerGroups({ ...configured.mcpServerGroups, ...value.user.mcpServerGroups });
+    setMcpServerGroups(tuiGroups({ ...configured.mcpServerGroups, ...value.user.mcpServerGroups }));
     setReady(true);
     refreshResolved();
   }
@@ -2856,14 +2847,6 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
     iconStyle: () => resolved().behavior.iconStyle,
     rowDensity: () => resolved().behavior.rowDensity,
     selectedPersistMcp: () => selectedResolved().behavior.persistMcp,
-    sectionItemLimit: (section) => resolved().behavior.sectionItemLimits[section] ?? 0,
-    selectedSectionItemLimit: (section) => selectedResolved().behavior.sectionItemLimits[section] ?? 0,
-    setSectionItemLimit(section, value) {
-      if (!Number.isSafeInteger(value) || value < 0)
-        throw new Error("Enter a non-negative whole number (0 for All)");
-      load();
-      update({ target: selectedTarget(), behavior: { sectionItemLimits: { [section]: value } } });
-    },
     mcpPresets,
     favoriteMcpServers,
     toggleFavoriteMcpServer,
@@ -4151,10 +4134,6 @@ function openMcpSettings(api, preferences, mcp) {
         value: "persist",
         description: preferences.selectedPersistMcp() ? "On" : "Off"
       }, {
-        title: "MCP item limit",
-        value: "limit",
-        description: String(preferences.selectedSectionItemLimit("mcp") || "All")
-      }, {
         title: "Reload preferences",
         value: "reload",
         description: "Read saved changes from other clients"
@@ -4209,19 +4188,6 @@ function openMcpSettings(api, preferences, mcp) {
         }
         case "persist": {
           preferences.toggleMcpPersistence();
-          break;
-        }
-        case "limit": {
-          dialogs.prompt({
-            title: "MCP item limit",
-            value: String(preferences.selectedSectionItemLimit("mcp")),
-            onConfirm(input) {
-              if (!/^\d+$/.test(input.trim()))
-                throw new Error("Enter a non-negative whole number (0 for All)");
-              preferences.setSectionItemLimit("mcp", Number(input));
-              dialogs.back();
-            }
-          });
           break;
         }
         case "reload": {
@@ -4709,138 +4675,36 @@ function useSidebarItem(api, interaction, descriptor, normalColor = () => api.th
     }
   };
 }
-
-// src/pages/session-sidebar/ui/list-visibility.tsx
-function ListVisibilityControl(props) {
-  const icons = useIcons();
-  const id = `${PLUGIN_ID}.list.${props.section}`;
-  createComputed(() => {
-    const isVisible = props.visibility.canToggle();
-    untrack2(() => {
-      if (!isVisible && props.interaction?.selectedId() === id) {
-        props.interaction.select(`${PLUGIN_ID}.section.${props.section}`);
-      }
-    });
-  });
-  const item = useSidebarItem(props.api, props.interaction, {
-    id,
-    position: () => ({
-      section: props.navigationSection,
-      row: props.row,
-      column: 0
-    }),
-    activate: () => {
-      if (props.visibility.expanded())
-        props.visibility.showLess();
-      else
-        props.visibility.showAll();
-      queueMicrotask(() => props.interaction?.select(id));
-    }
-  });
-  return _$createComponent22(Show3, {
-    get when() {
-      return props.visibility.canToggle();
-    },
-    get children() {
-      return _$createComponent22(SelectionBox, {
-        ref(r$) {
-          var _ref$ = item.ref;
-          typeof _ref$ === "function" ? _ref$(r$) : item.ref = r$;
-        },
-        id,
-        paddingLeft: 1,
-        paddingRight: 1,
-        get backgroundColor() {
-          return item.backgroundColor();
-        },
-        get onMouseOver() {
-          return item.onMouseOver;
-        },
-        get onMouseOut() {
-          return item.onMouseOut;
-        },
-        onMouseUp: (event) => {
-          event.stopPropagation();
-          item.activate(event);
-        },
-        get children() {
-          var _el$ = _$createElement14("text"), _el$2 = _$createTextNode9(` `);
-          _$insertNode9(_el$, _el$2);
-          _$insert12(_el$, () => icons.icon(props.visibility.expanded() ? "up" : "down"), _el$2);
-          _$insert12(_el$, (() => {
-            var _c$ = _$memo10(() => !!props.visibility.expanded());
-            return () => _c$() ? "Show less" : `Show all (${props.visibility.hiddenCount()} more)`;
-          })(), null);
-          _$effect13((_$p) => _$setProp13(_el$, "fg", item.foregroundColor(), _$p));
-          return _el$;
-        }
-      });
-    }
-  });
-}
 // src/pages/session-sidebar/ui/mcp-section.tsx
 import { createComponent as _$createComponent34 } from "@opentui/solid";
-import { createMemo as createMemo5, createSignal as createSignal14 } from "solid-js";
+import { createMemo as createMemo4, createSignal as createSignal13 } from "solid-js";
 
 // src/pages/session-sidebar/model/mcp-section-model.ts
-import { createMemo as createMemo4 } from "solid-js";
-
-// src/shared/lib/list-visibility/model.ts
-import { createComputed as createComputed2, createMemo as createMemo3, createSignal as createSignal9, untrack as untrack3 } from "solid-js";
-function createListVisibility(options) {
-  const [expanded, setExpanded] = createSignal9(false);
-  let previousKey;
-  let previousLimit;
-  const canToggle = createMemo3(() => options.limit() > 0 && options.items().length > options.limit());
-  createComputed2(() => {
-    const key = options.resetKey();
-    const limit = options.limit();
-    const isToggle = canToggle();
-    if (key !== previousKey || limit !== previousLimit || !isToggle)
-      untrack3(() => setExpanded(false));
-    previousKey = key;
-    previousLimit = limit;
-  });
-  const visible = createMemo3(() => !canToggle() || expanded() ? options.items() : options.items().slice(0, options.limit()));
-  return {
-    visible,
-    expanded,
-    canToggle,
-    hiddenCount: () => options.items().length - visible().length,
-    showAll: () => setExpanded(canToggle()),
-    showLess: () => setExpanded(false)
-  };
-}
-// src/pages/session-sidebar/model/mcp-section-model.ts
+import { createMemo as createMemo3 } from "solid-js";
 function createMcpSectionModel(props, query) {
-  const target = createMemo4(() => props.controller.target());
-  const favorites = createMemo4(() => props.preferences.favoriteMcpServers?.() ?? new Set);
-  const groups = createMemo4(() => props.preferences.mcpServerGroups?.() ?? {});
-  const grouped = createMemo4(() => Object.keys(groups()).length > 0);
-  const list = createMemo4(() => buildMcpGroupedView(props.controller.list(target()), favorites(), groups()));
+  const target = createMemo3(() => props.controller.target());
+  const favorites = createMemo3(() => props.preferences.favoriteMcpServers?.() ?? new Set);
+  const groups = createMemo3(() => props.preferences.mcpServerGroups?.() ?? {});
+  const grouped = createMemo3(() => Object.keys(groups()).length > 0);
+  const list = createMemo3(() => buildMcpGroupedView(props.controller.list(target()), favorites(), groups()));
   const groupItems = (bucket) => list().filter((item) => item.bucket === bucket);
-  const filtered = createMemo4(() => list().filter((item) => matchesFilter(query(), `${item.name} ${item.assignedGroup ?? ""}`)));
-  const visibility = createListVisibility({
-    items: filtered,
-    limit: () => props.preferences.sectionItemLimit?.("mcp") ?? 0,
-    resetKey: () => JSON.stringify([target().key, query()])
-  });
-  const active = createMemo4(() => list().filter((item) => item.status === "connected").length);
-  const state = createMemo4(() => props.controller.state(target()));
-  const bulk = createMemo4(() => props.controller.bulkState?.(target()) ?? {
+  const filtered = createMemo3(() => list().filter((item) => matchesFilter(query(), `${item.name} ${item.assignedGroup ?? ""}`)));
+  const active = createMemo3(() => list().filter((item) => item.status === "connected").length);
+  const state = createMemo3(() => props.controller.state(target()));
+  const bulk = createMemo3(() => props.controller.bulkState?.(target()) ?? {
     action: "connect",
     status: "idle",
     completed: 0,
     total: 0,
     failed: []
   });
-  const bulkRunning = createMemo4(() => bulk().status === "running");
-  const mutationRunning = createMemo4(() => props.controller.mutating?.(target()));
+  const bulkRunning = createMemo3(() => bulk().status === "running");
+  const mutationRunning = createMemo3(() => props.controller.mutating?.(target()));
   const canChange = (action) => !action || props.controller.canChange?.(action, target()) !== false;
-  const connectable = createMemo4(() => canChange("connect") ? list().filter((item) => mcpToggleAction2(item.status) === "connect").length : 0);
-  const disconnectable = createMemo4(() => canChange("disconnect") ? list().filter((item) => mcpToggleAction2(item.status) === "disconnect").length : 0);
-  const errors = createMemo4(() => list().filter((item) => item.status === "failed" || item.status === "needs_auth" || item.status === "needs_client_registration").length);
-  const presetName = createMemo4(() => {
+  const connectable = createMemo3(() => canChange("connect") ? list().filter((item) => mcpToggleAction2(item.status) === "connect").length : 0);
+  const disconnectable = createMemo3(() => canChange("disconnect") ? list().filter((item) => mcpToggleAction2(item.status) === "disconnect").length : 0);
+  const errors = createMemo3(() => list().filter((item) => item.status === "failed" || item.status === "needs_auth" || item.status === "needs_client_registration").length);
+  const presetName = createMemo3(() => {
     const presets = props.preferences.mcpPresets?.() ?? {};
     const selected = props.controller.selectedPreset?.(target());
     return selected && Object.hasOwn(presets, selected) ? selected : matchingMcpPreset(list(), presets);
@@ -4863,7 +4727,6 @@ function createMcpSectionModel(props, query) {
       return mcpGroupStatus(items, busy);
     },
     filtered,
-    visibility,
     active,
     state,
     bulk,
@@ -5241,7 +5104,7 @@ function SectionRequestBody(props) {
 // src/pages/session-sidebar/ui/sidebar-bookmark.tsx
 import { createComponent as _$createComponent27 } from "@opentui/solid";
 import { memo as _$memo13 } from "@opentui/solid";
-import { createSignal as createSignal10 } from "solid-js";
+import { createSignal as createSignal9 } from "solid-js";
 function createSidebarBookmark(input) {
   const {
     api,
@@ -5253,8 +5116,8 @@ function createSidebarBookmark(input) {
     onToggle
   } = input;
   const id = `${input.id}.favorite`;
-  const [rowHovered, setRowHovered] = createSignal10(false);
-  const [controlHovered, setControlHovered] = createSignal10(false);
+  const [rowHovered, setRowHovered] = createSignal9(false);
+  const [controlHovered, setControlHovered] = createSignal9(false);
   const control = useSidebarItem(api, interaction, {
     id,
     position: () => ({
@@ -5508,12 +5371,12 @@ import { insert as _$insert19 } from "@opentui/solid";
 import { setProp as _$setProp20 } from "@opentui/solid";
 import { createElement as _$createElement21 } from "@opentui/solid";
 import { memo as _$memo15 } from "@opentui/solid";
-import { Show as Show6, createSignal as createSignal11, onCleanup as onCleanup7 } from "solid-js";
+import { Show as Show6, createSignal as createSignal10, onCleanup as onCleanup7 } from "solid-js";
 function SectionFilter(props) {
   const icons = useIcons();
   let input;
   let unregisterInput;
-  const [inputFocused, setInputFocused] = createSignal11(false);
+  const [inputFocused, setInputFocused] = createSignal10(false);
   const theme = () => props.api.theme.current;
   const item = useSidebarItem(props.api, props.interaction, {
     id: props.id ?? `filter.${props.placeholder}`,
@@ -5721,7 +5584,7 @@ function McpSectionContent(props) {
           })();
         },
         get children() {
-          return [_$createComponent31(SidebarRowList, {
+          return _$createComponent31(SidebarRowList, {
             get api() {
               return props.api;
             },
@@ -5737,11 +5600,11 @@ function McpSectionContent(props) {
             get children() {
               return _$createComponent31(For4, {
                 get each() {
-                  return model.visibility.visible();
+                  return model.filtered();
                 },
                 children: (item, index) => [_$createComponent31(Show7, {
                   get when() {
-                    return _$memo16(() => !!model.grouped())() && (index() === 0 || model.visibility.visible()[index() - 1]?.bucket !== item.bucket);
+                    return _$memo16(() => !!model.grouped())() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item.bucket);
                   },
                   get children() {
                     return _$createComponent31(McpGroupHeader, {
@@ -5800,30 +5663,13 @@ function McpSectionContent(props) {
                     return props.preferences.ready?.() === false;
                   },
                   get separator() {
-                    return _$memo16(() => !!(!model.grouped() && index() > 0 && model.favorites().has(model.visibility.visible()[index() - 1].name)))() && !model.favorites().has(item.name);
+                    return _$memo16(() => !!(!model.grouped() && index() > 0 && model.favorites().has(model.filtered()[index() - 1].name)))() && !model.favorites().has(item.name);
                   },
                   onToggleFavorite: () => props.preferences.toggleFavoriteMcpServer?.(item.name)
                 })]
               });
             }
-          }), _$createComponent31(ListVisibilityControl, {
-            get api() {
-              return props.api;
-            },
-            get interaction() {
-              return props.interaction;
-            },
-            section: "mcp",
-            get navigationSection() {
-              return props.navigationSection;
-            },
-            get row() {
-              return 10 + model.visibility.visible().length * 3;
-            },
-            get visibility() {
-              return model.visibility;
-            }
-          })];
+          });
         }
       }), null);
       return _el$;
@@ -5840,7 +5686,7 @@ import { memo as _$memo18 } from "@opentui/solid";
 import { insert as _$insert22 } from "@opentui/solid";
 import { setProp as _$setProp23 } from "@opentui/solid";
 import { createElement as _$createElement24 } from "@opentui/solid";
-import { Show as Show8, createSignal as createSignal13 } from "solid-js";
+import { Show as Show8, createSignal as createSignal12 } from "solid-js";
 
 // src/pages/session-sidebar/ui/section-header-control.tsx
 import { createComponent as _$createComponent32 } from "@opentui/solid";
@@ -5849,7 +5695,7 @@ import { insert as _$insert21 } from "@opentui/solid";
 import { setProp as _$setProp22 } from "@opentui/solid";
 import { createElement as _$createElement23 } from "@opentui/solid";
 import { memo as _$memo17 } from "@opentui/solid";
-import { createEffect as createEffect6, createSignal as createSignal12, on } from "solid-js";
+import { createEffect as createEffect6, createSignal as createSignal11, on } from "solid-js";
 var graphemes = new Intl.Segmenter(undefined, {
   granularity: "grapheme"
 });
@@ -5870,7 +5716,7 @@ function truncateEnd(value, width) {
   return result + ellipsis;
 }
 function SectionHeaderControl(props) {
-  const [width, setWidth] = createSignal12();
+  const [width, setWidth] = createSignal11();
   const control = useSidebarItem(props.api, props.interaction, {
     id: props.action.id,
     position: () => props.position,
@@ -5929,7 +5775,7 @@ function SectionHeaderControl(props) {
 // src/pages/session-sidebar/ui/section.tsx
 function Section(props) {
   const icons = useIcons();
-  const [headerWidth, setHeaderWidth] = createSignal13(0);
+  const [headerWidth, setHeaderWidth] = createSignal12(0);
   const icon = () => props.section ? icons.section(props.section) : props.icon;
   const theme = () => props.api.theme.current;
   const item = useSidebarItem(props.api, props.interaction, {
@@ -6073,10 +5919,10 @@ var SectionWithHeaderAction = Section;
 // src/pages/session-sidebar/ui/mcp-section.tsx
 function McpSection(props) {
   const icons = useIcons();
-  const [query, setQuery] = createSignal14("");
+  const [query, setQuery] = createSignal13("");
   const model = createMcpSectionModel(props, query);
   const navigationSection = () => props.navigationSection ?? 1;
-  const summary = createMemo5(() => `${model.active()}/${model.list().length}${model.errors() ? ` \xB7 ${model.errors()} ${icons.icon("error")}` : ""}`);
+  const summary = createMemo4(() => `${model.active()}/${model.list().length}${model.errors() ? ` \xB7 ${model.errors()} ${icons.icon("error")}` : ""}`);
   return _$createComponent34(SectionWithHeaderAction, {
     get api() {
       return props.api;
@@ -6150,9 +5996,9 @@ function SidebarFocusBinding(props) {
 }
 // src/pages/session-sidebar/ui/sidebar-persistence.tsx
 import { createElement as _$createElement26 } from "@opentui/solid";
-import { createEffect as createEffect8, createMemo as createMemo6, onCleanup as onCleanup9, untrack as untrack4 } from "solid-js";
+import { createEffect as createEffect8, createMemo as createMemo5, onCleanup as onCleanup9, untrack as untrack3 } from "solid-js";
 function McpPersistence(props) {
-  const persist = createMemo6(() => props.controller.persist());
+  const persist = createMemo5(() => props.controller.persist());
   createEffect8(() => {
     if (!props.api.state.ready)
       return;
@@ -6163,14 +6009,14 @@ function McpPersistence(props) {
       return;
     const current = props.controller.target();
     onCleanup9(() => props.controller.deactivate(current));
-    untrack4(() => void props.controller.activate(current).catch(() => {}));
+    untrack3(() => void props.controller.activate(current).catch(() => {}));
   });
   return _$createElement26("box");
 }
 function PreferencesPersistence(props) {
   createEffect8(() => {
     const location = currentLocation(props.api);
-    untrack4(() => props.controller.setActiveScope(preferencesScope({
+    untrack3(() => props.controller.setActiveScope(preferencesScope({
       directory: location.routing.directory,
       worktree: props.api.state.path.worktree
     })));
@@ -6284,7 +6130,7 @@ function createV2EventAdapter(context) {
 }
 
 // src/app/opencode-v2/keymap-adapter.tsx
-import { createRoot, createSignal as createSignal15, getOwner } from "solid-js";
+import { createRoot, createSignal as createSignal14, getOwner } from "solid-js";
 
 // src/app/opencode-v2/keymap-commands.ts
 function enabled(value) {
@@ -6343,7 +6189,7 @@ function createV2Keymap(context) {
     registerLayer(layer) {
       const id = ++sequence;
       const owner = getOwner();
-      const [active, setActive] = createSignal15(true);
+      const [active, setActive] = createSignal14(true);
       const install = () => {
         context.keymap.layer(() => ({
           mode: typeof layer.mode === "string" ? layer.mode : "base",

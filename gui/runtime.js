@@ -1,6 +1,4 @@
 const {
-  MAX_GROUP_NAME_LENGTH,
-  MAX_GROUP_STORED_LENGTH,
   buildPanelView,
   canonicalGroupStoragePath,
   captureMcpPreset,
@@ -203,12 +201,7 @@ function createRuntime(ctx) {
     if (parsed) {
       if (parsed.segments.length === 0) return { error: t('Enter a group name.') }
 
-      if (parsed.segments.join('/').length > MAX_GROUP_NAME_LENGTH)
-        return { error: t('Group names can contain at most 64 characters.') }
-
       const stored = [parsed.root, ...parsed.segments].join('/')
-
-      if (stored.length > MAX_GROUP_STORED_LENGTH) return { error: t('Group names can contain at most 64 characters.') }
 
       return { group: stored }
     }
@@ -216,8 +209,6 @@ function createRuntime(ctx) {
     const lower = normalized.toLocaleLowerCase()
 
     if (lower === '@server' || lower.startsWith('@server/')) return { error: t('This group name is reserved.') }
-
-    if (normalized.length > MAX_GROUP_NAME_LENGTH) return { error: t('Group names can contain at most 64 characters.') }
 
     return { group: normalized }
   }
@@ -1598,12 +1589,6 @@ function createRuntime(ctx) {
           continue
         }
 
-        if (trimmed.length > 64) {
-          error = t('Preset names can contain at most 64 characters.')
-          initial = value
-          continue
-        }
-
         if (trimmed === current) return false
 
         const duplicate = Object.keys(state.prefs?.mcpPresets ?? {}).some(
@@ -1812,17 +1797,9 @@ function createRuntime(ctx) {
 
     if (name.includes('/')) return { error: t('Group names cannot contain /.') }
 
-    if (name.length > MAX_GROUP_NAME_LENGTH) return { error: t('Group names can contain at most 64 characters.') }
-
     if (!parent && name.toLocaleLowerCase() === '@server') return { error: t('This group name is reserved.') }
 
     const fullPath = parent ? [parent, name].join('/') : name
-    const parsedFull = parseServerGroupIdentity(fullPath)
-    const displayFull = parsedFull ? parsedFull.segments.join('/') : fullPath
-
-    if (displayFull.length > MAX_GROUP_NAME_LENGTH || fullPath.length > MAX_GROUP_STORED_LENGTH)
-      return { error: t('Group names can contain at most 64 characters.') }
-
     const storedFull = normalizeGroupStorageValue(fullPath)
 
     if (!storedFull) return { error: t('This group name is reserved.') }
@@ -1915,7 +1892,7 @@ function createRuntime(ctx) {
     for (;;) {
       const raw = await Dialog.PromptAsync({
         title,
-        body: error || t('Group names are shared across all folders. Up to 64 characters.'),
+        body: error || t('Group names are shared across all folders.'),
         initial,
         placeholder: t('Group name'),
         confirmLabel: t('Save'),

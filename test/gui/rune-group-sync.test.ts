@@ -9,7 +9,7 @@ import {
   parseGroupLayout,
 } from '../../src/entities/preferences/model/group-sync'
 import { applyPreferencesUpdate } from '../../src/entities/preferences/model/reducer'
-import { emptyPreferencesDocument } from '../../src/entities/preferences/model/schema'
+import { emptyPreferencesDocument, parsePreferencesDocument } from '../../src/entities/preferences/model/schema'
 
 const require = createRequire(import.meta.url)
 // oxlint-disable-next-line typescript/no-require-imports
@@ -344,4 +344,14 @@ test('subgroup row placement follows renames, sibling moves, sync scope and dele
   const cleared = applyPreferencesUpdate(without, { user: { mcpServerGroup: { name: a, group: 'work/Child' } } })
 
   expect(cleared.user.mcpGroupAfterRow).toBeUndefined()
+})
+
+test('large layouts preserve every path, anchor and distinct long preset name on a round trip', () => {
+  const paths = Array.from({ length: 601 }, (_, i) => `Parent/Group ${i}`)
+  const anchors = Object.fromEntries(paths.map((path) => [path, '@start']))
+  const presets = Object.fromEntries(paths.map((path) => [`${'P'.repeat(90)}${path}`, { docs: 'enabled' }]))
+  const user = { mcpServerGroupPaths: paths, mcpGroupAfterRow: anchors, mcpPresets: presets }
+  const parsed = parsePreferencesDocument({ ...emptyPreferencesDocument(), user })
+
+  expect(parsePreferencesDocument(structuredClone(parsed)).user).toMatchObject(user)
 })

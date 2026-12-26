@@ -24,11 +24,6 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
             value: 'persist',
             description: preferences.selectedPersistMcp() ? 'On' : 'Off',
           },
-          {
-            title: 'MCP item limit',
-            value: 'limit',
-            description: String(preferences.selectedSectionItemLimit('mcp') || 'All'),
-          },
           { title: 'Reload preferences', value: 'reload', description: 'Read saved changes from other clients' },
           { title: 'Clear remembered MCP states', value: 'clear', description: 'Current connections stay unchanged' },
           {
@@ -85,21 +80,6 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
 
             case 'persist': {
               preferences.toggleMcpPersistence()
-
-              break
-            }
-
-            case 'limit': {
-              dialogs.prompt({
-                title: 'MCP item limit',
-                value: String(preferences.selectedSectionItemLimit('mcp')),
-                onConfirm(input) {
-                  if (!/^\d+$/.test(input.trim())) throw new Error('Enter a non-negative whole number (0 for All)')
-
-                  preferences.setSectionItemLimit('mcp', Number(input))
-                  dialogs.back()
-                },
-              })
 
               break
             }

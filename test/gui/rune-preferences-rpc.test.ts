@@ -111,9 +111,10 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     expect(grouped.mcpServerGroups).toEqual({ alpha: 'Core' })
     expect(grouped.canUseWorktreeScope).toBe(true)
-    await Promise.resolve(
-      expect(call('setGroup', { ...scoped, server: 'alpha', group: 'x'.repeat(65) })).rejects.toThrow(),
-    )
+    const longName = 'x'.repeat(1200)
+    const longGroup = await call('setGroup', { ...scoped, server: 'alpha', group: longName })
+
+    expect(longGroup.mcpServerGroups.alpha).toBe(longName)
     const cleared = await call('setGroup', { ...scoped, server: 'alpha' })
 
     expect(cleared.mcpServerGroups).toEqual({})
@@ -221,11 +222,10 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(sameAsServer.mcpGroupPaths).toContain('local')
 
     await Promise.resolve(expect(call('setGroup', { ...scoped, server: 'root', group: serverRoot })).rejects.toThrow())
-    await Promise.resolve(
-      expect(
-        call('setGroup', { ...scoped, server: 'root', group: `@server/local/${'x'.repeat(65)}` }),
-      ).rejects.toThrow(),
-    )
+    const longNested = await call('setGroup', { ...scoped, server: 'root', group: `@server/local/${longName}` })
+
+    expect(longNested.mcpServerGroups.root).toBe(`@server/local/${longName}`)
+    await call('setGroup', { ...scoped, server: 'root' })
     expect(
       (await call('setGroup', { ...scoped, server: extraA, group: '@server/local/Tools' })).mcpServerGroups,
     ).toMatchObject({

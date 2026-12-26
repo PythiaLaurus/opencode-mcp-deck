@@ -3,7 +3,6 @@ import { For, Show } from 'solid-js'
 import { mcpToggleAction } from '../../../entities/mcp'
 import { PLUGIN_ID } from '../../../shared/config'
 
-import { ListVisibilityControl } from './list-visibility'
 import { McpBulkControls } from './mcp-bulk-controls'
 import { McpGroupHeader } from './mcp-group-header'
 import { McpRow } from './mcp-row'
@@ -73,14 +72,11 @@ export function McpSectionContent(props: {
             grouped={model.grouped}
             density={props.preferences.rowDensity?.() ?? 'compact'}
           >
-            <For each={model.visibility.visible()}>
+            <For each={model.filtered()}>
               {(item, index) => (
                 <>
                   <Show
-                    when={
-                      model.grouped() &&
-                      (index() === 0 || model.visibility.visible()[index() - 1]?.bucket !== item.bucket)
-                    }
+                    when={model.grouped() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item.bucket)}
                   >
                     <McpGroupHeader
                       api={props.api}
@@ -108,7 +104,7 @@ export function McpSectionContent(props: {
                     separator={
                       !model.grouped() &&
                       index() > 0 &&
-                      model.favorites().has(model.visibility.visible()[index() - 1].name) &&
+                      model.favorites().has(model.filtered()[index() - 1].name) &&
                       !model.favorites().has(item.name)
                     }
                     onToggleFavorite={() => props.preferences.toggleFavoriteMcpServer?.(item.name)}
@@ -117,14 +113,6 @@ export function McpSectionContent(props: {
               )}
             </For>
           </SidebarRowList>
-          <ListVisibilityControl
-            api={props.api}
-            interaction={props.interaction}
-            section="mcp"
-            navigationSection={props.navigationSection}
-            row={10 + model.visibility.visible().length * 3}
-            visibility={model.visibility}
-          />
         </Show>
       </box>
     </SectionRequestBody>

@@ -124,11 +124,11 @@ export function parseMcpPresets(value: unknown): McpPresets {
   const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right))
 
   for (const [candidate, preset] of entries) {
-    const name = candidate.trim().slice(0, 64)
+    const name = candidate.trim()
     const states = parseDesiredMcpStates(preset)
     const key = name.toLocaleLowerCase()
 
-    if (name && !names.has(key) && Object.keys(states).length > 0 && Object.keys(presets).length < 50) {
+    if (name && !names.has(key) && Object.keys(states).length > 0) {
       names.add(key)
       presets[name] = states
     }
@@ -179,7 +179,7 @@ export function parseMcpGroupPaths(value: unknown): string[] {
     paths.push(path)
   }
 
-  return paths.slice(0, 500)
+  return paths
 }
 
 // An optional row anchor places a subgroup between two direct MCPs. A
@@ -196,7 +196,7 @@ export function parseGroupAfterRow(value: unknown) {
     return identity && (!scope || scope.serverKey === identity[0])
   })
 
-  return Object.fromEntries(entries.slice(0, 500)) as Record<string, string>
+  return Object.fromEntries(entries) as Record<string, string>
 }
 
 export function parseMcpRowOrder(value: unknown): string[] {

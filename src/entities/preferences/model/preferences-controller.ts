@@ -3,7 +3,7 @@ import { createSignal } from 'solid-js'
 import { type PluginConfig, type SidebarSection } from '../../../shared/config'
 
 import { builtInPreferences } from './built-ins'
-import { assignMcpGroup } from './group-assignments'
+import { assignMcpGroup, scopedMcpIdentity } from './group-assignments'
 import { createPreferencePresetActions } from './preset-actions'
 import { applyPreferencesUpdate } from './reducer'
 import {
@@ -62,7 +62,11 @@ export function createPreferencesModel(
   const [preferenceScope, setPreferenceScope] = createSignal<PreferenceScope>('global')
   const [mcpPresets, setMcpPresets] = createSignal<McpPresets>(configured.mcpPresets ?? {})
   const [favoriteMcpServers, setFavoriteMcpServers] = createSignal(new Set<string>())
-  const [mcpServerGroups, setMcpServerGroups] = createSignal<McpServerGroups>(configured.mcpServerGroups ?? {})
+  const tuiGroups = (groups: McpServerGroups) =>
+    Object.fromEntries(Object.entries(groups).filter(([key]) => !scopedMcpIdentity(key)))
+  const [mcpServerGroups, setMcpServerGroups] = createSignal<McpServerGroups>(
+    tuiGroups(configured.mcpServerGroups ?? {}),
+  )
   const [ready, setReady] = createSignal(false)
   const [revision, setRevision] = createSignal(0)
   const sessionLayouts = new Map<string, SessionLayout>()
@@ -154,7 +158,7 @@ export function createPreferencesModel(
     document = value
     setMcpPresets({ ...configured.mcpPresets, ...value.user.mcpPresets })
     setFavoriteMcpServers(new Set(value.user.favoriteMcpServers))
-    setMcpServerGroups({ ...configured.mcpServerGroups, ...value.user.mcpServerGroups })
+    setMcpServerGroups(tuiGroups({ ...configured.mcpServerGroups, ...value.user.mcpServerGroups }))
     setReady(true)
     refreshResolved()
   }
@@ -301,14 +305,6 @@ export function createPreferencesModel(
     iconStyle: () => resolved().behavior.iconStyle,
     rowDensity: () => resolved().behavior.rowDensity,
     selectedPersistMcp: () => selectedResolved().behavior.persistMcp,
-    sectionItemLimit: (section: SidebarSection) => resolved().behavior.sectionItemLimits[section] ?? 0,
-    selectedSectionItemLimit: (section: SidebarSection) => selectedResolved().behavior.sectionItemLimits[section] ?? 0,
-    setSectionItemLimit(section: SidebarSection, value: number) {
-      if (!Number.isSafeInteger(value) || value < 0) throw new Error('Enter a non-negative whole number (0 for All)')
-
-      void load()
-      update({ target: selectedTarget(), behavior: { sectionItemLimits: { [section]: value } } })
-    },
     mcpPresets,
     favoriteMcpServers,
     toggleFavoriteMcpServer,

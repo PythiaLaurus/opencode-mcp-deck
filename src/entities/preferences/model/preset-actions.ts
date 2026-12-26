@@ -23,8 +23,6 @@ export function createPreferencePresetActions(input: {
       )
         throw new Error('A preset with this name already exists')
 
-      if (Object.keys(input.mcpPresets()).length >= 50) throw new Error('You can save at most 50 MCP presets')
-
       const preset = { ...states }
 
       input.persistMcpPresets({ ...input.mcpPresets(), [name]: preset }, { operation: 'save', name, states: preset })

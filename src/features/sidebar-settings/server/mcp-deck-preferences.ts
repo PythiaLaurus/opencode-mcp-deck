@@ -4,8 +4,6 @@ import { join } from 'node:path'
 
 import {
   type GroupTransition,
-  MAX_GROUP_NAME_LENGTH,
-  MAX_GROUP_STORED_LENGTH,
   type PreferenceTarget,
   type PreferencesDocument,
   type PreferencesUpdate,
@@ -283,17 +281,10 @@ function normalizeGroupInput(raw: string, allowScopeRoot: boolean) {
     if (parsed.segments.length === 0) {
       if (!allowScopeRoot) throw new Error('Group name is required')
 
-      if (parsed.root.length > MAX_GROUP_STORED_LENGTH) throw new Error('Group path is too long')
-
       return parsed.root
     }
 
-    if (parsed.segments.join('/').length > MAX_GROUP_NAME_LENGTH)
-      throw new Error('Group names can contain at most 64 characters')
-
     const stored = [parsed.root, ...parsed.segments].join('/')
-
-    if (stored.length > MAX_GROUP_STORED_LENGTH) throw new Error('Group path is too long')
 
     return stored
   }
@@ -301,8 +292,6 @@ function normalizeGroupInput(raw: string, allowScopeRoot: boolean) {
   const lower = normalized.toLocaleLowerCase()
 
   if (lower === '@server' || lower.startsWith(SERVER_GROUP_PREFIX)) throw new Error('This group name is reserved.')
-
-  if (normalized.length > MAX_GROUP_NAME_LENGTH) throw new Error('Group names can contain at most 64 characters')
 
   return normalized
 }
@@ -484,8 +473,6 @@ async function createGroupRequest(host: Context, input: PreferenceInput & { pare
 
   if (rawName.includes('/')) throw new Error('Group names cannot contain /.')
 
-  if (rawName.length > MAX_GROUP_NAME_LENGTH) throw new Error('Group names can contain at most 64 characters')
-
   const rawParent = typeof input.parent === 'string' ? input.parent : ''
   let initialParent = ''
 
@@ -524,20 +511,12 @@ async function createGroupRequest(host: Context, input: PreferenceInput & { pare
     if (parsedFull) {
       if (parsedFull.segments.length === 0) throw new Error('Group name is required')
 
-      if (parsedFull.segments.join('/').length > MAX_GROUP_NAME_LENGTH)
-        throw new Error('Group names can contain at most 64 characters')
-
       storedFull = [parsedFull.root, ...parsedFull.segments].join('/')
-
-      if (storedFull.length > MAX_GROUP_STORED_LENGTH) throw new Error('Group path is too long')
     } else {
       const lowerFull = normalizedFull.toLocaleLowerCase()
 
       if (lowerFull === '@server' || lowerFull.startsWith(SERVER_GROUP_PREFIX))
         throw new Error('This group name is reserved.')
-
-      if (normalizedFull.length > MAX_GROUP_NAME_LENGTH)
-        throw new Error('Group names can contain at most 64 characters')
 
       storedFull = normalizedFull
     }
@@ -573,7 +552,7 @@ async function setGroupOrderRequest(host: Context, input: PreferenceInput & { pa
     throw new Error('Group order is invalid')
   }
 
-  if (!Array.isArray(raw) || raw.length > 500) throw new Error('Group order is invalid')
+  if (!Array.isArray(raw)) throw new Error('Group order is invalid')
 
   const rawParent = typeof input.parent === 'string' ? input.parent : ''
   const parent = rawParent.trim() ? normalizeGroupInput(rawParent, true) : ''
@@ -612,8 +591,6 @@ async function savePresetRequest(host: Context, input: PreferenceInput & { name?
   return apply(host, input, (state) => {
     if (Object.keys(state.mcpPresets).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()))
       throw new Error('A preset with this name already exists')
-
-    if (Object.keys(state.mcpPresets).length >= 50) throw new Error('You can save at most 50 MCP presets')
 
     return { user: { mcpPreset: { operation: 'save', name, states } } }
   })

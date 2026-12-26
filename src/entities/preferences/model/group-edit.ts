@@ -171,8 +171,7 @@ export function moveGroup(
   })
   const nextPaths = [...paths].map((path) => replace(path))
 
-  if (nextPaths.length > 500 || nextPaths.some((path) => !valid(path)))
-    throw new Error('Invalid group path or name too long.')
+  if (nextPaths.some((path) => !valid(path))) throw new Error('Invalid group path or name too long.')
 
   const order = new Map(
     Object.entries(user.mcpServerGroupOrder ?? {}).map(([path, names]) => [replace(path), [...names]]),

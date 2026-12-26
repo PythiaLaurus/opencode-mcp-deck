@@ -1,12 +1,7 @@
 const targetId = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.mcp-target-v1$/u
 
 function publicText(value) {
-  return (
-    typeof value === 'string' &&
-    value.length <= 512 &&
-    value.trim() &&
-    !/[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u.test(value)
-  )
+  return typeof value === 'string' && value.trim() && !/[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u.test(value)
 }
 
 // Window contracts are synchronous. Never keep a provider-owned list, an
@@ -15,7 +10,7 @@ function snapshot(value) {
   if (value?.version !== 1 || value.canStage === false || !publicText(value.generation) || !publicText(value.host))
     return
 
-  if (!Array.isArray(value.services) || value.services.length > 512) return
+  if (!Array.isArray(value.services)) return
 
   const refs = new Set()
   const services = []
@@ -54,7 +49,7 @@ function snapshot(value) {
 // same id must never inherit an earlier window's selection.
 function prepareTarget(contracts, id) {
   try {
-    if (typeof id !== 'string' || id.length > 192 || !targetId.test(id) || contracts.Summary()[id] !== 'active') return
+    if (typeof id !== 'string' || !targetId.test(id) || contracts.Summary()[id] !== 'active') return
 
     const live = contracts.Use(id)
     const revision = live.Generation?.()

@@ -23,7 +23,7 @@ Use the same native settings list and row components for scope, persistence and 
 
 ## Terminal
 
-Support the OpenCode 1.x and 2.x TUI entry points. Keep keyboard navigation, search, individual and group connection actions, favorites, groups, presets and remembered connection settings. Desktop changes must preserve terminal favorites and existing user preferences. Keep the optional corner font independent of MCP management.
+Support the OpenCode 1.x and 2.x TUI entry points. Keep keyboard navigation, search, individual and group connection actions, favorites, groups, presets and remembered connection settings. Desktop changes must preserve terminal favorites and existing user preferences. Show every matching MCP without an item limit or expansion control. Ignore old display limits and keep server-specific Desktop paths out of TUI group choices. Keep the optional corner font independent of MCP management.
 
 ## Optional Desktop context (proposal)
 

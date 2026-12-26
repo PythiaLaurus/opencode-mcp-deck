@@ -289,12 +289,12 @@ function updatePresets(current: PreferencesDocument, update: PreferencesUpdate) 
   const mcpPresetUpdate = update.user?.mcpPreset
 
   if (mcpPresetUpdate) {
-    const requested = mcpPresetUpdate.name.trim().slice(0, 64)
+    const requested = mcpPresetUpdate.name.trim()
     const existingName = Object.keys(mcpPresets).find(
       (name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase(),
     )
 
-    if (mcpPresetUpdate.operation === 'save' && requested && !existingName && Object.keys(mcpPresets).length < 50) {
+    if (mcpPresetUpdate.operation === 'save' && requested && !existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states)
 
       if (Object.keys(states).length > 0) mcpPresets[requested] = states
@@ -395,7 +395,7 @@ function createGroup(groupPaths: Set<string>, update: PreferencesUpdate) {
     const parent = normalizeGroupStorageValue(rawParent, true)
     const name = groupCreate.name.trim()
 
-    if (name && name.length <= 64 && !name.includes('/') && (!rawParent.trim() || parent)) {
+    if (name && !name.includes('/') && (!rawParent.trim() || parent)) {
       const fullPath = parent ? [parent, name].join('/') : name
       const stored = normalizeGroupStorageValue(fullPath)
 

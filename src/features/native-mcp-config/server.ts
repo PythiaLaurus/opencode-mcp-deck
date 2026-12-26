@@ -24,10 +24,6 @@ type Preview = {
 }
 
 const MAX_CONFIG_BYTES = 1_000_000
-const MAX_ENTRIES = 256
-const MAX_SERVERS = 500
-const MAX_PATH_LENGTH = 4096
-const MAX_SERVER_LENGTH = 512
 const PREVIEW_LIFETIME = 300_000
 const MAX_PREVIEWS = 20
 
@@ -36,7 +32,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isConfigPath(path: string) {
-  return path.length <= MAX_PATH_LENGTH && isAbsolute(path) && /\.jsonc?$/iu.test(path)
+  return isAbsolute(path) && /\.jsonc?$/iu.test(path)
 }
 
 function isInside(parent: string, child: string) {
@@ -68,8 +64,7 @@ function parseEntries(source: string) {
     throw new Error('The discovered OpenCode configuration is invalid.', { cause: error })
   }
 
-  if (!Array.isArray(value) || value.length > MAX_ENTRIES)
-    throw new Error('The discovered OpenCode configuration is invalid.')
+  if (!Array.isArray(value)) throw new Error('The discovered OpenCode configuration is invalid.')
 
   const entries: ConfigEntry[] = []
 
@@ -79,7 +74,7 @@ function parseEntries(source: string) {
     const entry: ConfigEntry = { servers: new Map() }
 
     if (raw.path !== undefined) {
-      if (typeof raw.path !== 'string' || raw.path.length === 0 || raw.path.length > MAX_PATH_LENGTH)
+      if (typeof raw.path !== 'string' || raw.path.length === 0)
         throw new Error('The discovered OpenCode configuration path is invalid.')
 
       entry.path = raw.path
@@ -90,11 +85,8 @@ function parseEntries(source: string) {
 
       const pairs = Object.entries(raw.servers)
 
-      if (pairs.length > MAX_SERVERS) throw new Error('Too many MCP servers in the OpenCode configuration.')
-
       for (const [name, rawServer] of pairs) {
-        if (!name || name.length > MAX_SERVER_LENGTH || !isPlainObject(rawServer))
-          throw new Error('The discovered OpenCode MCP configuration is invalid.')
+        if (!name || !isPlainObject(rawServer)) throw new Error('The discovered OpenCode MCP configuration is invalid.')
 
         const type = rawServer.type === 'local' || rawServer.type === 'remote' ? rawServer.type : undefined
 
@@ -269,8 +261,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
 
     const server = input.server
 
-    if (typeof server !== 'string' || !server || server.length > MAX_SERVER_LENGTH)
-      throw new Error('An MCP server name is required.')
+    if (typeof server !== 'string' || !server) throw new Error('An MCP server name is required.')
 
     let rawChanges: unknown
 

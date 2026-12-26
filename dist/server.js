@@ -76,8 +76,6 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     return String(value ?? "").split("/").map((segment) => segment.trim()).filter(Boolean).join("/");
   }
   var SERVER_GROUP_PREFIX = "@server/";
-  var MAX_GROUP_NAME_LENGTH = 64;
-  var MAX_GROUP_STORED_LENGTH = 512;
   function serverGroupScopeKey(serverKey) {
     return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ""));
   }
@@ -120,17 +118,13 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     const parsed = parseServerGroupIdentity(normalized);
     if (parsed) {
       if (parsed.segments.length === 0)
-        return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : "";
-      const relative = parsed.segments.join("/");
-      if (relative.length > MAX_GROUP_NAME_LENGTH)
-        return "";
-      const stored = [parsed.root, ...parsed.segments].join("/");
-      return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : "";
+        return allowScopeRoot ? parsed.root : "";
+      return [parsed.root, ...parsed.segments].join("/");
     }
     const lower = normalized.toLocaleLowerCase();
     if (lower === "@server" || lower.startsWith(SERVER_GROUP_PREFIX))
       return "";
-    return normalized.slice(0, MAX_GROUP_NAME_LENGTH);
+    return normalized;
   }
   function resolveMcpGroup(assignments, serverKey, name) {
     if (!serverKey || !name)
@@ -507,8 +501,6 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     return Object.fromEntries((items ?? []).map((item) => [item.name, statusOf(item) === "connected" ? "enabled" : "disabled"]));
   }
   module.exports = {
-    MAX_GROUP_NAME_LENGTH,
-    MAX_GROUP_STORED_LENGTH,
     SERVER_GROUP_PREFIX,
     buildPanelView,
     canonicalGroupStoragePath,
@@ -1276,8 +1268,6 @@ function normalizeMcpGroupPath(value) {
 }
 var GROUP_START = "@start";
 var SERVER_GROUP_PREFIX = "@server/";
-var MAX_GROUP_NAME_LENGTH = 64;
-var MAX_GROUP_STORED_LENGTH = 512;
 function serverGroupScopeKey(serverKey) {
   return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ""));
 }
@@ -1317,17 +1307,13 @@ function normalizeGroupStorageValue(value, allowScopeRoot = false) {
   const parsed = parseServerGroupIdentity(normalized);
   if (parsed) {
     if (parsed.segments.length === 0)
-      return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : "";
-    const relative = parsed.segments.join("/");
-    if (relative.length > MAX_GROUP_NAME_LENGTH)
-      return "";
-    const stored = [parsed.root, ...parsed.segments].join("/");
-    return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : "";
+      return allowScopeRoot ? parsed.root : "";
+    return [parsed.root, ...parsed.segments].join("/");
   }
   const lower = normalized.toLocaleLowerCase();
   if (lower === "@server" || lower.startsWith(SERVER_GROUP_PREFIX))
     return "";
-  return normalized.slice(0, MAX_GROUP_NAME_LENGTH);
+  return normalized;
 }
 function scopedMcpIdentity(key) {
   if (!key.startsWith("["))
@@ -1341,8 +1327,8 @@ function scopedMcpIdentity(key) {
 }
 function validGroupOrderName(name, parent) {
   if (!name.includes("/"))
-    return name.length > 0 && name.length <= MAX_GROUP_NAME_LENGTH;
-  return !parent && name.length <= MAX_GROUP_STORED_LENGTH && parseServerGroupIdentity(name)?.root === name;
+    return name.length > 0;
+  return !parent && parseServerGroupIdentity(name)?.root === name;
 }
 function assignMcpGroup(groups, key, value) {
   const next = { ...groups };
@@ -1475,7 +1461,7 @@ function moveGroup(document, source, destination, placement, afterRow) {
     return [key, replace(value)];
   });
   const nextPaths = [...paths].map((path) => replace(path));
-  if (nextPaths.length > 500 || nextPaths.some((path) => !valid(path)))
+  if (nextPaths.some((path) => !valid(path)))
     throw new Error("Invalid group path or name too long.");
   const order = new Map(Object.entries(user.mcpServerGroupOrder ?? {}).map(([path, names]) => [replace(path), [...names]]));
   const old = order.get(from) ?? [];
@@ -1622,10 +1608,10 @@ function parseMcpPresets(value) {
   const names = new Set;
   const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right));
   for (const [candidate, preset] of entries) {
-    const name = candidate.trim().slice(0, 64);
+    const name = candidate.trim();
     const states = parseDesiredMcpStates(preset);
     const key = name.toLocaleLowerCase();
-    if (name && !names.has(key) && Object.keys(states).length > 0 && Object.keys(presets).length < 50) {
+    if (name && !names.has(key) && Object.keys(states).length > 0) {
       names.add(key);
       presets[name] = states;
     }
@@ -1662,7 +1648,7 @@ function parseMcpGroupPaths(value) {
     seen.add(key);
     paths.push(path);
   }
-  return paths.slice(0, 500);
+  return paths;
 }
 function parseGroupAfterRow(value) {
   const entries = Object.entries(record(value) ?? {}).filter(([path, row]) => {
@@ -1674,7 +1660,7 @@ function parseGroupAfterRow(value) {
     const scope = parseServerGroupIdentity(path);
     return identity && (!scope || scope.serverKey === identity[0]);
   });
-  return Object.fromEntries(entries.slice(0, 500));
+  return Object.fromEntries(entries);
 }
 function parseMcpRowOrder(value) {
   if (!Array.isArray(value))
@@ -2015,9 +2001,9 @@ function updatePresets(current, update) {
   const mcpPresets = { ...update.user?.mcpPresets ?? current.user.mcpPresets };
   const mcpPresetUpdate = update.user?.mcpPreset;
   if (mcpPresetUpdate) {
-    const requested = mcpPresetUpdate.name.trim().slice(0, 64);
+    const requested = mcpPresetUpdate.name.trim();
     const existingName = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase());
-    if (mcpPresetUpdate.operation === "save" && requested && !existingName && Object.keys(mcpPresets).length < 50) {
+    if (mcpPresetUpdate.operation === "save" && requested && !existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states);
       if (Object.keys(states).length > 0)
         mcpPresets[requested] = states;
@@ -2094,7 +2080,7 @@ function createGroup(groupPaths, update) {
     const rawParent = typeof groupCreate.parent === "string" ? groupCreate.parent : "";
     const parent = normalizeGroupStorageValue(rawParent, true);
     const name = groupCreate.name.trim();
-    if (name && name.length <= 64 && !name.includes("/") && (!rawParent.trim() || parent)) {
+    if (name && !name.includes("/") && (!rawParent.trim() || parent)) {
       const fullPath = parent ? [parent, name].join("/") : name;
       const stored = normalizeGroupStorageValue(fullPath);
       if (stored)
@@ -2337,8 +2323,6 @@ function applyGroupLayout(document, server, next) {
       delete order[parent];
   }
   const paths = [...(user.mcpServerGroupPaths ?? []).filter((path) => !visible(path, server)), ...next.paths];
-  if (paths.length > 500)
-    throw new Error("Too many MCP groups to synchronize");
   for (const [key, group] of Object.entries(next.groups))
     assignments[key] = group;
   if (next.edits?.length)
@@ -2371,8 +2355,6 @@ function normalizePresetName(value) {
   const name = value.trim();
   if (!name)
     throw new Error("Enter a preset name");
-  if (name.length > 64)
-    throw new Error("Preset names can contain at most 64 characters");
   return name;
 }
 // src/entities/preferences/model/store.ts
@@ -2678,12 +2660,12 @@ var McpDeckPreferencesRpc = {
         server: text2,
         order: text2,
         afterRow: text2,
-        group: { type: "string", minLength: 1, maxLength: 1024 }
+        group: { type: "string", minLength: 1, maxLength: 1e6 }
       }),
       output: preferencesOutput
     },
     createGroup: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, name: text2 }),
+      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text2 }),
       output: preferencesOutput
     },
     deleteGroup: {
@@ -2691,7 +2673,7 @@ var McpDeckPreferencesRpc = {
       output: preferencesOutput
     },
     setGroupOrder: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, order: text2 }),
+      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text2 }),
       output: preferencesOutput
     },
     setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
@@ -2981,22 +2963,14 @@ function normalizeGroupInput(raw, allowScopeRoot) {
     if (parsed.segments.length === 0) {
       if (!allowScopeRoot)
         throw new Error("Group name is required");
-      if (parsed.root.length > MAX_GROUP_STORED_LENGTH)
-        throw new Error("Group path is too long");
       return parsed.root;
     }
-    if (parsed.segments.join("/").length > MAX_GROUP_NAME_LENGTH)
-      throw new Error("Group names can contain at most 64 characters");
     const stored = [parsed.root, ...parsed.segments].join("/");
-    if (stored.length > MAX_GROUP_STORED_LENGTH)
-      throw new Error("Group path is too long");
     return stored;
   }
   const lower = normalized.toLocaleLowerCase();
   if (lower === "@server" || lower.startsWith(SERVER_GROUP_PREFIX))
     throw new Error("This group name is reserved.");
-  if (normalized.length > MAX_GROUP_NAME_LENGTH)
-    throw new Error("Group names can contain at most 64 characters");
   return normalized;
 }
 var undoEntries = new Map;
@@ -3108,8 +3082,6 @@ async function createGroupRequest(host, input) {
   const rawName = requireText(input.name, "Group name").trim();
   if (rawName.includes("/"))
     throw new Error("Group names cannot contain /.");
-  if (rawName.length > MAX_GROUP_NAME_LENGTH)
-    throw new Error("Group names can contain at most 64 characters");
   const rawParent = typeof input.parent === "string" ? input.parent : "";
   let initialParent = "";
   if (rawParent.trim()) {
@@ -3141,17 +3113,11 @@ async function createGroupRequest(host, input) {
     if (parsedFull) {
       if (parsedFull.segments.length === 0)
         throw new Error("Group name is required");
-      if (parsedFull.segments.join("/").length > MAX_GROUP_NAME_LENGTH)
-        throw new Error("Group names can contain at most 64 characters");
       storedFull = [parsedFull.root, ...parsedFull.segments].join("/");
-      if (storedFull.length > MAX_GROUP_STORED_LENGTH)
-        throw new Error("Group path is too long");
     } else {
       const lowerFull = normalizedFull.toLocaleLowerCase();
       if (lowerFull === "@server" || lowerFull.startsWith(SERVER_GROUP_PREFIX))
         throw new Error("This group name is reserved.");
-      if (normalizedFull.length > MAX_GROUP_NAME_LENGTH)
-        throw new Error("Group names can contain at most 64 characters");
       storedFull = normalizedFull;
     }
     if ([...existing].some((path) => groupPathKey(path) === groupPathKey(storedFull)))
@@ -3178,7 +3144,7 @@ async function setGroupOrderRequest(host, input) {
   } catch {
     throw new Error("Group order is invalid");
   }
-  if (!Array.isArray(raw) || raw.length > 500)
+  if (!Array.isArray(raw))
     throw new Error("Group order is invalid");
   const rawParent = typeof input.parent === "string" ? input.parent : "";
   const parent = rawParent.trim() ? normalizeGroupInput(rawParent, true) : "";
@@ -3211,8 +3177,6 @@ async function savePresetRequest(host, input) {
   return apply(host, input, (state) => {
     if (Object.keys(state.mcpPresets).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()))
       throw new Error("A preset with this name already exists");
-    if (Object.keys(state.mcpPresets).length >= 50)
-      throw new Error("You can save at most 50 MCP presets");
     return { user: { mcpPreset: { operation: "save", name, states } } };
   });
 }
@@ -5748,17 +5712,13 @@ var NativeMcpConfigRpc = {
 
 // src/features/native-mcp-config/server.ts
 var MAX_CONFIG_BYTES = 1e6;
-var MAX_ENTRIES = 256;
-var MAX_SERVERS = 500;
-var MAX_PATH_LENGTH = 4096;
-var MAX_SERVER_LENGTH = 512;
 var PREVIEW_LIFETIME = 300000;
 var MAX_PREVIEWS = 20;
 function isPlainObject2(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 function isConfigPath(path) {
-  return path.length <= MAX_PATH_LENGTH && isAbsolute4(path) && /\.jsonc?$/iu.test(path);
+  return isAbsolute4(path) && /\.jsonc?$/iu.test(path);
 }
 function isInside(parent, child) {
   const target = relative(resolve2(parent), resolve2(child));
@@ -5782,7 +5742,7 @@ function parseEntries(source) {
   } catch (error) {
     throw new Error("The discovered OpenCode configuration is invalid.", { cause: error });
   }
-  if (!Array.isArray(value) || value.length > MAX_ENTRIES)
+  if (!Array.isArray(value))
     throw new Error("The discovered OpenCode configuration is invalid.");
   const entries = [];
   for (const raw of value) {
@@ -5790,7 +5750,7 @@ function parseEntries(source) {
       throw new Error("The discovered OpenCode configuration is invalid.");
     const entry = { servers: new Map };
     if (raw.path !== undefined) {
-      if (typeof raw.path !== "string" || raw.path.length === 0 || raw.path.length > MAX_PATH_LENGTH)
+      if (typeof raw.path !== "string" || raw.path.length === 0)
         throw new Error("The discovered OpenCode configuration path is invalid.");
       entry.path = raw.path;
     }
@@ -5798,10 +5758,8 @@ function parseEntries(source) {
       if (!isPlainObject2(raw.servers))
         throw new Error("The discovered OpenCode MCP configuration is invalid.");
       const pairs = Object.entries(raw.servers);
-      if (pairs.length > MAX_SERVERS)
-        throw new Error("Too many MCP servers in the OpenCode configuration.");
       for (const [name, rawServer] of pairs) {
-        if (!name || name.length > MAX_SERVER_LENGTH || !isPlainObject2(rawServer))
+        if (!name || !isPlainObject2(rawServer))
           throw new Error("The discovered OpenCode MCP configuration is invalid.");
         const type = rawServer.type === "local" || rawServer.type === "remote" ? rawServer.type : undefined;
         entry.servers.set(name, {
@@ -5926,7 +5884,7 @@ async function setupNativeMcpConfigServer(host) {
     if (typeof path !== "string" || !isConfigPath(path))
       throw new Error("The configuration path is not an editable JSON/JSONC file.");
     const server = input.server;
-    if (typeof server !== "string" || !server || server.length > MAX_SERVER_LENGTH)
+    if (typeof server !== "string" || !server)
       throw new Error("An MCP server name is required.");
     let rawChanges;
     try {

@@ -287,8 +287,6 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
 
   const paths = [...(user.mcpServerGroupPaths ?? []).filter((path) => !visible(path, server)), ...next.paths]
 
-  if (paths.length > 500) throw new Error('Too many MCP groups to synchronize')
-
   for (const [key, group] of Object.entries(next.groups)) assignments[key] = group
 
   if (next.edits?.length) user.mcpGroupEdits = next.edits

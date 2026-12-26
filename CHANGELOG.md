@@ -11,6 +11,11 @@
 - On a registered OpenCode 2.6.7 service, a global installation enables MCP Apps for the server by default. Explicit opt-outs and environment overrides are preserved. If an open folder still has the old setting, `/deck` can refresh its services when idle. Finish active work and close terminals when safe before retrying.
 - Android 0.9.15 includes an MCP Apps bridge. Testing covered the Android bridge and a sandboxed panel; physical-device behavior and iOS rendering remain unverified.
 
+### Preferences and terminal
+
+- Remove the TUI item limit and separate TUI group choices from Desktop assignments. Keep all matching MCPs visible.
+- Preserve long group and preset names and large collections without truncation.
+
 ### Desktop
 
 - **Settings → MCP Deck → MCP Apps (Experimental)** controls all MCP Apps on each server, independently of the current session and group filter. If the host retires the experimental switch, Deck skips its setup and uses negotiated app support when available.

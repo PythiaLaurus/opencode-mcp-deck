@@ -1453,7 +1453,7 @@ test('new MCP groups are created from section or parent group dimensions without
   expect(fixture.backend.mcpGroupPaths).toEqual(['Work'])
   expect(fixture.calls.prompts.at(-1)).toMatchObject({
     title: 'New MCP group',
-    body: 'Group names are shared across all folders. Up to 64 characters.',
+    body: 'Group names are shared across all folders.',
     placeholder: 'Group name',
     confirmLabel: 'Save',
   })

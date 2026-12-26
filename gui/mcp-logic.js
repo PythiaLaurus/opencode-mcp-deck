@@ -31,8 +31,6 @@ function normalizeMcpGroupPath(value) {
 }
 
 const SERVER_GROUP_PREFIX = '@server/'
-const MAX_GROUP_NAME_LENGTH = 64
-const MAX_GROUP_STORED_LENGTH = 512
 
 function serverGroupScopeKey(serverKey) {
   return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ''))
@@ -86,22 +84,16 @@ function normalizeGroupStorageValue(value, allowScopeRoot = false) {
   const parsed = parseServerGroupIdentity(normalized)
 
   if (parsed) {
-    if (parsed.segments.length === 0) return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : ''
+    if (parsed.segments.length === 0) return allowScopeRoot ? parsed.root : ''
 
-    const relative = parsed.segments.join('/')
-
-    if (relative.length > MAX_GROUP_NAME_LENGTH) return ''
-
-    const stored = [parsed.root, ...parsed.segments].join('/')
-
-    return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : ''
+    return [parsed.root, ...parsed.segments].join('/')
   }
 
   const lower = normalized.toLocaleLowerCase()
 
   if (lower === '@server' || lower.startsWith(SERVER_GROUP_PREFIX)) return ''
 
-  return normalized.slice(0, MAX_GROUP_NAME_LENGTH)
+  return normalized
 }
 
 function resolveMcpGroup(assignments, serverKey, name) {
@@ -621,8 +613,6 @@ function captureMcpPreset(items) {
 }
 
 module.exports = {
-  MAX_GROUP_NAME_LENGTH,
-  MAX_GROUP_STORED_LENGTH,
   SERVER_GROUP_PREFIX,
   buildPanelView,
   canonicalGroupStoragePath,

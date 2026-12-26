@@ -6,7 +6,7 @@ Use the pair `[serverKey, mcpName]` to identify a row. Only an exact match assig
 
 Keep name-only assignments in the TUI. Never use them to create Desktop or Mobile groups, edit them in Desktop Settings, rewrite them during Desktop edits or promote them to server assignments during sync.
 
-Custom paths use `/`. Sibling names are case-sensitive. Preserve empty paths independently of assignments. Keep shared custom groups separate from children of `@server/<encoded key>`. A server subtree accepts only its own MCPs. Reject cycles, collisions and moves between shared and server-specific trees before writing anything.
+Preserve complete names, paths and row positions across reads, writes and sync. Never truncate a list to a preset number of entries. Custom paths use `/`. Sibling names are case-sensitive. Preserve empty paths independently of assignments. Keep shared custom groups separate from children of `@server/<encoded key>`. A server subtree accepts only its own MCPs. Reject cycles, collisions and moves between shared and server-specific trees before writing anything.
 
 Both Desktop views share sibling order, MCP order, subgroup positions and collapse state in one plugin instance. Filtering or moving visible items must preserve hidden siblings. Put child headings closer to their parent than top-level sections and indent each child subtree as a unit.
 

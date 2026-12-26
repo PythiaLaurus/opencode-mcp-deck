@@ -8,8 +8,6 @@ export function normalizeMcpGroupPath(value?: string) {
 
 export const GROUP_START = '@start'
 export const SERVER_GROUP_PREFIX = '@server/'
-export const MAX_GROUP_NAME_LENGTH = 64
-export const MAX_GROUP_STORED_LENGTH = 512
 
 export function serverGroupScopeKey(serverKey: string) {
   return SERVER_GROUP_PREFIX + encodeURIComponent(String(serverKey ?? ''))
@@ -59,22 +57,16 @@ export function normalizeGroupStorageValue(value: string | undefined, allowScope
   const parsed = parseServerGroupIdentity(normalized)
 
   if (parsed) {
-    if (parsed.segments.length === 0) return allowScopeRoot ? parsed.root.slice(0, MAX_GROUP_STORED_LENGTH) : ''
+    if (parsed.segments.length === 0) return allowScopeRoot ? parsed.root : ''
 
-    const relative = parsed.segments.join('/')
-
-    if (relative.length > MAX_GROUP_NAME_LENGTH) return ''
-
-    const stored = [parsed.root, ...parsed.segments].join('/')
-
-    return stored.length <= MAX_GROUP_STORED_LENGTH ? stored : ''
+    return [parsed.root, ...parsed.segments].join('/')
   }
 
   const lower = normalized.toLocaleLowerCase()
 
   if (lower === '@server' || lower.startsWith(SERVER_GROUP_PREFIX)) return ''
 
-  return normalized.slice(0, MAX_GROUP_NAME_LENGTH)
+  return normalized
 }
 
 export function scopedMcpIdentity(key: string): [string, string] | undefined {
@@ -98,9 +90,9 @@ export function scopedMcpIdentity(key: string): [string, string] | undefined {
 }
 
 export function validGroupOrderName(name: string, parent: string) {
-  if (!name.includes('/')) return name.length > 0 && name.length <= MAX_GROUP_NAME_LENGTH
+  if (!name.includes('/')) return name.length > 0
 
-  return !parent && name.length <= MAX_GROUP_STORED_LENGTH && parseServerGroupIdentity(name)?.root === name
+  return !parent && parseServerGroupIdentity(name)?.root === name
 }
 
 export function assignMcpGroup(groups: Readonly<Record<string, string>> | undefined, key?: string, value?: string) {

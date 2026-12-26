@@ -181,7 +181,7 @@ test('MCP groups have a gap only between adjacent buckets', async () => {
   }
 })
 
-test('MCP group headings toggle the full bucket by mouse and keyboard despite filters and limits', async () => {
+test('MCP group headings toggle the full bucket by mouse and keyboard despite filters and obsolete limit preferences', async () => {
   let interaction!: SidebarInteraction
   const [limit, setLimit] = createSignal(2)
   const [showFailure, setShowFailure] = createSignal(false)
@@ -259,7 +259,7 @@ test('MCP group headings toggle the full bucket by mouse and keyboard despite fi
     )
     expect(lines[groupRow]).not.toContain('Connect')
     expect(lines[groupRow]).not.toContain('Disconnect')
-    expect(setup.captureCharFrame()).not.toContain('beta')
+    expect(setup.captureCharFrame()).toContain('beta')
     await setup.mockMouse.click(lines[groupRow].indexOf('Docs'), groupRow)
     expect(calls).toEqual([{ group: 'Docs', names: ['alpha', 'beta'] }])
 

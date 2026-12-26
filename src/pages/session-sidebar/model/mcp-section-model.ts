@@ -7,7 +7,6 @@ import {
   mcpGroupToggleAction,
   mcpToggleAction,
 } from '../../../entities/mcp'
-import { createListVisibility } from '../../../shared/lib/list-visibility'
 import { matchesFilter } from '../lib/matches-filter'
 
 import type { McpController } from '../../../entities/mcp'
@@ -27,11 +26,6 @@ export function createMcpSectionModel(
   const filtered = createMemo(() =>
     list().filter((item) => matchesFilter(query(), `${item.name} ${item.assignedGroup ?? ''}`)),
   )
-  const visibility = createListVisibility({
-    items: filtered,
-    limit: () => props.preferences.sectionItemLimit?.('mcp') ?? 0,
-    resetKey: () => JSON.stringify([target().key, query()]),
-  })
   const active = createMemo(() => list().filter((item) => item.status === 'connected').length)
   const state = createMemo(() => props.controller.state(target()))
   const bulk = createMemo(
@@ -91,7 +85,6 @@ export function createMcpSectionModel(
       return mcpGroupStatus(items, busy)
     },
     filtered,
-    visibility,
     active,
     state,
     bulk,
