@@ -2280,3 +2280,41 @@ test('a subgroup follows the exact MCP row in both surfaces and falls back when 
   parent.bucket.visibleItems = items.slice(1, 2)
   expect(order(renderPanel(view, runtime, ui))).toEqual(['Work', b, 'Work/Child', g])
 })
+
+const { renderPicker } = require('../../gui/picker-dialog.js') as {
+  renderPicker: (
+    view: unknown,
+    ui: unknown,
+    runtime: unknown,
+    picker: unknown,
+    editor: unknown,
+    close: () => void,
+  ) => Node
+}
+
+for (const locale of desktopLocales()) {
+  test(`${locale}: session picker shows host, submitted status and a wrapping footer without native controls`, () => {
+    const catalog = require(`../../gui/locales/${locale}.json`) as Record<string, string>
+    const t = (key: string, args?: Record<string, unknown>) => formatMessage(catalog[key] ?? key, args)
+    const runtime = { t, isCjk: () => locale === 'zh' }
+    const host = 'TestHost'.repeat(10)
+    const snapshot = {
+      host,
+      services: [{ ref: 'first', name: '服务'.repeat(24), kind: 'http', group: 'Tools' }],
+      active: ['first'],
+      selected: [],
+    }
+    const at = { mode: 'choose', provider: 'fixture.mcp-target-v1', snapshot, collapsed: [], desired: [] }
+    const editor = { Text: () => '' }
+    const render = (state: unknown) => renderPicker(view, createUi(), runtime, { state: () => state }, editor, () => {})
+    const tree = render(at)
+
+    expect(textContent(tree)).toContain(host)
+    expect(textContent(tree)).toContain(t('Submitted'))
+    expect(textContent(tree)).toContain(t('{{count}} pending changes', { count: 1 }))
+    expect(find(tree, (n) => n.props.key === 'actions')?.props.wrap).toBe(true)
+    expect(findAll(tree, (n) => n.type === 'switch').map((n) => n.props.checked)).toEqual([false, false])
+    expect(find(tree, (n) => n.props.text === t('Edit'))).toBeUndefined()
+    expect(findAll(render({ mode: 'stale' }), (n) => n.type === 'switch')).toHaveLength(0)
+  })
+}

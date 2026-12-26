@@ -85,3 +85,68 @@ test('discovery fails closed on unavailable, denied, conflicting or asynchronous
   expect(binding.read()).toBeUndefined()
   expect(bindTarget(contracts, id)).toBeUndefined()
 })
+
+type PickerState = { mode: string; desired: string[]; snapshot: Listing; collapsed: string[] }
+type Picker = {
+  open: (name: string) => boolean
+  state: () => PickerState
+  check: (expected: PickerState, refresh?: boolean) => boolean
+  choose: (expected: PickerState, refs: string[], checked: boolean) => void
+  collapse: (expected: PickerState, path: string) => void
+  dismiss: () => void
+}
+
+const { createPicker, sessionInventory } = require('../../gui/picker.js') as {
+  createPicker: (contracts: unknown, changed: () => void) => Picker
+  sessionInventory: (
+    snapshot: Listing,
+    query: string,
+    ungrouped: string,
+  ) => { groupTree: { name: string; members: { ref: string }[] }[] }
+}
+
+test('search retains hidden subtree membership exactly once, separate from native assignments', () => {
+  const { contracts } = windowFixture()
+  const picker = createPicker(contracts, () => {})
+
+  expect(picker.open(id)).toBe(true)
+  const at = picker.state()
+  const root = sessionInventory(at.snapshot, 'Alpha', 'Other').groupTree[0]
+
+  expect(root.name).toBe('Tools')
+  expect(root.members.map((row) => row.ref).sort()).toEqual(['a', 'b'])
+  picker.choose(at, ['a', 'b'], true)
+  expect(picker.state().desired).toEqual(['a', 'b'])
+  picker.choose(at, ['b'], false)
+  expect(picker.state().desired).toEqual(['a', 'b'])
+  picker.collapse(picker.state(), 'Tools')
+  expect(picker.state().collapsed).toEqual(['Tools'])
+  picker.check(picker.state(), true)
+  expect(picker.state().desired).toEqual(['b'])
+  const data = listing('One')
+
+  data.services[0].group = ''
+  expect(sessionInventory(data, 'Alpha', 'Other').groupTree[0].name).toBe('Other')
+})
+
+test('a disconnected or replaced target clears the draft and ignores callbacks from earlier renders', () => {
+  const { state, contracts } = windowFixture()
+  const picker = createPicker(contracts, () => {})
+
+  picker.open(id)
+  const old = picker.state()
+
+  state.data = null
+  picker.choose(old, ['a'], true)
+  expect(picker.state()).toEqual({ mode: 'stale' })
+  state.data = listing('One')
+  expect(picker.check(picker.state(), true)).toBe(true)
+  state.data = { ...listing('One'), generation: 'new' }
+  expect(picker.check(picker.state(), true)).toBe(false)
+  picker.dismiss()
+  expect(picker.state()).toBeUndefined()
+  picker.open(id)
+  picker.choose(old, ['a'], true)
+  expect(picker.state().desired).toEqual(['b'])
+  expect(picker.state().snapshot.generation).toBe('new')
+})

@@ -8,6 +8,8 @@ The provider supplies an active `<plugin>.mcp-target-v1` contract in the request
 
 Use the window-local live handle's generation to reject a replacement even when its host and display names match. Never enumerate other providers for a fallback. A provider without enforceable window and foreground scoping is unsupported. The proposed RPC interface below is separate.
 
+The full Desktop plugin provides `opencode-mcp-deck.mcp-picker-v1` with a single `open(providerId)` method. Set the plugin option `sessionPicker: false` to omit this contribution. The dialog shows the provider id, public host and current-session scope. The provider supplies no session title or connection health. Membership in `active` means submitted only. Start from `selected`, keep search, collapse and edits in the dialog, and include hidden descendants in a group change. While visible, check the provider every 750 ms and again on interaction. A changed listing clears the draft. Refresh reloads the same binding; a changed generation requires opening again from the originating panel. Closing drops the draft and stops checks.
+
 ## Product boundary
 
 MCP Deck organizes MCP services, presents their scope and state, and lets a user preview and request changes. It works independently with OpenCode. A runtime adapter may expose another execution context through an explicitly authorized host interface. No particular adapter is required.

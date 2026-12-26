@@ -363,7 +363,9 @@ function buildMcpGroupedView(items, assignments, options = {}) {
 
   return items
     .map((item) => {
-      const assigned = resolveMcpGroup(assignments, serverKey, item.name) || undefined
+      const assigned = options.itemGroups
+        ? normalizeMcpGroupPath(item.group) || undefined
+        : resolveMcpGroup(assignments, serverKey, item.name) || undefined
       const bucketPath = assigned ?? defaultPath
       const bucket = panelBucketLabel(bucketPath, defaultPath, defaultGroup)
 
@@ -507,7 +509,13 @@ function buildPanelView(options) {
     rowOrder = [],
   } = options
   const defaultPath = serverKey ? serverGroupScopeKey(serverKey) : defaultGroup
-  const all = buildMcpGroupedView(items, groups, { serverKey, defaultGroup, defaultPath, rowOrder })
+  const all = buildMcpGroupedView(items, groups, {
+    serverKey,
+    defaultGroup,
+    defaultPath,
+    rowOrder,
+    itemGroups: options.itemGroups,
+  })
   const filtered = all.filter((item) =>
     matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket, item.bucketPath),
   )

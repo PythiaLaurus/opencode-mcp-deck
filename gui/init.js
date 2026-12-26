@@ -3,6 +3,7 @@ const ui = require('@opencode/ui')
 const version = require('./version')
 const { renderInfoDialog, renderNativeConfigDialog, renderPresetDialog } = require('./dialogs')
 const { renderPanel } = require('./panel')
+const { registerPicker } = require('./picker-dialog')
 const { createRuntime } = require('./runtime')
 const { renderSettingsActions, renderSettingsPage } = require('./settings')
 
@@ -75,4 +76,6 @@ module.exports = plugin.defineWindow((ctx) => {
     onDismiss: () => runtime.nativeConfigDismissed(),
     render: (view) => renderNativeConfigDialog(view, runtime, ui),
   })
+
+  registerPicker(ctx, runtime, ui)
 })
