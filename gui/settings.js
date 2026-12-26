@@ -128,14 +128,6 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
       ]),
       ui.row({ key: 'control', gap: 8, align: 'center', justify: 'end', shrink: false, wrap: true }, [
         ui.button({
-          key: 'assign',
-          size: 'small',
-          text: t('Group…'),
-          label: t('Choose a group for {{name}}', { name: row.name }),
-          disabled: !runtime.state.prefs || dragDisabled(runtime) || !runtime.canWrite(),
-          onPress: view.Handler(() => void runtime.chooseMcpGroup(row.serverKey, row.name)),
-        }),
-        ui.button({
           key: 'edit',
           size: 'small',
           text: t('Edit'),

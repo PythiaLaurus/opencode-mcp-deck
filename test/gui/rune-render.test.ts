@@ -1059,10 +1059,9 @@ test('name defaults have a separate settings action and never create phantom inv
   expect(find(page(), (node) => node.props.key === 'edit-defaults')).toBeUndefined()
 })
 
-test('MCP rows offer keyboard group assignment and Edit beside a hover grip without an inline select', () => {
+test('MCP settings rows keep the hover grip and show only Edit', () => {
   const ui = createUi()
-  const choices: string[][] = []
-  const runtime = baseRuntime({ chooseMcpGroup: (...args: string[]) => choices.push(args) })
+  const runtime = baseRuntime()
 
   runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: {} }
   const page = renderSettingsPage(view, runtime, ui)
@@ -1070,12 +1069,7 @@ test('MCP rows offer keyboard group assignment and Edit beside a hover grip with
   const control = find(row, (node) => node.props.key === 'control')!
   const drag = find(row, (node) => node.type === 'dragItem')!
 
-  expect(control.children.map((child) => child.props.key)).toEqual(['assign', 'edit'])
-  const assign = find(control, (node) => node.props.key === 'assign')!
-
-  expect(assign.props).toMatchObject({ label: 'Choose a group for alpha', disabled: false })
-  assign.props.onPress()
-  expect(choices).toEqual([['local', 'alpha']])
+  expect(control.children.map((child) => child.props.key)).toEqual(['edit'])
   expect(find(row, (node) => node.type === 'select')).toBeUndefined()
   expect(row.props.hoverGroup).toBe(true)
   expect(drag.props).toMatchObject({
@@ -2038,7 +2032,9 @@ test('MCP settings list every server group once with paths, status, badges and e
     find(gammaRow, (node) => node.props.content === 'No editable configuration file defines this server.'),
   ).toBeDefined()
   expect(find(gammaRow, (node) => node.type === 'button' && node.props.key === 'edit')?.props.disabled).toBe(true)
-  expect(find(gammaRow, (node) => node.props.key === 'assign')?.props.disabled).toBe(false)
+  for (const row of [alphaRow, betaRow, gammaRow, remoteRow]) {
+    expect(findAll(row, (node) => node.type === 'button').map((button) => button.props.key)).toEqual(['edit'])
+  }
   expect(textContent(find(remoteRow, (node) => node.props.key === 'description')!)).toBe(
     '/home/ubuntu/.config/opencode/opencode.json',
   )

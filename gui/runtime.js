@@ -1952,7 +1952,7 @@ function createRuntime(ctx) {
       try {
         if (rename) return editLayout('moveGroup', { group: rename, destination: candidate.storedFull })
 
-        if (assignment) return selectGroup(assignment.serverKey, assignment.name, candidate.storedFull)
+        if (assignment) return selectGroup(null, assignment.name, candidate.storedFull)
 
         const prefs = await changeGroups(target, 'createGroup', {
           ...contextFor(target),
@@ -2179,10 +2179,10 @@ function createRuntime(ctx) {
 
     if (!names.includes(name) || prefs !== state.prefs) return false
 
-    return chooseMcpGroup(null, name)
+    return chooseGroupDefault(name)
   }
 
-  async function chooseMcpGroup(serverKey, name) {
+  async function chooseGroupDefault(name) {
     const prefs = state.prefs
     const target = state.target
     const home = homeServer
@@ -2199,23 +2199,17 @@ function createRuntime(ctx) {
 
     if (!valid()) return false
 
-    const current = resolveMcpGroup(prefs.mcpServerGroups, serverKey, name)
+    const current = resolveMcpGroup(prefs.mcpServerGroups, null, name)
     const paths = collectMcpGroupPaths(prefs.mcpServerGroups, prefs.mcpGroupPaths)
-    const options = [
-      serverKey === null
-        ? { value: 'default', label: t('Clear group default') }
-        : { value: 'default', label: serverTitleForGroup(serverKey), description: t('Server default group') },
-    ]
+    const options = [{ value: 'default', label: t('Clear group default') }]
 
     for (const path of [...paths].sort()) {
-      const scope = parseServerGroupIdentity(path)
-
-      if (scope && scope.serverKey !== serverKey) continue
+      if (parseServerGroupIdentity(path)) continue
 
       options.push({
         value: `path:${path}`,
         label: displayGroupPath(path),
-        description: t(scope ? 'Server' : 'Shared group'),
+        description: t('Shared group'),
       })
     }
 
@@ -2229,11 +2223,11 @@ function createRuntime(ctx) {
 
     if (!choice || choice === value || !valid()) return false
 
-    if (choice === 'new') return promptNewGroup('', '', { serverKey, name, valid })
+    if (choice === 'new') return promptNewGroup('', '', { name, valid })
 
     if (options.every((option) => option.value !== choice)) return false
 
-    return selectGroup(serverKey, name, choice === 'default' ? '' : choice.slice('path:'.length))
+    return selectGroup(null, name, choice === 'default' ? '' : choice.slice('path:'.length))
   }
 
   async function deleteGroup(path) {
@@ -2448,7 +2442,6 @@ function createRuntime(ctx) {
     updatePreset,
     deletePreset,
     selectGroup,
-    chooseMcpGroup,
     editGroupDefaults,
     deleteGroup,
     promptNewGroup,

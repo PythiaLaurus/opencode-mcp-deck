@@ -15,7 +15,8 @@
 
 - **Settings → MCP Deck → MCP Apps (Experimental)** controls all MCP Apps on each server, independently of the current session and group filter. If the host retires the experimental switch, Deck skips its setup and uses negotiated app support when available.
 - In a compatible Desktop window, the optional session picker lets you review a selection or map a preset to a pending session draft. Confirm in the originating tab. Native connections and saved presets remain separate.
-- Retain the existing Desktop layout and controls at all widths. The experimental mobile forms, composer shortcut, extra switch confirmation and server-wide reload button from development builds have been removed.
+- Remove the **Group…** button and its picker from individual MCP rows in Settings. Drag MCPs to change groups. **Edit** and **Saved group defaults** remain available.
+- The experimental mobile forms, composer shortcut, extra switch confirmation and server-wide reload button from development builds have been removed.
 
 Use `opencode-mcp-deck@2.1.0` on the Desktop machine and `opencode-mcp-deck@0.0.1-no-gui.2.1.0` on remote-only servers. Existing `@latest` and `@^0.0.1-no-gui` installations keep their update channels.
 
