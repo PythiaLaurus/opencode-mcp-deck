@@ -40,10 +40,27 @@ export async function saveDesktop(host: Context, input: unknown) {
   return 'true'
 }
 
-export async function desktopPresentation(host: Context) {
+// Before Desktop's first update a peer may already have scoped assignments.
+// Match only this service's verified address, never another saved peer.
+function initialServer(registered?: string, assignments?: Record<string, string>) {
+  if (!registered || !assignments) return 'local'
+
+  const keys = Object.keys(assignments)
+
+  if (keys.some((id) => id.startsWith('["local",'))) return 'local'
+
+  const prefix = `[${JSON.stringify(registered)},`
+
+  return keys.some((id) => id.startsWith(prefix)) ? registered : 'local'
+}
+
+export async function desktopPresentation(host: Context, registered?: string, assignments?: Record<string, string>) {
   const desktop = parse(await host.storage?.get(key).catch(() => {}))
   const options = host.options
-  const server = (typeof options?.mobileServerKey === 'string' && options.mobileServerKey) || desktop?.server || 'local'
+  const server =
+    (typeof options?.mobileServerKey === 'string' && options.mobileServerKey) ||
+    desktop?.server ||
+    initialServer(registered, assignments)
   const configured = options?.mobileServerName
   const label = desktop?.server === server ? desktop.name : undefined
   const name = (typeof configured === 'string' && configured.trim()) || label || (server === 'local' ? hostname() : '')

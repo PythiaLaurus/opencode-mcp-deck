@@ -23,6 +23,10 @@ type Pending = {
   consumed: boolean
 }
 
+function menuLabel(language: unknown) {
+  return language ? mobileLabels(language).command : 'MCP Deck'
+}
+
 function matches(actual: Row[], expected: Row[]) {
   const byName = new Map(expected.map((row) => [row.name, row]))
 
@@ -97,13 +101,14 @@ async function scope(host: Context, makeApi: typeof localApi) {
 
       const api = makeApi({ origin: service.url, password: service.password })
 
-      if (names !== undefined) return { source, allowed: allowedNames(folder, names), api }
+      if (names !== undefined)
+        return { source, allowed: allowedNames(folder, names), api, registered: String(service.url) }
 
       const { allowed, revision } = await configured(api, folder)
 
       if (allowed.size === 0) return null
 
-      return { source: source + revision, allowed, api }
+      return { source: source + revision, allowed, api, registered: String(service.url) }
     }
 
     if (typeof file !== 'string' || !isAbsolute(file)) return null
@@ -240,8 +245,9 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
     const close = { value: 'close', label: text.close }
     const refresh = { value: 'refresh', label: text.refresh }
 
-    async function snapshot() {
-      const [layout, display] = await Promise.all([readLayout(host, sessionID), desktopPresentation(host)])
+    async function snapshot(access: Awaited<ReturnType<typeof scope>>) {
+      const layout = await readLayout(host, sessionID)
+      const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
 
       return { layout, display }
     }
@@ -286,7 +292,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
             if (
               !matches(remote.rows, remaining) ||
               !matches(native, remaining) ||
-              JSON.stringify(await snapshot()) !== layout
+              JSON.stringify(await snapshot(current)) !== layout
             )
               throw new Error('Inventory changed')
 
@@ -335,13 +341,21 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
     async function list() {
       await check()
       await host.permission.assert({ sessionID, action: 'deck_inventory', resources: ['*'] })
-      const current = await snapshot()
+      const access = await scope(host, makeApi)
+      const current = await snapshot(access)
       const { server, name, language } = current.display
+      // OpenCode caches commands separately for each directory. Desktop may
+      // have delivered a new language through a different location's RPC.
+      const next = menuLabel(language)
+
+      if (description !== next) {
+        description = next
+        await host.command.reload().catch(() => {})
+      }
 
       text = mobileLabels(language)
       close.label = text.close
       refresh.label = text.refresh
-      const access = await scope(host, makeApi)
       const rows = await inventory(access?.allowed ?? new Set<string>())
 
       if (rows.length === 0) return report(text.empty)
@@ -440,7 +454,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
     await Promise.allSettled(pending)
   }
   const display = await desktopPresentation(host)
-  const description = mobileLabels(display.language).command
+  let description = menuLabel(display.language)
   const registration = await host.command.transform((editor) =>
     editor.add({
       name: 'deck',

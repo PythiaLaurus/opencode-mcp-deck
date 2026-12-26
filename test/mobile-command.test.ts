@@ -43,6 +43,7 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
     second: false,
     failSecond: false,
     configError: false,
+    reloads: 0,
     extra: '',
     definitions: { example: { type: 'local', command: ['PRIVATE'] } },
     display: undefined as unknown,
@@ -97,6 +98,9 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
           },
     location: { directory },
     command: {
+      reload: async () => {
+        state.reloads++
+      },
       list: async () => ({ data: mode === 'conflict' ? [{ name: 'deck' }] : [] }),
       transform: async (add: (editor: { add: (c: Command) => void }) => void) => {
         add({
@@ -399,6 +403,13 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
   try {
     process.env.XDG_STATE_HOME = root
     expect(f.host.options).toEqual({})
+    const initialKey = JSON.stringify(['http://127.0.0.1:1', 'example'])
+
+    Object.assign(f.layout.mcpServerGroups, { [initialKey]: 'Initial' })
+    const initial = await f.open()
+
+    expect(initial.fields[0].options[0].label).toContain('Initial')
+    expect(JSON.stringify(initial)).not.toContain('127.0.0.1')
     const key = 'ssh:MyMachine'
     const display = { server: key, name: 'My Server', language: 'zh' }
 
@@ -407,6 +418,7 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
     const list = await f.open()
     const labels = list.fields[0].options.map((o) => o.label)
 
+    expect(f.state.reloads).toBe(1)
     expect(labels).toContain('▾ 团队 · 0/1 → 连接 × 1')
     expect(labels).toContain('▾ My Server · 0/1 · 只读')
     expect(f.reads[0]).toBe(`/api/config?location[directory]=${encodeURIComponent(f.state.directory)}`)
@@ -417,6 +429,8 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
 
     expect(expired.fields[0].title).toContain('0/1')
     const next = await f.answer(expired, 'refresh')
+
+    expect(f.state.reloads).toBe(2)
 
     expect(next.fields[0].options.map((o) => o.label)).toContain('▾ New Server · 0/1 · Read only')
     const second = await f.answer(next, '0')

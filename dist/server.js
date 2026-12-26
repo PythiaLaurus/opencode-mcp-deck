@@ -569,10 +569,19 @@ async function saveDesktop(host, input) {
   await host.storage.set(key, value);
   return "true";
 }
-async function desktopPresentation(host) {
+function initialServer(registered, assignments) {
+  if (!registered || !assignments)
+    return "local";
+  const keys = Object.keys(assignments);
+  if (keys.some((id) => id.startsWith('["local",')))
+    return "local";
+  const prefix = `[${JSON.stringify(registered)},`;
+  return keys.some((id) => id.startsWith(prefix)) ? registered : "local";
+}
+async function desktopPresentation(host, registered, assignments) {
   const desktop = parse(await host.storage?.get(key).catch(() => {}));
   const options = host.options;
-  const server = typeof options?.mobileServerKey === "string" && options.mobileServerKey || desktop?.server || "local";
+  const server = typeof options?.mobileServerKey === "string" && options.mobileServerKey || desktop?.server || initialServer(registered, assignments);
   const configured = options?.mobileServerName;
   const label = desktop?.server === server ? desktop.name : undefined;
   const name = typeof configured === "string" && configured.trim() || label || (server === "local" ? hostname() : "");
@@ -2819,6 +2828,9 @@ function mobileLabels(language) {
 }
 
 // src/features/mobile/command.ts
+function menuLabel(language) {
+  return language ? mobileLabels(language).command : "MCP Deck";
+}
 function matches(actual, expected) {
   const byName = new Map(expected.map((row) => [row.name, row]));
   return actual.length === expected.length && actual.every((row) => {
@@ -2864,11 +2876,11 @@ async function scope(host, makeApi) {
         return null;
       const api = makeApi({ origin: service.url, password: service.password });
       if (names !== undefined)
-        return { source, allowed: allowedNames(folder, names), api };
+        return { source, allowed: allowedNames(folder, names), api, registered: String(service.url) };
       const { allowed, revision } = await configured(api, folder);
       if (allowed.size === 0)
         return null;
-      return { source: source + revision, allowed, api };
+      return { source: source + revision, allowed, api, registered: String(service.url) };
     }
     if (typeof file !== "string" || !isAbsolute2(file))
       return null;
@@ -2972,8 +2984,9 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
     let text = mobileLabels(host.options?.mobileLanguage);
     const close = { value: "close", label: text.close };
     const refresh = { value: "refresh", label: text.refresh };
-    async function snapshot() {
-      const [layout, display] = await Promise.all([readLayout(host, sessionID), desktopPresentation(host)]);
+    async function snapshot(access) {
+      const layout = await readLayout(host, sessionID);
+      const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups);
       return { layout, display };
     }
     async function review(target, rows, layout, access) {
@@ -3004,7 +3017,7 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
             await check();
             const remote = await localInventory(current.api, directory, sessionID, current.allowed, true);
             const native = await inventory(current.allowed);
-            if (!matches(remote.rows, remaining) || !matches(native, remaining) || JSON.stringify(await snapshot()) !== layout)
+            if (!matches(remote.rows, remaining) || !matches(native, remaining) || JSON.stringify(await snapshot(current)) !== layout)
               throw new Error("Inventory changed");
             await check();
             if (!active() || Date.now() >= deadline)
@@ -3044,12 +3057,17 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
     async function list() {
       await check();
       await host.permission.assert({ sessionID, action: "deck_inventory", resources: ["*"] });
-      const current = await snapshot();
+      const access = await scope(host, makeApi);
+      const current = await snapshot(access);
       const { server, name, language } = current.display;
+      const next = menuLabel(language);
+      if (description !== next) {
+        description = next;
+        await host.command.reload().catch(() => {});
+      }
       text = mobileLabels(language);
       close.label = text.close;
       refresh.label = text.refresh;
-      const access = await scope(host, makeApi);
       const rows = await inventory(access?.allowed ?? new Set);
       if (rows.length === 0)
         return report(text.empty);
@@ -3121,7 +3139,7 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
     await Promise.allSettled(pending);
   }
   const display = await desktopPresentation(host);
-  const description = mobileLabels(display.language).command;
+  let description = menuLabel(display.language);
   const registration = await host.command.transform((editor) => editor.add({
     name: "deck",
     description,
