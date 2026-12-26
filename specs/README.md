@@ -10,7 +10,13 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 | How do we verify a change? | `verification.md` | `bun run check` and live Desktop checks |
 | How does `/deck` open the MCP App on OpenCode Mobile? | `mobile.md` | `test/mobile-launch.test.ts`, `test/mobile-command.test.ts`, `test/mobile-app.test.ts`, sandbox and device checks |
 
-A feature change must update the relevant contract and regression tests together. Record any deliberate removals in the changelog. A failed acceptance check is a regression to investigate. Keep the expected behavior intact until a change is explicitly agreed.
+## User approval for product changes
+
+1. Obtain explicit user approval before adding, removing or restoring any feature or changing any interaction. If approval is unclear, preserve the existing behavior and ask the user.
+2. Compatibility work, usability improvements and regression fixes all require the same approval when they change the product design.
+3. Never rewrite specifications or tests to justify an unapproved change. If a check fails or a specification conflicts with the user's decision, investigate the discrepancy and follow the user's confirmed decision.
+
+For an approved feature change, update the relevant contract and regression tests together. Record any deliberate removals in the changelog.
 
 ## Product scope and proposals
 
