@@ -10,15 +10,8 @@ const { createTranslator, formatMessage } = require('../../gui/i18n.js') as {
   formatMessage: (template: string, args?: Record<string, unknown>) => string
 }
 const zh = require('../../gui/locales/zh.json') as Record<string, string>
-const { renderPanel, composerPill } = require('../../gui/panel.js') as {
-  composerPill: (
-    runtime: unknown,
-    ui: unknown,
-  ) => {
-    show: (props: unknown) => { label: string } | null
-    renderMenu: (view: unknown, props: unknown) => Node | null
-  }
-  renderPanel: (view: unknown, runtime: unknown, ui: unknown, props?: unknown) => Node
+const { renderPanel } = require('../../gui/panel.js') as {
+  renderPanel: (view: unknown, runtime: unknown, ui: unknown) => Node
 }
 const { renderPresetDialog, renderInfoDialog, renderNativeConfigDialog } = require('../../gui/dialogs.js') as {
   renderPresetDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
@@ -31,34 +24,6 @@ const { renderSettingsActions, renderSettingsPage } = require('../../gui/setting
 }
 
 type Node = { type: string; props: Record<string, unknown>; children: Node[] }
-
-test('the narrow composer opens the routed panel directly and respects write access', () => {
-  let narrow = true
-  let allowed = false
-  const runtime = baseRuntime({ isNarrow: () => narrow, canWrite: () => allowed })
-  const pill = composerPill(runtime, createUi())
-  const props = { sessionId: 'ses_demo', directory: '/synthetic/work' }
-
-  expect(pill.show(props)?.label).toBe('MCP Deck')
-  const toggle = () =>
-    find(pill.renderMenu(view, props)!, (node) => node.type === 'switch' && node.props.label === 'alpha')!
-
-  expect(toggle().props.disabled).toBe(true)
-  allowed = true
-  expect(toggle().props.disabled).toBe(false)
-  expect(toggle().props.minH).toBe(44)
-  for (const stale of [
-    { ...props, sessionId: '' },
-    { ...props, sessionId: 'ses_other' },
-    { ...props, directory: '/other' },
-  ]) {
-    expect(pill.show(stale)).toBeNull()
-    expect(pill.renderMenu(view, stale)).toBeNull()
-  }
-  narrow = false
-  expect(pill.show(props)).toBeNull()
-  expect(pill.renderMenu(view, props)).toBeNull()
-})
 
 function createUi() {
   const node =
@@ -2559,74 +2524,5 @@ test('two registered windows stage only for their own visible panel; stale handl
   } finally {
     a.dispose()
     b.dispose()
-  }
-})
-
-for (const locale of desktopLocales()) {
-  test(`${locale}: mobile drawer preserves all actions and narrow Settings needs no hover`, () => {
-    const catalog = require(`../../gui/locales/${locale}.json`) as Record<string, string>
-    const t = (key: string, args?: Record<string, unknown>) => formatMessage(catalog[key] ?? key, args)
-    const ui = createUi()
-    let narrow = true
-    const runtime = baseRuntime({ t, isNarrow: () => narrow })
-    const group = 'A/B/C/D/E'
-
-    runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: { [JSON.stringify(['local', 'alpha'])]: group } }
-    const page = () => renderSettingsPage(view, runtime, ui)
-    const settings = page()
-    const byKey = (root: Node, key: string) => find(root, (n) => n.props.key === key)!
-
-    expect(byKey(settings, 'controls').type).toBe('col')
-    expect(byKey(settings, 'mcp-group-search-slot').props.w).toBe('full')
-    expect(byKey(settings, 'mcp-group-server-filter').props.w).toBe('full')
-    expect(byKey(settings, 'rename-group').props.disabled).toBe(false)
-    expect(byKey(settings, 'delete-group').props.disabled).toBe(false)
-    expect(byKey(settings, 'group-block-A/B/C/D/E').props.pl).toBeUndefined()
-    const alpha = find(settings, (n) => n.props.id === 'mcp-deck-group-local-alpha')!
-
-    expect(alpha.type).toBe('col')
-    expect(byKey(alpha, 'assign').props.disabled).toBe(false)
-    expect(byKey(alpha, 'edit').props.disabled).toBe(false)
-    expect(findAll(settings, (n) => n.type === 'dragItem')).not.toHaveLength(0)
-    narrow = false
-    for (const props of [
-      { placement: 'mobile', width: 390 },
-      { placement: 'mobile', width: 300 },
-    ]) {
-      const mobile = renderPanel(view, runtime, ui, props)
-
-      expect(byKey(mobile, 'refresh').props.minH).toBe(44)
-      expect(byKey(mobile, 'settings').props.minH).toBe(44)
-      expect(byKey(mobile, 'filter').props.size).toBe('normal')
-      expect(findAll(mobile, (n) => n.type === 'switch').every((n) => n.props.minH === 44)).toBe(true)
-      expect(byKey(mobile, 'alpha').props.pl).toBe(4)
-      expect(byKey(mobile, 'beta').children.length).toBeGreaterThan(0)
-    }
-    expect(byKey(renderPanel(view, runtime, ui), 'alpha').props.pl).toBe(18)
-    expect(byKey(page(), 'controls').type).toBe('row')
-    expect(byKey(page(), 'rename-group').props.disabled).toBe(true)
-  })
-}
-
-test('desktop side panels stay compact across resizing, even when the window reports narrow', () => {
-  const ui = createUi()
-  const byKey = (root: Node, key: string) => find(root, (n) => n.props.key === key)!
-  const runtime = baseRuntime({ isNarrow: () => true })
-  const before = JSON.stringify(renderPanel(view, runtime, ui, { placement: 'side', width: 340 }))
-
-  for (const width of [280, 300, 318, 320, 321, 340]) {
-    const panel = renderPanel(view, runtime, ui, { placement: 'side', width })
-    const row = byKey(panel, 'alpha')
-
-    expect(row.props.pl).toBe(18)
-    expect(byKey(row, 'handle').props).toMatchObject({ w: 14, h: 24, revealOnHover: true })
-    expect(byKey(row, 'switch').props).toMatchObject({ w: 34, h: 24 })
-    expect(byKey(row, 'info-slot').props.w).toBe(24)
-    expect(byKey(row, 'copy').children.at(0)?.props.size).toBe(12)
-    expect(byKey(panel, 'scaled').props.scale).toBeCloseTo(0.9)
-    expect(byKey(panel, 'filter').props.size).toBe('small')
-    expect(byKey(panel, 'refresh').props.size).toBe('small')
-    expect(byKey(panel, 'top').props.wrap).toBeUndefined()
-    expect(JSON.stringify(panel)).toBe(before)
   }
 })

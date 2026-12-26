@@ -2,7 +2,7 @@ const plugin = require('@opencode/plugin')
 const ui = require('@opencode/ui')
 const version = require('./version')
 const { renderInfoDialog, renderNativeConfigDialog, renderPresetDialog } = require('./dialogs')
-const { renderPanel, composerPill } = require('./panel')
+const { renderPanel } = require('./panel')
 const { registerPicker } = require('./picker-dialog')
 const { createRuntime } = require('./runtime')
 const { renderSettingsActions, renderSettingsPage } = require('./settings')
@@ -13,7 +13,6 @@ module.exports = plugin.defineWindow((ctx) => {
   const t = runtime.t
 
   runtime.start()
-  ctx.AddComposerPill?.(composerPill(runtime, ui))
 
   ctx.AddCommand({
     id: 'open',
@@ -41,7 +40,7 @@ module.exports = plugin.defineWindow((ctx) => {
     icon: 'mcp',
     width: 340,
     mobile: { title: t('MCP Deck'), order: 50, kind: 'drawer', icon: 'mcp' },
-    render: (view, props) => renderPanel(view, runtime, ui, props),
+    render: (view) => renderPanel(view, runtime, ui),
   })
 
   ctx.AddSettingsPage({

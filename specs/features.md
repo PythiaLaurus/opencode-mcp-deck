@@ -4,10 +4,6 @@
 
 Use the same native settings list and row components for scope, persistence and clearing remembered choices. Keep like headings, descriptions, badges and actions consistent in size, weight, contrast, alignment and spacing. Preserve long paths, localized notices and actions in narrow windows. Allow copying the complete configuration path without any inserted line breaks. Check both the Home and in-session layouts in every shipped locale.
 
-## Narrow Web and Desktop windows
-
-Show a one-tap MCP Deck button above the narrow session composer when the host supports composer pills. Open the same management controls directly for the matching routed session and folder, without submitting text. Keep the MCP Deck drawer in the session's More menu when the host loads Rune plugins. Use larger targets, unscaled search, wrapping names and bounded nesting only for `mobile` placement and the composer menu. Keep the desktop `side` panel compact at every width, including 320 points and below, even if the window reports a narrow layout. Keep the original 34 × 24 switch slots, hover-only grips, 12-point names, 28-point nesting and 0.9 search scale. In narrow Settings stack the filter and service actions, expose drag grips and keep group actions reachable without hover. Preserve target routing, permission checks and full membership when filtering. Wider windows retain the existing layout.
-
 ## Desktop settings
 
 - **Global inventory.** Home → Settings → MCP Deck opens with all connected OpenCode servers in one list. Selecting a different Home server or closing the last session must preserve that inventory. No session or project is required. Each MCP appears once per server and gives its source server and configuration path when available.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Restore the original Desktop layout and controls at all widths. Remove the experimental composer button and alternate touch layout. The server command remains independent of the Desktop GUI.
+
 ## [2.0.1] - 2026-12-25
 
 - Restore editing saved group defaults for MCPs absent from the current workspace. Server-specific assignments retain priority.

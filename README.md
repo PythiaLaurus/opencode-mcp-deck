@@ -21,7 +21,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-On OpenCode 2.6.7, tap **MCP Deck** above the narrow session composer, or run the registered `/deck` command in a client with native forms. Both work without a model. See [mobile setup and compatibility](specs/mobile.md) for read-only defaults, optional connection changes and MCP Apps. Android rendering still needs device verification.
+OpenCode 2.6.7 servers expose a model-free `/deck` command for clients with a command picker and session forms. See [OpenCode Mobile compatibility](specs/mobile.md) for requirements, verification limits and optional MCP Apps.
 
 ### OpenCode 1.x TUI
 

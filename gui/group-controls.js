@@ -51,8 +51,7 @@ function gripDots(ui) {
 function dragHandle(view, ui, runtime, options) {
   if (typeof ui.dragItem !== 'function') return null
 
-  const narrow = runtime.isNarrow?.()
-  const width = narrow ? 22 : 14
+  const width = 14
 
   return ui.dragItem(
     {
@@ -64,7 +63,7 @@ function dragHandle(view, ui, runtime, options) {
       cursor: 'grab',
       shrink: false,
       w: width,
-      h: narrow ? 40 : 24,
+      h: 24,
       ml: -8,
       onDragStart: view.Handler(() => runtime.setDragging(options.group, options.data)),
       onDragEnd: view.Handler(() => runtime.setDragging('')),
@@ -74,10 +73,10 @@ function dragHandle(view, ui, runtime, options) {
         {
           key: 'handle',
           w: width,
-          h: narrow ? 40 : 24,
+          h: 24,
           center: true,
           shrink: false,
-          revealOnHover: !narrow,
+          revealOnHover: true,
           cursor: 'grab',
         },
         [gripDots(ui)],

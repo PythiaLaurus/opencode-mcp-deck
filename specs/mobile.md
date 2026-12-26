@@ -2,13 +2,11 @@
 
 ## Choose a surface
 
-- In a narrow Web or Desktop window that loads the full Rune plugin, tap **MCP Deck** above the session composer when available, or use **More → MCP Deck**. Both open without a model call. The drawer and Settings retain native routing, groups, presets and storage. The no-GUI variant supplies no drawer.
+- [OpenCode Mobile](https://opencode.ai/mobile) connects to OpenCode running on your computer. Install the plugin on that server. Its native Android and iOS apps have their own [client code](https://github.com/anomalyco/opencode-mobile). The desktop GUI does not add buttons to either phone app.
 - The optional MCP App is a separate stdio server for clients that display interactive tools. It runs on the OpenCode server machine. The phone needs a compatible renderer and an existing connection to that server. The app works independently of either plugin variant. It only lists, filters and switches individual runtime connections in one local folder. Changes can affect every session in that folder. It never writes configuration or MCP Deck preferences.
 - **Android rendering is unverified.** The [2.6.7 flag](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/schema/src/config/flag.ts) describes Desktop. The [native bridge](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/features/mcp-apps/src/bridge.rs) supports sandboxed tool calls. The [WASM implementation](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/features/mcp-apps/src/web.rs) has empty stubs. A text-only tool result cannot establish that an Android client renders the app.
 
 ## Without a model
-
-The full Rune GUI registers a narrow [composer pill](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/apps/desktop/src/plugin_host/ui/slots/pills.rs). Tap it to open the native panel in a popover. It requires a matching routed session and folder. It leaves the draft untouched. Clients without this plugin surface can still offer the server command below.
 
 **Both plugin variants** register `/deck` in OpenCode 2.6.7. On the server where the session runs, install one variant. In the session's slash menu select **deck** and run it without arguments. Use this entry only when the client lists the installed command and displays native session forms. Sending the characters as ordinary prompt text may invoke a model. A client integrating the command can call `session.command({sessionID, name: "deck", text: ""})` after plugin activation. The route is `POST /api/session/:sessionID/command` with `{"name":"deck","text":""}`. The [session handler](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/session/command.ts) runs the registered callback. MCP Deck never submits a prompt, message or tool call to the model.
 
