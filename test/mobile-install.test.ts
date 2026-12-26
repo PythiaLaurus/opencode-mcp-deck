@@ -136,6 +136,32 @@ test('both global packages enable only MCP Apps without reloading any projects o
   }
 })
 
+test('failed automatic setup skips writes on unknown flags and releases the setup guard after a rejected PATCH', async () => {
+  const f = await fixture()
+
+  try {
+    const key = `/api/experimental/flag${f.query}`
+
+    for (const value of [null, 'false', 0, {}]) {
+      f.endpoints.set(key, { location: f.location, data: { mcp_apps: value } })
+      expect(await f.run()).toEqual([])
+    }
+    f.endpoints.set(key, { location: f.location, data: { mcp_apps: false } })
+    await enableDefaultApps(f.host, () => async (path, write) => {
+      if (write) {
+        f.writes.push({ path, ...write })
+        throw new Error('Settings are read-only')
+      }
+
+      return f.endpoints.get(path)
+    })
+    expect(f.writes).toEqual([enable])
+    expect(await f.run()).toEqual([enable])
+  } finally {
+    await f.dispose()
+  }
+})
+
 test('explicit settings, project-only installs and unavailable flags never opt in the server', async () => {
   const f = await fixture()
 

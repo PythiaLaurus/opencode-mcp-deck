@@ -109,7 +109,6 @@ type Runtime = {
   setPreferenceScope: (scope: string) => void
   setPersistMcp: (value: boolean) => Promise<void>
   setMcpApps: (server: string, value: boolean) => Promise<boolean>
-  reloadMcpApps: (server: string) => Promise<boolean>
   clearMcpStates: () => Promise<void>
   savePresetFromCurrent: () => Promise<void>
   renamePreset: (name: string) => Promise<void>
@@ -574,6 +573,7 @@ function createFixture(
     sessions: [session],
     canWrite: true,
     apps: new Map<string, boolean>(),
+    missingFlags: new Set<string>(),
     appsOverride: false,
     denyConfig: false,
     items: options.items ?? [
@@ -648,8 +648,11 @@ function createFixture(
   function mobileRequest(method: string, path: string, body: unknown, requestOptions: unknown) {
     const key = (requestOptions as { server?: string } | undefined)?.server ?? state.defaultServerKey
 
-    if (method === 'GET' && path === '/api/experimental/flag')
+    if (method === 'GET' && path === '/api/experimental/flag') {
+      if (state.missingFlags.has(key)) return { ok: false, status: 404 }
+
       return { ok: true, json: { data: { mcp_apps: state.apps.get(key) } } }
+    }
 
     if (method === 'PATCH' && path === '/api/experimental/config') {
       if (state.denyConfig) return { ok: false, status: 403 }
@@ -659,8 +662,6 @@ function createFixture(
 
       return { ok: true, status: 204 }
     }
-
-    if (method === 'POST' && path === '/api/location/reload') return { ok: true, status: 204 }
   }
   const server = {
     CanWrite: () => state.canWrite,
@@ -1016,7 +1017,7 @@ function createFixture(
   }
 }
 
-test('mobile access edits only the selected server flag and reloads only after explicit consent', async () => {
+test('MCP Apps only edits the selected server flag', async () => {
   const fixture = createFixture({
     servers: [
       { key: 'local', name: 'Local', isLocal: true, current: true },
@@ -1046,28 +1047,36 @@ test('mobile access edits only the selected server flag and reloads only after e
     },
   ])
   expect(runtime.state.nativeConfig.groups[1].mcpApps).toBe(true)
-  fixture.queueConfirm(false)
-  expect(await runtime.reloadMcpApps('ssh:peer')).toBe(false)
-  expect(calls.confirms.at(-1)?.body).toContain('pending permission requests')
-  expect(writes()).toHaveLength(1)
-  fixture.queueConfirm(true)
-  expect(await runtime.reloadMcpApps('ssh:peer')).toBe(true)
-  expect(writes()[1]).toEqual({
-    method: 'POST',
-    path: '/api/location/reload',
-    body: undefined,
-    options: { server: 'ssh:peer' },
-  })
-  fixture.queueConfirm(async () => {
-    state.servers.pop()
-
-    return true
-  })
-  expect(await runtime.reloadMcpApps('ssh:peer')).toBe(false)
-  expect(writes()).toHaveLength(2)
+  expect(calls.confirms).toEqual([])
 })
 
-test('mobile access fails safely on denied writes and when a server override wins', async () => {
+test('a retired experimental switch cannot write a stale value or hide other servers', async () => {
+  const { state, runtime, calls } = createFixture({
+    servers: [
+      { key: 'local', name: 'Local', isLocal: true, current: true },
+      { key: 'ssh:peer', name: 'Peer', isLocal: false },
+    ],
+  })
+
+  state.apps.set('local', false)
+  state.apps.set('ssh:peer', false)
+  await runtime.refreshAll()
+  state.apps.delete('local')
+  expect(await runtime.setMcpApps('local', true)).toBe(false)
+  expect(runtime.state.nativeConfig.groups[0].mcpApps).toBeUndefined()
+  expect(runtime.state.settings.busy).toBe(false)
+  expect(calls.requests.filter((r) => r.method !== 'GET')).toEqual([])
+  state.missingFlags.add('local')
+  await runtime.refreshAll()
+  expect(runtime.state.nativeConfig.groups[0].mcpApps).toBeUndefined()
+  expect(runtime.state.nativeConfig.groups[0].error).toBe('')
+  expect(runtime.state.nativeConfig.groups[1].mcpApps).toBe(false)
+  expect(await runtime.setMcpApps('ssh:peer', true)).toBe(true)
+  expect(state.apps.has('local')).toBe(false)
+  expect(state.apps.get('ssh:peer')).toBe(true)
+})
+
+test('MCP Apps fails safely on denied writes and when a server override wins', async () => {
   const { state, runtime } = createFixture()
 
   state.apps.set('local', true)

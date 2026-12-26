@@ -84,12 +84,22 @@ export async function launchAccess(host: Context, session: Session.ID, makeApi =
 }
 
 async function flag(api: Api, folder: string) {
-  const flags = (await api(`/api/experimental/flag${locationQuery(folder)}`)) as {
-    location?: { directory: string }
-    data?: { mcp_apps?: unknown }
-  }
+  // The host may retire its experimental switch while keeping MCP Apps.
+  // Only a boolean can authorize a config change or a Location refresh.
+  const flags = (await api(`/api/experimental/flag${locationQuery(folder)}`).catch((error: unknown) => {
+    if (error instanceof Error && 'status' in error && (error.status === 404 || error.status === 410)) return
 
-  return flags?.location?.directory === folder ? flags.data?.mcp_apps : undefined
+    throw error
+  })) as
+    | {
+        location?: { directory: string }
+        data?: { mcp_apps?: unknown }
+      }
+    | undefined
+
+  const enabled = flags?.data?.mcp_apps
+
+  return flags?.location?.directory === folder && typeof enabled === 'boolean' ? enabled : undefined
 }
 
 async function empty(api: Api, folder: string, name: string) {
@@ -242,10 +252,14 @@ export async function enableDefaultApps(host: Context, makeApi = localApi) {
     // The server default updates first; the Location can observe the change
     // slightly later. Give the configuration watcher time before registration.
     for (let attempt = 0; attempt < 10; attempt++) {
-      if ((await flag(api, folder)) === true) return
+      if ((await flag(api, folder)) !== false) return
 
       await delay(25)
     }
+  } catch {
+    // Initialization is optional. A missing or read-only settings API must
+    // not prevent command registration, ordinary MCP use or the Deck RPCs.
+    return
   } finally {
     setup.initializing = false
   }

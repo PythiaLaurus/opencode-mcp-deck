@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { setupDeckCommand } from '../src/features/mobile/command'
 
@@ -111,9 +114,7 @@ test('command collisions and opt-out leave the host alone; unsupported, busy or 
     try {
       if (mode === 'off' || mode === 'taken') expect(h.command.name).toBeUndefined()
       else if (mode === 'unsupported')
-        await Promise.resolve(
-          expect(h.execute()).rejects.toThrow(/MCP Deck → Mobile access.*Reload.*experimental\.mcp_apps/u),
-        )
+        await Promise.resolve(expect(h.execute()).rejects.toThrow(/MCP Deck → MCP Apps \(Experimental\)/u))
       else await Promise.resolve(expect(h.execute()).rejects.toThrow())
 
       expect(h.prompts).toHaveLength(0)
@@ -122,6 +123,66 @@ test('command collisions and opt-out leave the host alone; unsupported, busy or 
     } finally {
       await h.dispose?.()
     }
+  }
+})
+
+test('a retired flag leaves negotiated apps usable and unsupported hosts submit nothing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'deck-retired-'))
+  const saved = process.env.XDG_STATE_HOME
+  const calls: string[] = []
+  let status = 404
+  const service = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(req) {
+      const path = new URL(req.url).pathname
+
+      calls.push(`${req.method} ${path}`)
+
+      if (path === '/api/experimental/flag')
+        return status === 200 ? Response.json({ location, data: {} }) : new Response(null, { status })
+
+      if (path === `/api/session/${sessionID}/inbox`) return Response.json({ data: [] })
+
+      return new Response(null, { status: 500 })
+    },
+  })
+
+  try {
+    await mkdir(join(root, 'opencode'))
+    await writeFile(
+      join(root, 'opencode/service.json'),
+      JSON.stringify({ url: `http://127.0.0.1:${service.port}`, password: 'fixture', pid: process.pid }),
+    )
+    process.env.XDG_STATE_HOME = root
+    for (status of [200, 404, 410, 403]) {
+      for (const mode of ['ok', 'unsupported']) {
+        calls.length = 0
+        const h = await host(mode)
+
+        try {
+          expect(h.command.name).toBe('deck')
+          const allowed = mode === 'ok' && status !== 403
+
+          await (allowed ? h.execute() : Promise.resolve(expect(h.execute()).rejects.toThrow()))
+
+          expect(h.prompts).toHaveLength(allowed ? 1 : 0)
+          expect(calls).toEqual([
+            'GET /api/experimental/flag',
+            'GET /api/experimental/flag',
+            ...(allowed ? [`GET /api/session/${sessionID}/inbox`] : []),
+          ])
+        } finally {
+          await h.dispose?.()
+        }
+      }
+    }
+  } finally {
+    if (saved === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = saved
+
+    await service.stop(true)
+    await rm(root, { recursive: true, force: true })
   }
 })
 

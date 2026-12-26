@@ -44,7 +44,7 @@ export function localApi({ origin, username = 'opencode', password }: Settings):
 
           if (response.statusCode !== (write ? 204 : 200)) {
             response.resume()
-            reject(new Error('Host refused request'))
+            reject(Object.assign(new Error('Host refused request'), { status: response.statusCode }))
 
             return
           }

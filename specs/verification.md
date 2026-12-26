@@ -20,7 +20,7 @@ Use the project TypeScript compiler and the shared Oxlint and Oxfmt presets. Kee
 
 ## Live Desktop acceptance
 
-For **Mobile access**, compare the list with Desktop’s **Servers** page from Home and from both local and remote sessions. Keep the group filter on the current server and check that all server rows remain. On isolated servers, change a different server’s switch, verify the flags on all servers and restore the original value.
+For **MCP Apps (Experimental)**, compare the list with Desktop’s **Servers** page from Home and from both local and remote sessions. Keep the group filter on the current server and check that all server rows remain and have no reload action. On isolated servers, change a different server’s switch, verify the flags on all servers and restore the original value.
 
 Manually check each new Desktop feature in a live window. Automated fixtures can supply all servers even when the real host exposes only one. Record the active Home server, selected filter, expected identities and observed counts.
 

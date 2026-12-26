@@ -82,7 +82,7 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
 
   if (commands.data.some((item) => item.name === 'deck')) return
 
-  await enableDefaultApps(ctx).catch(() => {})
+  await enableDefaultApps(ctx)
 
   let zh = false
 
@@ -297,8 +297,8 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
       if (access === 'off')
         throw new Error(
           zh
-            ? '请在桌面端「设置 → MCP Deck → 移动端访问」检查此服务器的 MCP Apps。若已开启，请检查项目的 experimental.mcp_apps 设置，必要时重新加载后再选 /deck。无桌面端时请在服务器上设为 true。'
-            : 'Check MCP Apps for this server in Desktop → Settings → MCP Deck → Mobile access. Enable it if off. Reload only if necessary. Without Desktop, set experimental.mcp_apps to true on the server.',
+            ? '无法打开 MCP Apps。请确认服务器支持此功能。如有「设置 → MCP Deck → MCP Apps（实验性）」开关，请检查是否已开启。'
+            : 'MCP Apps unavailable. Check server support and, if present, the switch in Settings → MCP Deck → MCP Apps (Experimental).',
         )
 
       if (access === 'pending')

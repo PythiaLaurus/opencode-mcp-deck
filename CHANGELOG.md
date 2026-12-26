@@ -6,7 +6,7 @@
 
 - Keep dormant shell results on the local launch path, preserve queued input and register `/deck` with early mobile startup enabled.
 
-- Add **Mobile access** to Desktop settings. Enable or disable MCP Apps per server, reload open projects with confirmation, and show setup instructions when `/deck` cannot negotiate the app.
+- Add **MCP Apps (Experimental)** to Desktop settings. Keep a switch for each supported server and remove the server-wide reload action. Skip automatic setup when the experimental setting is missing or read-only. Allow `/deck` to use negotiated app support after the host retires the flag.
 
 - Remove the extra MCP App confirmation for individual and group switches. Support dynamically registered MCPs and honor Desktop’s folder connection preferences in both plugin packages. Keep host permissions and explicit restrictions.
 

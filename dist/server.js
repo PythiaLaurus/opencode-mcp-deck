@@ -3407,7 +3407,7 @@ function localApi({ origin, username = "opencode", password }) {
       response.on("error", reject);
       if (response.statusCode !== (write ? 204 : 200)) {
         response.resume();
-        reject(new Error("Host refused request"));
+        reject(Object.assign(new Error("Host refused request"), { status: response.statusCode }));
         return;
       }
       let text = "";
@@ -3599,8 +3599,13 @@ async function launchAccess(host, session, makeApi = localApi) {
   return safe ? "ready" : "pending";
 }
 async function flag(api, folder) {
-  const flags = await api(`/api/experimental/flag${locationQuery(folder)}`);
-  return flags?.location?.directory === folder ? flags.data?.mcp_apps : undefined;
+  const flags = await api(`/api/experimental/flag${locationQuery(folder)}`).catch((error) => {
+    if (error instanceof Error && "status" in error && (error.status === 404 || error.status === 410))
+      return;
+    throw error;
+  });
+  const enabled = flags?.data?.mcp_apps;
+  return flags?.location?.directory === folder && typeof enabled === "boolean" ? enabled : undefined;
 }
 async function empty2(api, folder, name) {
   const result = await api(`/api/${name}${locationQuery(folder)}`);
@@ -3704,10 +3709,12 @@ async function enableDefaultApps(host, makeApi = localApi) {
       return;
     await api("/api/experimental/config", { method: "PATCH", body: { experimental: { mcp_apps: true } } });
     for (let attempt = 0;attempt < 10; attempt++) {
-      if (await flag(api, folder) === true)
+      if (await flag(api, folder) !== false)
         return;
       await delay2(25);
     }
+  } catch {
+    return;
   } finally {
     setup.initializing = false;
   }
@@ -3968,7 +3975,7 @@ async function setupDeckCommand(ctx) {
   const commands = await ctx.command.list();
   if (commands.data.some((item) => item.name === "deck"))
     return;
-  await enableDefaultApps(ctx).catch(() => {});
+  await enableDefaultApps(ctx);
   let zh = false;
   async function updateLanguage() {
     const { language } = await desktopPresentation(ctx);
@@ -4120,7 +4127,7 @@ async function setupDeckCommand(ctx) {
       }
       const access = panel.ready() ? await launchAccess(ctx, sessionID) : "off";
       if (access === "off")
-        throw new Error(zh ? "\u8BF7\u5728\u684C\u9762\u7AEF\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 \u79FB\u52A8\u7AEF\u8BBF\u95EE\u300D\u68C0\u67E5\u6B64\u670D\u52A1\u5668\u7684 MCP Apps\u3002\u82E5\u5DF2\u5F00\u542F\uFF0C\u8BF7\u68C0\u67E5\u9879\u76EE\u7684 experimental.mcp_apps \u8BBE\u7F6E\uFF0C\u5FC5\u8981\u65F6\u91CD\u65B0\u52A0\u8F7D\u540E\u518D\u9009 /deck\u3002\u65E0\u684C\u9762\u7AEF\u65F6\u8BF7\u5728\u670D\u52A1\u5668\u4E0A\u8BBE\u4E3A true\u3002" : "Check MCP Apps for this server in Desktop \u2192 Settings \u2192 MCP Deck \u2192 Mobile access. Enable it if off. Reload only if necessary. Without Desktop, set experimental.mcp_apps to true on the server.");
+        throw new Error(zh ? "\u65E0\u6CD5\u6253\u5F00 MCP Apps\u3002\u8BF7\u786E\u8BA4\u670D\u52A1\u5668\u652F\u6301\u6B64\u529F\u80FD\u3002\u5982\u6709\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 MCP Apps\uFF08\u5B9E\u9A8C\u6027\uFF09\u300D\u5F00\u5173\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u5DF2\u5F00\u542F\u3002" : "MCP Apps unavailable. Check server support and, if present, the switch in Settings \u2192 MCP Deck \u2192 MCP Apps (Experimental).");
       if (access === "pending")
         throw new Error(zh ? "\u6B64\u4F1A\u8BDD\u6709\u5F85\u5904\u7406\u7684\u8F93\u5165\u3002\u8BF7\u5728\u7A7A\u95F2\u4F1A\u8BDD\u4E2D\u9009\u62E9 /deck\u3002" : "This session has pending input. Select /deck in an idle session.");
       if (stopped || active.has(sessionID))

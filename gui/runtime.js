@@ -483,7 +483,10 @@ function createRuntime(ctx) {
 
       if (!canWrite() || !sameNativeTarget(target) || !state.nativeConfig.groups.includes(group)) return false
 
-      if (before === undefined) throw new Error(t('MCP Apps status unavailable.'))
+      if (before === undefined) {
+        group.mcpApps = undefined
+        throw new Error(t('Experimental switch unavailable.'))
+      }
 
       if (before === group.mcpApps) {
         const saved = await Server.RequestAsync(
@@ -508,40 +511,6 @@ function createRuntime(ctx) {
 
       if (actual !== enabled)
         throw new Error(t('Could not verify MCP Apps on {{server}}. Check server overrides.', { server: group.name }))
-    })
-  }
-
-  async function reloadMcpApps(server) {
-    const target = nativeTargetForServer(server)
-    const group = state.nativeConfig.groups.find((item) => item.key === server)
-
-    if (!target || !canWrite() || typeof group?.mcpApps !== 'boolean') return false
-
-    return settingsAction(async () => {
-      const confirmed = await Dialog.ConfirmAsync({
-        title: t('Reload configuration on {{server}}?', { server: group.name }),
-        body: t(
-          'This reloads every open project on this server and cancels pending permission requests and forms. Running sessions continue at the next step.',
-        ),
-        confirmLabel: t('Reload configuration'),
-        destructive: true,
-      })
-
-      if (
-        !confirmed ||
-        !canWrite() ||
-        !sameNativeTarget(target) ||
-        state.nativeConfig.groups.every(
-          (item) => !(item.key === server && item.name === group.name && item.mcpApps === group.mcpApps),
-        )
-      )
-        return false
-
-      const response = await Server.RequestAsync('POST', '/api/location/reload', undefined, { server }).catch(() => {})
-
-      if (!response?.ok) throw new Error(t('Could not reload configuration on {{server}}.', { server: group.name }))
-
-      if (sameNativeTarget(target)) await loadNativeConfig(true)
     })
   }
 
@@ -2472,7 +2441,6 @@ function createRuntime(ctx) {
     presetBackToMenu,
     setPreferenceScope,
     setMcpApps,
-    reloadMcpApps,
     setPersistMcp,
     clearMcpStates,
     savePresetFromCurrent,

@@ -586,12 +586,11 @@ test('settings and panels register drop zones on every render instead of caching
   expect(() => renderPanel(strictView, runtime, ui)).not.toThrow()
 })
 
-test('mobile access shows server-specific switches and separates reload from the switch', () => {
+test('MCP Apps (Experimental) shows only server switches', () => {
   const ui = createUi()
   const calls: unknown[] = []
   const runtime = baseRuntime({
     setMcpApps: (key: string, enabled: boolean) => calls.push([key, enabled]),
-    reloadMcpApps: (key: string) => calls.push([key]),
   })
   const row = () => find(renderSettingsPage(view, runtime, ui), (node) => node.props.id === 'mcp-deck-apps-local')!
 
@@ -603,14 +602,18 @@ test('mobile access shows server-specific switches and separates reload from the
   expect(toggle.props).toMatchObject({ label: 'MCP Apps on WSL', disabled: false, checked: false })
   toggle.props.onChange({ checked: true })
   expect(calls).toEqual([['local', true]])
-  find(row(), (node) => node.type === 'button')!.props.onPress()
-  expect(calls).toEqual([['local', true], ['local']])
+  expect(find(row(), (node) => node.type === 'button')).toBeUndefined()
+  const page = renderSettingsPage(view, runtime, ui)
+
+  expect(JSON.stringify(page)).toContain('MCP Apps (Experimental)')
+  expect(JSON.stringify(page)).toContain(
+    'Enable MCP Apps per server. Once enabled, you can also use /deck on mobile to manage MCPs.',
+  )
   runtime.canWrite = () => false
   expect(find(row(), (node) => node.type === 'switch')!.props.disabled).toBe(true)
-  expect(find(row(), (node) => node.type === 'button')!.props.disabled).toBe(true)
 })
 
-test('mobile access keeps every server on Home and in sessions regardless of the MCP group filter', () => {
+test('MCP Apps keeps every server on Home and in sessions regardless of the MCP group filter', () => {
   const ui = createUi()
   const writes: unknown[] = []
   const runtime = baseRuntime({
