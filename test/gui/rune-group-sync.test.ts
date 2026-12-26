@@ -22,7 +22,7 @@ const root = '@server/wsl'
 const a = JSON.stringify([server, 'a'])
 const b = JSON.stringify([server, 'b'])
 const other = JSON.stringify(['local', 'a'])
-const empty = groupLayout(emptyPreferencesDocument(), server, false)
+const empty = groupLayout(emptyPreferencesDocument(), server)
 
 test('initial merge isolates server identities and preserves hidden rows, empty groups and private settings', () => {
   const desktop = emptyPreferencesDocument()
@@ -36,21 +36,21 @@ test('initial merge isolates server identities and preserves hidden rows, empty 
   }
   const remote = emptyPreferencesDocument()
 
-  remote.user = { mcpServerGroups: { a: 'core', b: `${root}/Tools` }, mcpServerGroupPaths: ['Empty/Child'] }
-  const local = groupLayout(desktop, server, false)
-  const peer = groupLayout(remote, server, true)
+  remote.user = { mcpServerGroups: { [a]: 'core', [b]: `${root}/Tools` }, mcpServerGroupPaths: ['Empty/Child'] }
+  const local = groupLayout(desktop, server)
+  const peer = groupLayout(remote, server)
   const base = mergeGroupLayouts(local, peer, undefined, server)
 
   expect(base.paths).toEqual(['@server/wsl/Tools', 'Core', 'Empty', 'Empty/Child', 'Home', 'core'])
   expect(base.groups).toEqual({ [a]: 'Core', [b]: `${root}/Tools` })
   expect(base.rows).toEqual([a, b])
   expect(base.order).toEqual({ '': ['Core', 'Home'] })
-  const first = applyGroupLayout(desktop, server, false, base)
-  const second = applyGroupLayout(remote, server, true, base)
+  const first = applyGroupLayout(desktop, server, base)
+  const second = applyGroupLayout(remote, server, base)
 
-  expect(groupLayout(first, server, false)).toEqual(base)
-  expect(groupLayout(second, server, true)).toEqual(base)
-  expect(applyGroupLayout(first, server, false, base)).toBe(first)
+  expect(groupLayout(first, server)).toEqual(base)
+  expect(groupLayout(second, server)).toEqual(base)
+  expect(applyGroupLayout(first, server, base)).toBe(first)
   expect(second.user.favoriteMcpServers).toBeUndefined()
   expect(second.user.mcpServerGroups?.[other]).toBeUndefined()
   expect(first.user.favoriteMcpServers).toEqual(['a'])
@@ -60,7 +60,7 @@ test('initial merge isolates server identities and preserves hidden rows, empty 
     base,
     server,
   )
-  const updated = applyGroupLayout(first, server, false, changed)
+  const updated = applyGroupLayout(first, server, changed)
 
   expect(updated.user.mcpRowOrder).toEqual([b, other, a])
   expect(updated.user.mcpServerGroupOrder).toEqual({
@@ -77,20 +77,20 @@ test('offline changes merge by identity, and deletion promotes other members wit
     mcpServerGroups: { [a]: 'Work/Core', [b]: 'Work', [other]: 'Work/Core/Tools' },
     mcpServerGroupPaths: ['Empty'],
   }
-  const base = groupLayout(desktop, server, false)
-  const peer = applyGroupLayout(emptyPreferencesDocument(), server, true, base)
+  const base = groupLayout(desktop, server)
+  const peer = applyGroupLayout(emptyPreferencesDocument(), server, base)
   const deleted = applyPreferencesUpdate(peer, { user: { mcpServerGroupDelete: { path: 'Work/Core' } } })
   const remote = applyPreferencesUpdate(deleted, { user: { mcpServerGroupCreate: { name: 'New' } } })
   const local = applyPreferencesUpdate(desktop, {
     user: { mcpServerGroupDelete: { path: 'Empty' }, mcpServerGroup: { name: b, group: 'Second' } },
   })
-  const merged = mergeGroupLayouts(groupLayout(local, server, false), groupLayout(remote, server, true), base, server)
-  const result = applyGroupLayout(local, server, false, merged)
+  const merged = mergeGroupLayouts(groupLayout(local, server), groupLayout(remote, server), base, server)
+  const result = applyGroupLayout(local, server, merged)
 
   expect(merged.paths).toEqual(['New', 'Second', 'Work', 'Work/Tools'])
   expect(result.user.mcpServerGroups).toEqual({ [a]: 'Work', [b]: 'Second', [other]: 'Work/Tools' })
   const removed = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path: 'Work' } } })
-  const next = mergeGroupLayouts(groupLayout(removed, server, false), merged, merged, server)
+  const next = mergeGroupLayouts(groupLayout(removed, server), merged, merged, server)
 
   expect(next.paths).toEqual(['New', 'Second'])
   expect(next.groups[a]).toBe(root)
@@ -122,15 +122,33 @@ test('a deleted ancestor stays deleted after a competing offline addition, while
   expect(merged.groups).toEqual({ [a]: root })
 })
 
-test('a synchronized sibling order leaves an unmodified legacy TUI assignment editable', () => {
+test('sync, renames and deletion never promote or rewrite TUI assignments', () => {
   const remote = emptyPreferencesDocument()
 
-  remote.user.mcpServerGroups = { a: 'Work' }
-  const before = groupLayout(remote, server, true)
-  const after = applyGroupLayout(remote, server, true, { ...before, order: { '': ['Work'] } })
+  remote.user.mcpServerGroups = { a: 'Work', b: 'Private' }
+  expect(groupLayout(remote, server)).toEqual(empty)
+  const incoming = { ...empty, paths: ['Work'], groups: { [a]: 'Work' } }
+  const after = applyGroupLayout(remote, server, incoming)
 
-  expect(after.user.mcpServerGroups).toEqual({ a: 'Work' })
-  expect(groupLayout(after, server, true).groups).toEqual({ [a]: 'Work' })
+  expect(after.user.mcpServerGroups).toEqual({ a: 'Work', b: 'Private', [a]: 'Work' })
+  expect(groupLayout(after, server)).toEqual(incoming)
+  const moved = moveGroup(after, 'Work', 'Renamed')
+
+  expect(moved.user.mcpServerGroups).toEqual({ a: 'Work', b: 'Private', [a]: 'Renamed' })
+  const removed = applyGroupLayout(after, server, empty)
+
+  expect(removed.user.mcpServerGroups).toEqual(remote.user.mcpServerGroups)
+  expect(groupLayout(removed, server)).toEqual(empty)
+})
+
+test('returning a row to its server does not recreate a name-only assignment', () => {
+  const doc = emptyPreferencesDocument()
+
+  doc.user.mcpServerGroups = { a: 'Private', [a]: 'Work' }
+  const reset = applyPreferencesUpdate(doc, { user: { mcpServerGroup: { name: a } } })
+
+  expect(reset.user.mcpServerGroups).toEqual({ a: 'Private' })
+  expect(groupLayout(reset, server)).toEqual({ ...empty, paths: ['Work'] })
 })
 
 test('the Desktop coordinator only advances the baseline after acknowledgement and retries stale writes on reconnect', async () => {
@@ -237,8 +255,8 @@ test('moves preserve descendants, empty siblings, case, and ordering across peer
   expect(() => moveGroup(desktop, 'Work', 'Dest')).toThrow('exists')
   expect(() => moveGroup(desktop, 'Work', '@server/wsl/Work')).toThrow('same server')
   const transition = { id: `${Date.now()}-${crypto.randomUUID()}`, from: 'Work', to: 'Dest/work' }
-  const next = groupLayout(recordTransition(moved, transition), server, true)
-  const merged = applyGroupLayout(desktop, server, false, next)
+  const next = groupLayout(recordTransition(moved, transition), server)
+  const merged = applyGroupLayout(desktop, server, next)
 
   expect(merged.user.mcpServerGroups?.[other]).toBe('Dest/work/Two')
   const deletion = { id: `${Date.now() + 10}-${crypto.randomUUID()}`, from: 'Dest' }
@@ -246,7 +264,7 @@ test('moves preserve descendants, empty siblings, case, and ordering across peer
     applyPreferencesUpdate(merged, { user: { mcpServerGroupDelete: { path: 'Dest' } } }),
     deletion,
   )
-  const after = applyGroupLayout(merged, server, false, groupLayout(removed, server, true))
+  const after = applyGroupLayout(merged, server, groupLayout(removed, server))
 
   expect(after.user.mcpServerGroups?.[other]).not.toBe('Dest/work/Two')
   const undo = recordTransition(
@@ -254,9 +272,7 @@ test('moves preserve descendants, empty siblings, case, and ordering across peer
     { id: `${Date.now() + 20}-${crypto.randomUUID()}`, from: 'Dest', undo: deletion.id },
   )
 
-  expect(applyGroupLayout(after, server, false, groupLayout(undo, server, true)).user.mcpServerGroups?.[other]).toBe(
-    'Dest/work/Two',
-  )
+  expect(applyGroupLayout(after, server, groupLayout(undo, server)).user.mcpServerGroups?.[other]).toBe('Dest/work/Two')
 })
 
 test('subgroup row placement follows renames, sibling moves, sync scope and deletion', () => {
@@ -269,12 +285,12 @@ test('subgroup row placement follows renames, sibling moves, sync scope and dele
   const moved = moveGroup(doc, 'Tools', 'Work/Tools', undefined, a)
 
   expect(moved.user.mcpGroupAfterRow).toEqual({ 'Work/Tools': a })
-  expect(groupLayout(moved, 'local', false).afterRow).toBeUndefined()
-  const projected = groupLayout(moved, server, true)
-  const synced = mergeGroupLayouts(groupLayout(doc, server, false), projected, groupLayout(doc, server, false), server)
+  expect(groupLayout(moved, 'local').afterRow).toBeUndefined()
+  const projected = groupLayout(moved, server)
+  const synced = mergeGroupLayouts(groupLayout(doc, server), projected, groupLayout(doc, server), server)
 
   expect(synced.afterRow).toEqual({ 'Work/Tools': a })
-  expect(applyGroupLayout(doc, server, false, synced).user.mcpGroupAfterRow).toEqual({ 'Work/Tools': a })
+  expect(applyGroupLayout(doc, server, synced).user.mcpGroupAfterRow).toEqual({ 'Work/Tools': a })
   expect(() => parseGroupLayout(JSON.stringify({ ...projected, afterRow: { 'Work/Tools': other } }), server)).toThrow(
     'foreign',
   )
@@ -287,11 +303,11 @@ test('subgroup row placement follows renames, sibling moves, sync scope and dele
   const first = moveGroup(moved, 'Work/Tools', 'Work/Tools', undefined, '@start')
 
   for (const peer of [server, 'local']) {
-    const base = groupLayout(moved, peer, false)
-    const next = mergeGroupLayouts(base, groupLayout(first, peer, true), base, peer)
+    const base = groupLayout(moved, peer)
+    const next = mergeGroupLayouts(base, groupLayout(first, peer), base, peer)
 
     expect(next.afterRow).toEqual({ 'Work/Tools': '@start' })
-    const updated = applyGroupLayout(moved, peer, false, next)
+    const updated = applyGroupLayout(moved, peer, next)
 
     expect(updated.user.mcpGroupAfterRow).toEqual({ 'Work/Tools': '@start' })
   }

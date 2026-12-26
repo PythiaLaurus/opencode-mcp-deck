@@ -62,17 +62,15 @@ var require_mcp_logic = __commonJS(function(exports, module) {
   function mcpGroupPreferenceKey(serverKey, name) {
     return JSON.stringify([String(serverKey || ""), String(name || "")]);
   }
-  function namedGroupDefaults(assignments) {
-    return Object.keys(assignments ?? {}).filter((key) => {
-      if (!key.startsWith("["))
-        return true;
-      try {
-        const pair = JSON.parse(key);
-        return !(Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === "string" && part) && mcpGroupPreferenceKey(pair[0], pair[1]) === key);
-      } catch {
-        return true;
-      }
-    });
+  function isMcpGroupKey(key) {
+    if (!key.startsWith("["))
+      return false;
+    try {
+      const pair = JSON.parse(key);
+      return Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === "string" && part) && mcpGroupPreferenceKey(pair[0], pair[1]) === key;
+    } catch {
+      return false;
+    }
   }
   function normalizeMcpGroupPath(value) {
     return String(value ?? "").split("/").map((segment) => segment.trim()).filter(Boolean).join("/");
@@ -135,14 +133,13 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     return normalized.slice(0, MAX_GROUP_NAME_LENGTH);
   }
   function resolveMcpGroup(assignments, serverKey, name) {
-    const map = assignments || {};
-    const scoped = serverKey ? map[mcpGroupPreferenceKey(serverKey, name)] : undefined;
-    const raw = typeof scoped === "string" && scoped ? scoped : map[name];
-    const group = normalizeGroupStorageValue(raw);
+    if (!serverKey || !name)
+      return "";
+    const group = normalizeGroupStorageValue(assignments?.[mcpGroupPreferenceKey(serverKey, name)]);
     if (!group)
       return "";
     const parsed = parseServerGroupIdentity(group);
-    if (parsed && serverKey && parsed.serverKey !== String(serverKey))
+    if (parsed && parsed.serverKey !== String(serverKey))
       return "";
     return group;
   }
@@ -179,10 +176,12 @@ var require_mcp_logic = __commonJS(function(exports, module) {
       for (let index = 1;index <= segments.length; index += 1)
         paths.add(segments.slice(0, index).join("/"));
     };
-    const groups = Object.values(assignments || {});
-    const savedPaths = explicitPaths || [];
-    for (const group of groups)
-      add(group);
+    const entries = Object.entries(assignments ?? {});
+    const savedPaths = explicitPaths ?? [];
+    for (const [key, path] of entries) {
+      if (isMcpGroupKey(key))
+        add(path);
+    }
     for (const path of savedPaths)
       add(path);
     return paths;
@@ -508,7 +507,6 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     return Object.fromEntries((items ?? []).map((item) => [item.name, statusOf(item) === "connected" ? "enabled" : "disabled"]));
   }
   module.exports = {
-    namedGroupDefaults,
     MAX_GROUP_NAME_LENGTH,
     MAX_GROUP_STORED_LENGTH,
     SERVER_GROUP_PREFIX,
@@ -1405,7 +1403,12 @@ function segment(path) {
 }
 function knownPaths(user) {
   const paths = new Set;
-  const input = [...user.mcpServerGroupPaths ?? [], ...Object.values(user.mcpServerGroups ?? {})];
+  const input = [...user.mcpServerGroupPaths ?? []];
+  const assignments = Object.entries(user.mcpServerGroups ?? {});
+  for (const [key, value] of assignments) {
+    if (scopedMcpIdentity(key))
+      input.push(value);
+  }
   for (const value of input) {
     let path = value;
     const root = parseServerGroupIdentity(value)?.root;
@@ -1432,7 +1435,7 @@ function moveAnchors(user, source, destination, replace, placement, afterRow) {
     const identity = scopedMcpIdentity(row);
     if (!identity || !to || scope && identity[0] !== scope.serverKey)
       throw new Error("MCP order is invalid");
-    const assigned = user.mcpServerGroups?.[row] ?? user.mcpServerGroups?.[identity[1]];
+    const assigned = user.mcpServerGroups?.[row];
     if (assigned && assigned !== to)
       throw new Error("Group no longer exists. Refresh and try again.");
     anchors.set(destination, row);
@@ -1464,7 +1467,10 @@ function moveGroup(document, source, destination, placement, afterRow) {
   if (placement && (rootAnchor ? to !== "" : parentOf(placement.anchor) !== to || !paths.has(placement.anchor) || inside(placement.anchor)))
     throw new Error("Group no longer exists. Refresh and try again.");
   const groups = Object.entries(user.mcpServerGroups ?? {}).map(([key, value]) => {
-    if (scope && inside(value) && scopedMcpIdentity(key)?.[0] !== scope.serverKey)
+    const identity = scopedMcpIdentity(key);
+    if (!identity)
+      return [key, value];
+    if (scope && inside(value) && identity[0] !== scope.serverKey)
       throw new Error("This group contains MCPs from another server or unscoped assignments.");
     return [key, replace(value)];
   });
@@ -1919,11 +1925,6 @@ function rewriteDeletedGroupOrder(order, target, parentPath, segment) {
   for (const entry of grouped.values())
     order[entry.key] = entry.list;
 }
-function maskLegacyAssignment(assignments, key) {
-  const identity = scopedMcpIdentity(key);
-  if (identity && Object.hasOwn(assignments, identity[1]))
-    assignments[key] = serverGroupScopeKey(identity[0]);
-}
 function removeDeletedGroup(groupPaths, assignments, order, path) {
   const target = canonicalGroupPath(path);
   if (!target)
@@ -1937,20 +1938,17 @@ function removeDeletedGroup(groupPaths, assignments, order, path) {
   const parentSegments = groupSegments(parentPath);
   const parentIsScopeRoot = parentSegments.scoped && parentSegments.relative.length === 0;
   const directReplacement = parentIsScopeRoot ? "" : parentPath;
-  const cleared = [];
   for (const key of Object.keys(assignments)) {
+    if (!scopedMcpIdentity(key))
+      continue;
     const replacement = deletedGroupReplacement(assignments[key], target, parentPath, directReplacement);
     if (replacement === undefined)
       continue;
     if (replacement)
       assignments[key] = replacement;
-    else {
+    else
       delete assignments[key];
-      cleared.push(key);
-    }
   }
-  for (const key of cleared)
-    maskLegacyAssignment(assignments, key);
   const nextPaths = new Set;
   for (const pathValue of groupPaths) {
     const replacement = deletedGroupReplacement(pathValue, target, parentPath, directReplacement);
@@ -2069,12 +2067,9 @@ function updateGroups(current, update) {
       if (row === move.afterRow && parent === destination)
         anchors[path] = move.name;
     }
-    const previous = current.user.mcpServerGroups ?? {};
-    const from = previous[move.name] ?? (identity && previous[identity[1]]);
-    if (typeof from === "string")
+    const from = current.user.mcpServerGroups?.[move.name];
+    if (identity && from)
       addMcpGroupPath(groupPaths, from);
-    if (!move.group)
-      maskLegacyAssignment(mcpServerGroups, move.name);
   }
   createGroup(groupPaths, update);
   const mcpServerGroupOrder = updateOrder(current, update);
@@ -2185,21 +2180,12 @@ function ancestors(paths) {
   }
   return [...result].sort();
 }
-function groupLayout({ user }, server, peer) {
-  const assignments = user.mcpServerGroups ?? {};
+function groupLayout({ user }, server) {
   const groups = new Map;
-  const paths = [...user.mcpServerGroupPaths ?? [], ...Object.values(assignments)];
-  for (const [key, value] of Object.entries(assignments)) {
-    if (!visible(value, server))
-      continue;
-    const identity = scopedMcpIdentity(key);
-    if (identity?.[0] === server)
+  const assignments = Object.entries(user.mcpServerGroups ?? {});
+  for (const [key, value] of assignments) {
+    if (scopedMcpIdentity(key)?.[0] === server && visible(value, server))
       groups.set(key, value);
-    else if (peer && !identity) {
-      const scoped = JSON.stringify([server, key]);
-      if (!Object.hasOwn(assignments, scoped))
-        groups.set(scoped, value);
-    }
   }
   const order = Object.entries(user.mcpServerGroupOrder ?? {}).flatMap(([parent, list]) => {
     if (!visible(parent, server))
@@ -2207,7 +2193,7 @@ function groupLayout({ user }, server, peer) {
     const names = list.filter((name) => visible(name, server));
     return names.length > 0 ? [[parent, names]] : [];
   });
-  const projectedPaths = ancestors(paths.filter((path) => visible(path, server)));
+  const projectedPaths = [...knownPaths(user)].filter((path) => visible(path, server)).sort();
   const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => projectedPaths.includes(path) && includesAnchor(row, server));
   return {
     groups: sorted([...groups]),
@@ -2317,8 +2303,8 @@ function replaySharedChanges(document, current, next) {
   }
   return result;
 }
-function applyGroupLayout(document, server, peer, next) {
-  const current = groupLayout(document, server, peer);
+function applyGroupLayout(document, server, next) {
+  const current = groupLayout(document, server);
   if (same(current, next))
     return document;
   const kept = new Set(next.paths);
@@ -2326,7 +2312,7 @@ function applyGroupLayout(document, server, peer, next) {
   for (const path of current.paths) {
     if (kept.has(path))
       continue;
-    if (!groupLayout(result, server, peer).paths.includes(path))
+    if (!groupLayout(result, server).paths.includes(path))
       continue;
     result = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path } } });
   }
@@ -2350,12 +2336,8 @@ function applyGroupLayout(document, server, peer, next) {
   const paths = [...(user.mcpServerGroupPaths ?? []).filter((path) => !visible(path, server)), ...next.paths];
   if (paths.length > 500)
     throw new Error("Too many MCP groups to synchronize");
-  for (const [key, group] of Object.entries(next.groups)) {
-    const identity = scopedMcpIdentity(key);
-    if (peer && identity && !Object.hasOwn(user.mcpServerGroups ?? {}, key) && assignments[identity[1]] === group)
-      continue;
+  for (const [key, group] of Object.entries(next.groups))
     assignments[key] = group;
-  }
   if (next.edits?.length)
     user.mcpGroupEdits = next.edits;
   const others = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => !visible(path, server) || !includesAnchor(row, server));
@@ -2365,7 +2347,7 @@ function applyGroupLayout(document, server, peer, next) {
   user.mcpServerGroupOrder = order;
   user.mcpRowOrder = spliceOrder(user.mcpRowOrder ?? [], next.rows, (key) => scopedMcpIdentity(key)?.[0] === server);
   const updated = { ...result, user };
-  if (!same(groupLayout(updated, server, peer), next))
+  if (!same(groupLayout(updated, server), next))
     throw new Error("MCP group layout changed during sync");
   const edits = next.edits ?? [];
   for (const edit of edits) {
@@ -2957,32 +2939,32 @@ async function groupLayoutRequest(input) {
   const server = requireText(input.server, "Server key");
   const store = createPreferencesStore(stateRoot());
   if (input.layout === undefined && input.expected === undefined)
-    return JSON.stringify(groupLayout(await store.snapshot(), server, true));
+    return JSON.stringify(groupLayout(await store.snapshot(), server));
   const expected = parseGroupLayout(requireText(input.expected, "Previous layout"), server);
   const layout = parseGroupLayout(requireText(input.layout, "Group layout"), server);
   const saved = await store.transform((current) => {
-    if (JSON.stringify(groupLayout(current, server, true)) !== JSON.stringify(expected))
+    if (JSON.stringify(groupLayout(current, server)) !== JSON.stringify(expected))
       throw new Error("MCP groups changed during sync");
-    return applyGroupLayout(current, server, true, layout);
+    return applyGroupLayout(current, server, layout);
   });
-  return JSON.stringify(groupLayout(saved, server, true));
+  return JSON.stringify(groupLayout(saved, server));
 }
 async function mergeGroupsRequest(input) {
   const server = requireText(input.server, "Server key");
   const remote = parseGroupLayout(requireText(input.layout, "Group layout"), server);
   const base = input.base === undefined ? undefined : parseGroupLayout(input.base, server);
   const store = createPreferencesStore(stateRoot());
-  const previous = JSON.stringify(groupLayout(await store.snapshot(), server, false));
+  const previous = JSON.stringify(groupLayout(await store.snapshot(), server));
   if (previous === input.layout && previous === input.base)
     return JSON.stringify({ changed: false, layout: previous });
   let changed = false;
   const saved = await store.transform((current) => {
-    const layout = mergeGroupLayouts(groupLayout(current, server, false), remote, base, server);
-    const next = applyGroupLayout(current, server, false, layout);
+    const layout = mergeGroupLayouts(groupLayout(current, server), remote, base, server);
+    const next = applyGroupLayout(current, server, layout);
     changed = next !== current;
     return next;
   });
-  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server, false)) });
+  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server)) });
 }
 async function stateRequest(host, input) {
   return snapshot(host, input);
@@ -3101,32 +3083,7 @@ async function setGroupRequest(host, input) {
   return updateGroups2(host, input, () => ({ user: { mcpServerGroup: { name: server, group, order, afterRow } } }));
 }
 function knownGroupPaths(state) {
-  const paths = new Set;
-  const add = (raw) => {
-    if (typeof raw !== "string")
-      return;
-    const canonical = canonicalGroupStoragePath(raw);
-    if (!canonical)
-      return;
-    const parsed = parseServerGroupIdentity(canonical);
-    if (parsed) {
-      for (let index = 1;index <= parsed.segments.length; index += 1) {
-        paths.add([parsed.root, ...parsed.segments.slice(0, index)].join("/"));
-      }
-      return;
-    }
-    const segments = canonical.split("/").filter(Boolean);
-    for (let index = 1;index <= segments.length; index += 1) {
-      paths.add(segments.slice(0, index).join("/"));
-    }
-  };
-  const savedPaths = state.document.user.mcpServerGroupPaths ?? [];
-  const assignedGroups = Object.values(state.mcpServerGroups);
-  for (const path of savedPaths)
-    add(path);
-  for (const group of assignedGroups)
-    add(group);
-  return paths;
+  return knownPaths({ ...state.document.user, mcpServerGroups: state.mcpServerGroups });
 }
 async function createGroupRequest(host, input) {
   const rawName = requireText(input.name, "Group name").trim();

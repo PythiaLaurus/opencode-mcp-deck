@@ -1931,7 +1931,12 @@ function segment(path) {
 }
 function knownPaths(user) {
   const paths = new Set;
-  const input = [...user.mcpServerGroupPaths ?? [], ...Object.values(user.mcpServerGroups ?? {})];
+  const input = [...user.mcpServerGroupPaths ?? []];
+  const assignments = Object.entries(user.mcpServerGroups ?? {});
+  for (const [key, value] of assignments) {
+    if (scopedMcpIdentity(key))
+      input.push(value);
+  }
   for (const value of input) {
     let path = value;
     const root = parseServerGroupIdentity(value)?.root;
@@ -1958,7 +1963,7 @@ function moveAnchors(user, source, destination, replace, placement, afterRow) {
     const identity = scopedMcpIdentity(row);
     if (!identity || !to || scope && identity[0] !== scope.serverKey)
       throw new Error("MCP order is invalid");
-    const assigned = user.mcpServerGroups?.[row] ?? user.mcpServerGroups?.[identity[1]];
+    const assigned = user.mcpServerGroups?.[row];
     if (assigned && assigned !== to)
       throw new Error("Group no longer exists. Refresh and try again.");
     anchors.set(destination, row);
@@ -1990,7 +1995,10 @@ function moveGroup(document, source, destination, placement, afterRow) {
   if (placement && (rootAnchor ? to !== "" : parentOf(placement.anchor) !== to || !paths.has(placement.anchor) || inside(placement.anchor)))
     throw new Error("Group no longer exists. Refresh and try again.");
   const groups = Object.entries(user.mcpServerGroups ?? {}).map(([key, value]) => {
-    if (scope && inside(value) && scopedMcpIdentity(key)?.[0] !== scope.serverKey)
+    const identity = scopedMcpIdentity(key);
+    if (!identity)
+      return [key, value];
+    if (scope && inside(value) && identity[0] !== scope.serverKey)
       throw new Error("This group contains MCPs from another server or unscoped assignments.");
     return [key, replace(value)];
   });
@@ -2404,11 +2412,6 @@ function rewriteDeletedGroupOrder(order, target, parentPath, segment) {
   for (const entry of grouped.values())
     order[entry.key] = entry.list;
 }
-function maskLegacyAssignment(assignments, key) {
-  const identity = scopedMcpIdentity(key);
-  if (identity && Object.hasOwn(assignments, identity[1]))
-    assignments[key] = serverGroupScopeKey(identity[0]);
-}
 function removeDeletedGroup(groupPaths, assignments, order, path) {
   const target = canonicalGroupPath(path);
   if (!target)
@@ -2422,20 +2425,17 @@ function removeDeletedGroup(groupPaths, assignments, order, path) {
   const parentSegments = groupSegments(parentPath);
   const parentIsScopeRoot = parentSegments.scoped && parentSegments.relative.length === 0;
   const directReplacement = parentIsScopeRoot ? "" : parentPath;
-  const cleared = [];
   for (const key of Object.keys(assignments)) {
+    if (!scopedMcpIdentity(key))
+      continue;
     const replacement = deletedGroupReplacement(assignments[key], target, parentPath, directReplacement);
     if (replacement === undefined)
       continue;
     if (replacement)
       assignments[key] = replacement;
-    else {
+    else
       delete assignments[key];
-      cleared.push(key);
-    }
   }
-  for (const key of cleared)
-    maskLegacyAssignment(assignments, key);
   const nextPaths = new Set;
   for (const pathValue of groupPaths) {
     const replacement = deletedGroupReplacement(pathValue, target, parentPath, directReplacement);
@@ -2554,12 +2554,9 @@ function updateGroups(current, update) {
       if (row === move.afterRow && parent === destination)
         anchors[path] = move.name;
     }
-    const previous = current.user.mcpServerGroups ?? {};
-    const from = previous[move.name] ?? (identity && previous[identity[1]]);
-    if (typeof from === "string")
+    const from = current.user.mcpServerGroups?.[move.name];
+    if (identity && from)
       addMcpGroupPath(groupPaths, from);
-    if (!move.group)
-      maskLegacyAssignment(mcpServerGroups, move.name);
   }
   createGroup(groupPaths, update);
   const mcpServerGroupOrder = updateOrder(current, update);

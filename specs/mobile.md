@@ -46,7 +46,7 @@ On mobile, report the full height of the list. [Android](https://github.com/anom
 
 On Desktop, keep the search field above the scrolling list and use the host's advertised maximum height. [OpenCode 2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/features/mcp-apps/src/view.rs) forwards inline wheel events only at its 640 px ceiling.
 
-Use the Desktop server display name for the heading and automatic group, falling back to the service hostname. Use Desktop language when supplied, then the client's locale, with English fallback. Follow the host theme. Refresh after Desktop changes.
+Match only the exact server and MCP name as described in `groups.md`. Unassigned MCPs belong to their own server group. Use the Desktop server display name for the heading and automatic group, falling back to the service hostname. Use Desktop language when supplied, then the client's locale, with English fallback. Follow the host theme. Refresh after Desktop changes.
 
 The full Desktop plugin checks for an active MCP Deck server plugin and sends each visible, ready server only its own `Servers.List()` key, display name and the supported interface language through `desktopPresentation`. Repeat on changes and retry unavailable peers. This runs independently of optional group sync. Both server variants cache the last received values in plugin storage, shared by that server’s directories and clients. If several Desktops name the same server differently, the last update wins. Use the server key for the folder preference scope. A presentation update alone must never change preferences, choose an endpoint or grant permissions.
 

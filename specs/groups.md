@@ -2,15 +2,15 @@
 
 ## Identity and ordering
 
-Use the pair `[serverKey, mcpName]` to identify a row. Read legacy bare names as a fallback. Use the server key for an automatic group, even if two servers or a custom group share its display name. Mark automatic groups with a server badge, hide empty ones, and allow reordering but no deletion.
+Use the pair `[serverKey, mcpName]` to identify a row. Only an exact match assigns an MCP to a custom group. Otherwise place it in its own server group, even if a name-only TUI entry or a matching name on another server exists. Use the server key for an automatic group, even if two servers or a custom group share its display name. Mark automatic groups with a server badge, hide empty ones, and allow reordering but no deletion.
 
-Show **Saved group defaults** when the layout has name-based assignments. Allow editing or clearing them even for absent MCPs, using only shared destinations. Keep server-specific overrides intact. Do not count absent MCPs in the live inventory.
+Keep name-only assignments in the TUI. Never use them to create Desktop or Mobile groups, edit them in Desktop Settings, rewrite them during Desktop edits or promote them to server assignments during sync.
 
 Custom paths use `/`. Sibling names are case-sensitive. Preserve empty paths independently of assignments. Keep shared custom groups separate from children of `@server/<encoded key>`. A server subtree accepts only its own MCPs. Reject cycles, collisions and moves between shared and server-specific trees before writing anything.
 
 Both Desktop views share sibling order, MCP order, subgroup positions and collapse state in one plugin instance. Filtering or moving visible items must preserve hidden siblings. Put child headings closer to their parent than top-level sections and indent each child subtree as a unit.
 
-In Settings, use the row grip to move an MCP. Keep the searchable group picker within **Saved group defaults** for name-based defaults. Offer only shared paths, including empty groups. Preserve case distinctions. Canceling, picking the current group or switching targets must leave defaults unchanged.
+In Settings, use the row grip to move an MCP. Keep **Edit** as the only button on each MCP row.
 
 ## Drop targets
 

@@ -13,11 +13,11 @@ import {
   applyGroupLayout,
   applyPreferencesUpdate,
   builtInPreferences,
-  canonicalGroupStoragePath,
   createPreferencesStore,
   groupFields,
   groupLayout,
   groupPathKey,
+  knownPaths,
   layoutKey,
   mergeGroupLayouts,
   moveGroup,
@@ -229,19 +229,19 @@ async function groupLayoutRequest(input: GroupSyncInput) {
   const store = createPreferencesStore(stateRoot())
 
   if (input.layout === undefined && input.expected === undefined)
-    return JSON.stringify(groupLayout(await store.snapshot(), server, true))
+    return JSON.stringify(groupLayout(await store.snapshot(), server))
 
   const expected = parseGroupLayout(requireText(input.expected, 'Previous layout'), server)
   const layout = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
 
   const saved = await store.transform((current) => {
-    if (JSON.stringify(groupLayout(current, server, true)) !== JSON.stringify(expected))
+    if (JSON.stringify(groupLayout(current, server)) !== JSON.stringify(expected))
       throw new Error('MCP groups changed during sync')
 
-    return applyGroupLayout(current, server, true, layout)
+    return applyGroupLayout(current, server, layout)
   })
 
-  return JSON.stringify(groupLayout(saved, server, true))
+  return JSON.stringify(groupLayout(saved, server))
 }
 
 async function mergeGroupsRequest(input: GroupSyncInput) {
@@ -249,22 +249,22 @@ async function mergeGroupsRequest(input: GroupSyncInput) {
   const remote = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
   const base = input.base === undefined ? undefined : parseGroupLayout(input.base, server)
   const store = createPreferencesStore(stateRoot())
-  const previous = JSON.stringify(groupLayout(await store.snapshot(), server, false))
+  const previous = JSON.stringify(groupLayout(await store.snapshot(), server))
 
   if (previous === input.layout && previous === input.base) return JSON.stringify({ changed: false, layout: previous })
 
   let changed = false
 
   const saved = await store.transform((current) => {
-    const layout = mergeGroupLayouts(groupLayout(current, server, false), remote, base, server)
-    const next = applyGroupLayout(current, server, false, layout)
+    const layout = mergeGroupLayouts(groupLayout(current, server), remote, base, server)
+    const next = applyGroupLayout(current, server, layout)
 
     changed = next !== current
 
     return next
   })
 
-  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server, false)) })
+  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server)) })
 }
 
 async function stateRequest(host: Context, input: PreferenceInput) {
@@ -454,38 +454,7 @@ async function setGroupRequest(
 }
 
 function knownGroupPaths(state: PreferenceState) {
-  const paths = new Set<string>()
-  const add = (raw: unknown) => {
-    if (typeof raw !== 'string') return
-
-    const canonical = canonicalGroupStoragePath(raw)
-
-    if (!canonical) return
-
-    const parsed = parseServerGroupIdentity(canonical)
-
-    if (parsed) {
-      for (let index = 1; index <= parsed.segments.length; index += 1) {
-        paths.add([parsed.root, ...parsed.segments.slice(0, index)].join('/'))
-      }
-
-      return
-    }
-
-    const segments = canonical.split('/').filter(Boolean)
-
-    for (let index = 1; index <= segments.length; index += 1) {
-      paths.add(segments.slice(0, index).join('/'))
-    }
-  }
-
-  const savedPaths = state.document.user.mcpServerGroupPaths ?? []
-  const assignedGroups = Object.values(state.mcpServerGroups)
-
-  for (const path of savedPaths) add(path)
-  for (const group of assignedGroups) add(group)
-
-  return paths
+  return knownPaths({ ...state.document.user, mcpServerGroups: state.mcpServerGroups })
 }
 
 async function createGroupRequest(host: Context, input: PreferenceInput & { parent?: string; name?: string }) {

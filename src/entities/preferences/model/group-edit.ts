@@ -58,7 +58,12 @@ function segment(path: string) {
 
 export function knownPaths(user: User) {
   const paths = new Set<string>()
-  const input = [...(user.mcpServerGroupPaths ?? []), ...Object.values(user.mcpServerGroups ?? {})]
+  const input = [...(user.mcpServerGroupPaths ?? [])]
+  const assignments = Object.entries(user.mcpServerGroups ?? {})
+
+  for (const [key, value] of assignments) {
+    if (scopedMcpIdentity(key)) input.push(value)
+  }
 
   for (const value of input) {
     let path = value
@@ -99,7 +104,7 @@ function moveAnchors(
 
     if (!identity || !to || (scope && identity[0] !== scope.serverKey)) throw new Error('MCP order is invalid')
 
-    const assigned = user.mcpServerGroups?.[row] ?? user.mcpServerGroups?.[identity[1]]
+    const assigned = user.mcpServerGroups?.[row]
 
     if (assigned && assigned !== to) throw new Error('Group no longer exists. Refresh and try again.')
 
@@ -155,7 +160,11 @@ export function moveGroup(
     throw new Error('Group no longer exists. Refresh and try again.')
 
   const groups = Object.entries(user.mcpServerGroups ?? {}).map(([key, value]) => {
-    if (scope && inside(value) && scopedMcpIdentity(key)?.[0] !== scope.serverKey)
+    const identity = scopedMcpIdentity(key)
+
+    if (!identity) return [key, value]
+
+    if (scope && inside(value) && identity[0] !== scope.serverKey)
       throw new Error('This group contains MCPs from another server or unscoped assignments.')
 
     return [key, replace(value)]

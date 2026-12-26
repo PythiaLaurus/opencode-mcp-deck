@@ -32,9 +32,9 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
   }
   const grouped = mode === 'group'
   const layout = {
-    mcpServerGroups: grouped
-      ? { example: 'Work', second: 'Work/Child', other: 'Work/Child' }
-      : { example: '', second: '', other: '' },
+    mcpServerGroups: (grouped
+      ? { '["local","example"]': 'Work', '["local","second"]': 'Work/Child', '["local","other"]': 'Work/Child' }
+      : {}) as Record<string, string>,
     mcpRowOrder: undefined,
     mcpServerGroupOrder: undefined,
     mcpGroupAfterRow: undefined,
@@ -196,7 +196,7 @@ test('session, scope, inventory and saved layout are rechecked before a group ch
       f.state.directory += '2'
     },
     (f) => {
-      f.layout.mcpServerGroups.second = 'Elsewhere'
+      f.layout.mcpServerGroups['["local","second"]'] = 'Elsewhere'
     },
     (f) => f.settings([]),
     (f) => {
@@ -282,7 +282,7 @@ test('automatic access includes plugin registrations even without native MCP def
     Reflect.deleteProperty(f.state.definitions, 'example')
     f.state.connected = true
     f.state.extra = 'deck'
-    f.layout.mcpServerGroups.example = 'Dynamic'
+    f.layout.mcpServerGroups['["local","example"]'] = 'Dynamic'
     const data = await f.open()
 
     expect(data.entries.some((row) => row.name === 'deck')).toBe(false)
@@ -393,6 +393,21 @@ test('an explicit switch list restricts the registered service to reviewed names
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('mobile group switches only include exact server assignments, including after a reset', () => {
+  const rows = [{ name: 'github', status: 'disabled', action: 'connect' as const }]
+  const scoped = JSON.stringify(['local', 'github'])
+  const groups: Record<string, string> = { github: 'Legacy', [scoped]: 'Tools' }
+  const first = (key: string) => targets(rows, { mcpServerGroups: groups }, key, key)[0]
+
+  expect(first('local')).toMatchObject({ name: 'Tools', automatic: false, changes: ['github'] })
+  for (const key of ['wsl', 'ubuntu']) {
+    expect(first(key)).toMatchObject({ name: key, automatic: true, changes: ['github'] })
+  }
+  delete groups[scoped]
+  expect(first('local')).toMatchObject({ name: 'local', automatic: true, changes: ['github'] })
+})
+
 test('mobile lists populated groups in sidebar order, using only this server’s overrides', () => {
   const rows = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((name) => ({ name, status: 'disabled' }))
   const result = targets(
@@ -402,11 +417,12 @@ test('mobile lists populated groups in sidebar order, using only this server’s
         a: 'Wrong',
         '["peer","a"]': 'Tools',
         '["peer","b"]': 'Tools',
-        c: 'Tools/First',
-        d: 'Tools/Middle',
-        e: '@server/peer/Media',
+        '["peer","c"]': 'Tools/First',
+        '["peer","d"]': 'Tools/Middle',
+        '["peer","e"]': '@server/peer/Media',
         f: '@server/other/Media',
-        g: 'tools',
+        '["peer","g"]': 'tools',
+        h: 'Tools',
         '["other","h"]': 'Other',
         missing: 'Absent',
       },
@@ -447,7 +463,11 @@ test('the server heading and original MCP names follow the desktop tree after a 
     { name: 'orbit', status: 'connected' },
     { name: 'Repo.Tools', status: 'disabled' },
   ]
-  const groups: Record<string, string> = { 'Mail_Bridge-v2': 'Shared', [scoped]: `${root}/未归档`, 'Repo.Tools': 'wsl' }
+  const groups: Record<string, string> = {
+    'Mail_Bridge-v2': 'Shared',
+    [scoped]: `${root}/未归档`,
+    [JSON.stringify([key, 'Repo.Tools'])]: 'wsl',
+  }
   const show = () => targets(rows, { mcpServerGroups: groups }, key, 'wsl')
 
   expect(show().map((item) => [item.name, item.depth])).toEqual([

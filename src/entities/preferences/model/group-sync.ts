@@ -64,23 +64,12 @@ function ancestors(paths: string[]) {
 }
 
 // Share custom paths, but only this peer's MCP identities and server-specific groups.
-// Only the peer can identify its old bare names as belonging to its own server.
-export function groupLayout({ user }: PreferencesDocument, server: string, peer: boolean): Layout {
-  const assignments = user.mcpServerGroups ?? {}
+export function groupLayout({ user }: PreferencesDocument, server: string): Layout {
   const groups = new Map<string, string>()
-  const paths = [...(user.mcpServerGroupPaths ?? []), ...Object.values(assignments)]
+  const assignments = Object.entries(user.mcpServerGroups ?? {})
 
-  for (const [key, value] of Object.entries(assignments)) {
-    if (!visible(value, server)) continue
-
-    const identity = scopedMcpIdentity(key)
-
-    if (identity?.[0] === server) groups.set(key, value)
-    else if (peer && !identity) {
-      const scoped = JSON.stringify([server, key])
-
-      if (!Object.hasOwn(assignments, scoped)) groups.set(scoped, value)
-    }
+  for (const [key, value] of assignments) {
+    if (scopedMcpIdentity(key)?.[0] === server && visible(value, server)) groups.set(key, value)
   }
 
   const order = Object.entries(user.mcpServerGroupOrder ?? {}).flatMap(([parent, list]): [string, string[]][] => {
@@ -91,7 +80,7 @@ export function groupLayout({ user }: PreferencesDocument, server: string, peer:
     return names.length > 0 ? [[parent, names]] : []
   })
 
-  const projectedPaths = ancestors(paths.filter((path) => visible(path, server)))
+  const projectedPaths = [...knownPaths(user)].filter((path) => visible(path, server)).sort()
   const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(
     ([path, row]) => projectedPaths.includes(path) && includesAnchor(row, server),
   )
@@ -255,19 +244,19 @@ function replaySharedChanges(document: PreferencesDocument, current: Layout, nex
   return result
 }
 
-export function applyGroupLayout(document: PreferencesDocument, server: string, peer: boolean, next: Layout) {
-  const current = groupLayout(document, server, peer)
+export function applyGroupLayout(document: PreferencesDocument, server: string, next: Layout) {
+  const current = groupLayout(document, server)
 
   if (same(current, next)) return document
 
   const kept = new Set(next.paths)
   let result = replaySharedChanges(document, current, next)
 
-  // Reuse the normal deletion rules for legacy names and other servers' members.
+  // Apply shared deletions to the other servers' scoped members too.
   for (const path of current.paths) {
     if (kept.has(path)) continue
 
-    if (!groupLayout(result, server, peer).paths.includes(path)) continue
+    if (!groupLayout(result, server).paths.includes(path)) continue
 
     result = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path } } })
   }
@@ -296,15 +285,7 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
 
   if (paths.length > 500) throw new Error('Too many MCP groups to synchronize')
 
-  for (const [key, group] of Object.entries(next.groups)) {
-    const identity = scopedMcpIdentity(key)
-
-    // Keep a peer's bare TUI assignment editable until Desktop actually overrides it.
-    if (peer && identity && !Object.hasOwn(user.mcpServerGroups ?? {}, key) && assignments[identity[1]] === group)
-      continue
-
-    assignments[key] = group
-  }
+  for (const [key, group] of Object.entries(next.groups)) assignments[key] = group
 
   if (next.edits?.length) user.mcpGroupEdits = next.edits
 
@@ -320,7 +301,7 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
 
   const updated = { ...result, user }
 
-  if (!same(groupLayout(updated, server, peer), next)) throw new Error('MCP group layout changed during sync')
+  if (!same(groupLayout(updated, server), next)) throw new Error('MCP group layout changed during sync')
 
   const edits = next.edits ?? []
 

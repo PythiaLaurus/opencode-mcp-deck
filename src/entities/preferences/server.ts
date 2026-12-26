@@ -2,6 +2,7 @@ export {
   type GroupTransition,
   recordTransition,
   groupFields,
+  knownPaths,
   layoutKey,
   restoreGroups,
   moveGroup,

@@ -4,25 +4,22 @@ function mcpGroupPreferenceKey(serverKey, name) {
   return JSON.stringify([String(serverKey || ''), String(name || '')])
 }
 
-// 1.x and the TUI store defaults by name. Match the server's scopedMcpIdentity
-// so a Desktop override can never be edited as a shared default.
-function namedGroupDefaults(assignments) {
-  return Object.keys(assignments ?? {}).filter((key) => {
-    if (!key.startsWith('[')) return true
+// Only server-qualified assignments contribute paths to the Desktop layout.
+function isMcpGroupKey(key) {
+  if (!key.startsWith('[')) return false
 
-    try {
-      const pair = JSON.parse(key)
+  try {
+    const pair = JSON.parse(key)
 
-      return !(
-        Array.isArray(pair) &&
-        pair.length === 2 &&
-        pair.every((part) => typeof part === 'string' && part) &&
-        mcpGroupPreferenceKey(pair[0], pair[1]) === key
-      )
-    } catch {
-      return true
-    }
-  })
+    return (
+      Array.isArray(pair) &&
+      pair.length === 2 &&
+      pair.every((part) => typeof part === 'string' && part) &&
+      mcpGroupPreferenceKey(pair[0], pair[1]) === key
+    )
+  } catch {
+    return false
+  }
 }
 
 function normalizeMcpGroupPath(value) {
@@ -108,16 +105,15 @@ function normalizeGroupStorageValue(value, allowScopeRoot = false) {
 }
 
 function resolveMcpGroup(assignments, serverKey, name) {
-  const map = assignments || {}
-  const scoped = serverKey ? map[mcpGroupPreferenceKey(serverKey, name)] : undefined
-  const raw = typeof scoped === 'string' && scoped ? scoped : map[name]
-  const group = normalizeGroupStorageValue(raw)
+  if (!serverKey || !name) return ''
+
+  const group = normalizeGroupStorageValue(assignments?.[mcpGroupPreferenceKey(serverKey, name)])
 
   if (!group) return ''
 
   const parsed = parseServerGroupIdentity(group)
 
-  if (parsed && serverKey && parsed.serverKey !== String(serverKey)) return ''
+  if (parsed && parsed.serverKey !== String(serverKey)) return ''
 
   return group
 }
@@ -165,10 +161,12 @@ function collectMcpGroupPaths(assignments, explicitPaths = []) {
     for (let index = 1; index <= segments.length; index += 1) paths.add(segments.slice(0, index).join('/'))
   }
 
-  const groups = Object.values(assignments || {})
-  const savedPaths = explicitPaths || []
+  const entries = Object.entries(assignments ?? {})
+  const savedPaths = explicitPaths ?? []
 
-  for (const group of groups) add(group)
+  for (const [key, path] of entries) {
+    if (isMcpGroupKey(key)) add(path)
+  }
   for (const path of savedPaths) add(path)
 
   return paths
@@ -623,7 +621,6 @@ function captureMcpPreset(items) {
 }
 
 module.exports = {
-  namedGroupDefaults,
   MAX_GROUP_NAME_LENGTH,
   MAX_GROUP_STORED_LENGTH,
   SERVER_GROUP_PREFIX,

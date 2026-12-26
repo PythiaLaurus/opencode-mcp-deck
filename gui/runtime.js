@@ -13,12 +13,10 @@ const {
   mcpPresetPreview,
   mcpRestoreAction,
   mcpToggleAction,
-  namedGroupDefaults,
   normalizeGroupStorageValue,
   normalizeMcpGroupPath,
   normalizeMcpItems,
   parseServerGroupIdentity,
-  resolveMcpGroup,
   sortedChildSegments,
   moveRelative,
   rowComparator,
@@ -1746,6 +1744,8 @@ function createRuntime(ctx) {
   }
 
   async function setGroup(serverKey, name, value, order, afterRow) {
+    if (!serverKey || !name) return false
+
     const parsedTarget = readGroupTarget(value)
 
     if (parsedTarget.error) {
@@ -1760,9 +1760,7 @@ function createRuntime(ctx) {
 
     const group = parsedTarget.group
     const target = state.target
-    const key = serverKey === null ? name : mcpGroupPreferenceKey(serverKey, name)
-
-    if (serverKey === null && !namedGroupDefaults(state.prefs?.mcpServerGroups).includes(name)) return false
+    const key = mcpGroupPreferenceKey(serverKey, name)
 
     try {
       const prefs = await changeGroups(target, 'setGroup', {
@@ -1775,7 +1773,7 @@ function createRuntime(ctx) {
 
       if (!sameTarget(target)) return false
 
-      if (serverKey === null || serverKey === target?.serverId) applyPanelMembership(prefs, name)
+      if (serverKey === target?.serverId) applyPanelMembership(prefs, name)
       else state.prefs = prefs
 
       notify()
@@ -1887,15 +1885,13 @@ function createRuntime(ctx) {
     })
   }
 
-  function groupPromptTitle(parent, rename, assignment) {
+  function groupPromptTitle(parent, rename) {
     if (rename) return t('Rename {{group}}', { group: displayGroupPath(rename) })
-
-    if (assignment) return t('New group for {{server}}', { server: assignment.name })
 
     return parent ? t('New group in {{group}}', { group: displayGroupPath(parent) }) : t('New MCP group')
   }
 
-  async function promptNewGroup(parentPath = '', rename = '', assignment) {
+  async function promptNewGroup(parentPath = '', rename = '') {
     if (state.settings.busy) return false
 
     const target = state.target
@@ -1912,7 +1908,7 @@ function createRuntime(ctx) {
       return false
     }
 
-    const title = groupPromptTitle(parent, rename, assignment)
+    const title = groupPromptTitle(parent, rename)
     let initial = rename ? mcpGroupSegment(rename) : ''
     let error = ''
 
@@ -1926,8 +1922,6 @@ function createRuntime(ctx) {
       })
 
       if (raw === null || raw === undefined) return false
-
-      if (assignment && !assignment.valid()) return false
 
       if (rename && raw.trim() === mcpGroupSegment(rename)) return false
 
@@ -1951,8 +1945,6 @@ function createRuntime(ctx) {
 
       try {
         if (rename) return editLayout('moveGroup', { group: rename, destination: candidate.storedFull })
-
-        if (assignment) return selectGroup(null, assignment.name, candidate.storedFull)
 
         const prefs = await changeGroups(target, 'createGroup', {
           ...contextFor(target),
@@ -2162,72 +2154,6 @@ function createRuntime(ctx) {
     if (scope && scope.serverKey !== serverKey) return false
 
     return setGroup(serverKey, name, value)
-  }
-
-  async function editGroupDefaults() {
-    const prefs = state.prefs
-    const names = namedGroupDefaults(prefs?.mcpServerGroups).sort()
-
-    if (names.length === 0 || !canWrite()) return false
-
-    const name = await Dialog.SelectAsync({
-      title: t('Saved group defaults'),
-      body: t('These defaults apply by MCP name. Server-specific assignments take priority.'),
-      placeholder: t('Search MCP'),
-      options: names.map((key) => ({ value: key, label: key, description: prefs.mcpServerGroups[key] })),
-    })
-
-    if (!names.includes(name) || prefs !== state.prefs) return false
-
-    return chooseGroupDefault(name)
-  }
-
-  async function chooseGroupDefault(name) {
-    const prefs = state.prefs
-    const target = state.target
-    const home = homeServer
-    const valid = () =>
-      prefs &&
-      prefs === state.prefs &&
-      sameTarget(target) &&
-      (target || home === Servers.Current()) &&
-      canWrite() &&
-      !state.settings.busy &&
-      !state.prefsLoading &&
-      !state.mcp.mutating &&
-      state.mcp.bulk?.status !== 'running'
-
-    if (!valid()) return false
-
-    const current = resolveMcpGroup(prefs.mcpServerGroups, null, name)
-    const paths = collectMcpGroupPaths(prefs.mcpServerGroups, prefs.mcpGroupPaths)
-    const options = [{ value: 'default', label: t('Clear group default') }]
-
-    for (const path of [...paths].sort()) {
-      if (parseServerGroupIdentity(path)) continue
-
-      options.push({
-        value: `path:${path}`,
-        label: displayGroupPath(path),
-        description: t('Shared group'),
-      })
-    }
-
-    const value = current ? `path:${current}` : 'default'
-    const choice = await Dialog.SelectAsync({
-      title: t('Choose a group for {{name}}', { name }),
-      placeholder: t('Search groups'),
-      value,
-      options: [...options, { value: 'new', label: t('New group…') }],
-    })
-
-    if (!choice || choice === value || !valid()) return false
-
-    if (choice === 'new') return promptNewGroup('', '', { name, valid })
-
-    if (options.every((option) => option.value !== choice)) return false
-
-    return selectGroup(null, name, choice === 'default' ? '' : choice.slice('path:'.length))
   }
 
   async function deleteGroup(path) {
@@ -2442,7 +2368,6 @@ function createRuntime(ctx) {
     updatePreset,
     deletePreset,
     selectGroup,
-    editGroupDefaults,
     deleteGroup,
     promptNewGroup,
     groupFilter,

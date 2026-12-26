@@ -117,7 +117,11 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const cleared = await call('setGroup', { ...scoped, server: 'alpha' })
 
     expect(cleared.mcpServerGroups).toEqual({})
-    expect(cleared.mcpGroupPaths).toEqual(['Core'])
+    expect(cleared.mcpGroupPaths).toEqual([])
+    const desktopKey = JSON.stringify(['local', 'alpha'])
+
+    await call('setGroup', { ...scoped, server: desktopKey, group: 'Core' })
+    expect((await call('setGroup', { ...scoped, server: desktopKey })).mcpGroupPaths).toEqual(['Core'])
     await call('deleteGroup', { ...scoped, group: 'Core' })
     expect((await call('setGroup', { ...scoped, server: 'alpha', group: ' Work / Core ' })).mcpServerGroups).toEqual({
       alpha: 'Work/Core',
@@ -152,11 +156,14 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(deleted.mcpServerGroups).toEqual({ alpha: 'Work/Core' })
     await Promise.resolve(expect(call('deleteGroup', { ...scoped, group: 'Projects' })).rejects.toThrow())
 
+    const extra1 = JSON.stringify(['local', 'extra1'])
+    const extra2 = JSON.stringify(['local', 'extra2'])
+
     await call('createGroup', { ...scoped, name: 'Team' })
     await call('createGroup', { ...scoped, parent: 'Team', name: 'Core' })
     await call('createGroup', { ...scoped, parent: 'Team/Core', name: 'Deep' })
-    await call('setGroup', { ...scoped, server: 'extra1', group: 'Team/Core' })
-    await call('setGroup', { ...scoped, server: 'extra2', group: 'Team/Core/Deep' })
+    await call('setGroup', { ...scoped, server: extra1, group: 'Team/Core' })
+    await call('setGroup', { ...scoped, server: extra2, group: 'Team/Core/Deep' })
     await call('setGroupOrder', { ...scoped, parent: 'Team', order: JSON.stringify(['Core']) })
     await call('setGroupOrder', { ...scoped, parent: 'Team/Core', order: JSON.stringify(['Deep']) })
     const merged = await call('deleteGroup', { ...scoped, group: 'Team/Core' })
@@ -164,8 +171,8 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(merged.mcpGroupPaths).toEqual(['Team', 'Team/Deep'])
     expect(merged.mcpServerGroups).toEqual({
       alpha: 'Work/Core',
-      extra1: 'Team',
-      extra2: 'Team/Deep',
+      [extra1]: 'Team',
+      [extra2]: 'Team/Deep',
     })
     expect(merged.mcpGroupOrder).toEqual({ Team: ['Deep'] })
 
@@ -175,6 +182,9 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(parentRemoved.mcpServerGroups).toEqual({ alpha: 'Work/Core' })
     expect(parentRemoved.mcpGroupOrder).toEqual({})
 
+    const extraA = JSON.stringify(['local', 'extraA'])
+    const extraB = JSON.stringify(['local', 'extraB'])
+    const extraC = JSON.stringify(['ssh:ubuntu', 'extraC'])
     const serverRoot = '@server/local'
     const encodedRemote = '@server/ssh%3Aubuntu'
 
@@ -217,12 +227,12 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       ).rejects.toThrow(),
     )
     expect(
-      (await call('setGroup', { ...scoped, server: 'extraA', group: '@server/local/Tools' })).mcpServerGroups,
+      (await call('setGroup', { ...scoped, server: extraA, group: '@server/local/Tools' })).mcpServerGroups,
     ).toMatchObject({
-      extraA: '@server/local/Tools',
+      [extraA]: '@server/local/Tools',
     })
-    await call('setGroup', { ...scoped, server: 'extraB', group: '@server/local/Tools/Deep' })
-    await call('setGroup', { ...scoped, server: 'extraC', group: '@server/ssh%3Aubuntu/Tools' })
+    await call('setGroup', { ...scoped, server: extraB, group: '@server/local/Tools/Deep' })
+    await call('setGroup', { ...scoped, server: extraC, group: '@server/ssh%3Aubuntu/Tools' })
     await call('setGroupOrder', { ...scoped, parent: serverRoot, order: JSON.stringify(['Tools']) })
     await call('setGroupOrder', {
       ...scoped,
@@ -235,8 +245,8 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(scopedMerged.mcpGroupPaths).toEqual(['@server/local/Deep', '@server/ssh%3Aubuntu/Tools', 'local'])
     expect(scopedMerged.mcpServerGroups).toEqual({
       alpha: 'Work/Core',
-      extraB: '@server/local/Deep',
-      extraC: '@server/ssh%3Aubuntu/Tools',
+      [extraB]: '@server/local/Deep',
+      [extraC]: '@server/ssh%3Aubuntu/Tools',
     })
     expect(scopedMerged.mcpGroupOrder).toEqual({ '@server/local': ['Deep'] })
 
@@ -244,7 +254,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     expect(scopedRootDirect.mcpServerGroups).toEqual({
       alpha: 'Work/Core',
-      extraC: '@server/ssh%3Aubuntu/Tools',
+      [extraC]: '@server/ssh%3Aubuntu/Tools',
     })
     expect(scopedRootDirect.mcpGroupPaths).toEqual(['@server/ssh%3Aubuntu/Tools', 'local'])
 
@@ -264,7 +274,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     expect(reset.mcpRowOrder).toEqual(rowOrder)
     expect(reset.mcpGroupOrder['']).toEqual(roots)
-    expect(reset.mcpServerGroups).toEqual({ alpha: 'Work/Core', [otherAlpha]: 'Remote', [localAlpha]: '@server/local' })
+    expect(reset.mcpServerGroups).toEqual({ alpha: 'Work/Core', [otherAlpha]: 'Remote' })
     await Promise.resolve(
       expect(call('setGroup', { server: localAlpha, group: '@server/ssh%3Aubuntu/Core' })).rejects.toThrow(),
     )

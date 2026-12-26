@@ -179,13 +179,6 @@ function rewriteDeletedGroupOrder(
   for (const entry of grouped.values()) order[entry.key] = entry.list
 }
 
-// An explicit server root masks a bare-name fallback only for the MCP being reset.
-function maskLegacyAssignment(assignments: McpServerGroups, key: string) {
-  const identity = scopedMcpIdentity(key)
-
-  if (identity && Object.hasOwn(assignments, identity[1])) assignments[key] = serverGroupScopeKey(identity[0])
-}
-
 function removeDeletedGroup(
   groupPaths: Set<string>,
   assignments: McpServerGroups,
@@ -207,20 +200,16 @@ function removeDeletedGroup(
   const parentIsScopeRoot = parentSegments.scoped && parentSegments.relative.length === 0
   const directReplacement = parentIsScopeRoot ? '' : parentPath
 
-  const cleared: string[] = []
-
   for (const key of Object.keys(assignments)) {
+    if (!scopedMcpIdentity(key)) continue
+
     const replacement = deletedGroupReplacement(assignments[key], target, parentPath, directReplacement)
 
     if (replacement === undefined) continue
 
     if (replacement) assignments[key] = replacement
-    else {
-      delete assignments[key]
-      cleared.push(key)
-    }
+    else delete assignments[key]
   }
-  for (const key of cleared) maskLegacyAssignment(assignments, key)
 
   const nextPaths = new Set<string>()
 
@@ -371,13 +360,10 @@ function updateGroups(current: PreferencesDocument, update: PreferencesUpdate) {
       if (row === move.afterRow && parent === destination) anchors[path] = move.name
     }
 
-    // Older documents only recorded groups indirectly through member assignments.
-    const previous = current.user.mcpServerGroups ?? {}
-    const from = previous[move.name] ?? (identity && previous[identity[1]])
+    // Keep emptied Desktop groups without promoting a TUI name into a shared path.
+    const from = current.user.mcpServerGroups?.[move.name]
 
-    if (typeof from === 'string') addMcpGroupPath(groupPaths, from)
-
-    if (!move.group) maskLegacyAssignment(mcpServerGroups, move.name)
+    if (identity && from) addMcpGroupPath(groupPaths, from)
   }
 
   createGroup(groupPaths, update)

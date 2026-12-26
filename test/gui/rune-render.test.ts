@@ -106,7 +106,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
     scopeKey: '/synthetic/work',
     preferenceScope: 'global',
     canUseWorktreeScope: true,
-    mcpServerGroups: { alpha: 'Core' },
+    mcpServerGroups: { [JSON.stringify(['local', 'alpha'])]: 'Core' },
     mcpGroupPaths: [] as string[],
     mcpGroupOrder: {} as Record<string, string[]>,
     mcpPresets: { Daily: { alpha: 'enabled' } },
@@ -799,7 +799,7 @@ test('settings group sections keep custom groups alphabetical and show server de
 
   runtime.state.prefs = {
     ...runtime.state.prefs,
-    mcpServerGroups: { alpha: 'Tools', beta: 'Core' },
+    mcpServerGroups: { [JSON.stringify(['local', 'alpha'])]: 'Tools', [JSON.stringify(['local', 'beta'])]: 'Core' },
   }
   const page = renderSettingsPage(view, runtime, ui)
   const blocks = findAll(
@@ -831,7 +831,7 @@ test('settings group sections keep custom groups alphabetical and show server de
   ).toEqual(['mcp-deck-group-local-gamma'])
 })
 
-test('server-scoped custom groups override server defaults and legacy groups remain a fallback', () => {
+test('same-name MCPs use their own server groups unless explicitly assigned', () => {
   const ui = createUi()
   const runtime = baseRuntime()
   const scoped = JSON.stringify(['ssh-ubuntu', 'alpha'])
@@ -914,10 +914,13 @@ test('server-scoped custom groups override server defaults and legacy groups rem
 
   runtime.state.prefs = { ...runtime.state.prefs, mcpServerGroups: { alpha: 'Legacy' } }
   const legacy = renderSettingsPage(view, runtime, ui)
-  const legacyBlock = find(legacy, (node) => node.props.key === 'group-block-Legacy')!
 
-  expect(find(legacyBlock, (node) => node.props.id === 'mcp-deck-group-local-alpha')).toBeDefined()
-  expect(find(legacyBlock, (node) => node.props.id === 'mcp-deck-group-ssh-ubuntu-alpha')).toBeDefined()
+  expect(find(legacy, (node) => node.props.key === 'group-block-Legacy')).toBeUndefined()
+  for (const server of ['local', 'ssh-ubuntu']) {
+    const block = find(legacy, (node) => node.props.key === `server-group-block-${server}`)!
+
+    expect(find(block, (node) => node.props.id === `mcp-deck-group-${server}-alpha`)).toBeDefined()
+  }
 })
 
 test('MCP groups render nested paths as filesystem-like group trees', () => {
@@ -1038,25 +1041,23 @@ test('the return hint only appears during row drags and the drop target keeps it
   check(false)
 })
 
-test('name defaults have a separate settings action and never create phantom inventory rows', () => {
-  let opened = false
-  const runtime = baseRuntime({
-    editGroupDefaults: () => {
-      opened = true
-    },
-  })
+test('name-only records add no settings, groups or phantom MCPs on Home or in a session', () => {
+  const runtime = baseRuntime()
   const ui = createUi()
-  const page = () => renderSettingsPage(view, runtime, ui)
-  const scoped = { [JSON.stringify(['local', 'alpha'])]: 'Work' }
 
-  runtime.state.prefs.mcpServerGroups = { ...scoped, offline: 'Tools' }
-  const root = page()
+  runtime.state.prefs.mcpServerGroups = { offline: 'Tools', alpha: 'Legacy' }
+  runtime.state.prefs.mcpGroupPaths = ['Explicit']
+  for (const target of [runtime.state.target, undefined]) {
+    runtime.state.target = target
+    const root = renderSettingsPage(view, runtime, ui)
 
-  expect(find(root, (node) => node.props.id === 'mcp-deck-group-local-offline')).toBeUndefined()
-  find(root, (node) => node.props.key === 'edit-defaults')!.props.onPress()
-  expect(opened).toBe(true)
-  runtime.state.prefs.mcpServerGroups = scoped
-  expect(find(page(), (node) => node.props.key === 'edit-defaults')).toBeUndefined()
+    expect(find(root, (node) => node.props.id === 'mcp-deck-group-local-offline')).toBeUndefined()
+    expect(find(root, (node) => node.props.id === 'mcp-deck-group-defaults')).toBeUndefined()
+    expect(find(root, (node) => node.props.key === 'edit-defaults')).toBeUndefined()
+    expect(find(root, (node) => node.props.key === 'group-block-Tools')).toBeUndefined()
+    expect(find(root, (node) => node.props.key === 'group-block-Legacy')).toBeUndefined()
+    expect(find(root, (node) => node.props.key === 'group-block-Explicit')).toBeDefined()
+  }
 })
 
 test('MCP settings rows keep the hover grip and show only Edit', () => {
@@ -1402,7 +1403,9 @@ test('custom top-level groups can share a server name without merging with the s
 
   runtime.state.prefs = {
     ...runtime.state.prefs,
-    mcpServerGroups: { alpha: 'Tools', beta: 'Tools', gamma: 'Tools' },
+    mcpServerGroups: Object.fromEntries(
+      ['alpha', 'beta', 'gamma'].map((name) => [JSON.stringify(['local', name]), 'Tools']),
+    ),
     mcpGroupPaths: [],
   }
   const assigned = renderSettingsPage(view, runtime, ui)

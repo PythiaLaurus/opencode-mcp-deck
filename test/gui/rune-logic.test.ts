@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url)
 const logic = require('../../gui/mcp-logic.js') as {
   buildPanelView: (options: {
     items?: { name: string; status: string; title?: string }[]
+    serverKey?: string
     groups?: Record<string, string>
     query?: string
   }) => {
@@ -79,7 +80,8 @@ test('MCP normalization handles string and nested statuses conservatively', () =
 test('panel grouping keeps named groups alphabetical and Ungrouped last', () => {
   const view = logic.buildPanelView({
     items,
-    groups: { beta: 'Tools', alpha: 'Tools' },
+    serverKey: 'local',
+    groups: { '["local","beta"]': 'Tools', '["local","alpha"]': 'Tools' },
     query: '',
   })
 
@@ -95,7 +97,8 @@ test('filter searches name, title and group without truncating matching rows', (
 
   const filtered = logic.buildPanelView({
     items,
-    groups: { beta: 'Tools' },
+    serverKey: 'local',
+    groups: { '["local","beta"]': 'Tools' },
     query: 'tools',
   })
 
@@ -186,7 +189,13 @@ test('preset matching, preview, capture and state transitions are deterministic'
 test('a filtered parent controls all descendants including every assigned row', () => {
   const tree = logic.buildPanelView({
     items: ['a', 'hidden', 'star', 'match'].map((name) => ({ name, status: 'connected' })),
-    groups: { a: 'Work', hidden: 'Work/Other', star: 'Work', match: 'Work/Child' },
+    serverKey: 'local',
+    groups: {
+      '["local","a"]': 'Work',
+      '["local","hidden"]': 'Work/Other',
+      '["local","star"]': 'Work',
+      '["local","match"]': 'Work/Child',
+    },
     query: 'match',
   }).groupTree
 

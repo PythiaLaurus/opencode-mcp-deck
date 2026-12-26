@@ -115,7 +115,6 @@ type Runtime = {
   updatePreset: (name: string) => Promise<void>
   deletePreset: (name: string) => Promise<void>
   selectGroup: (serverKey: string, name: string, value: string) => Promise<boolean>
-  editGroupDefaults: () => Promise<boolean>
   deleteGroup: (path: string) => Promise<boolean>
   promptNewGroup: (parentPath?: string) => Promise<boolean>
   groupFilter: () => string
@@ -892,11 +891,6 @@ function createFixture(
 
       return (confirmations.shift() ?? (() => Promise.resolve(false)))()
     },
-    SelectAsync: (spec: Record<string, unknown>) => {
-      calls.prompts.push(spec)
-
-      return (prompts.shift() ?? (() => Promise.resolve(null)))()
-    },
     PromptAsync: (spec: Record<string, unknown>) => {
       calls.prompts.push(spec)
 
@@ -1433,69 +1427,18 @@ test('panel uses the server name as its default group and resolves server-scoped
   expect(runtime.panelView().filtered.map((item) => item.name)).toEqual(['alpha'])
 })
 
-test('saved name defaults remain editable when absent without rewriting per-server overrides', async () => {
+test('name-only TUI groups do not affect the panel or create duplicate names in Settings', async () => {
   const fixture = createFixture()
-  const { runtime, backend, calls } = fixture
-  const scoped = JSON.stringify(['other', 'offline'])
+  const { runtime, backend } = fixture
 
-  backend.mcpServerGroups = { offline: 'Work', [scoped]: '@server/other/Tools' }
-  backend.mcpGroupPaths = ['Empty', '@server/local/Private']
+  backend.mcpServerGroups = { alpha: 'Tools', offline: 'Legacy', [JSON.stringify(['other', 'alpha'])]: 'Elsewhere' }
   runtime.start()
   await fixture.drain()
-  fixture.queuePrompt('offline')
-  fixture.queuePrompt('path:Empty')
-  expect(await runtime.editGroupDefaults()).toBe(true)
-  expect(calls.prompts.at(-2)?.options).toEqual([{ value: 'offline', label: 'offline', description: 'Work' }])
-  expect(JSON.stringify(calls.prompts.at(-1)?.options)).not.toContain('@server')
-  expect(backend.mcpServerGroups).toEqual({ offline: 'Empty', [scoped]: '@server/other/Tools' })
-  fixture.queuePrompt(scoped)
-  expect(await runtime.editGroupDefaults()).toBe(false)
-  fixture.queuePrompt('offline')
-  fixture.queuePrompt('default')
-  expect(await runtime.editGroupDefaults()).toBe(true)
-  expect(backend.mcpServerGroups).toEqual({ [scoped]: '@server/other/Tools' })
-  expect(await runtime.editGroupDefaults()).toBe(false)
-})
-
-test('saved defaults preserve case, exclude server paths and cancel stale changes', async () => {
-  const fixture = createFixture()
-  const { runtime, backend, calls } = fixture
-
-  backend.mcpServerGroups = { offline: 'Shared' }
-  backend.mcpGroupPaths = ['Shared', 'shared', '@server/local/Tools', '@server/other/Tools', '__new__']
-  runtime.start()
-  await fixture.drain()
-  fixture.queuePrompt('offline')
-  fixture.queuePrompt(null)
-  expect(await runtime.editGroupDefaults()).toBe(false)
-  const spec = calls.prompts.at(-1)!
-
-  expect(spec.value).toBe('path:Shared')
-  expect((spec.options as { value: string }[]).map((option) => option.value)).toEqual([
-    'default',
-    'path:Shared',
-    'path:__new__',
-    'path:shared',
-    'new',
-  ])
-  fixture.queuePrompt('offline')
-  fixture.queuePrompt('path:@server/other/Tools')
-  expect(await runtime.editGroupDefaults()).toBe(false)
-  expect(await runtime.selectGroup('local', 'alpha', '@server/other/Tools')).toBe(false)
-  fixture.queuePrompt('offline')
-  fixture.queuePrompt('new')
-  fixture.queuePrompt('Project')
-  expect(await runtime.editGroupDefaults()).toBe(true)
-  expect(backend.mcpServerGroups).toEqual({ offline: 'Project' })
-  expect(calls.rpc.some((call) => call.method === 'createGroup')).toBe(false)
-  fixture.queuePrompt('offline')
-  fixture.queuePrompt(async () => {
-    fixture.setSession(undefined)
-
-    return 'path:Shared'
-  })
-  expect(await runtime.editGroupDefaults()).toBe(false)
-  expect(backend.mcpServerGroups).toEqual({ offline: 'Project' })
+  expect(runtime.panelView().buckets.map((bucket) => bucket.name)).toEqual(['Local'])
+  fixture.queuePrompt('Tools')
+  expect(await runtime.promptNewGroup()).toBe(true)
+  expect(backend.mcpGroupPaths).toEqual(['Tools'])
+  expect(backend.mcpServerGroups.alpha).toBe('Tools')
 })
 
 test('new MCP groups are created from section or parent group dimensions without slash names', async () => {
@@ -2036,7 +1979,7 @@ test('row and server moves preserve hidden siblings and share ordering with the 
   expect(backend.mcpGroupPaths).toContain('Empty')
 })
 
-test('clearing a custom group sends one scoped mutation and preserves the legacy fallback for other servers', async () => {
+test('clearing a scoped group returns to the server and leaves TUI assignments untouched', async () => {
   const fixture = createFixture()
   const alphaKey = JSON.stringify(['local', 'alpha'])
 
@@ -2045,6 +1988,7 @@ test('clearing a custom group sends one scoped mutation and preserves the legacy
   await fixture.drain()
   expect(await fixture.runtime.selectGroup('local', 'alpha', '')).toBe(true)
   expect(fixture.backend.mcpServerGroups).toEqual({ alpha: 'Legacy' })
+  expect(fixture.runtime.panelView().buckets.map((bucket) => bucket.name)).toEqual(['Local'])
 
   const calls = fixture.calls.rpc.filter((call) => call.method === 'setGroup')
 
