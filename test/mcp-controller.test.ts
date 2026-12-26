@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { createV2McpSource } from '../src/app/opencode-v2/mcp-source'
 import { createMcpController, matchingMcpPreset } from '../src/entities/mcp'
 
 import type { DesiredMcpState } from '../src/entities/preferences/model/schema'
@@ -906,4 +907,50 @@ test('restores remembered states for failed and pending servers', async () => {
     { name: 'tracker', status: 'disabled', error: undefined },
     { name: 'wiki', status: 'connected', error: undefined },
   ])
+})
+
+test('the v2 terminal leaves only the plugin-owned transport out of groups, restoration and presets', async () => {
+  const saved = preferences({ deck: 'disabled' })
+  const calls: string[] = []
+  const location = { directory: '/repo' }
+  const item = { name: 'deck', status: { status: 'connected' } }
+  let deck = item
+  const context = {
+    data: {
+      location: {
+        mcp: {
+          server: {
+            list: () => [deck, { name: 'docs', status: { status: 'connected' } }],
+            sync: async () => {},
+            invalidate: () => {},
+          },
+        },
+      },
+    },
+    client: {
+      rpc: () => ({
+        state: async (_: unknown, options: unknown) => {
+          expect(options).toEqual({ location })
+
+          return JSON.stringify({ ownsDeck: deck === item })
+        },
+      }),
+    },
+  } as unknown as Parameters<typeof createV2McpSource>[0]
+  const api = {
+    route: { current: { name: 'home' } },
+    state: { path: { directory: '/repo', worktree: '/repo' } },
+    client: { mcp: { disconnect: async ({ name }: { name: string }) => calls.push(name) } },
+    ui: { toast: () => {} },
+  } as unknown as TuiPluginApi
+  const controller = createMcpController(api, () => true, saved.access, createV2McpSource(context))
+
+  await controller.activate()
+  expect(controller.capturePreset()).toEqual({ docs: 'enabled' })
+  await controller.applyPreset('Legacy', { deck: 'enabled', docs: 'disabled' })
+  expect(calls).toEqual(['docs'])
+  expect(saved.values().deck).toBe('disabled')
+  deck = { ...item }
+  await controller.refresh()
+  expect(controller.capturePreset()).toEqual({ deck: 'enabled', docs: 'enabled' })
 })

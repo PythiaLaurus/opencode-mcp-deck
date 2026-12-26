@@ -6,6 +6,7 @@ export type McpItem = {
 }
 
 export type McpSource = {
+  internal?(target: McpTarget, name: string): boolean
   list(target: { routing: { directory?: string; workspace?: string } }): readonly McpItem[]
   refresh(
     target: { routing: { directory?: string; workspace?: string } },

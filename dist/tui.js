@@ -656,6 +656,8 @@ function createMcpModel(options, persist, preferences) {
     applyPreset(name, states, current = target()) {
       if (mutating(current))
         return;
+      if (source.internal)
+        states = Object.fromEntries(Object.entries(states).filter(([key]) => !source.internal?.(current, key)));
       const { changes } = mcpPresetPreview(list(current), states);
       const unsupported = changes.find(({ action }) => !canChange(action, current));
       if (unsupported)
@@ -6410,6 +6412,112 @@ function createOpenCodeV2Api(context) {
   };
 }
 
+// src/app/opencode-v2/mcp-source.ts
+import { createSignal as createSignal15 } from "solid-js";
+
+// src/features/sidebar-settings/rpc.ts
+var text = { type: "string", minLength: 1, maxLength: 1e6 };
+var McpDeckDefaultsRpc = {
+  id: "opencode-mcp-deck.defaults",
+  methods: {
+    defaults: {
+      input: { type: "object", properties: { sessionID: text }, additionalProperties: false },
+      output: { type: "string", maxLength: 1e6 }
+    }
+  },
+  events: {}
+};
+var preferenceScope = { type: "string", enum: ["global", "worktree"] };
+var preferenceContext = {
+  sessionID: text,
+  scopeKey: { type: "string", minLength: 1, maxLength: 4096 },
+  preferenceScope
+};
+var preferencesInput = (properties = {}) => ({
+  type: "object",
+  properties: { ...preferenceContext, ...properties },
+  additionalProperties: false
+});
+var preferencesOutput = { type: "string", maxLength: 1e6 };
+var McpDeckPreferencesRpc = {
+  id: "opencode-mcp-deck.preferences",
+  methods: {
+    desktopPresentation: {
+      input: {
+        type: "object",
+        properties: {
+          server: { type: "string", minLength: 1, maxLength: 1e6 },
+          name: { type: "string", minLength: 1, maxLength: 1e6 },
+          language: { type: "string", enum: ["en", "zh"] }
+        },
+        required: ["server", "name", "language"],
+        additionalProperties: false
+      },
+      output: preferencesOutput
+    },
+    state: { input: preferencesInput(), output: preferencesOutput },
+    groupLayout: {
+      input: preferencesInput({ server: text, expected: text, layout: text }),
+      output: preferencesOutput
+    },
+    mergeGroups: {
+      input: preferencesInput({ server: text, base: text, layout: text }),
+      output: preferencesOutput
+    },
+    moveGroup: {
+      input: preferencesInput({
+        group: text,
+        destination: text,
+        anchor: text,
+        afterRow: text,
+        after: { type: "boolean" }
+      }),
+      output: preferencesOutput
+    },
+    undoGroup: { input: preferencesInput({ token: text }), output: preferencesOutput },
+    setGroup: {
+      input: preferencesInput({
+        server: text,
+        order: text,
+        afterRow: text,
+        group: { type: "string", minLength: 1, maxLength: 1e6 }
+      }),
+      output: preferencesOutput
+    },
+    createGroup: {
+      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text }),
+      output: preferencesOutput
+    },
+    deleteGroup: {
+      input: preferencesInput({ group: text }),
+      output: preferencesOutput
+    },
+    setGroupOrder: {
+      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text }),
+      output: preferencesOutput
+    },
+    setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
+    savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+    updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+    renamePreset: { input: preferencesInput({ name: text, next: text }), output: preferencesOutput },
+    deletePreset: { input: preferencesInput({ name: text }), output: preferencesOutput },
+    clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
+    setDesiredMcpState: {
+      input: preferencesInput({
+        scope: text,
+        server: text,
+        state: { type: "string", enum: ["enabled", "disabled"] }
+      }),
+      output: preferencesOutput
+    },
+    setDesiredMcpStates: {
+      input: preferencesInput({ scope: text, states: text }),
+      output: preferencesOutput
+    }
+  },
+  events: { groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } } }
+};
+
 // src/app/native/host-collection.ts
 function collectionLocation(target) {
   return {
@@ -6465,7 +6573,46 @@ function createNativeMcpSource(data) {
 
 // src/app/opencode-v2/mcp-source.ts
 function createV2McpSource(context) {
-  return createNativeMcpSource(() => context.data);
+  const source = createNativeMcpSource(() => context.data);
+  async function owned(target) {
+    try {
+      const state = await context.client.rpc(McpDeckPreferencesRpc).state({}, { location: collectionLocation(target) });
+      return typeof state === "string" && JSON.parse(state).ownsDeck === true;
+    } catch {
+      return false;
+    }
+  }
+  function inspect(target) {
+    const [hidden, setHidden] = createSignal15(true);
+    const ready = owned(target).then((value) => setHidden(value));
+    return { hidden, ready };
+  }
+  const registrations = new WeakMap;
+  function registration(target, items) {
+    const deck = items.find((item) => item.name === "deck");
+    if (!deck)
+      return;
+    let check = registrations.get(deck);
+    if (!check) {
+      check = inspect(target);
+      registrations.set(deck, check);
+    }
+    return check;
+  }
+  function list(target) {
+    const items = source.list(target);
+    return registration(target, items)?.hidden() ? items.filter((item) => item.name !== "deck") : items;
+  }
+  return {
+    list,
+    internal: (target, name) => name === "deck" && !!registration(target, source.list(target))?.hidden(),
+    async refresh(target, force, signal) {
+      const items = await source.refresh(target, force, signal);
+      await registration(target, items)?.ready;
+      signal.throwIfAborted();
+      return list(target);
+    }
+  };
 }
 
 // src/app/mcp-only-tui.tsx

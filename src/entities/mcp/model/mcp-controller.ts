@@ -541,6 +541,9 @@ export function createMcpModel(
     applyPreset(name: string, states: Record<string, 'enabled' | 'disabled'>, current = target()) {
       if (mutating(current)) return
 
+      if (source.internal)
+        states = Object.fromEntries(Object.entries(states).filter(([key]) => !source.internal?.(current, key)))
+
       const { changes } = mcpPresetPreview(list(current), states)
 
       const unsupported = changes.find(({ action }) => !canChange(action, current))

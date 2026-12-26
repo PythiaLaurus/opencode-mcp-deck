@@ -16,7 +16,7 @@
 ### Preferences and terminal
 
 - Keep switches in the requested position and show connection errors separately. Reverse a failed choice directly. Recheck saved preferences after another client changes a connection.
-- Keep preset preview read-only and exclude the embedded panel transport from Desktop connection changes.
+- Keep preset preview read-only and exclude the embedded panel transport from Desktop and TUI connection changes.
 
 - Remove the TUI item limit and separate TUI group choices from Desktop assignments. Keep all matching MCPs visible.
 - Preserve long group and preset names, large collections and offline group edits without truncation.
