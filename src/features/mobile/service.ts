@@ -1,13 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
+import { SERVER_PLUGIN_ID } from '../../shared/config/plugin-identity'
 import { stateRoot } from '../sidebar-settings/server/mcp-deck-preferences'
 
 import { localApi, locationQuery } from './backend'
 
-import type { SessionInfo } from '@opencode/client'
+import type { JobInfo, PluginListOutput, SessionInboxInfo, SessionsResponse } from '@opencode/client'
 import type { Context } from '@opencode/plugin/promise/plugin'
+import type { Session } from '@opencode/schema/session'
 
 export async function registeredService(makeApi = localApi) {
   const source = await readFile(join(stateRoot(), 'service.json'), 'utf8')
@@ -52,58 +55,160 @@ function globalInstall(entries: unknown) {
 }
 
 type Api = ReturnType<typeof localApi>
+type Launch = (session: Session.ID) => Promise<void>
+type Pending = { launch?: Launch }
 
-async function flag(api: Api, query: string) {
-  const flags = (await api(`/api/experimental/flag${query}`)) as { data?: { mcp_apps?: unknown } }
+// OpenCode admits shell results as dormant steers. A queued /deck would
+// first wake those results on the selected model. Only join synthetic steers;
+// leave queued requests, compaction and moves untouched.
+export async function launchAccess(host: Context, session: Session.ID, makeApi = localApi) {
+  const service = await registeredService(makeApi).catch(() => null)
 
-  return flags?.data?.mcp_apps
-}
+  // Standalone hosts do not expose the registered service's inbox.
+  if (!service) return 'ready'
 
-async function empty(api: Api, path: string) {
-  const result = (await api(path)) as { data?: unknown }
+  // A previously negotiated connection can outlive a manual opt-out.
+  if (!host.location.workspaceID && (await flag(service.api, host.location.directory)) === false) return 'off'
 
-  return Array.isArray(result?.data) && result.data.length === 0
-}
-
-// 2.6.7 caches MCP App support before running plugin setup. Reloading can
-// cancel requests across the service, so limit this to a pristine first boot.
-async function freshService(api: Api, folder: string) {
-  const locations = await api('/api/debug/location')
-
-  if (!Array.isArray(locations) || locations.length > 2 || locations.every((item) => item?.directory !== folder))
-    return false
-
-  const paths = ['/api/experimental/job?status=running']
-
-  for (const location of locations) {
-    if (location.workspaceID || (location.directory !== folder && location.directory !== homedir())) return false
-
-    const query = locationQuery(location.directory)
-
-    for (const name of ['permission/request', 'form', 'pty']) paths.push(`/api/${name}${query}`)
+  const inbox = (await service.api(`/api/session/${encodeURIComponent(session)}/inbox`)) as {
+    data: SessionInboxInfo[]
   }
 
-  const checks = await Promise.all(paths.map((path) => empty(api, path)))
+  if (!Array.isArray(inbox?.data)) return 'pending'
 
-  if (!checks.every(Boolean)) return false
-
-  // Metadata only. Never inspect the contents of a conversation.
-  const sessions = (await api('/api/session?limit=2')) as { data?: SessionInfo[] }
-
-  if (!Array.isArray(sessions?.data) || sessions.data.length > 1) return false
-
-  if (sessions.data.length === 0) return true
-
-  const { location, time } = sessions.data[0]
-
-  return (
-    location.directory === folder &&
-    time.busy === undefined &&
-    time.idle === undefined &&
-    time.archived === undefined &&
-    time.created === time.updated &&
-    Math.abs(Date.now() - time.created) < 60_000
+  const safe = inbox.data.every(
+    (item) => item.sessionID === session && item.type === 'synthetic' && item.delivery === 'steer',
   )
+
+  return safe ? 'ready' : 'pending'
+}
+
+async function flag(api: Api, folder: string) {
+  const flags = (await api(`/api/experimental/flag${locationQuery(folder)}`)) as {
+    location?: { directory: string }
+    data?: { mcp_apps?: unknown }
+  }
+
+  return flags?.location?.directory === folder ? flags.data?.mcp_apps : undefined
+}
+
+async function empty(api: Api, folder: string, name: string) {
+  const result = (await api(`/api/${name}${locationQuery(folder)}`)) as {
+    location?: { directory: string }
+    data?: unknown
+  }
+
+  return result?.location?.directory === folder && Array.isArray(result.data) && result.data.length === 0
+}
+
+// History can span many pages. Only use session metadata for this folder;
+// even old sessions may still be running or own a background job.
+async function sessionsIdle(api: Api, folder: string, session: Session.ID) {
+  const jobs = (await api('/api/experimental/job?status=running')) as { data: JobInfo[] }
+
+  if (!Array.isArray(jobs?.data)) return false
+
+  const running = new Set<string>()
+
+  for (const job of jobs.data) {
+    if (!job.sessionID) return false
+
+    running.add(job.sessionID)
+
+    if ('childSessionID' in job) running.add(job.childSessionID)
+  }
+
+  let path = `/api/session?directory=${encodeURIComponent(folder)}&limit=100`
+  let found = false
+  const seen = new Set<string>()
+
+  while (seen.size < 100) {
+    const page = (await api(path)) as SessionsResponse
+
+    if (!Array.isArray(page?.data) || !page.cursor) return false
+
+    for (const row of page.data) {
+      if (!row.id || row.location.directory !== folder || running.has(row.id)) return false
+
+      if ((row.time.busy ?? 0) > (row.time.idle ?? 0)) return false
+
+      if (row.id === session) found = true
+    }
+
+    const cursor = page.cursor.next
+
+    if (!cursor || page.data.length === 0) return found
+
+    if (seen.has(cursor)) return false
+
+    seen.add(cursor)
+    path = `/api/session?cursor=${encodeURIComponent(cursor)}&limit=100`
+  }
+
+  return false
+}
+
+const waiting = new Map<string, Pending | null>()
+
+export function offerLauncher(host: Context, launch: Launch) {
+  const pending = waiting.get(host.location.directory)
+
+  if (pending && !host.location.workspaceID) pending.launch = launch
+}
+
+async function replacement(api: Api, folder: string, pending: Pending) {
+  const query = locationQuery(folder)
+
+  // A registry read boots the new Location. Setup returns before OpenCode
+  // publishes its transforms, so wait for the active state before launching.
+  for (let i = 0; i < 80; i++) {
+    const result = (await api(`/api/plugin${query}`)) as PluginListOutput
+
+    if (result.location.directory !== folder) return
+
+    const plugin = result.data.find((item) => item.id === SERVER_PLUGIN_ID)
+
+    if (plugin?.state.status === 'failed') return
+
+    if (pending.launch && plugin?.state.status === 'active') return pending.launch
+
+    await delay(50)
+  }
+
+  throw new Error('MCP Deck activation timed out')
+}
+
+// 2.6.7 constructs the MCP service before it starts plugins. Refresh only the
+// requesting Location when its effective flag and actual negotiation disagree.
+// Hand the invocation directly to Deck, never to another plugin's /deck.
+export async function refreshLauncher(host: Context, session: Session.ID, makeApi = localApi) {
+  const folder = host.location.directory
+
+  if (host.location.workspaceID || host.options?.mobileSettings !== undefined || !isAbsolute(folder)) return
+
+  if (waiting.has(folder)) return 'busy'
+
+  waiting.set(folder, null)
+  try {
+    const { api } = await registeredService(makeApi)
+
+    if ((await flag(api, folder)) !== true) return
+
+    if (!(await sessionsIdle(api, folder, session))) return 'busy'
+
+    const checks = await Promise.all(['permission/request', 'form', 'pty'].map((name) => empty(api, folder, name)))
+
+    if (!checks.every(Boolean)) return 'busy'
+
+    const pending: Pending = {}
+
+    waiting.set(folder, pending)
+    await api(`/api/debug/location${locationQuery(folder)}`, { method: 'DELETE' })
+
+    return await replacement(api, folder, pending)
+  } finally {
+    waiting.delete(folder)
+  }
 }
 
 const setup = { initializing: false }
@@ -127,16 +232,20 @@ export async function enableDefaultApps(host: Context, makeApi = localApi) {
     const { api } = await registeredService(makeApi)
     const query = locationQuery(folder)
 
-    if ((await flag(api, query)) !== false || !globalInstall(await api(`/api/config${query}`))) return
+    if ((await flag(api, folder)) !== false || !globalInstall(await api(`/api/config${query}`))) return
 
     // Recheck the server configuration before writing; the project can have
     // a different view of the global file during a configuration update.
     if (!globalInstall(await api('/api/config'))) return
 
     await api('/api/experimental/config', { method: 'PATCH', body: { experimental: { mcp_apps: true } } })
+    // The server default updates first; the Location can observe the change
+    // slightly later. Give the configuration watcher time before registration.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if ((await flag(api, folder)) === true) return
 
-    if ((await flag(api, '')) === true && (await freshService(api, folder)))
-      await api('/api/location/reload', { method: 'POST' })
+      await delay(25)
+    }
   } finally {
     setup.initializing = false
   }

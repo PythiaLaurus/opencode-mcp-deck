@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { enableDefaultApps } from '../src/features/mobile/service'
+import { enableDefaultApps, launchAccess, offerLauncher, refreshLauncher } from '../src/features/mobile/service'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
+import type { Session } from '@opencode/schema/session'
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'mcp-deck-install-'))
@@ -30,24 +31,49 @@ async function fixture() {
     info: { plugins: ['opencode-mcp-deck@latest'] as unknown[], experimental: { full_codemode: false } },
   }
   const now = Date.now()
-  const session = { location, time: { created: now, updated: now } }
+  const sessions = `/api/session?directory=${encodeURIComponent(directory)}&limit=100`
+  const session = { id: 'ses_fresh' as Session.ID, location, time: { created: now, updated: now } }
   const endpoints = new Map<string, unknown>([
-    [`/api/experimental/flag${query}`, { data: { mcp_apps: false } }],
+    [`/api/experimental/flag${query}`, { location, data: { mcp_apps: false } }],
     [`/api/config${query}`, [doc]],
     ['/api/config', [doc]],
-    ['/api/experimental/flag', { data: { mcp_apps: true } }],
-    ['/api/debug/location', [location]],
-    ['/api/session?limit=2', { data: [session] }],
+    [`/api/plugin${query}`, { location, data: [{ id: 'opencode-mcp-deck.todo-server', state: { status: 'active' } }] }],
+    [sessions, { data: [session], cursor: {} }],
     ['/api/experimental/job?status=running', { data: [] }],
-    [`/api/permission/request${query}`, { data: [] }],
-    [`/api/form${query}`, { data: [] }],
-    [`/api/pty${query}`, { data: [] }],
+    [`/api/permission/request${query}`, { location, data: [] }],
+    [`/api/form${query}`, { location, data: [] }],
+    [`/api/pty${query}`, { location, data: [] }],
   ])
   const writes: unknown[] = []
+  const launches: string[] = []
+  const refresh = (enabled = true) => {
+    endpoints.set(`/api/experimental/flag${query}`, { location, data: { mcp_apps: enabled } })
+
+    return refreshLauncher(host, session.id, () => async (path, write) => {
+      if (write) writes.push({ path, ...write })
+
+      if (path === `/api/plugin${query}`) {
+        offerLauncher(host, async (id) => {
+          launches.push(id)
+        })
+        offerLauncher({ location: { directory: root } } as unknown as Context, async () => {
+          throw new Error('wrong folder')
+        })
+      }
+
+      return endpoints.get(path)
+    })
+  }
   const run = async () => {
     writes.length = 0
+    let savedFlag = false
+
     await enableDefaultApps(host, () => async (path, write) => {
       if (write) writes.push({ path, ...write })
+
+      if (write?.method === 'PATCH') savedFlag = true
+
+      if (savedFlag && path === `/api/experimental/flag${query}`) return { location, data: { mcp_apps: true } }
 
       return endpoints.get(path)
     })
@@ -62,21 +88,48 @@ async function fixture() {
     await rm(root, { recursive: true, force: true })
   }
 
-  return { run, dispose, endpoints, query, doc, location, session, host }
+  return { run, dispose, endpoints, query, doc, location, session, sessions, refresh, writes, launches, host }
 }
 
 const enable = { path: '/api/experimental/config', method: 'PATCH', body: { experimental: { mcp_apps: true } } }
-const reload = { path: '/api/location/reload', method: 'POST' }
 
-test('both global packages enable only MCP Apps and reload a pristine service for the first command', async () => {
+test('only dormant synthetic steers can accompany the local launcher', async () => {
   const f = await fixture()
 
   try {
-    expect(await f.run()).toEqual([enable, reload])
+    const sessionID = f.session.id
+    const ready = (data: unknown, enabled = true) =>
+      launchAccess(f.host, sessionID, () => async (path, write) => {
+        if (path === `/api/experimental/flag${f.query}`) return { location: f.location, data: { mcp_apps: enabled } }
+
+        expect(path).toBe(`/api/session/${sessionID}/inbox`)
+        expect(write).toBeUndefined()
+
+        return { data }
+      })
+    const notice = { sessionID, type: 'synthetic', delivery: 'steer' }
+
+    expect(await ready([], false)).toBe('off')
+    expect(await ready([])).toBe('ready')
+    expect(await ready([notice])).toBe('ready')
+    expect(await ready([{ ...notice, sessionID: 'other' }])).toBe('pending')
+    expect(await ready([{ ...notice, delivery: 'queue' }])).toBe('pending')
+    for (const type of ['user', 'move', 'compaction'])
+      expect(await ready([notice, { ...notice, type }])).toBe('pending')
+    expect(await ready(undefined)).toBe('pending')
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('both global packages enable only MCP Apps without reloading any projects on installation', async () => {
+  const f = await fixture()
+
+  try {
+    expect(await f.run()).toEqual([enable])
     f.doc.info.plugins = [{ package: 'opencode-mcp-deck@^0.0.1-no-gui' }]
-    f.endpoints.set('/api/session?limit=2', { data: [] })
-    expect(await f.run()).toEqual([enable, reload])
-    f.endpoints.set(`/api/experimental/flag${f.query}`, { data: { mcp_apps: true } })
+    expect(await f.run()).toEqual([enable])
+    f.endpoints.set(`/api/experimental/flag${f.query}`, { location: f.location, data: { mcp_apps: true } })
     expect(await f.run()).toEqual([])
   } finally {
     await f.dispose()
@@ -111,31 +164,83 @@ test('explicit settings, project-only installs and unavailable flags never opt i
   }
 })
 
-test('keep existing work intact and skip automatic reload on a failed readback or incomplete activity checks', async () => {
+test('open the original session through the replacement Deck after refreshing only its idle folder', async () => {
   const f = await fixture()
 
   try {
-    const sessions = '/api/session?limit=2'
+    const previous = { ...f.session, id: 'ses_older', time: { created: 1, updated: 5, busy: 3, idle: 5 } }
+
+    f.endpoints.set(f.sessions, { data: [previous], cursor: { next: 'next+page' } })
+    f.endpoints.set('/api/session?cursor=next%2Bpage&limit=100', { data: [f.session], cursor: {} })
+    f.endpoints.set('/api/experimental/job?status=running', { data: [{ sessionID: 'ses_other_folder' }] })
+    const launch = await f.refresh()
+
+    expect(f.writes).toEqual([{ path: `/api/debug/location${f.query}`, method: 'DELETE' }])
+    expect(f.launches).toEqual([])
+
+    if (typeof launch !== 'function') throw new Error('Expected replacement launcher')
+
+    await launch(f.session.id)
+    expect(f.launches).toEqual([f.session.id])
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('skip the folder refresh on busy sessions, jobs, pending interactions or incomplete checks', async () => {
+  const f = await fixture()
+
+  try {
+    const { session, sessions, query, location } = f
+    const busy = { ...session, id: 'ses_busy', time: { ...session.time, busy: 2, idle: 1 } }
     const checks: [string, unknown][] = [
-      ['/api/experimental/flag', { data: { mcp_apps: false } }],
-      ['/api/debug/location', [f.location, { directory: join(f.location.directory, 'other') }]],
-      [sessions, { data: [f.session, f.session] }],
-      [sessions, { data: [{ ...f.session, time: { ...f.session.time, busy: Date.now() } }] }],
-      [sessions, { data: [{ ...f.session, time: { created: 1, updated: 1 } }] }],
-      ['/api/experimental/job?status=running', { data: [{}] }],
-      [`/api/permission/request${f.query}`, { data: [{}] }],
-      [`/api/form${f.query}`, { data: [{}] }],
-      [`/api/pty${f.query}`, { data: [{}] }],
-      [`/api/pty${f.query}`, undefined],
+      [sessions, { data: [session, busy], cursor: {} }],
+      [sessions, { data: [], cursor: {} }],
+      [sessions, { data: [session] }],
+      [sessions, { data: [session], cursor: { next: 'missing' } }],
+      [sessions, { data: [{ ...session, location: { directory: 'other' } }], cursor: {} }],
+      ['/api/experimental/job?status=running', { data: [{ sessionID: session.id }] }],
+      [
+        '/api/experimental/job?status=running',
+        { data: [{ sessionID: 'ses_parent', kind: 'subagent', childSessionID: session.id }] },
+      ],
+      [`/api/permission/request${query}`, { location, data: [{}] }],
+      [`/api/form${query}`, { location, data: [{}] }],
+      [`/api/pty${query}`, { location, data: [{}] }],
+      [`/api/pty${query}`, undefined],
+      [`/api/form${query}`, { location: { directory: 'other' }, data: [] }],
     ]
 
     for (const [path, response] of checks) {
       const before = f.endpoints.get(path)
 
       f.endpoints.set(path, response)
-      expect(await f.run()).toEqual([enable])
+      expect(await f.refresh()).toBe('busy')
       f.endpoints.set(path, before)
     }
+    expect(f.writes).toEqual([])
+    expect(f.launches).toEqual([])
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('no reload when disabled; a failed replacement or a concurrent request cannot dispatch another command', async () => {
+  const f = await fixture()
+
+  try {
+    expect(await f.refresh(false)).toBeUndefined()
+    expect(f.writes).toEqual([])
+    f.endpoints.set(`/api/plugin${f.query}`, {
+      location: f.location,
+      data: [{ id: 'opencode-mcp-deck.todo-server', state: { status: 'failed' } }],
+    })
+    const first = f.refresh()
+
+    expect(await f.refresh()).toBe('busy')
+    expect(await first).toBeUndefined()
+    expect(f.writes).toEqual([{ path: `/api/debug/location${f.query}`, method: 'DELETE' }])
+    expect(f.launches).toEqual([])
   } finally {
     await f.dispose()
   }

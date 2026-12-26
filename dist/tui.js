@@ -44,6 +44,7 @@ function pluginConfig(options) {
 }
 // src/shared/config/plugin-identity.ts
 var PLUGIN_ID = "opencode-mcp-deck";
+var SERVER_PLUGIN_ID = "opencode-mcp-deck.todo-server";
 var FOCUS_COMMAND = `${PLUGIN_ID}.focus`;
 
 // src/shared/config/index.ts

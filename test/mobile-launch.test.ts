@@ -15,6 +15,7 @@ async function host(mode = 'ok') {
 
     return registration
   }
+  let staged: (() => void) | undefined
   const prompts: any[] = []
   const history: any[] = []
   const config: any = {}
@@ -22,7 +23,7 @@ async function host(mode = 'ok') {
   const model: any = { id: '', providerID: 'fixture' }
   const ctx = {
     location,
-    options: { deckCommand: mode !== 'off' },
+    options: { deckCommand: mode !== 'off', mobile: mode === 'early' ? true : undefined },
     storage: { get: async () => {}, set: async () => {}, scan: async () => ({ entries: [] }), remove: async () => {} },
     command: {
       list: async () => ({ data: mode === 'taken' ? [{ name: 'deck' }] : [] }),
@@ -58,13 +59,17 @@ async function host(mode = 'ok') {
     },
     mcp: {
       transform: async (fn: any) => {
-        fn({
-          get: () => mode === 'collision',
-          set: (key: string, value: any) => {
-            expect(key).toBe('deck')
-            Object.assign(config, value)
-          },
-        })
+        const apply = () =>
+          fn({
+            get: () => mode === 'collision',
+            set: (key: string, value: any) => {
+              expect(key).toBe('deck')
+              Object.assign(config, value)
+            },
+          })
+
+        if (mode === 'early') staged = apply
+        else apply()
 
         return registration
       },
@@ -92,6 +97,8 @@ async function host(mode = 'ok') {
     },
   }
   const dispose = await setupDeckCommand(ctx as unknown as Context)
+
+  staged?.()
   const execute = () => command.execute({ sessionID, prompt: { text: 'ignored argument' } })
 
   return { dispose, execute, hooks, model, command, config, history, prompts }
@@ -118,6 +125,20 @@ test('command collisions and opt-out leave the host alone; unsupported, busy or 
   }
 })
 
+test('early registration leaves the command available while OpenCode stages MCP transforms', async () => {
+  const h = await host('early')
+
+  try {
+    expect(h.config.url).toBeDefined()
+    expect(h.command.name).toBe('deck')
+    expect(h.prompts).toHaveLength(0)
+    await h.execute()
+    expect(h.prompts).toHaveLength(1)
+  } finally {
+    await h.dispose?.()
+  }
+})
+
 test('the local launcher isolates turns, never forwards history, and only emits deck_open once', async () => {
   const h = await host()
 
@@ -136,6 +157,7 @@ test('the local launcher isolates turns, never forwards history, and only emits 
     const [prompt] = h.prompts
 
     expect(prompt.text).toBe('/deck')
+    expect(prompt.delivery).toBe('steer')
     const marker = prompt.metadata.mcpDeckPanel
     const ordinary = {
       sessionID,
@@ -154,7 +176,7 @@ test('the local launcher isolates turns, never forwards history, and only emits 
     expect(Object.keys(ordinary.tools)).toEqual(['chat'])
     const route = { ...ordinary }
 
-    h.history.push({ type: 'user', ...prompt })
+    h.history.push({ type: 'user', ...prompt }, { type: 'synthetic', text: 'shell result' })
     await h.hooks['experimental.model.resolve'](route)
     expect(route.model.id).toBe(h.model.id)
     expect(h.model.enabled).toBe(false)

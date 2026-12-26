@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Enable MCP Apps by default on first activation of either global package on a registered OpenCode service. Preserve explicit off and reload automatically only on a fresh, idle service.
+- Enable MCP Apps by default on first activation of either global package on a registered OpenCode service. Preserve explicit off. Open `/deck` directly in existing sessions after an install or upgrade by refreshing only the current idle folder when needed.
+
+- Keep dormant shell results on the local launch path, preserve queued input and register `/deck` with early mobile startup enabled.
 
 - Add **Mobile access** to Desktop settings. Enable or disable MCP Apps per server, reload open projects with confirmation, and show setup instructions when `/deck` cannot negotiate the app.
 

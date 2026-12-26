@@ -10,7 +10,7 @@ import { type Entry, type Layout, targets } from './groups'
 export type Row = { name: string; title?: string; status: string; action?: 'connect' | 'disconnect' }
 export type Inventory = { directory: string; rows: Row[] }
 type Settings = { origin: string; username?: string; password?: string }
-type Write = { method: 'POST' } | { method: 'PATCH'; body: { experimental: { mcp_apps: true } } }
+type Write = { method: 'POST' | 'DELETE' } | { method: 'PATCH'; body: { experimental: { mcp_apps: true } } }
 type Api = (path: string, write?: Write) => Promise<unknown>
 const safeName = /^[A-Za-z0-9_-]{1,128}$/u
 

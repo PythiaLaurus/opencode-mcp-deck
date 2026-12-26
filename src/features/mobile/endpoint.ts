@@ -103,11 +103,17 @@ export function servePanel(host: Context) {
       })
     })
   }
-  async function start() {
+  // During setup OpenCode stages the transform until the plugin is active.
+  // Only check ownership and connection status when the command runs.
+  async function prepare() {
     if (stopped) throw new Error('MCP Deck unavailable')
 
     registering ??= register()
     await registering
+  }
+
+  async function start() {
+    await prepare()
     for (let i = 0; i < 50 && !stopped; i++) {
       const list = await host.mcp.list()
 
@@ -131,5 +137,5 @@ export function servePanel(host: Context) {
     await registration?.dispose()
   }
 
-  return { start, ready, owned: () => owner, dispose }
+  return { prepare, start, ready, owned: () => owner, dispose }
 }

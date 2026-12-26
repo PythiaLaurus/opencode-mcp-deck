@@ -5,9 +5,10 @@ import { randomUUID } from 'node:crypto'
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
 
 import { servePanel } from './endpoint'
-import { enableDefaultApps } from './service'
+import { enableDefaultApps, launchAccess, offerLauncher, refreshLauncher } from './service'
 
 import type { AISDKHooks } from '@opencode/plugin/promise/aisdk'
+import type { Session } from '@opencode/schema/session'
 
 type LanguageModelV3 = NonNullable<AISDKHooks['language']['language']>
 
@@ -193,7 +194,10 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
 
         if (stopped) return
 
-        const last = history.at(-1)
+        let last = history.at(-1)
+
+        for (let i = history.length - 2; i >= 0 && last?.type === 'synthetic'; i--) last = history.at(i)
+
         let token: unknown
 
         if (last?.type === 'user' && last.text === marker) token = last.metadata?.mcpDeckPanel
@@ -256,73 +260,101 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
         if (!open) active.delete(e.sessionID)
       }),
     )
+
+    async function launchPanel(sessionID: Session.ID, refreshed = false): Promise<void> {
+      if (stopped || active.has(sessionID)) return
+
+      const session = await ctx.session.get({ sessionID })
+
+      if (
+        session.id !== sessionID ||
+        session.location.directory !== ctx.location.directory ||
+        session.time.archived != null
+      )
+        throw new Error('MCP Deck: session unavailable')
+
+      if (session.revert || (session.time.busy ?? 0) > (session.time.idle ?? 0))
+        throw new Error(zh ? '请等当前回复结束后再打开 MCP Deck' : 'Wait until the session is idle')
+
+      await updateLanguage()
+      await panel.start()
+
+      if (!panel.ready() && !refreshed) {
+        const launch = await refreshLauncher(ctx, sessionID).catch(() => {})
+
+        if (launch === 'busy')
+          throw new Error(
+            zh
+              ? '此项目仍有任务、授权请求、表单或终端。请等项目空闲后再选 /deck。'
+              : 'This project has active work, pending requests or open terminals. Select /deck again when it is idle.',
+          )
+
+        if (launch) return launch(sessionID)
+      }
+
+      const access = panel.ready() ? await launchAccess(ctx, sessionID) : 'off'
+
+      if (access === 'off')
+        throw new Error(
+          zh
+            ? '请在桌面端「设置 → MCP Deck → 移动端访问」检查此服务器的 MCP Apps。若已开启，请检查项目的 experimental.mcp_apps 设置，必要时重新加载后再选 /deck。无桌面端时请在服务器上设为 true。'
+            : 'Check MCP Apps for this server in Desktop → Settings → MCP Deck → Mobile access. Enable it if off. Reload only if necessary. Without Desktop, set experimental.mcp_apps to true on the server.',
+        )
+
+      if (access === 'pending')
+        throw new Error(
+          zh
+            ? '此会话有待处理的输入。请在空闲会话中选择 /deck。'
+            : 'This session has pending input. Select /deck in an idle session.',
+        )
+
+      if (stopped || active.has(sessionID)) return
+
+      const token = `deck-${randomUUID()}`
+
+      active.set(sessionID, token)
+      const release = async () => {
+        if (!stopped) await forget(sessionID, token)
+      }
+
+      try {
+        await ctx.storage.set(key(sessionID, token), true)
+
+        if (stopped) {
+          await forget(sessionID, token)
+
+          return
+        }
+
+        await ctx.session.prompt({
+          sessionID,
+          text: marker,
+          metadata: { mcpDeckPanel: token },
+          // Join dormant shell notifications in the same local step.
+          delivery: 'steer',
+        })
+        // Return control to the mobile client before permission UI is
+        // needed. Waiting here would also block on queued ordinary chat.
+        void ctx.session.wait({ sessionID }).then(release).catch(release)
+      } catch (error) {
+        await release()
+        throw error
+      }
+    }
+
     track(
       await ctx.command.transform((ed) =>
         ed.add({
           name: 'deck',
           description: zh ? 'MCP Deck · 分组与开关' : 'MCP Deck',
-          async execute({ sessionID }) {
-            if (stopped || active.has(sessionID)) return
-
-            const session = await ctx.session.get({ sessionID })
-
-            if (
-              session.id !== sessionID ||
-              session.location.directory !== ctx.location.directory ||
-              session.time.archived != null
-            )
-              throw new Error('MCP Deck: session unavailable')
-
-            if ((session.time.busy ?? 0) > (session.time.idle ?? 0))
-              throw new Error(zh ? '请等当前回复结束后再打开 MCP Deck' : 'Wait until the session is idle')
-
-            await updateLanguage()
-            await panel.start()
-
-            if (!panel.ready())
-              throw new Error(
-                zh
-                  ? '请在桌面端「设置 → MCP Deck → 移动端访问」检查此服务器的 MCP Apps。若已开启，请重新加载后再选 /deck；否则请开启，或在服务器配置中设 experimental.mcp_apps 为 true。'
-                  : 'Check MCP Apps for this server in Desktop → Settings → MCP Deck → Mobile access. Enable it if off. Reload and select /deck again. Without Desktop, set experimental.mcp_apps to true on the server.',
-              )
-
-            if (stopped || active.has(sessionID)) return
-
-            const token = `deck-${randomUUID()}`
-
-            active.set(sessionID, token)
-            const release = async () => {
-              if (!stopped) await forget(sessionID, token)
-            }
-
-            try {
-              await ctx.storage.set(key(sessionID, token), true)
-
-              if (stopped) {
-                await forget(sessionID, token)
-
-                return
-              }
-
-              await ctx.session.prompt({
-                sessionID,
-                text: marker,
-                metadata: { mcpDeckPanel: token },
-                delivery: 'queue',
-              })
-              // Return control to the mobile client before permission UI is
-              // needed. Waiting here would also block on queued ordinary chat.
-              void ctx.session.wait({ sessionID }).then(release).catch(release)
-            } catch (error) {
-              await release()
-              throw error
-            }
-          },
+          execute: ({ sessionID }) => launchPanel(sessionID),
         }),
       ),
     )
 
-    if (ctx.options?.mobile === true) await panel.start()
+    if (ctx.options?.mobile === true) await panel.prepare()
+
+    offerLauncher(ctx, (id) => launchPanel(id, true))
 
     return stop
   } catch (error) {

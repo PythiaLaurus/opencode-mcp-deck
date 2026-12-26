@@ -1113,7 +1113,7 @@ function renderMobileAccess(view, ui, runtime, cjk) {
       )
     }),
     t(
-      'MCP Apps is on by default for new installations. This switch affects all MCP Apps on the server. If an open project still uses the old setting, reload it and select /deck on your phone.',
+      'MCP Apps is on by default. This switch affects all MCP Apps on the server. Select /deck on your phone. If needed, Deck refreshes the current folder when idle.',
     ),
     cjk,
   )

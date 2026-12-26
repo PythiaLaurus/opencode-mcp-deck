@@ -590,7 +590,7 @@ async function desktopPresentation(host, registered, assignments) {
 // src/features/mobile/endpoint.ts
 import { randomUUID as randomUUID4 } from "crypto";
 import { createServer } from "http";
-import { setTimeout as delay2 } from "timers/promises";
+import { setTimeout as delay3 } from "timers/promises";
 
 // scripts/mobile/panel.html
 var panel_default = `<!doctype html>
@@ -1570,6 +1570,7 @@ function pluginConfig(options) {
 }
 // src/shared/config/plugin-identity.ts
 var PLUGIN_ID = "opencode-mcp-deck";
+var SERVER_PLUGIN_ID = "opencode-mcp-deck.todo-server";
 var FOCUS_COMMAND = `${PLUGIN_ID}.focus`;
 
 // src/shared/config/index.ts
@@ -3555,6 +3556,7 @@ function reviews(directory, inspect, clock = Date.now) {
 import { readFile as readFile3 } from "fs/promises";
 import { homedir as homedir3 } from "os";
 import { isAbsolute as isAbsolute2, join as join4, resolve } from "path";
+import { setTimeout as delay2 } from "timers/promises";
 async function registeredService(makeApi = localApi) {
   const source = await readFile3(join4(stateRoot(), "service.json"), "utf8");
   const service = JSON.parse(source);
@@ -3584,36 +3586,107 @@ function globalInstall(entries) {
   }
   return found;
 }
-async function flag(api, query) {
-  const flags = await api(`/api/experimental/flag${query}`);
-  return flags?.data?.mcp_apps;
+async function launchAccess(host, session, makeApi = localApi) {
+  const service = await registeredService(makeApi).catch(() => null);
+  if (!service)
+    return "ready";
+  if (!host.location.workspaceID && await flag(service.api, host.location.directory) === false)
+    return "off";
+  const inbox = await service.api(`/api/session/${encodeURIComponent(session)}/inbox`);
+  if (!Array.isArray(inbox?.data))
+    return "pending";
+  const safe = inbox.data.every((item) => item.sessionID === session && item.type === "synthetic" && item.delivery === "steer");
+  return safe ? "ready" : "pending";
 }
-async function empty2(api, path) {
-  const result = await api(path);
-  return Array.isArray(result?.data) && result.data.length === 0;
+async function flag(api, folder) {
+  const flags = await api(`/api/experimental/flag${locationQuery(folder)}`);
+  return flags?.location?.directory === folder ? flags.data?.mcp_apps : undefined;
 }
-async function freshService(api, folder) {
-  const locations = await api("/api/debug/location");
-  if (!Array.isArray(locations) || locations.length > 2 || locations.every((item) => item?.directory !== folder))
+async function empty2(api, folder, name) {
+  const result = await api(`/api/${name}${locationQuery(folder)}`);
+  return result?.location?.directory === folder && Array.isArray(result.data) && result.data.length === 0;
+}
+async function sessionsIdle(api, folder, session) {
+  const jobs = await api("/api/experimental/job?status=running");
+  if (!Array.isArray(jobs?.data))
     return false;
-  const paths = ["/api/experimental/job?status=running"];
-  for (const location of locations) {
-    if (location.workspaceID || location.directory !== folder && location.directory !== homedir3())
+  const running = new Set;
+  for (const job of jobs.data) {
+    if (!job.sessionID)
       return false;
-    const query = locationQuery(location.directory);
-    for (const name of ["permission/request", "form", "pty"])
-      paths.push(`/api/${name}${query}`);
+    running.add(job.sessionID);
+    if ("childSessionID" in job)
+      running.add(job.childSessionID);
   }
-  const checks = await Promise.all(paths.map((path) => empty2(api, path)));
-  if (!checks.every(Boolean))
-    return false;
-  const sessions = await api("/api/session?limit=2");
-  if (!Array.isArray(sessions?.data) || sessions.data.length > 1)
-    return false;
-  if (sessions.data.length === 0)
-    return true;
-  const { location, time } = sessions.data[0];
-  return location.directory === folder && time.busy === undefined && time.idle === undefined && time.archived === undefined && time.created === time.updated && Math.abs(Date.now() - time.created) < 60000;
+  let path = `/api/session?directory=${encodeURIComponent(folder)}&limit=100`;
+  let found = false;
+  const seen = new Set;
+  while (seen.size < 100) {
+    const page = await api(path);
+    if (!Array.isArray(page?.data) || !page.cursor)
+      return false;
+    for (const row of page.data) {
+      if (!row.id || row.location.directory !== folder || running.has(row.id))
+        return false;
+      if ((row.time.busy ?? 0) > (row.time.idle ?? 0))
+        return false;
+      if (row.id === session)
+        found = true;
+    }
+    const cursor = page.cursor.next;
+    if (!cursor || page.data.length === 0)
+      return found;
+    if (seen.has(cursor))
+      return false;
+    seen.add(cursor);
+    path = `/api/session?cursor=${encodeURIComponent(cursor)}&limit=100`;
+  }
+  return false;
+}
+var waiting = new Map;
+function offerLauncher(host, launch) {
+  const pending = waiting.get(host.location.directory);
+  if (pending && !host.location.workspaceID)
+    pending.launch = launch;
+}
+async function replacement(api, folder, pending) {
+  const query = locationQuery(folder);
+  for (let i = 0;i < 80; i++) {
+    const result = await api(`/api/plugin${query}`);
+    if (result.location.directory !== folder)
+      return;
+    const plugin = result.data.find((item) => item.id === SERVER_PLUGIN_ID);
+    if (plugin?.state.status === "failed")
+      return;
+    if (pending.launch && plugin?.state.status === "active")
+      return pending.launch;
+    await delay2(50);
+  }
+  throw new Error("MCP Deck activation timed out");
+}
+async function refreshLauncher(host, session, makeApi = localApi) {
+  const folder = host.location.directory;
+  if (host.location.workspaceID || host.options?.mobileSettings !== undefined || !isAbsolute2(folder))
+    return;
+  if (waiting.has(folder))
+    return "busy";
+  waiting.set(folder, null);
+  try {
+    const { api } = await registeredService(makeApi);
+    if (await flag(api, folder) !== true)
+      return;
+    if (!await sessionsIdle(api, folder, session))
+      return "busy";
+    const checks = await Promise.all(["permission/request", "form", "pty"].map((name) => empty2(api, folder, name)));
+    if (!checks.every(Boolean))
+      return "busy";
+    const pending = {};
+    waiting.set(folder, pending);
+    await api(`/api/debug/location${locationQuery(folder)}`, { method: "DELETE" });
+    return await replacement(api, folder, pending);
+  } finally {
+    waiting.delete(folder);
+  }
 }
 var setup = { initializing: false };
 async function enableDefaultApps(host, makeApi = localApi) {
@@ -3625,13 +3698,16 @@ async function enableDefaultApps(host, makeApi = localApi) {
   try {
     const { api } = await registeredService(makeApi);
     const query = locationQuery(folder);
-    if (await flag(api, query) !== false || !globalInstall(await api(`/api/config${query}`)))
+    if (await flag(api, folder) !== false || !globalInstall(await api(`/api/config${query}`)))
       return;
     if (!globalInstall(await api("/api/config")))
       return;
     await api("/api/experimental/config", { method: "PATCH", body: { experimental: { mcp_apps: true } } });
-    if (await flag(api, "") === true && await freshService(api, folder))
-      await api("/api/location/reload", { method: "POST" });
+    for (let attempt = 0;attempt < 10; attempt++) {
+      if (await flag(api, folder) === true)
+        return;
+      await delay2(25);
+    }
   } finally {
     setup.initializing = false;
   }
@@ -3805,11 +3881,14 @@ function servePanel(host) {
       });
     });
   }
-  async function start() {
+  async function prepare() {
     if (stopped)
       throw new Error("MCP Deck unavailable");
     registering ??= register();
     await registering;
+  }
+  async function start() {
+    await prepare();
     for (let i = 0;i < 50 && !stopped; i++) {
       const list = await host.mcp.list();
       if (!owner)
@@ -3819,7 +3898,7 @@ function servePanel(host) {
         return;
       if (status && status !== "pending")
         break;
-      await delay2(100);
+      await delay3(100);
     }
     throw new Error("MCP Deck disconnected");
   }
@@ -3830,7 +3909,7 @@ function servePanel(host) {
     transport.closeAllConnections();
     await registration?.dispose();
   }
-  return { start, ready, owned: () => owner, dispose };
+  return { prepare, start, ready, owned: () => owner, dispose };
 }
 
 // src/features/mobile/command.ts
@@ -3972,7 +4051,9 @@ async function setupDeckCommand(ctx) {
       const history = await ctx.session.context({ sessionID: e.sessionID });
       if (stopped)
         return;
-      const last = history.at(-1);
+      let last = history.at(-1);
+      for (let i = history.length - 2;i >= 0 && last?.type === "synthetic"; i--)
+        last = history.at(i);
       let token;
       if (last?.type === "user" && last.text === marker)
         token = last.metadata?.mcpDeckPanel;
@@ -4020,50 +4101,62 @@ async function setupDeckCommand(ctx) {
       if (!open)
         active.delete(e.sessionID);
     }));
+    async function launchPanel(sessionID, refreshed = false) {
+      if (stopped || active.has(sessionID))
+        return;
+      const session = await ctx.session.get({ sessionID });
+      if (session.id !== sessionID || session.location.directory !== ctx.location.directory || session.time.archived != null)
+        throw new Error("MCP Deck: session unavailable");
+      if (session.revert || (session.time.busy ?? 0) > (session.time.idle ?? 0))
+        throw new Error(zh ? "\u8BF7\u7B49\u5F53\u524D\u56DE\u590D\u7ED3\u675F\u540E\u518D\u6253\u5F00 MCP Deck" : "Wait until the session is idle");
+      await updateLanguage();
+      await panel.start();
+      if (!panel.ready() && !refreshed) {
+        const launch = await refreshLauncher(ctx, sessionID).catch(() => {});
+        if (launch === "busy")
+          throw new Error(zh ? "\u6B64\u9879\u76EE\u4ECD\u6709\u4EFB\u52A1\u3001\u6388\u6743\u8BF7\u6C42\u3001\u8868\u5355\u6216\u7EC8\u7AEF\u3002\u8BF7\u7B49\u9879\u76EE\u7A7A\u95F2\u540E\u518D\u9009 /deck\u3002" : "This project has active work, pending requests or open terminals. Select /deck again when it is idle.");
+        if (launch)
+          return launch(sessionID);
+      }
+      const access = panel.ready() ? await launchAccess(ctx, sessionID) : "off";
+      if (access === "off")
+        throw new Error(zh ? "\u8BF7\u5728\u684C\u9762\u7AEF\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 \u79FB\u52A8\u7AEF\u8BBF\u95EE\u300D\u68C0\u67E5\u6B64\u670D\u52A1\u5668\u7684 MCP Apps\u3002\u82E5\u5DF2\u5F00\u542F\uFF0C\u8BF7\u68C0\u67E5\u9879\u76EE\u7684 experimental.mcp_apps \u8BBE\u7F6E\uFF0C\u5FC5\u8981\u65F6\u91CD\u65B0\u52A0\u8F7D\u540E\u518D\u9009 /deck\u3002\u65E0\u684C\u9762\u7AEF\u65F6\u8BF7\u5728\u670D\u52A1\u5668\u4E0A\u8BBE\u4E3A true\u3002" : "Check MCP Apps for this server in Desktop \u2192 Settings \u2192 MCP Deck \u2192 Mobile access. Enable it if off. Reload only if necessary. Without Desktop, set experimental.mcp_apps to true on the server.");
+      if (access === "pending")
+        throw new Error(zh ? "\u6B64\u4F1A\u8BDD\u6709\u5F85\u5904\u7406\u7684\u8F93\u5165\u3002\u8BF7\u5728\u7A7A\u95F2\u4F1A\u8BDD\u4E2D\u9009\u62E9 /deck\u3002" : "This session has pending input. Select /deck in an idle session.");
+      if (stopped || active.has(sessionID))
+        return;
+      const token = `deck-${randomUUID5()}`;
+      active.set(sessionID, token);
+      const release = async () => {
+        if (!stopped)
+          await forget(sessionID, token);
+      };
+      try {
+        await ctx.storage.set(key(sessionID, token), true);
+        if (stopped) {
+          await forget(sessionID, token);
+          return;
+        }
+        await ctx.session.prompt({
+          sessionID,
+          text: marker,
+          metadata: { mcpDeckPanel: token },
+          delivery: "steer"
+        });
+        ctx.session.wait({ sessionID }).then(release).catch(release);
+      } catch (error) {
+        await release();
+        throw error;
+      }
+    }
     track(await ctx.command.transform((ed) => ed.add({
       name: "deck",
       description: zh ? "MCP Deck \xB7 \u5206\u7EC4\u4E0E\u5F00\u5173" : "MCP Deck",
-      async execute({ sessionID }) {
-        if (stopped || active.has(sessionID))
-          return;
-        const session = await ctx.session.get({ sessionID });
-        if (session.id !== sessionID || session.location.directory !== ctx.location.directory || session.time.archived != null)
-          throw new Error("MCP Deck: session unavailable");
-        if ((session.time.busy ?? 0) > (session.time.idle ?? 0))
-          throw new Error(zh ? "\u8BF7\u7B49\u5F53\u524D\u56DE\u590D\u7ED3\u675F\u540E\u518D\u6253\u5F00 MCP Deck" : "Wait until the session is idle");
-        await updateLanguage();
-        await panel.start();
-        if (!panel.ready())
-          throw new Error(zh ? "\u8BF7\u5728\u684C\u9762\u7AEF\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 \u79FB\u52A8\u7AEF\u8BBF\u95EE\u300D\u68C0\u67E5\u6B64\u670D\u52A1\u5668\u7684 MCP Apps\u3002\u82E5\u5DF2\u5F00\u542F\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u540E\u518D\u9009 /deck\uFF1B\u5426\u5219\u8BF7\u5F00\u542F\uFF0C\u6216\u5728\u670D\u52A1\u5668\u914D\u7F6E\u4E2D\u8BBE experimental.mcp_apps \u4E3A true\u3002" : "Check MCP Apps for this server in Desktop \u2192 Settings \u2192 MCP Deck \u2192 Mobile access. Enable it if off. Reload and select /deck again. Without Desktop, set experimental.mcp_apps to true on the server.");
-        if (stopped || active.has(sessionID))
-          return;
-        const token = `deck-${randomUUID5()}`;
-        active.set(sessionID, token);
-        const release = async () => {
-          if (!stopped)
-            await forget(sessionID, token);
-        };
-        try {
-          await ctx.storage.set(key(sessionID, token), true);
-          if (stopped) {
-            await forget(sessionID, token);
-            return;
-          }
-          await ctx.session.prompt({
-            sessionID,
-            text: marker,
-            metadata: { mcpDeckPanel: token },
-            delivery: "queue"
-          });
-          ctx.session.wait({ sessionID }).then(release).catch(release);
-        } catch (error) {
-          await release();
-          throw error;
-        }
-      }
+      execute: ({ sessionID }) => launchPanel(sessionID)
     })));
     if (ctx.options?.mobile === true)
-      await panel.start();
+      await panel.prepare();
+    offerLauncher(ctx, (id) => launchPanel(id, true));
     return stop;
   } catch (error) {
     await stop();
@@ -5932,7 +6025,7 @@ async function setupMcpDefaultsServer(host) {
 }
 // src/app/opencode-v2/server-plugin.ts
 var server_plugin_default = Plugin.define({
-  id: "opencode-mcp-deck.todo-server",
+  id: SERVER_PLUGIN_ID,
   async setup(host) {
     const [defaults, preferences, nativeConfig, command] = await Promise.all([
       setupMcpDefaultsServer(host),
