@@ -10,7 +10,14 @@ const { createTranslator, formatMessage } = require('../../gui/i18n.js') as {
   formatMessage: (template: string, args?: Record<string, unknown>) => string
 }
 const zh = require('../../gui/locales/zh.json') as Record<string, string>
-const { renderPanel } = require('../../gui/panel.js') as {
+const { renderPanel, composerPill } = require('../../gui/panel.js') as {
+  composerPill: (
+    runtime: unknown,
+    ui: unknown,
+  ) => {
+    show: (props: unknown) => { label: string } | null
+    renderMenu: (view: unknown, props: unknown) => Node | null
+  }
   renderPanel: (view: unknown, runtime: unknown, ui: unknown, props?: unknown) => Node
 }
 const { renderPresetDialog, renderInfoDialog, renderNativeConfigDialog } = require('../../gui/dialogs.js') as {
@@ -24,6 +31,34 @@ const { renderSettingsActions, renderSettingsPage } = require('../../gui/setting
 }
 
 type Node = { type: string; props: Record<string, unknown>; children: Node[] }
+
+test('the narrow composer opens the routed panel directly and respects write access', () => {
+  let narrow = true
+  let allowed = false
+  const runtime = baseRuntime({ isNarrow: () => narrow, canWrite: () => allowed })
+  const pill = composerPill(runtime, createUi())
+  const props = { sessionId: 'ses_demo', directory: '/synthetic/work' }
+
+  expect(pill.show(props)?.label).toBe('MCP Deck')
+  const toggle = () =>
+    find(pill.renderMenu(view, props)!, (node) => node.type === 'switch' && node.props.label === 'alpha')!
+
+  expect(toggle().props.disabled).toBe(true)
+  allowed = true
+  expect(toggle().props.disabled).toBe(false)
+  expect(toggle().props.minH).toBe(44)
+  for (const stale of [
+    { ...props, sessionId: '' },
+    { ...props, sessionId: 'ses_other' },
+    { ...props, directory: '/other' },
+  ]) {
+    expect(pill.show(stale)).toBeNull()
+    expect(pill.renderMenu(view, stale)).toBeNull()
+  }
+  narrow = false
+  expect(pill.show(props)).toBeNull()
+  expect(pill.renderMenu(view, props)).toBeNull()
+})
 
 function createUi() {
   const node =

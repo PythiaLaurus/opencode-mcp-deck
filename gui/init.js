@@ -2,7 +2,7 @@ const plugin = require('@opencode/plugin')
 const ui = require('@opencode/ui')
 const version = require('./version')
 const { renderInfoDialog, renderNativeConfigDialog, renderPresetDialog } = require('./dialogs')
-const { renderPanel } = require('./panel')
+const { renderPanel, composerPill } = require('./panel')
 const { registerPicker } = require('./picker-dialog')
 const { createRuntime } = require('./runtime')
 const { renderSettingsActions, renderSettingsPage } = require('./settings')
@@ -13,6 +13,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const t = runtime.t
 
   runtime.start()
+  ctx.AddComposerPill?.(composerPill(runtime, ui))
 
   ctx.AddCommand({
     id: 'open',

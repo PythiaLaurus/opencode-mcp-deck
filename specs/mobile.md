@@ -2,7 +2,7 @@
 
 ## Choose a surface
 
-- In a narrow Web or Desktop window that loads the full Rune plugin, use **More → MCP Deck**. The drawer and Settings retain native routing, groups, presets and storage. The no-GUI variant supplies no drawer.
+- In a narrow Web or Desktop window that loads the full Rune plugin, tap **MCP Deck** above the session composer when available, or use **More → MCP Deck**. Both open without a model call. The drawer and Settings retain native routing, groups, presets and storage. The no-GUI variant supplies no drawer.
 - The optional MCP App is a separate stdio server for clients that display interactive tools. It runs on the OpenCode server machine. The phone needs a compatible renderer and an existing connection to that server. The app works independently of either plugin variant. It only lists, filters and switches individual runtime connections in one local folder. Changes can affect every session in that folder. It never writes configuration or MCP Deck preferences.
 - **Android rendering is unverified.** The [2.6.7 flag](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/schema/src/config/flag.ts) describes Desktop. The [native bridge](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/features/mcp-apps/src/bridge.rs) supports sandboxed tool calls. The [WASM implementation](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/features/mcp-apps/src/web.rs) has empty stubs. A text-only tool result cannot establish that an Android client renders the app.
 

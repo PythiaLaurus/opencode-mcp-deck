@@ -362,4 +362,22 @@ function renderPanel(view, host, ui, props) {
   })()
 }
 
-module.exports = { renderPanel }
+function composerPill(runtime, ui) {
+  const matches = ({ sessionId, directory }) => {
+    const target = runtime.state.target
+
+    return Boolean(runtime.isNarrow() && sessionId && target?.sessionID === sessionId && target.directory === directory)
+  }
+
+  return {
+    id: 'mcp-deck',
+    order: 50,
+    show: (props) => (matches(props) ? { label: runtime.t('MCP Deck'), icon: 'mcp' } : null),
+    renderMenu: (view, props) =>
+      matches(props)
+        ? ui.col({ key: 'mcp-menu', w: 'full', h: 320 }, [renderPanel(view, runtime, ui, { placement: 'mobile' })])
+        : null,
+  }
+}
+
+module.exports = { renderPanel, composerPill }

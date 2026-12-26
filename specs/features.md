@@ -6,7 +6,7 @@ Use the same native settings list and row components for scope, persistence and 
 
 ## Narrow Web and Desktop windows
 
-Keep the MCP Deck drawer in the session's More menu when the host loads Rune plugins. Use mobile placement, the host's narrow layout or a panel width up to 320 points for the compact panel. Provide larger switch and action targets, unscaled search, wrapping names and bounded nesting. In narrow Settings stack the filter and service actions, expose drag grips and keep group actions reachable without hover. Preserve target routing, permission checks and full membership when filtering. Wider windows retain the existing layout.
+Show a one-tap MCP Deck button above the narrow session composer when the host supports composer pills. Open the same management controls directly for the matching routed session and folder, without submitting text. Keep the MCP Deck drawer in the session's More menu when the host loads Rune plugins. Use mobile placement, the host's narrow layout or a panel width up to 320 points for the compact panel. Provide larger switch and action targets, unscaled search, wrapping names and bounded nesting. In narrow Settings stack the filter and service actions, expose drag grips and keep group actions reachable without hover. Preserve target routing, permission checks and full membership when filtering. Wider windows retain the existing layout.
 
 ## Desktop settings
 
