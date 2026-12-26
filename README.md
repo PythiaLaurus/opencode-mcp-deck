@@ -21,7 +21,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-OpenCode 2.6.7 servers expose a model-free `/deck` command for clients with a command picker and session forms. See [OpenCode Mobile compatibility](specs/mobile.md) for requirements, verification limits and optional MCP Apps.
+On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. See [phone setup and verification](specs/mobile.md) for read-only defaults, optional connection changes and device limits.
 
 ### OpenCode 1.x TUI
 

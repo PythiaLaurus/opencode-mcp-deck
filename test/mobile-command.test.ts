@@ -11,7 +11,16 @@ import type { Context } from '@opencode/plugin/promise/plugin'
 type Form = {
   id: string
   sessionID: string
-  fields: { title: string; description: string; options: { value: string; label: string }[] }[]
+  metadata: { message: string }
+  fields: {
+    key: string
+    type: string
+    required: boolean
+    custom: boolean
+    title: string
+    description: string
+    options: { value: string; label: string }[]
+  }[]
 }
 type Command = { name: string; execute: (input: { sessionID: string; prompt: { text: string } }) => Promise<void> }
 type Event = { type: string; data: { sessionID: string; id: string; answer: { choice: string } } }
@@ -165,6 +174,7 @@ test('/deck reads native status without a model, tools, HTTP or write opt-in', a
     const form = await f.open()
 
     expect(form.fields[0].title).toContain('只读')
+    expect(form.fields[0].options[0].label).toContain('example')
     expect(form.fields[0].description).toBe(f.state.directory)
     const details = await f.answer(form, '0')
 
@@ -207,6 +217,12 @@ test('a matching second form plus host approval changes one reviewed server and 
     const off = await f.answer(back, 'apply')
 
     expect(off.fields[0].title).toContain('Off')
+    for (const screen of f.shown) {
+      expect(screen.metadata).toEqual({ message: f.state.directory })
+      expect(screen.fields).toHaveLength(1)
+      expect(screen.fields[0]).toMatchObject({ key: 'choice', type: 'string', required: true, custom: false })
+      expect(new Set(screen.fields[0].options.map((option) => option.value)).size).toBe(screen.fields[0].options.length)
+    }
     expect(f.writes).toEqual(
       ['connect', 'disconnect'].map(
         (a) => `/api/experimental/mcp/example/${a}?location[directory]=${encodeURIComponent(f.state.directory)}`,

@@ -185,6 +185,7 @@ async function setupDeckCommand(host, makeApi = localApi) {
           id,
           sessionID,
           title: "MCP Deck",
+          metadata: { message: directory },
           fields: [
             {
               key: "choice",
@@ -281,7 +282,7 @@ async function setupDeckCommand(host, makeApi = localApi) {
       }));
       await ask({
         title: access ? "\u9009\u62E9\u670D\u52A1 \xB7 Choose server" : "\u53EA\u8BFB \xB7 Server status",
-        options: [close, refresh, ...options],
+        options: [...options, refresh, close],
         answer: async (value) => {
           if (value === "refresh")
             return list();
@@ -340,7 +341,7 @@ async function setupDeckCommand(host, makeApi = localApi) {
   }
   const registration = await host.command.transform((editor) => editor.add({
     name: "deck",
-    description: "MCP Deck \xB7 \u7BA1\u7406\u5F53\u524D\u76EE\u5F55\u7684\u8FDE\u63A5 / Manage folder connections",
+    description: "MCP Deck \xB7 \u670D\u52A1\u72B6\u6001 / Server status",
     execute: async ({ sessionID }) => {
       if (stop.signal.aborted)
         throw new Error("MCP Deck unavailable");

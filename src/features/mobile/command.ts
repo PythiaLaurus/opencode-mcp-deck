@@ -127,6 +127,9 @@ export async function setupDeckCommand(host: Context, makeApi = localApi) {
           id,
           sessionID,
           title: 'MCP Deck',
+          // Both phone apps show metadata.message above a single field's title.
+          // They only use its description when the title is missing.
+          metadata: { message: directory },
           fields: [
             {
               key: 'choice',
@@ -234,7 +237,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi) {
 
       await ask({
         title: access ? '选择服务 · Choose server' : '只读 · Server status',
-        options: [close, refresh, ...options],
+        options: [...options, refresh, close],
         answer: async (value) => {
           if (value === 'refresh') return list()
 
@@ -316,7 +319,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi) {
   const registration = await host.command.transform((editor) =>
     editor.add({
       name: 'deck',
-      description: 'MCP Deck · 管理当前目录的连接 / Manage folder connections',
+      description: 'MCP Deck · 服务状态 / Server status',
       execute: async ({ sessionID }) => {
         if (stop.signal.aborted) throw new Error('MCP Deck unavailable')
 
