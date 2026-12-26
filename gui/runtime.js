@@ -414,8 +414,8 @@ function createRuntime(ctx) {
     if (sameTarget(target)) state.prefs = prefs
   }
 
-  function setInventory(items) {
-    state.mcp.items = items.filter((item) => !state.prefs?.ownsDeck || item.name !== 'deck')
+  function setInventory(items, prefs = state.prefs) {
+    state.mcp.items = items.filter((item) => item.name !== 'deck' || (prefs && !prefs.ownsDeck))
     for (const item of state.mcp.items) {
       const desired = state.prefs?.persistMcp
         ? state.prefs.desiredMcpStates?.[item.name]
@@ -437,23 +437,29 @@ function createRuntime(ctx) {
     if (state.mcp.retry.length === 0 && state.mcp.bulk?.status === 'error') state.mcp.bulk = undefined
   }
 
-  async function loadMcpOnly(target, quiet = false) {
+  async function loadMcpOnly(target, refreshPreferences = false) {
     if (!sameTarget(target)) return
 
     const generation = loadGeneration
 
     state.mcp.loading = true
 
-    if (!quiet) notify()
-
     try {
       const items = normalizeMcpItems(await mcpList(Server, target))
 
       if (generation !== loadGeneration || !sameTarget(target)) return
 
+      if (refreshPreferences || items.some((item) => item.name === 'deck')) {
+        await reloadPreferences()
+
+        if (generation !== loadGeneration || !sameTarget(target) || state.prefsLoading || state.prefsError) return
+      }
+
       setInventory(items)
       state.mcp.loadedKey = targetKey(target)
       state.mcp.error = ''
+
+      return true
     } catch (error) {
       if (generation === loadGeneration && sameTarget(target)) state.mcp.error = errorMessage(error)
     } finally {
@@ -962,7 +968,7 @@ function createRuntime(ctx) {
 
       if (!sameNativeTarget(target)) return false
 
-      if (state.target && state.target.serverId === target.serverId) await loadMcpOnly(state.target, true)
+      if (state.target && state.target.serverId === target.serverId) await loadMcpOnly(state.target)
 
       applySavedNativeServer(dialog, target, freshServer)
 
@@ -1012,7 +1018,7 @@ function createRuntime(ctx) {
         variant: 'error',
       })
 
-    await loadMcpOnly(target, true)
+    await loadMcpOnly(target)
   }
 
   async function loadAll(target, options = {}) {
@@ -1026,9 +1032,13 @@ function createRuntime(ctx) {
     state.mcp.error = ''
     notify()
 
-    const prefsPromise = preferenceRequest(target, 'state', contextFor(target))
+    // OpenCode can defer the transform that establishes ownership until the first MCP list.
     const mcpPromise = target ? mcpList(Server, target) : Promise.resolve([])
-    const [prefsResult, mcpResult] = await Promise.allSettled([prefsPromise, mcpPromise])
+    const [mcpResult] = await Promise.allSettled([mcpPromise])
+
+    if (generation !== loadGeneration || !sameTarget(target)) return
+
+    const [prefsResult] = await Promise.allSettled([preferenceRequest(target, 'state', contextFor(target))])
 
     if (generation !== loadGeneration || !sameTarget(target)) return
 
@@ -1046,7 +1056,7 @@ function createRuntime(ctx) {
       state.mcp.loading = false
 
       if (mcpResult.status === 'fulfilled') {
-        setInventory(normalizeMcpItems(mcpResult.value))
+        setInventory(normalizeMcpItems(mcpResult.value), prefsResult.status === 'fulfilled' ? prefsResult.value : null)
         state.mcp.loadedKey = targetKey(target)
       } else state.mcp.error = errorMessage(mcpResult.reason)
     } else {
@@ -1273,7 +1283,7 @@ function createRuntime(ctx) {
         }
       }
 
-      if (sameTarget(target)) await loadMcpOnly(target, true)
+      if (sameTarget(target)) await loadMcpOnly(target)
     } catch (error) {
       if (sameTarget(target))
         Toast.Show({ title: t('MCP preferences'), description: errorMessage(error), variant: 'error' })
@@ -1326,7 +1336,7 @@ function createRuntime(ctx) {
 
     failed.sort((left, right) => left.localeCompare(right))
     state.mcp.retry = retry
-    await loadMcpOnly(target, true)
+    await loadMcpOnly(target)
 
     if (!sameTarget(target) || generation !== bulkGeneration) return false
 
@@ -1571,7 +1581,7 @@ function createRuntime(ctx) {
 
       if (sameTarget(target)) state.prefs = prefs
 
-      if (target && sameTarget(target) && prefs.persistMcp) await loadMcpOnly(target, true)
+      if (target && sameTarget(target) && prefs.persistMcp) await loadMcpOnly(target)
     })
   }
 
@@ -2358,15 +2368,12 @@ function createRuntime(ctx) {
 
           const generation = loadGeneration
 
-          await reloadPreferences()
-
-          if (generation !== loadGeneration || !sameTarget(target) || state.prefsLoading || state.prefsError) return
-
-          await loadMcpOnly(target, true)
-
           if (
+            !(await loadMcpOnly(target, true)) ||
             generation !== loadGeneration ||
             !sameTarget(target) ||
+            state.prefsLoading ||
+            state.prefsError ||
             state.mcp.saving ||
             state.mcp.error ||
             !state.prefs?.persistMcp

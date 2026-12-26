@@ -554,6 +554,7 @@ function createFixture(
     persistMcp?: boolean
     localLayout?: { mcpGroupPaths: string[]; mcpServerGroups: Record<string, string> }
     preferencesFailures?: number
+    onList?: () => void
     preferenceError?: string
     nativeEntries?: unknown[]
     nativeServers?: FixtureNativeServer[]
@@ -809,6 +810,8 @@ function createFixture(
       if (apps) return apps
 
       if (method === 'GET' && path === '/api/mcp') {
+        options.onList?.()
+
         if (listError) return { ok: false, status: 503, json: { message: listError } }
 
         return { ok: true, status: 200, json: { data: structuredClone(state.items) } }
@@ -2614,6 +2617,19 @@ test('a host event reads fresh folder preferences before enforcing a remembered 
   await f.drain()
   expect(f.runtime.state.prefs?.desiredMcpStates.beta).toBe('enabled')
   expect(f.calls.posts).toEqual([])
+})
+
+test('a transform first applied during inventory cannot expose the embedded transport to restore', async () => {
+  const f = createFixture({
+    items: [{ name: 'deck', status: 'connected' }],
+    onList: () => Object.assign(f.backend, { ownsDeck: true }),
+  })
+
+  f.backend.desiredMcpStates = { deck: 'disabled' }
+  f.runtime.start()
+  await f.drain()
+  expect(f.calls.posts).toEqual([])
+  expect(f.runtime.state.mcp.items).toEqual([])
 })
 
 test('preview is read-only and only Deck-owned transports are excluded from restore, groups and presets', async () => {
