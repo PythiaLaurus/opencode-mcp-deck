@@ -3,6 +3,8 @@ import { request } from 'node:http'
 import { hostname } from 'node:os'
 import { isAbsolute } from 'node:path'
 
+import { mcpToggleAction } from '../../../gui/mcp-logic'
+
 import { type Entry, type Layout, targets } from './groups'
 
 export type Row = { name: string; title?: string; status: string; action?: 'connect' | 'disconnect' }
@@ -74,13 +76,9 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function connectionAction(status: string) {
-  if (status === 'disabled') return 'connect'
+type Access = Pick<Set<string>, 'has'>
 
-  return ['connected', 'failed', 'needs_auth'].includes(status) ? 'disconnect' : null
-}
-
-export function sanitize(input: unknown, allowed: Set<string>, exact = false): Row[] {
+export function sanitize(input: unknown, allowed: Access, exact = false): Row[] {
   if (!Array.isArray(input) || input.length > 1000) throw new Error('Invalid list')
 
   const names = new Set<string>()
@@ -104,8 +102,8 @@ export function sanitize(input: unknown, allowed: Set<string>, exact = false): R
       throw new Error('Ambiguous list')
 
     names.add(key)
-    const action = allowed.has(name) ? connectionAction(status) : undefined
-    const visible = ['disabled', 'connected', 'pending', 'failed', 'needs_auth'].includes(status) ? status : 'unknown'
+    const action = mcpToggleAction(status)
+    const visible = action ? status : 'unknown'
 
     const title =
       typeof item.title === 'string' &&
@@ -115,7 +113,7 @@ export function sanitize(input: unknown, allowed: Set<string>, exact = false): R
         ? item.title
         : undefined
 
-    return { name, title, status: visible, ...(action && { action }) }
+    return { name, title, status: visible, ...(action && status !== 'pending' && allowed.has(name) && { action }) }
   })
 }
 
@@ -134,7 +132,7 @@ function locationQuery(folder: string) {
   return `?location[directory]=${encodeURIComponent(folder)}`
 }
 
-export async function localInventory(api: Get, folder: string, session: string, allowed: Set<string>, exact = false) {
+export async function localInventory(api: Get, folder: string, session: string, allowed: Access, exact = false) {
   if (!/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session)) throw new Error('Invalid session')
 
   const query = locationQuery(folder)
@@ -165,6 +163,7 @@ export type Snapshot = {
   layout: Layout
   revision: string
   language?: string
+  remember?: (names: string[], action: NonNullable<Row['action']>) => Promise<void>
   write?: (row: Row) => Promise<unknown>
 }
 
@@ -188,14 +187,20 @@ export function reviews(
 
     tickets.set(session, { token, until: clock() + 60_000, state, entries })
 
-    return { token, directory, name: state.name, language: state.language, entries }
+    return {
+      token,
+      directory,
+      name: state.name,
+      language: state.language,
+      entries: entries.map(({ members: _members, ...entry }) => entry),
+    }
   }
 
   async function change(session: string, input: Record<string, unknown>) {
     const ticket = tickets.get(session)
 
     if (writing || !ticket || input.token !== ticket.token || clock() >= ticket.until)
-      throw new Error('Review required')
+      throw new Error('Refresh required')
 
     tickets.delete(session)
     const entry = ticket.entries.find((item) => (item.group ? item.group === input.group : item.name === input.name))
@@ -224,7 +229,15 @@ export function reviews(
         const row = current.rows.find((item) => item.name === name)
 
         if (!matches(current) || !current.write || !row || row.action !== entry.action || clock() >= ticket.until)
-          throw new Error('Stale review')
+          throw new Error('Stale inventory')
+
+        if (!completed && current.remember) {
+          // Desktop saves the whole writable subtree once, including members
+          // already in the desired state, before starting runtime changes.
+          await current.remember(entry.members ?? [entry.name], entry.action)
+
+          if (clock() >= ticket.until) throw new Error('Expired inventory')
+        }
 
         await current.write(row)
         const next = await inspect(session, false)

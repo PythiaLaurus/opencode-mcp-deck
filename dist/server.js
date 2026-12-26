@@ -611,8 +611,6 @@ var panel_default = `<!doctype html>
         --strong: light-dark(#171717, #f5f5f5);
         --line: light-dark(#dedede, #494949);
         --selection: #3b5cf6;
-        --on: light-dark(#252525, #eee);
-        --thumb: light-dark(white, #222);
         --highlight: light-dark(#00000008, #ffffff0d);
       }
       :root[data-theme='dark'] {
@@ -695,8 +693,7 @@ var panel_default = `<!doctype html>
       }
       header,
       li,
-      .group,
-      .actions {
+      .group {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -705,8 +702,7 @@ var panel_default = `<!doctype html>
         justify-content: space-between;
         margin-bottom: 4px;
       }
-      h1,
-      h2 {
+      h1 {
         font-size: 17px;
         font-weight: 600;
         margin: 0;
@@ -735,8 +731,7 @@ var panel_default = `<!doctype html>
       input::placeholder {
         color: var(--weak);
       }
-      #rows,
-      #review {
+      #rows {
         overflow: auto;
         overscroll-behavior-y: contain;
         scrollbar-width: thin;
@@ -748,7 +743,7 @@ var panel_default = `<!doctype html>
       :root[data-mobile]:not([data-editing]) main {
         max-height: none;
       }
-      :root[data-mobile]:not([data-editing]) :is(#rows, #review) {
+      :root[data-mobile]:not([data-editing]) #rows {
         overflow: visible;
         overscroll-behavior-y: auto;
       }
@@ -861,22 +856,6 @@ var panel_default = `<!doctype html>
       [aria-checked='true']:enabled:active span:after {
         transform: translateX(13px);
       }
-      #names {
-        white-space: pre-wrap;
-        margin: 10px 0;
-      }
-      .actions {
-        justify-content: flex-end;
-      }
-      .actions button {
-        min-height: 48px;
-        padding: 8px 18px;
-        border: 1px solid var(--line);
-      }
-      #confirm {
-        background: var(--on);
-        color: var(--thumb);
-      }
     </style>
   </head>
   <body>
@@ -905,13 +884,6 @@ var panel_default = `<!doctype html>
         <ul id="rows"></ul>
         <p id="empty"></p>
       </section>
-      <section id="review" hidden>
-        <h2 id="question"></h2>
-        <div id="names" dir="auto"></div>
-        <p id="scope"></p>
-        <p id="folder" dir="auto"></p>
-        <div class="actions"><button id="cancel"></button><button id="confirm"></button></div>
-      </section>
       <p id="message" role="status" aria-live="polite"></p>
     </main>
     <script>
@@ -936,27 +908,21 @@ var panel_default = `<!doctype html>
           verified: ['Connection state verified.', '\u5DF2\u6838\u5BF9\u8FDE\u63A5\u72B6\u6001\u3002'],
           uncertain: ['Change unverified. Refresh before retrying.', '\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u53D8\u66F4\u3002\u8BF7\u5237\u65B0\u540E\u518D\u8BD5\u3002'],
           readonly: ['Read only', '\u53EA\u8BFB'],
-          note: [
-            'Changes affect all sessions in this folder. Saved preferences stay unchanged.',
-            '\u66F4\u6539\u5F71\u54CD\u6B64\u6587\u4EF6\u5939\u4E0B\u7684\u6240\u6709\u4F1A\u8BDD\uFF0C\u4E0D\u4FEE\u6539\u5DF2\u4FDD\u5B58\u7684\u504F\u597D\u8BBE\u7F6E\u3002',
-          ],
           connected: ['Connected', '\u5DF2\u8FDE\u63A5'],
           disabled: ['Off', '\u5DF2\u5173\u95ED'],
           failed: ['Failed', '\u8FDE\u63A5\u5931\u8D25'],
           pending: ['Pending', '\u7B49\u5F85\u4E2D'],
+          needs_client_registration: ['Client registration required', '\u9700\u8981\u6CE8\u518C\u5BA2\u6237\u7AEF'],
           needs_auth: ['Sign-in required', '\u9700\u8981\u767B\u5F55'],
           unknown: ['Unknown', '\u672A\u77E5'],
           connect: ['Connect', '\u8FDE\u63A5'],
           disconnect: ['Disconnect', '\u65AD\u5F00'],
-          cancel: ['Cancel', '\u53D6\u6D88'],
-          confirm: ['Confirm', '\u786E\u8BA4'],
           empty: ['No matching servers', '\u6CA1\u6709\u5339\u914D\u7684\u670D\u52A1'],
         }
         let lang = 0,
           seq = 0,
           pending = null,
           data = null,
-          choice = null,
           ready = false
         const t = (key) => (strings[key] || strings.unknown)[lang]
         function context(c) {
@@ -964,10 +930,7 @@ var panel_default = `<!doctype html>
           const locale = data?.language || c.locale
           if (locale) lang = /^zh/i.test(locale) ? 1 : 0
           document.documentElement.lang = lang ? 'zh-CN' : 'en'
-          el('cancel').textContent = t('cancel')
-          el('confirm').textContent = t('confirm')
           el('done').textContent = t('done')
-          el('scope').textContent = t('note')
           const path = data?.directory || ''
           const folder = path.split(/[\\\\/]/).filter(Boolean).at(-1) || path
           const placeholder = folder ? t('searchIn').replace('{{folder}}', () => folder) : t('search')
@@ -993,8 +956,7 @@ var panel_default = `<!doctype html>
           if (pending) clearTimeout(pending.timer)
           pending = null
           data = null
-          choice = null
-          el('review').hidden = el('list').hidden = true
+          el('list').hidden = true
           el('rows').replaceChildren()
           el('load').disabled = init
           status(init ? 'disconnected' : 'unavailable', true)
@@ -1008,7 +970,9 @@ var panel_default = `<!doctype html>
         function call(name, args) {
           if (!ready || pending) return
           el('load').disabled = true
-          el('review').hidden = el('list').hidden = true
+          if (data) {
+            for (const toggle of el('rows').querySelectorAll('[role=switch]')) toggle.disabled = true
+          }
           status('loading')
           request('tools/call', { name, arguments: args })
         }
@@ -1020,17 +984,11 @@ var panel_default = `<!doctype html>
           element.className = cls
           return element
         }
-        function preview(item, trigger) {
+        function change(item) {
+          if (!data || pending || !item.action) return
           finishSearch()
-          choice = item
-          if (trigger) returnFocus = trigger
-          status('')
-          el('question').textContent = t(item.action) + ' \xB7 ' + item.name + (lang ? '\uFF1F' : '?')
-          el('names').textContent = item.changes.join('\\n')
-          el('folder').textContent = data.directory
-          el('list').hidden = true
-          el('review').hidden = false
-          el('cancel').focus({ preventScroll: true })
+          const { name, group, action } = item
+          call('change', { ...(group ? { group } : { name }), action, token: data.token })
         }
         function show() {
           const rows = el('rows')
@@ -1041,7 +999,7 @@ var panel_default = `<!doctype html>
             visible = new Set()
           const entries = data.entries
           // Keep each matching row's ancestors. A matching group includes
-          // its subtree. Searching never changes the reviewed membership.
+          // its subtree. Searching never changes the group membership.
           if (q)
             for (const item of entries) {
               parents.length = item.depth
@@ -1093,16 +1051,15 @@ var panel_default = `<!doctype html>
               item.group ? item.connected === item.count : item.status === 'connected',
             )
             toggle.setAttribute('aria-label', item.name + ' \xB7 ' + t(item.action || 'readonly'))
-            toggle.disabled = !item.action
+            toggle.disabled = !!pending || !item.action
             toggle.append(node('span'))
-            toggle.onclick = () => preview(item, toggle)
+            toggle.onclick = () => change(item)
             li.append(toggle)
             rows.append(li)
           }
           el('empty').textContent = rows.children.length ? '' : t('empty')
           rows.scrollTop = scroll
         }
-        let returnFocus
         const search = el('search')
         function finishSearch() {
           delete document.documentElement.dataset.editing
@@ -1125,24 +1082,7 @@ var panel_default = `<!doctype html>
           el('rows').scrollTop = 0
           if (data) show()
         }
-        el('load').onclick = () => {
-          choice = null
-          call('inventory', {})
-        }
-        el('cancel').onclick = () => {
-          choice = null
-          el('review').hidden = true
-          el('list').hidden = false
-          returnFocus?.focus({ preventScroll: true })
-          returnFocus = null
-        }
-        el('confirm').onclick = () => {
-          if (!choice || !data || pending) return
-          const { name, group, action } = choice
-          choice = null
-          returnFocus = null
-          call('change', { ...(group ? { group } : { name }), action, token: data.token })
-        }
+        el('load').onclick = () => call('inventory', {})
         function resize() {
           if (ready)
             send({
@@ -1158,7 +1098,6 @@ var panel_default = `<!doctype html>
             const message = el('message').dataset
             status(message.key, message.error === 'true')
             if (data && !pending) show()
-            if (choice) preview(choice)
             return
           }
           if (!pending || m.id !== pending.id || m.method) return
@@ -1236,7 +1175,7 @@ var appTools = [
   },
   {
     name: "change",
-    description: "Apply one reviewed service or group switch for this folder.",
+    description: "Switch one service or group for all sessions in this folder. Respect Deck connection preferences.",
     inputSchema: edit,
     annotations: { readOnlyHint: false, destructiveHint: true }
   }
@@ -1317,7 +1256,7 @@ function protocol(html, backend, negotiation) {
     try {
       return ok(await call(params));
     } catch {
-      return ok({ isError: true, content: text("Unavailable. Refresh and review before retrying.") });
+      return ok({ isError: true, content: text("Unavailable. Refresh before retrying.") });
     }
   };
 }
@@ -2931,23 +2870,39 @@ async function readState(host, input, snapshotOnly = false) {
     mcpServerGroups: { ...defaults.mcpServerGroups, ...document.user.mcpServerGroups }
   };
 }
-async function readSessionLayout(host, sessionID) {
-  const { document, mcpServerGroups } = await readState(host, { sessionID }, true);
+function effectivePreferences(host, defaults, document, scopeKey) {
+  return resolvePreferences({
+    builtIns: builtInPreferences(pluginConfig(host.options)),
+    pluginOptions: defaults,
+    global: scopedValues(document.global),
+    worktree: scopedValues(scopeKey ? document.worktrees[scopeKey] : undefined)
+  });
+}
+async function readSessionPreferences(host, sessionID) {
+  const { document, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, true);
   const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user;
-  return { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow };
+  const directory = host.location.directory;
+  async function remember(server, names, action) {
+    const key = server === "local" ? directory : JSON.stringify([server, directory]);
+    const desired = action === "connect" ? "enabled" : "disabled";
+    await store.transform((current) => {
+      if (layoutKey(current) !== layoutKey(document))
+        throw new Error("MCP groups changed during sync");
+      const active = effectivePreferences(host, defaults, current, key);
+      if (!active.behavior.persistMcp)
+        return current;
+      return applyPreferencesUpdate(current, {
+        target: { kind: "worktree", key },
+        mcp: { states: Object.fromEntries(names.map((name) => [name, desired])) }
+      });
+    });
+  }
+  return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, remember };
 }
 function serializeState(host, state, groupUndo) {
-  const builtIns = builtInPreferences(pluginConfig(host.options));
-  const global = scopedValues(state.document.global);
   const worktreeDocument = state.scopeKey ? state.document.worktrees[state.scopeKey] : undefined;
-  const worktree = scopedValues(worktreeDocument);
-  const active = resolvePreferences({
-    builtIns,
-    pluginOptions: state.defaults,
-    global,
-    worktree
-  });
-  const selected = state.preferenceScope === "worktree" ? active : resolvePreferences({ builtIns, pluginOptions: state.defaults, global });
+  const active = effectivePreferences(host, state.defaults, state.document, state.scopeKey);
+  const selected = state.preferenceScope === "worktree" ? active : effectivePreferences(host, state.defaults, state.document);
   return JSON.stringify({
     groupUndo,
     scopeKey: state.scopeKey ?? "global",
@@ -3373,6 +3328,7 @@ async function setupMcpDeckPreferencesServer(host) {
 // src/features/mobile/backend.ts
 import { randomUUID as randomUUID3 } from "crypto";
 import { request } from "http";
+var import_mcp_logic2 = __toESM(require_mcp_logic(), 1);
 import { isAbsolute } from "path";
 
 // src/features/mobile/groups.ts
@@ -3401,6 +3357,7 @@ function targets(rows, layout, server, serverName) {
       count: members.length,
       connected: members.filter((row) => row.status === "connected").length,
       action: changes.length > 0 ? action : undefined,
+      members: members.filter((row) => row.action).map((row) => row.name),
       changes
     });
     const pending = new Set(children);
@@ -3475,11 +3432,6 @@ function record3(value) {
     throw new Error("Invalid record");
   return value;
 }
-function connectionAction(status) {
-  if (status === "disabled")
-    return "connect";
-  return ["connected", "failed", "needs_auth"].includes(status) ? "disconnect" : null;
-}
 function sanitize(input, allowed, exact = false) {
   if (!Array.isArray(input) || input.length > 1000)
     throw new Error("Invalid list");
@@ -3494,10 +3446,10 @@ function sanitize(input, allowed, exact = false) {
     if (!name.trim() || name.length > 256 || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(key) || typeof status !== "string")
       throw new Error("Ambiguous list");
     names.add(key);
-    const action = allowed.has(name) ? connectionAction(status) : undefined;
-    const visible = ["disabled", "connected", "pending", "failed", "needs_auth"].includes(status) ? status : "unknown";
+    const action = import_mcp_logic2.mcpToggleAction(status);
+    const visible = action ? status : "unknown";
     const title = typeof item.title === "string" && item.title !== name && item.title.length <= 256 && !/[\p{Cc}\p{Cf}]/u.test(item.title) ? item.title : undefined;
-    return { name, title, status: visible, ...action && { action } };
+    return { name, title, status: visible, ...action && status !== "pending" && allowed.has(name) && { action } };
   });
 }
 function allowedNames(folder, writable = []) {
@@ -3537,12 +3489,18 @@ function reviews(directory, inspect, clock = Date.now) {
     if (tickets.size >= 64)
       tickets.clear();
     tickets.set(session, { token, until: clock() + 60000, state, entries });
-    return { token, directory, name: state.name, language: state.language, entries };
+    return {
+      token,
+      directory,
+      name: state.name,
+      language: state.language,
+      entries: entries.map(({ members: _members, ...entry }) => entry)
+    };
   }
   async function change(session, input) {
     const ticket = tickets.get(session);
     if (writing || !ticket || input.token !== ticket.token || clock() >= ticket.until)
-      throw new Error("Review required");
+      throw new Error("Refresh required");
     tickets.delete(session);
     const entry = ticket.entries.find((item) => item.group ? item.group === input.group : item.name === input.name);
     if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
@@ -3560,7 +3518,12 @@ function reviews(directory, inspect, clock = Date.now) {
         const current = await inspect(session, true);
         const row = current.rows.find((item) => item.name === name);
         if (!matches(current) || !current.write || !row || row.action !== entry.action || clock() >= ticket.until)
-          throw new Error("Stale review");
+          throw new Error("Stale inventory");
+        if (!completed && current.remember) {
+          await current.remember(entry.members ?? [entry.name], entry.action);
+          if (clock() >= ticket.until)
+            throw new Error("Expired inventory");
+        }
         await current.write(row);
         const next = await inspect(session, false);
         const updated = next.rows.find((item) => item.name === name);
@@ -3593,11 +3556,10 @@ function matches(actual, expected) {
     return item?.status === row.status && item.action === row.action;
   });
 }
-async function configured(api, directory) {
+async function configRevision(api, directory) {
   const documents = await api(`/api/config?location[directory]=${encodeURIComponent(directory)}`);
   if (!Array.isArray(documents))
     throw new Error("Missing configuration");
-  const allowed = new Set;
   const revision = createHash("sha256");
   for (const document of documents) {
     if (document?.type !== "document")
@@ -3608,12 +3570,8 @@ async function configured(api, directory) {
     if (!definitions || typeof definitions !== "object" || Array.isArray(definitions))
       throw new Error("Invalid MCP configuration");
     revision.update(JSON.stringify(definitions));
-    for (const [name, value] of Object.entries(definitions)) {
-      if (value && typeof value === "object" && "type" in value && (value.type === "local" || value.type === "remote") && switchable(name))
-        allowed.add(name);
-    }
   }
-  return { allowed, revision: revision.digest("hex") };
+  return revision.digest("hex");
 }
 async function scope(host, makeApi) {
   if (host.location.workspaceID)
@@ -3632,10 +3590,8 @@ async function scope(host, makeApi) {
       const api = makeApi({ origin: service.url, password: service.password });
       if (names !== undefined)
         return { source, allowed: allowedNames(folder, names), api, registered: String(service.url) };
-      const { allowed, revision } = await configured(api, folder);
-      if (allowed.size === 0)
-        return null;
-      return { source: source + revision, allowed, api, registered: String(service.url) };
+      const revision = await configRevision(api, folder);
+      return { source: source + revision, allowed: { has: switchable }, api, registered: String(service.url) };
     }
     if (typeof file !== "string" || !isAbsolute2(file))
       return null;
@@ -3648,7 +3604,7 @@ async function scope(host, makeApi) {
     return null;
   }
 }
-function appController(host, makeApi = localApi, readLayout = readSessionLayout, active = () => true) {
+function appController(host, makeApi = localApi, preferences = readSessionPreferences, active = () => true) {
   const directory = host.location.directory;
   async function check(sessionID) {
     const session = await host.session.get({ sessionID });
@@ -3658,7 +3614,7 @@ function appController(host, makeApi = localApi, readLayout = readSessionLayout,
   return reviews(directory, async (sessionID, verify) => {
     await check(sessionID);
     const access = await scope(host, makeApi);
-    const layout = await readLayout(host, sessionID);
+    const { layout, remember } = await preferences(host, sessionID);
     const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups);
     const listing = await host.mcp.list();
     if (listing.location.directory !== directory)
@@ -3676,6 +3632,10 @@ function appController(host, makeApi = localApi, readLayout = readSessionLayout,
       name: display.name || hostname2(),
       language: typeof display.language === "string" ? display.language : undefined,
       revision: createHash("sha256").update(access?.source ?? "").digest("hex"),
+      remember: verify && access ? async (names, action) => {
+        await check(sessionID);
+        await remember(display.server, names, action);
+      } : undefined,
       write: access ? async (row) => {
         await check(sessionID);
         return changeConnection(access.api, directory, row);

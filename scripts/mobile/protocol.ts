@@ -31,7 +31,7 @@ const appTools = [
   },
   {
     name: 'change',
-    description: 'Apply one reviewed service or group switch for this folder.',
+    description: 'Switch one service or group for all sessions in this folder. Respect Deck connection preferences.',
     inputSchema: edit,
     annotations: { readOnlyHint: false, destructiveHint: true },
   },
@@ -137,7 +137,7 @@ export function protocol(
     try {
       return ok(await call(params))
     } catch {
-      return ok({ isError: true, content: text('Unavailable. Refresh and review before retrying.') })
+      return ok({ isError: true, content: text('Unavailable. Refresh before retrying.') })
     }
   }
 }

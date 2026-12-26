@@ -2,13 +2,15 @@
 
 ## Unreleased
 
+- Remove the extra MCP App confirmation for individual and group switches. Support dynamically registered MCPs and honor Desktop’s folder connection preferences in both plugin packages. Keep host permissions and explicit restrictions.
+
 - Remove switch outlines from the MCP App. Let the mobile WebView scroll long lists, make room for the keyboard during search and use the Desktop host's wheel capture height.
 
 - Match the mobile search prompt to the Desktop folder, enlarge text and touch targets, and style switches after the Android OpenCode controls.
 
-- Discover configured MCP switches automatically on the registered service. Follow Desktop server names, scoped assignments and language on refresh. Preserve explicit restrictions and reject changes after a configuration edit.
+- Discover live MCP switches automatically on the registered service. Follow Desktop server names, scoped assignments and language on refresh. Preserve explicit restrictions and reject changes after a configuration edit.
 
-- Replace the mobile native forms with an embedded MCP App in both packages. Open `/deck` locally without inference on OpenCode 2.6.7 with MCP Apps enabled. Follow the Desktop sidebar’s names, group order and indentation, with search, folding and confirmed individual and group switches. Omit editing and drag controls.
+- Replace the mobile native forms with an embedded MCP App in both packages. Open `/deck` locally without inference on OpenCode 2.6.7 with MCP Apps enabled. Follow the Desktop sidebar’s names, group order and indentation, with search, folding and individual and group switches. Omit editing and drag controls.
 
 - Restore the original Desktop layout and controls at all widths. Remove the experimental composer button and alternate touch layout. The server command remains independent of the Desktop GUI.
 

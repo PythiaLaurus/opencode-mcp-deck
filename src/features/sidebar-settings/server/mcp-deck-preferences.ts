@@ -113,28 +113,51 @@ async function readState(host: Context, input: PreferenceInput, snapshotOnly = f
   }
 }
 
-export async function readSessionLayout(host: Context, sessionID: string) {
-  const { document, mcpServerGroups } = await readState(host, { sessionID }, true)
-  const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user
+function effectivePreferences(
+  host: Context,
+  defaults: PreferenceState['defaults'],
+  document: PreferencesDocument,
+  scopeKey?: string,
+) {
+  return resolvePreferences({
+    builtIns: builtInPreferences(pluginConfig(host.options)),
+    pluginOptions: defaults,
+    global: scopedValues(document.global),
+    worktree: scopedValues(scopeKey ? document.worktrees[scopeKey] : undefined),
+  })
+}
 
-  return { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }
+export async function readSessionPreferences(host: Context, sessionID: string) {
+  const { document, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, true)
+  const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user
+  const directory = host.location.directory
+
+  async function remember(server: string, names: string[], action: 'connect' | 'disconnect') {
+    const key = server === 'local' ? directory : JSON.stringify([server, directory])
+    const desired = action === 'connect' ? 'enabled' : 'disabled'
+
+    await store.transform((current) => {
+      if (layoutKey(current) !== layoutKey(document)) throw new Error('MCP groups changed during sync')
+
+      const active = effectivePreferences(host, defaults, current, key)
+
+      if (!active.behavior.persistMcp) return current
+
+      return applyPreferencesUpdate(current, {
+        target: { kind: 'worktree', key },
+        mcp: { states: Object.fromEntries(names.map((name) => [name, desired])) },
+      })
+    })
+  }
+
+  return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, remember }
 }
 
 function serializeState(host: Context, state: PreferenceState, groupUndo?: string) {
-  const builtIns = builtInPreferences(pluginConfig(host.options))
-  const global = scopedValues(state.document.global)
   const worktreeDocument = state.scopeKey ? state.document.worktrees[state.scopeKey] : undefined
-  const worktree = scopedValues(worktreeDocument)
-  const active = resolvePreferences({
-    builtIns,
-    pluginOptions: state.defaults,
-    global,
-    worktree,
-  })
+  const active = effectivePreferences(host, state.defaults, state.document, state.scopeKey)
   const selected =
-    state.preferenceScope === 'worktree'
-      ? active
-      : resolvePreferences({ builtIns, pluginOptions: state.defaults, global })
+    state.preferenceScope === 'worktree' ? active : effectivePreferences(host, state.defaults, state.document)
 
   return JSON.stringify({
     groupUndo,

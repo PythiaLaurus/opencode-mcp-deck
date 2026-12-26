@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 
 import { protocol } from '../scripts/mobile/protocol'
-import { controller, localApi } from '../src/features/mobile/backend'
+import { controller, localApi, sanitize } from '../src/features/mobile/backend'
 
 const app = readFileSync('scripts/mobile/panel.html', 'utf8')
 const folder = resolve('Synthetic + 工作')
@@ -21,23 +21,43 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
   const attributes = new Map<string, boolean>()
   const dataset: Record<string, string> = {}
 
+  const switches: any[] = []
+
+  function createElement() {
+    const node = {
+      dataset: {},
+      style: { setProperty() {} },
+      value: '',
+      children: [] as unknown[],
+      append(child: unknown) {
+        node.children.push(child)
+      },
+      replaceChildren() {
+        node.children.length = switches.length = 0
+      },
+      setAttribute(name: string, value: string) {
+        if (name === 'role' && value === 'switch') switches.push(node)
+
+        Object.assign(node, { [name]: value })
+      },
+      querySelectorAll: () => switches,
+      getBoundingClientRect: () => ({ height: 100 }),
+    }
+
+    return node
+  }
   function element(id: string) {
-    if (!fields.has(id))
-      fields.set(id, {
-        dataset: {},
-        value: '',
-        children: [],
-        replaceChildren() {},
-        setAttribute(name: string, value: string) {
-          fields.get(id)[name] = value
-        },
-        getBoundingClientRect: () => ({ height: 100 }),
-      })
+    if (!fields.has(id)) fields.set(id, createElement())
 
     return fields.get(id)
   }
   let receive!: (event: unknown) => void
-  const parent = { postMessage() {} }
+  const calls: unknown[] = []
+  const parent = {
+    postMessage(packet: { method: string; params: unknown }) {
+      if (packet.method === 'tools/call') calls.push(packet.params)
+    },
+  }
   const window = {
     parent,
     addEventListener: (_: string, listener: typeof receive) => {
@@ -52,6 +72,7 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
       hasAttribute: (key: string) => attributes.get(key),
     },
     getElementById: element,
+    createElement,
     querySelector: element,
   }
   const script = app.slice(app.indexOf('<script>') + 8, app.indexOf('</script>'))
@@ -71,8 +92,33 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
     hostCapabilities: { serverTools: {} },
   })
 
-  return { element, reply, styles, dataset }
+  return { element, reply, styles, dataset, switches, calls }
 }
+
+test('a tap on either switch submits one change directly and keeps the list in place', () => {
+  const { element, reply, switches, calls } = panel('mobile', 480)
+  const inventory = {
+    directory: folder,
+    name: 'wsl',
+    token: 'one',
+    entries: [
+      { name: 'wsl', depth: 0, group: 'g0', count: 1, connected: 1, action: 'disconnect' },
+      { name: 'orbit', depth: 1, status: 'connected', action: 'disconnect' },
+    ],
+  }
+
+  reply(2, { structuredContent: inventory })
+  switches[0].onclick()
+  expect(switches.every((toggle) => toggle.disabled)).toBe(true)
+  expect(element('list').hidden).toBe(false)
+  switches[1].onclick()
+  expect(calls).toHaveLength(2)
+  expect(calls[1]).toEqual({ name: 'change', arguments: { group: 'g0', action: 'disconnect', token: 'one' } })
+  reply(3, { structuredContent: { ...inventory, token: 'two' } })
+  switches[1].onclick()
+  expect(calls[2]).toEqual({ name: 'change', arguments: { name: 'orbit', action: 'disconnect', token: 'two' } })
+  expect(app).not.toContain('id="confirm"')
+})
 
 test('mobile search stays compact during composition and preserves the query on Done or Enter', () => {
   const { element, dataset } = panel('mobile', 480)
@@ -119,6 +165,15 @@ test('the embedded panel labels search with the current Desktop folder and local
 
     expect(element('search').placeholder).toBe(expected)
     expect(element('search')['aria-label']).toBe(expected)
+  }
+})
+
+test('pending and unknown statuses stay read-only even with write access', () => {
+  for (const status of ['pending', 'unknown']) {
+    const [row] = sanitize([{ name: 'orbit', status: { status } }], new Set(['orbit']))
+
+    expect(row.status).toBe(status)
+    expect(row.action).toBeUndefined()
   }
 })
 

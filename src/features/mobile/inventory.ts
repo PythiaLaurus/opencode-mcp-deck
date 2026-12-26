@@ -4,7 +4,7 @@ import { hostname } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
-import { readSessionLayout, stateRoot } from '../sidebar-settings/server/mcp-deck-preferences'
+import { readSessionPreferences, stateRoot } from '../sidebar-settings/server/mcp-deck-preferences'
 
 import { allowedNames, changeConnection, localApi, localInventory, reviews, sanitize, switchable } from './backend'
 
@@ -24,14 +24,13 @@ function matches(actual: Row[], expected: Row[]) {
   )
 }
 
-// Inspect the host's resolved documents for this directory, never command input.
-// Retain only names and a digest to invalidate a review on a same-name edit.
-async function configured(api: ReturnType<typeof localApi>, directory: string) {
+// The live inventory includes plugin registrations. Keep a digest of native
+// definitions to invalidate a stale switch even if the name did not change.
+async function configRevision(api: ReturnType<typeof localApi>, directory: string) {
   const documents = await api(`/api/config?location[directory]=${encodeURIComponent(directory)}`)
 
   if (!Array.isArray(documents)) throw new Error('Missing configuration')
 
-  const allowed = new Set<string>()
   const revision = createHash('sha256')
 
   for (const document of documents) {
@@ -45,19 +44,9 @@ async function configured(api: ReturnType<typeof localApi>, directory: string) {
       throw new Error('Invalid MCP configuration')
 
     revision.update(JSON.stringify(definitions))
-    for (const [name, value] of Object.entries(definitions)) {
-      if (
-        value &&
-        typeof value === 'object' &&
-        'type' in value &&
-        (value.type === 'local' || value.type === 'remote') &&
-        switchable(name)
-      )
-        allowed.add(name)
-    }
   }
 
-  return { allowed, revision: revision.digest('hex') }
+  return revision.digest('hex')
 }
 
 async function scope(host: Context, makeApi: typeof localApi) {
@@ -88,11 +77,9 @@ async function scope(host: Context, makeApi: typeof localApi) {
       if (names !== undefined)
         return { source, allowed: allowedNames(folder, names), api, registered: String(service.url) }
 
-      const { allowed, revision } = await configured(api, folder)
+      const revision = await configRevision(api, folder)
 
-      if (allowed.size === 0) return null
-
-      return { source: source + revision, allowed, api, registered: String(service.url) }
+      return { source: source + revision, allowed: { has: switchable }, api, registered: String(service.url) }
     }
 
     if (typeof file !== 'string' || !isAbsolute(file)) return null
@@ -108,7 +95,12 @@ async function scope(host: Context, makeApi: typeof localApi) {
   }
 }
 
-export function appController(host: Context, makeApi = localApi, readLayout = readSessionLayout, active = () => true) {
+export function appController(
+  host: Context,
+  makeApi = localApi,
+  preferences = readSessionPreferences,
+  active = () => true,
+) {
   const directory = host.location.directory
 
   async function check(sessionID: string) {
@@ -126,7 +118,7 @@ export function appController(host: Context, makeApi = localApi, readLayout = re
   return reviews(directory, async (sessionID, verify) => {
     await check(sessionID)
     const access = await scope(host, makeApi)
-    const layout = await readLayout(host, sessionID)
+    const { layout, remember } = await preferences(host, sessionID)
     const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
     const listing = await host.mcp.list()
 
@@ -149,6 +141,13 @@ export function appController(host: Context, makeApi = localApi, readLayout = re
       revision: createHash('sha256')
         .update(access?.source ?? '')
         .digest('hex'),
+      remember:
+        verify && access
+          ? async (names, action) => {
+              await check(sessionID)
+              await remember(display.server, names, action)
+            }
+          : undefined,
       write: access
         ? async (row: Row) => {
             await check(sessionID)

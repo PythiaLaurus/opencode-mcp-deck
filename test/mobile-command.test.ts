@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -7,6 +7,7 @@ import server from '../src/app/opencode-v2/server-plugin'
 import { targets } from '../src/features/mobile/groups'
 import { appController } from '../src/features/mobile/inventory'
 import { saveDesktop } from '../src/features/sidebar-settings/server/desktop'
+import { readSessionPreferences } from '../src/features/sidebar-settings/server/mcp-deck-preferences'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -24,6 +25,7 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
     second: false,
     failSecond: false,
     configError: false,
+    failSave: false,
     extra: '',
     definitions: { example: { type: 'local', command: ['PRIVATE'] } },
     display: undefined as unknown,
@@ -43,6 +45,7 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
   await settings(grouped ? ['example', 'second'] : ['example'])
   const reads: string[] = [],
     writes: string[] = []
+  const remembered: { server: string; names: string[]; action: string; writes: number }[] = []
   const listing = () => ({
     location: { directory },
     data: [
@@ -107,16 +110,23 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
 
       return listing()
     },
-    async () => structuredClone(layout),
+    async () => ({
+      layout: structuredClone(layout),
+      async remember(key, names, action) {
+        if (state.failSave) throw new Error('Preferences unavailable')
+
+        remembered.push({ server: key, names, action, writes: writes.length })
+      },
+    }),
   )
   const open = () => backend.list(sid)
   const change = (token: string, group: string, action = 'connect') => backend.change(sid, { token, group, action })
   const dispose = () => rm(directory, { recursive: true, force: true })
 
-  return { state, open, change, dispose, host: host as unknown as Context, writes, layout, settings, reads }
+  return { state, open, change, dispose, host: host as unknown as Context, writes, layout, settings, reads, remembered }
 }
 
-test('an app review connects eligible descendants once, then disconnects them', async () => {
+test('a group switch connects eligible descendants once, then disconnects them', async () => {
   const f = await fixture('group')
 
   try {
@@ -139,7 +149,26 @@ test('an app review connects eligible descendants once, then disconnects them', 
   }
 })
 
-test('group reviews exclude enabled members and stop on a partial failure', async () => {
+test('a group remembers all writable members before switching only those that need it', async () => {
+  const f = await fixture('group')
+
+  try {
+    f.state.connected = true
+    const data = await f.open()
+
+    expect(f.remembered).toEqual([])
+    expect((await f.change(data.token, 'g0')).verified).toBe(true)
+    expect(f.remembered).toEqual([{ server: 'local', names: ['example', 'second'], action: 'connect', writes: 0 }])
+    expect(f.writes).toHaveLength(1)
+    f.state.failSave = true
+    await Promise.resolve(expect(f.change((await f.open()).token, 'g0', 'disconnect')).rejects.toThrow())
+    expect(f.writes).toHaveLength(1)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('a group skips enabled members and stops on a partial failure', async () => {
   const f = await fixture('group')
 
   try {
@@ -187,9 +216,87 @@ test('session, scope, inventory and saved layout are rechecked before a group ch
       await Promise.resolve(change(f))
       await Promise.resolve(expect(f.change(data.token, 'g0')).rejects.toThrow())
       expect(f.writes).toHaveLength(0)
+      expect(f.remembered).toHaveLength(0)
     } finally {
       await f.dispose()
     }
+  }
+})
+
+test('mobile uses Desktop folder persistence, including overrides and remote scopes', async () => {
+  const saved = process.env.XDG_STATE_HOME
+  const root = await mkdtemp(join(tmpdir(), 'deck-preferences-'))
+  const f = await fixture()
+  const directory = f.state.directory
+  const key = JSON.stringify(['peer', directory])
+  const path = join(root, 'opencode', 'opencode-mcp-deck')
+  const file = join(path, 'preferences.json')
+  const initial = JSON.stringify({
+    global: { behavior: { persistMcp: false } },
+    worktrees: { [key]: { behavior: { persistMcp: true }, mcp: { other: 'enabled' } } },
+    user: { mcpServerGroups: { orbit: 'Shared' } },
+  })
+
+  try {
+    process.env.XDG_STATE_HOME = root
+    await mkdir(path, { recursive: true })
+    await writeFile(file, initial)
+    const { remember } = await readSessionPreferences(f.host, sid)
+
+    await remember('local', ['orbit'], 'disconnect')
+    expect(await readFile(file, 'utf8')).toBe(initial)
+    await remember('peer', ['orbit'], 'disconnect')
+    const prefs = JSON.parse(await readFile(file, 'utf8'))
+
+    expect(prefs.worktrees[key].mcp).toEqual({ other: 'enabled', orbit: 'disabled' })
+    expect(prefs.worktrees[directory]).toBeUndefined()
+    expect(prefs.user.mcpServerGroups).toEqual({ orbit: 'Shared' })
+    prefs.global.behavior.persistMcp = true
+    await writeFile(file, JSON.stringify(prefs))
+    await remember('local', ['orbit'], 'connect')
+    expect(JSON.parse(await readFile(file, 'utf8')).worktrees[directory].mcp).toEqual({ orbit: 'enabled' })
+    prefs.user.mcpServerGroups.orbit = 'Moved'
+    await writeFile(file, JSON.stringify(prefs))
+    await Promise.resolve(expect(remember('peer', ['orbit'], 'connect')).rejects.toThrow())
+  } finally {
+    if (saved === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = saved
+
+    await f.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('automatic access includes plugin registrations even without native MCP definitions', async () => {
+  const saved = process.env.XDG_STATE_HOME
+  const root = await mkdtemp(join(tmpdir(), 'deck-dynamic-'))
+  const f = await fixture('auto')
+
+  try {
+    process.env.XDG_STATE_HOME = root
+    await mkdir(join(root, 'opencode'))
+    await writeFile(
+      join(root, 'opencode/service.json'),
+      JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid: process.pid }),
+    )
+    Reflect.deleteProperty(f.state.definitions, 'example')
+    f.state.connected = true
+    f.state.extra = 'deck'
+    f.layout.mcpServerGroups.example = 'Dynamic'
+    const data = await f.open()
+
+    expect(data.entries.some((row) => row.name === 'deck')).toBe(false)
+    expect(data.entries[0]).toMatchObject({ name: 'Dynamic', action: 'disconnect', changes: ['example'] })
+    expect(data.entries[1]).toMatchObject({ name: 'example', action: 'disconnect' })
+    expect((await f.change(data.token, 'g0', 'disconnect')).verified).toBe(true)
+    expect(f.remembered[0].names).toEqual(['example'])
+    expect(f.writes).toHaveLength(1)
+  } finally {
+    if (saved === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = saved
+
+    await f.dispose()
+    await rm(root, { recursive: true, force: true })
   }
 })
 

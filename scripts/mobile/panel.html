@@ -16,8 +16,6 @@
         --strong: light-dark(#171717, #f5f5f5);
         --line: light-dark(#dedede, #494949);
         --selection: #3b5cf6;
-        --on: light-dark(#252525, #eee);
-        --thumb: light-dark(white, #222);
         --highlight: light-dark(#00000008, #ffffff0d);
       }
       :root[data-theme='dark'] {
@@ -100,8 +98,7 @@
       }
       header,
       li,
-      .group,
-      .actions {
+      .group {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -110,8 +107,7 @@
         justify-content: space-between;
         margin-bottom: 4px;
       }
-      h1,
-      h2 {
+      h1 {
         font-size: 17px;
         font-weight: 600;
         margin: 0;
@@ -140,8 +136,7 @@
       input::placeholder {
         color: var(--weak);
       }
-      #rows,
-      #review {
+      #rows {
         overflow: auto;
         overscroll-behavior-y: contain;
         scrollbar-width: thin;
@@ -153,7 +148,7 @@
       :root[data-mobile]:not([data-editing]) main {
         max-height: none;
       }
-      :root[data-mobile]:not([data-editing]) :is(#rows, #review) {
+      :root[data-mobile]:not([data-editing]) #rows {
         overflow: visible;
         overscroll-behavior-y: auto;
       }
@@ -266,22 +261,6 @@
       [aria-checked='true']:enabled:active span:after {
         transform: translateX(13px);
       }
-      #names {
-        white-space: pre-wrap;
-        margin: 10px 0;
-      }
-      .actions {
-        justify-content: flex-end;
-      }
-      .actions button {
-        min-height: 48px;
-        padding: 8px 18px;
-        border: 1px solid var(--line);
-      }
-      #confirm {
-        background: var(--on);
-        color: var(--thumb);
-      }
     </style>
   </head>
   <body>
@@ -310,13 +289,6 @@
         <ul id="rows"></ul>
         <p id="empty"></p>
       </section>
-      <section id="review" hidden>
-        <h2 id="question"></h2>
-        <div id="names" dir="auto"></div>
-        <p id="scope"></p>
-        <p id="folder" dir="auto"></p>
-        <div class="actions"><button id="cancel"></button><button id="confirm"></button></div>
-      </section>
       <p id="message" role="status" aria-live="polite"></p>
     </main>
     <script>
@@ -341,27 +313,21 @@
           verified: ['Connection state verified.', '已核对连接状态。'],
           uncertain: ['Change unverified. Refresh before retrying.', '暂时无法确认变更。请刷新后再试。'],
           readonly: ['Read only', '只读'],
-          note: [
-            'Changes affect all sessions in this folder. Saved preferences stay unchanged.',
-            '更改影响此文件夹下的所有会话，不修改已保存的偏好设置。',
-          ],
           connected: ['Connected', '已连接'],
           disabled: ['Off', '已关闭'],
           failed: ['Failed', '连接失败'],
           pending: ['Pending', '等待中'],
+          needs_client_registration: ['Client registration required', '需要注册客户端'],
           needs_auth: ['Sign-in required', '需要登录'],
           unknown: ['Unknown', '未知'],
           connect: ['Connect', '连接'],
           disconnect: ['Disconnect', '断开'],
-          cancel: ['Cancel', '取消'],
-          confirm: ['Confirm', '确认'],
           empty: ['No matching servers', '没有匹配的服务'],
         }
         let lang = 0,
           seq = 0,
           pending = null,
           data = null,
-          choice = null,
           ready = false
         const t = (key) => (strings[key] || strings.unknown)[lang]
         function context(c) {
@@ -369,10 +335,7 @@
           const locale = data?.language || c.locale
           if (locale) lang = /^zh/i.test(locale) ? 1 : 0
           document.documentElement.lang = lang ? 'zh-CN' : 'en'
-          el('cancel').textContent = t('cancel')
-          el('confirm').textContent = t('confirm')
           el('done').textContent = t('done')
-          el('scope').textContent = t('note')
           const path = data?.directory || ''
           const folder = path.split(/[\\/]/).filter(Boolean).at(-1) || path
           const placeholder = folder ? t('searchIn').replace('{{folder}}', () => folder) : t('search')
@@ -398,8 +361,7 @@
           if (pending) clearTimeout(pending.timer)
           pending = null
           data = null
-          choice = null
-          el('review').hidden = el('list').hidden = true
+          el('list').hidden = true
           el('rows').replaceChildren()
           el('load').disabled = init
           status(init ? 'disconnected' : 'unavailable', true)
@@ -413,7 +375,9 @@
         function call(name, args) {
           if (!ready || pending) return
           el('load').disabled = true
-          el('review').hidden = el('list').hidden = true
+          if (data) {
+            for (const toggle of el('rows').querySelectorAll('[role=switch]')) toggle.disabled = true
+          }
           status('loading')
           request('tools/call', { name, arguments: args })
         }
@@ -425,17 +389,11 @@
           element.className = cls
           return element
         }
-        function preview(item, trigger) {
+        function change(item) {
+          if (!data || pending || !item.action) return
           finishSearch()
-          choice = item
-          if (trigger) returnFocus = trigger
-          status('')
-          el('question').textContent = t(item.action) + ' · ' + item.name + (lang ? '？' : '?')
-          el('names').textContent = item.changes.join('\n')
-          el('folder').textContent = data.directory
-          el('list').hidden = true
-          el('review').hidden = false
-          el('cancel').focus({ preventScroll: true })
+          const { name, group, action } = item
+          call('change', { ...(group ? { group } : { name }), action, token: data.token })
         }
         function show() {
           const rows = el('rows')
@@ -446,7 +404,7 @@
             visible = new Set()
           const entries = data.entries
           // Keep each matching row's ancestors. A matching group includes
-          // its subtree. Searching never changes the reviewed membership.
+          // its subtree. Searching never changes the group membership.
           if (q)
             for (const item of entries) {
               parents.length = item.depth
@@ -498,16 +456,15 @@
               item.group ? item.connected === item.count : item.status === 'connected',
             )
             toggle.setAttribute('aria-label', item.name + ' · ' + t(item.action || 'readonly'))
-            toggle.disabled = !item.action
+            toggle.disabled = !!pending || !item.action
             toggle.append(node('span'))
-            toggle.onclick = () => preview(item, toggle)
+            toggle.onclick = () => change(item)
             li.append(toggle)
             rows.append(li)
           }
           el('empty').textContent = rows.children.length ? '' : t('empty')
           rows.scrollTop = scroll
         }
-        let returnFocus
         const search = el('search')
         function finishSearch() {
           delete document.documentElement.dataset.editing
@@ -530,24 +487,7 @@
           el('rows').scrollTop = 0
           if (data) show()
         }
-        el('load').onclick = () => {
-          choice = null
-          call('inventory', {})
-        }
-        el('cancel').onclick = () => {
-          choice = null
-          el('review').hidden = true
-          el('list').hidden = false
-          returnFocus?.focus({ preventScroll: true })
-          returnFocus = null
-        }
-        el('confirm').onclick = () => {
-          if (!choice || !data || pending) return
-          const { name, group, action } = choice
-          choice = null
-          returnFocus = null
-          call('change', { ...(group ? { group } : { name }), action, token: data.token })
-        }
+        el('load').onclick = () => call('inventory', {})
         function resize() {
           if (ready)
             send({
@@ -563,7 +503,6 @@
             const message = el('message').dataset
             status(message.key, message.error === 'true')
             if (data && !pending) show()
-            if (choice) preview(choice)
             return
           }
           if (!pending || m.id !== pending.id || m.method) return

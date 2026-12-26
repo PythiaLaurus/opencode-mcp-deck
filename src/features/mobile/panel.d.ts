@@ -1,6 +1,7 @@
 // The server bundle includes the pure Desktop grouping code, even in the
 // package without a GUI. Keep this boundary limited to the fields /deck uses.
 declare module '*/gui/mcp-logic' {
+  export function mcpToggleAction(status: string): 'connect' | 'disconnect' | undefined
   export type PanelGroup<T> = {
     kind: string
     path: string

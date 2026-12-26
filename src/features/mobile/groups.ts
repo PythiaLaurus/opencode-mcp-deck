@@ -15,9 +15,10 @@ export type Entry = {
   connected?: number
   action?: Row['action']
   changes: string[]
+  members?: string[]
 }
 
-// Group identifiers live only for this review. Never send scoped storage
+// Group identifiers live only for this inventory. Never send scoped storage
 // keys, endpoints or missing services to the view.
 export function targets(rows: Row[], layout: Layout, server: string, serverName: string) {
   const { groupTree } = buildPanelView({
@@ -45,6 +46,7 @@ export function targets(rows: Row[], layout: Layout, server: string, serverName:
       count: members.length,
       connected: members.filter((row) => row.status === 'connected').length,
       action: changes.length > 0 ? action : undefined,
+      members: members.filter((row) => row.action).map((row) => row.name),
       changes,
     })
     const pending = new Set(children)
