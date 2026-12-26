@@ -360,8 +360,12 @@ test('panel renders guidance, grouped rows, stable info slots and the intended s
 
   expect(find(pendingBeta, (node) => node.type === 'switch')?.props).toMatchObject({ checked: true, disabled: true })
   expect(textContent(pendingBeta)).toContain('Connecting')
+  expect(textContent(find(pendingBeta, (node) => node.props.key === 'status')!)).toBe('Connecting')
+  expect(find(pendingBeta, (node) => node.props.key === 'info-slot')?.props.opacity).toBe(0)
+  expect(find(pendingBeta, (node) => node.props.key === 'retry')).toBeUndefined()
   idle.state.mcp.pending.clear()
   Object.assign(idle.state.prefs.desiredMcpStates, { alpha: 'disabled' })
+  Object.assign(idle.state.mcp, { hoveredRetry: 'beta' })
   const errorTree = renderPanel(view, idle, ui)
 
   for (const [name, checked, label] of [
@@ -371,7 +375,22 @@ test('panel renders guidance, grouped rows, stable info slots and the intended s
     const row = find(errorTree, (node) => node.type === 'row' && node.props.key === name)!
 
     expect(find(row, (node) => node.type === 'switch')?.props).toMatchObject({ checked, disabled: false })
-    expect(textContent(row)).toContain(label)
+    const line = find(row, (node) => node.props.key === 'line')!
+    const [copy, status] = line.children
+
+    expect(line.children.map((node) => node.props.key)).toEqual(['copy', 'status', 'switch'])
+    expect(textContent(copy)).not.toContain(label)
+    expect(status.children.map((node) => node.props.key)).toEqual(['info-slot', 'message', 'retry-slot'])
+    expect(textContent(status)).toBe(label)
+    expect(find(status, (node) => node.props.key === 'message')?.props.color).toBe('status-danger-strong')
+    expect(find(status, (node) => node.props.key === 'info')?.props.color).toBe('status-danger-strong')
+    expect(find(status, (node) => node.props.key === 'retry')?.props).toMatchObject({
+      color: 'status-danger-strong',
+      help: 'Click to retry',
+      helpOpen: name === 'beta',
+      label: `Retry ${name}`,
+      disabled: false,
+    })
   }
 
   Object.assign(idle.state, { groupUndo: 'latest', undoOpacity: 0.5, hiddenGroup: { name: 'Tools' } })

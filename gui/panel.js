@@ -13,6 +13,61 @@ const {
 const { mcpBucketLabel, mcpStatusLabel, panelSwitch, panelGroupAction } = require('./mcp-logic')
 const { iconAction, pendingSwitch, searchField } = require('./ui-helpers')
 
+function rowStatus(view, ui, runtime, item, result, error, disabled) {
+  const { state, t } = runtime
+  const target = state.target
+  const showInfo = result !== 'pending' && Boolean(error || result)
+  const danger = 'status-danger-strong'
+  const retry = result === 'failed' || result === 'disconnect_failed'
+
+  return ui.row({ key: 'status', gap: 2, align: 'center', shrink: false }, [
+    ui.box({ key: 'info-slot', w: 24, shrink: false, opacity: showInfo ? 1 : 0 }, [
+      iconAction(view, ui, {
+        key: 'info',
+        icon: 'info',
+        color: danger,
+        label: t('Information about {{name}}', { name: item.name }),
+        disabled: !showInfo,
+        onPress: () => runtime.openInfo({ ...item, status: result || item.status, error }),
+      }),
+    ]),
+    result
+      ? ui.text(mcpStatusLabel(result, t), {
+          key: 'message',
+          wrap: true,
+          maxW: 100,
+          size: 11,
+          color: result === 'pending' ? 'text-weak' : danger,
+        })
+      : null,
+    retry
+      ? ui.box(
+          {
+            key: 'retry-slot',
+            w: 24,
+            h: 24,
+            center: true,
+            onHover: view.Handler((event) => runtime.hoverRetry(item.name, event.entered)),
+          },
+          [
+            ui.iconButton({
+              key: 'retry',
+              icon: 'refresh',
+              size: 'small',
+              variant: 'ghost-muted',
+              color: danger,
+              disabled,
+              label: t('Retry {{name}}', { name: item.name }),
+              help: t('Click to retry'),
+              helpOpen: !disabled && state.mcp.hoveredRetry === item.name,
+              onPress: view.Handler(() => void runtime.retryServer(target, item.name, result)),
+            }),
+          ],
+        )
+      : null,
+  ])
+}
+
 function renderRow(view, ui, runtime, item, node) {
   const at = runtime.state
   const t = runtime.t
@@ -21,10 +76,6 @@ function renderRow(view, ui, runtime, item, node) {
   const { action, checked, result } = panelSwitch(at, item)
   const switchDisabled =
     !runtime.canWrite() || !at.prefs || at.prefsLoading || !action || at.mcp.saving || at.mcp.mutating > 0 || pending
-  const exceptional = result && result !== 'pending'
-  const showInfo = Boolean(error) || exceptional
-  const statusText = result ? mcpStatusLabel(result, t) : ''
-
   const serverKey = at.target?.serverId
   const row = ui.row(
     { key: item.name, w: 'full', hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 18 },
@@ -36,23 +87,8 @@ function renderRow(view, ui, runtime, item, node) {
           item.title && item.title !== item.name
             ? ui.text(item.title, { wrap: true, size: 11, color: 'text-muted' })
             : null,
-          statusText
-            ? ui.text(statusText, {
-                wrap: true,
-                size: 11,
-                color: result === 'pending' ? 'text-weak' : 'status-danger-strong',
-              })
-            : null,
         ]),
-        ui.box({ key: 'info-slot', w: 24, shrink: false, opacity: showInfo ? 1 : 0 }, [
-          iconAction(view, ui, {
-            key: 'info',
-            icon: 'info',
-            label: t('Information about {{name}}', { name: item.name }),
-            disabled: !showInfo,
-            onPress: () => runtime.openInfo({ ...item, error }),
-          }),
-        ]),
+        rowStatus(view, ui, runtime, item, result, error, switchDisabled),
         pendingSwitch(view, ui, {
           key: 'switch',
           label: item.name,

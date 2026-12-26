@@ -93,6 +93,8 @@ type Runtime = {
   refreshAll: () => Promise<void>
   reloadFromFile: () => Promise<boolean>
   toggleServer: (item: { name: string; status: string }) => Promise<void>
+  retryServer: (target: Runtime['state']['target'], name: string, result: string) => Promise<void>
+  hoverRetry: (name: string, entered: boolean) => void
   toggleGroup: (group: string, items: { name: string; status: string }[]) => Promise<void>
   retryBulk: () => Promise<void>
   openInfo: (item: { name: string; status: string; error: string }) => void
@@ -2604,6 +2606,64 @@ test.each([true, false])(
     expect(calls.requests.filter((request) => request.method === 'POST')).toHaveLength(2)
   },
 )
+
+test.each([true, false])(
+  'row retry repeats just the failed action and leaves the choice unchanged (persist: %s)',
+  async (persistMcp) => {
+    const f = createFixture({ persistMcp })
+    const { runtime, backend, calls } = f
+
+    runtime.start()
+    await f.drain()
+    const target = runtime.state.target
+
+    for (const [name, result, action, status] of [
+      ['beta', 'failed', 'connect', 'connected'],
+      ['alpha', 'disconnect_failed', 'disconnect', 'disabled'],
+    ]) {
+      f.setPostFailure('Rejected')
+      await runtime.toggleServer(runtime.state.mcp.items.find((row) => row.name === name)!)
+      const before = structuredClone(backend.desiredMcpStates)
+      const writes = calls.rpc.filter(({ method }) => method === 'setDesiredMcpState').length
+
+      runtime.hoverRetry(name, true)
+      expect(runtime.state.mcp).toMatchObject({ hoveredRetry: name })
+      runtime.hoverRetry(name, false)
+      expect(runtime.state.mcp).toMatchObject({ hoveredRetry: undefined })
+      await runtime.retryServer(target, name, result)
+      expect(runtime.state.mcp.actionErrors[name]).toBeTruthy()
+      f.setPostFailure(undefined)
+      await Promise.all([runtime.retryServer(target, name, result), runtime.retryServer(target, name, result)])
+      expect(calls.posts.filter((post) => post.name === name)).toMatchObject([{ name, action }])
+      expect(runtime.state.mcp.items.find((row) => row.name === name)?.status).toBe(status)
+      expect(runtime.state.mcp.actionErrors[name]).toBeUndefined()
+      expect(runtime.state.mcp).toMatchObject({ transient: new Map() })
+      expect(backend.desiredMcpStates).toEqual(before)
+      expect(calls.rpc.filter(({ method }) => method === 'setDesiredMcpState')).toHaveLength(writes)
+    }
+  },
+)
+
+test('row retry ignores a reversed choice, a stale target and a read-only server', async () => {
+  const f = createFixture()
+  const { runtime } = f
+
+  runtime.start()
+  await f.drain()
+  const target = runtime.state.target
+
+  f.backend.desiredMcpStates.beta = 'enabled'
+  f.state.canWrite = false
+  await runtime.retryServer(target, 'beta', 'failed')
+  f.state.canWrite = true
+  f.backend.desiredMcpStates.beta = 'disabled'
+  await runtime.retryServer(target, 'beta', 'failed')
+  f.setSession({ id: 'next', serverId: 'local', directory: '/next' })
+  await f.drain()
+  f.backend.desiredMcpStates.beta = 'enabled'
+  await runtime.retryServer(target, 'beta', 'failed')
+  expect(f.calls.posts).toEqual([])
+})
 
 test('a host event reads fresh folder preferences before enforcing a remembered disconnect', async () => {
   const f = createFixture()

@@ -16,6 +16,8 @@ Use the same native settings list and row components for scope, persistence and 
 
 ## Desktop session panel
 
+- Keep the name and optional title together. Show connection status immediately before the switch. For a failed connection or disconnection, show a red information icon, the red failure label and a red retry icon in that order. Show “Click to retry” on hover without delay. Retry only the failed operation for that server, without changing the switch or its saved preference. Recheck the target and current choice first.
+
 - On Desktop and Mobile, show the last requested position. Connecting and failed connections stay on, with a separate status. A failed disconnect stays off with a disconnect error. Successful connections and deliberate disconnections need no status label. Reversing a failed request updates the choice even if the host already reports the requested state. Retain failed choices for restoration when persistence is enabled.
 - Recheck folder preferences before enforcing a remembered disconnect after a status event. Preset preview and preview retries only read state. Exclude the embedded transport from ordinary Desktop switches, restoration and presets only when this Location owns it.
 

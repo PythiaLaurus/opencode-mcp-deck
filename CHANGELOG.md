@@ -24,6 +24,8 @@
 
 ### Desktop
 
+- Show connection status beside the switch. Retry a failed connection or disconnection from its row without changing the saved choice.
+
 - **Settings → MCP Deck → MCP Apps (Experimental)** controls all MCP Apps on each server, independently of the current session and group filter. If the host retires the experimental switch, Deck skips its setup and uses negotiated app support when available.
 - In a compatible Desktop window, the optional session picker lets you review a selection or map a preset to a pending session draft. Confirm in the originating tab. Native connections and saved presets remain separate.
 - Remove the **Group…** button, the **Saved group defaults** section and their pickers from Settings. Drag MCPs to change groups. **Edit** still opens native settings.

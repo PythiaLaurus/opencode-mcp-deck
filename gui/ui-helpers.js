@@ -44,6 +44,7 @@ function iconAction(view, ui, props) {
     icon,
     label,
     help: label,
+    color: props.color,
     size: 'small',
     variant,
     disabled,

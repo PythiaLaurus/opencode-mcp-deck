@@ -431,6 +431,10 @@ function createRuntime(ctx) {
   function setIntent(name, desired) {
     if (!state.prefs.persistMcp) state.mcp.transient.set(name, desired)
 
+    clearFailure(name)
+  }
+
+  function clearFailure(name) {
     delete state.mcp.actionErrors[name]
     state.mcp.retry = state.mcp.retry.filter((change) => change.name !== name)
 
@@ -1148,6 +1152,7 @@ function createRuntime(ctx) {
       state.mcp.error = ''
       state.mcp.loading = Boolean(next)
       state.mcp.saving = false
+      state.mcp.hoveredRetry = undefined
       state.mcp.pending = new Set()
       state.mcp.transient = new Map()
       state.mcp.actionErrors = {}
@@ -1239,6 +1244,55 @@ function createRuntime(ctx) {
       if (sameTarget(target)) {
         state.mcp.pending.delete(name)
         state.mcp.mutating = Math.max(0, state.mcp.mutating - 1)
+        notify()
+      }
+    }
+  }
+
+  function hoverRetry(name, entered) {
+    if (!entered && state.mcp.hoveredRetry !== name) return
+
+    const next = entered ? name : undefined
+
+    if (state.mcp.hoveredRetry === next) return
+
+    state.mcp.hoveredRetry = next
+    notify()
+  }
+
+  async function retryServer(target, name, result) {
+    if (!target || !sameTarget(target) || state.mcp.saving || state.mcp.mutating || !canWrite()) return
+
+    if (result !== 'failed' && result !== 'disconnect_failed') return
+
+    if (state.prefsLoading || !state.prefs) return
+
+    const action = result === 'failed' ? 'connect' : 'disconnect'
+
+    state.mcp.hoveredRetry = undefined
+    state.mcp.saving = true
+    try {
+      // Another client may have reversed this choice since the error was rendered.
+      if (!(await loadMcpOnly(target, true)) || !sameTarget(target) || !canWrite()) return
+
+      const item = state.mcp.items.find((row) => row.name === name)
+
+      if (!item || panelSwitch(state, item).result !== result) return
+
+      try {
+        await changeServerRaw(target, name, action)
+      } catch {
+        // A rejected request can still have changed the host. Read it back once.
+      }
+
+      if (!(await loadMcpOnly(target)) || !sameTarget(target)) return
+
+      const current = state.mcp.items.find((row) => row.name === name)
+
+      if (current?.status === (action === 'connect' ? 'connected' : 'disabled')) clearFailure(name)
+    } finally {
+      if (sameTarget(target)) {
+        state.mcp.saving = false
         notify()
       }
     }
@@ -2426,6 +2480,8 @@ function createRuntime(ctx) {
     reloadFromFile,
     reloadPreferences,
     toggleServer,
+    hoverRetry,
+    retryServer,
     toggleGroup,
     retryBulk,
     openInfo,

@@ -128,7 +128,7 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 
 - The panel header has refresh and settings controls. Manage and apply presets in Settings. When the session's current connections match a saved preset, Settings shows its name.
 - Search filters the visible MCP servers and groups while keeping the full server list available for connection actions.
-- Each switch shows your last choice. A pending or failed connection stays on, and a failed disconnect stays off. The status appears separately. Errors open a details dialog with the full server error.
+- Each switch shows your last choice. A pending or failed connection stays on, and a failed disconnect stays off. The status appears beside the switch. Select the red information icon to see the full error, or the red retry icon to try again without changing your choice.
 - Group headings show the server count and a group-wide connection switch. Group switches act on all servers in the group, including servers hidden by a search filter.
 - MCP presets list the planned connection changes before you confirm **Apply**. Applying a preset changes the current connection states immediately; if **Remember MCP states** is enabled, the preset also updates the remembered states for the selected scope.
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
