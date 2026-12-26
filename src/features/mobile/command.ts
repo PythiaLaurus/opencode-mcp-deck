@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+
+import { readSessionLayout, stateRoot } from '../sidebar-settings/server/mcp-deck-preferences'
 
 import { allowedNames, changeConnection, localApi, localInventory, sanitize } from './backend'
+import { type Target, targets } from './groups'
 
 import type { Row } from './backend'
 import type { Context } from '@opencode/plugin/promise/plugin'
@@ -19,24 +22,49 @@ type Pending = {
 }
 const close = { value: 'close', label: '关闭 · Close' }
 const refresh = { value: 'refresh', label: '刷新 · Refresh' }
-const status: Record<string, string> = {
-  connected: '已连接 · Connected',
-  disabled: '已关闭 · Off',
-  failed: '失败 · Failed',
-  needs_auth: '需要登录 · Sign in',
-  pending: '等待中 · Pending',
-  unknown: '未知 · Unknown',
+
+function matches(actual: Row[], expected: Row[]) {
+  const byName = new Map(expected.map((row) => [row.name, row]))
+
+  return (
+    actual.length === expected.length &&
+    actual.every((row) => {
+      const item = byName.get(row.name)
+
+      return item?.status === row.status && item.action === row.action
+    })
+  )
 }
 const verb = (row: Row) => (row.action === 'connect' ? '连接 · Connect' : '断开 · Disconnect')
 
-// Only the server operator supplies this path. The command accepts no connection parameters.
+// Only the server operator supplies the allowlist. Commands accept no connection parameters.
 async function scope(host: Context, makeApi: typeof localApi) {
+  if (host.location.workspaceID) return null
+
   const file: unknown = host.options?.mobileSettings
   const folder = host.location.directory
 
-  if (host.location.workspaceID || typeof file !== 'string' || !isAbsolute(file)) return null
-
   try {
+    if (file === undefined) {
+      // Opt-in for the account's registered local service. Never copy credentials into plugin options.
+      const names = host.options?.mobileWritable
+
+      if (!Array.isArray(names) || names.length === 0) return null
+
+      const source = await readFile(join(stateRoot(), 'service.json'), 'utf8')
+      const service = JSON.parse(source)
+
+      if (service.pid !== process.pid || typeof service.password !== 'string' || !service.password) return null
+
+      return {
+        source,
+        allowed: allowedNames(folder, names),
+        api: makeApi({ origin: service.url, password: service.password }),
+      }
+    }
+
+    if (typeof file !== 'string' || !isAbsolute(file)) return null
+
     const source = await readFile(file, 'utf8')
     const settings = JSON.parse(source.replace(/^\u{FEFF}/u, ''))
 
@@ -48,7 +76,7 @@ async function scope(host: Context, makeApi: typeof localApi) {
   }
 }
 
-export async function setupDeckCommand(host: Context, makeApi = localApi) {
+export async function setupDeckCommand(host: Context, makeApi = localApi, readLayout = readSessionLayout) {
   const forms = host.session?.form
 
   if (
@@ -166,57 +194,96 @@ export async function setupDeckCommand(host: Context, makeApi = localApi) {
     async function report(title: string) {
       await ask({ title, options: [close, refresh], answer: async () => list() })
     }
-    async function review(row: Row, rows: Row[], access: NonNullable<Awaited<ReturnType<typeof scope>>>) {
-      const allowed = access.allowed
+    const server = (typeof host.options?.mobileServerKey === 'string' && host.options.mobileServerKey) || 'local'
+
+    async function review(
+      target: Target,
+      rows: Row[],
+      layout: string,
+      access: NonNullable<Awaited<ReturnType<typeof scope>>>,
+    ) {
+      const { changes, group } = target
+      const names = changes.map((row) => row.name).join(', ')
+      const action = changes[0].action
+      const label = verb(changes[0])
+      const expected = action === 'connect' ? 'connected' : 'disabled'
       const deadline = Date.now() + 60_000
+      const remaining = rows.map((row) => ({ ...row }))
+      let verified = 0
 
-      async function apply(decision: string) {
+      async function apply() {
         await check()
-
-        if (decision !== 'apply' || writing) return report('请刷新 · Refresh required')
-
         await host.permission.assert({
           sessionID,
           action: 'deck_change',
           resources: ['*'],
-          metadata: { name: row.name, action: row.action, directory },
+          metadata: { name: names, action, directory },
         })
-        const current = await scope(host, makeApi)
 
-        if (!current || current.source !== access.source) throw new Error('Review expired')
-
-        await check()
-        const remote = await localInventory(current.api, directory, sessionID, allowed)
-        const native = await inventory(allowed)
-
-        if (JSON.stringify(remote.rows) !== JSON.stringify(rows) || JSON.stringify(native) !== JSON.stringify(rows))
-          throw new Error('Inventory changed')
-
-        await check()
-
-        if (!active() || writing || Date.now() >= deadline) throw new Error('Review expired')
+        if (writing) throw new Error('Busy')
 
         writing = true
         try {
-          await changeConnection(current.api, directory, row)
-          const next = await inventory(allowed)
-          const expected = row.action === 'connect' ? 'connected' : 'disabled'
-          const verified = next.some((item) => item.name === row.name && item.status === expected)
+          for (const row of changes) {
+            const current = await scope(host, makeApi)
 
-          await report(verified ? `${row.name} · ${status[expected]}` : '未确认，请刷新 · Unverified, refresh')
+            if (!current || current.source !== access.source) throw new Error('Review expired')
+
+            await check()
+            const remote = await localInventory(current.api, directory, sessionID, current.allowed)
+            const native = await inventory(current.allowed)
+
+            if (
+              !matches(remote.rows, remaining) ||
+              !matches(native, remaining) ||
+              JSON.stringify(await readLayout(host, sessionID)) !== layout
+            )
+              throw new Error('Inventory changed')
+
+            await check()
+
+            if (!active() || Date.now() >= deadline) throw new Error('Review expired')
+
+            await changeConnection(current.api, directory, row)
+            const next = await inventory(current.allowed)
+
+            if (next.every((item) => !(item.name === row.name && item.status === expected)))
+              throw new Error('Unverified')
+
+            verified++
+            const changed = remaining.find((item) => item.name === row.name)!
+
+            changed.status = expected
+            changed.action = action === 'connect' ? 'disconnect' : 'connect'
+          }
         } finally {
           writing = false
         }
       }
+
       await ask({
-        title: `${verb(row)} ${row.name}? 影响本目录全部会话 · All sessions in this folder`,
-        options: [close, { value: 'apply', label: `确认 · ${verb(row)} ${row.name}` }],
+        title: `${label} ${group ?? names}? 影响本目录全部会话 · All sessions in this folder`,
+        options: [
+          { value: 'refresh', label: '返回 · Back' },
+          { value: 'apply', label: `确认 · ${label} ${names}` },
+          close,
+        ],
         answer: async (decision) => {
+          if (decision === 'refresh') return list()
+
           try {
-            await apply(decision)
+            await apply()
           } catch {
-            if (active()) await report('未确认，请刷新 · Unverified, refresh')
+            if (active())
+              await report(`已核实 ${verified}/${changes.length} · 其余未确认，请刷新 · Unverified, refresh`)
+
+            return
           }
+          const result = expected === 'connected' ? '已连接 · Connected' : '已关闭 · Off'
+
+          const summary = group ? `${group} · ${verified}/${changes.length}` : names
+
+          await report(`${summary} · ${result}`)
         },
       })
     }
@@ -224,28 +291,29 @@ export async function setupDeckCommand(host: Context, makeApi = localApi) {
       await check()
       await host.permission.assert({ sessionID, action: 'deck_inventory', resources: ['*'] })
       const access = await scope(host, makeApi)
-      const allowed = access?.allowed ?? new Set<string>()
-      const rows = await inventory(allowed)
+      const rows = await inventory(access?.allowed ?? new Set<string>())
 
       if (rows.length === 0) return report('没有服务 · No servers')
 
-      const options = rows.map((row, i) => ({
-        value: String(i),
-        label: `${row.name} · ${status[row.status]}`,
-        ...(row.action && { description: verb(row) }),
-      }))
+      const layout = await readLayout(host, sessionID)
+      const entries = targets(rows, layout, server)
+      const options = entries.map(({ value, label, changes, group }) => {
+        if (changes.length === 0) return { value, label, ...(access && { description: '只读 · Read only' }) }
+
+        return { value, label, description: group ? `${verb(changes[0])} × ${changes.length}` : verb(changes[0]) }
+      })
 
       await ask({
-        title: access ? '选择服务 · Choose server' : '只读 · Server status',
+        title: access ? '选择分组或服务 · Groups & servers' : '只读 · Server status',
         options: [...options, refresh, close],
         answer: async (value) => {
           if (value === 'refresh') return list()
 
-          const row = rows[Number(value)]
+          const entry = entries.find((item) => item.value === value)!
 
-          if (!access || !row?.action) return report(`${row.name} · ${status[row.status]}`)
+          if (!access || entry.changes.length === 0) return report(entry.label.trim())
 
-          await review(row, rows, access)
+          await review(entry, rows, JSON.stringify(layout), access)
         },
       })
     }
@@ -319,7 +387,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi) {
   const registration = await host.command.transform((editor) =>
     editor.add({
       name: 'deck',
-      description: 'MCP Deck · 服务状态 / Server status',
+      description: 'MCP Deck · 分组与开关 / Groups & switches',
       execute: async ({ sessionID }) => {
         if (stop.signal.aborted) throw new Error('MCP Deck unavailable')
 

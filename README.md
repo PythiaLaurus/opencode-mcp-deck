@@ -21,7 +21,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. See [phone setup and verification](specs/mobile.md) for read-only defaults, optional connection changes and device limits.
+On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. The native form shows this folder’s saved groups and connection status. [Enable switches](specs/mobile.md#without-a-model) to connect or disconnect one server or a whole group, including subgroups.
 
 ### OpenCode 1.x TUI
 

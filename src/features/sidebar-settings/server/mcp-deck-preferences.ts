@@ -51,7 +51,7 @@ type ScopedValues = {
   desiredMcpStates?: PreferencesDocument['global']['mcp']
 }
 
-function stateRoot() {
+export function stateRoot() {
   return join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'opencode')
 }
 
@@ -92,12 +92,12 @@ async function verifySession(host: Context, input: PreferenceInput) {
     throw new Error('Preferences session location changed. Reopen MCP Deck.')
 }
 
-async function readState(host: Context, input: PreferenceInput) {
+async function readState(host: Context, input: PreferenceInput, snapshotOnly = false) {
   await verifySession(host, input)
   const { scopeKey, activeTarget, preferenceScope } = scopeOf(input)
   const { defaults, warnings } = await readServerConfiguredDefaults(host, Boolean(input.sessionID))
   const store = createPreferencesStore(stateRoot())
-  const document = await store.load()
+  const document = await (snapshotOnly ? store.snapshot() : store.load())
 
   return {
     store,
@@ -110,6 +110,13 @@ async function readState(host: Context, input: PreferenceInput) {
     mcpPresets: { ...defaults.mcpPresets, ...document.user.mcpPresets },
     mcpServerGroups: { ...defaults.mcpServerGroups, ...document.user.mcpServerGroups },
   }
+}
+
+export async function readSessionLayout(host: Context, sessionID: string) {
+  const { document, mcpServerGroups } = await readState(host, { sessionID }, true)
+  const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user
+
+  return { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }
 }
 
 function serializeState(host: Context, state: PreferenceState, groupUndo?: string) {

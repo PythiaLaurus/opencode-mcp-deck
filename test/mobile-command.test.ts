@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import server from '../src/app/opencode-v2/server-plugin'
 import { setupDeckCommand } from '../src/features/mobile/command'
+import { targets } from '../src/features/mobile/groups'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -19,7 +20,7 @@ type Form = {
     custom: boolean
     title: string
     description: string
-    options: { value: string; label: string }[]
+    options: { value: string; label: string; description?: string }[]
   }[]
 }
 type Command = { name: string; execute: (input: { sessionID: string; prompt: { text: string } }) => Promise<void> }
@@ -29,11 +30,30 @@ const sid = 'ses_deck_test'
 async function fixture(mode = 'read') {
   const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-command-'))
   const file = join(directory, 'private.json')
-  const state = { directory, connected: false, deny: '', archived: false, stale: false, disposed: false, stuck: false }
+  const state = {
+    directory,
+    connected: false,
+    deny: '',
+    archived: false,
+    stale: false,
+    disposed: false,
+    stuck: false,
+    second: false,
+    failSecond: false,
+  }
+  const grouped = mode === 'group'
+  const layout = {
+    mcpServerGroups: grouped
+      ? { example: 'Work', second: 'Work/Child', other: 'Work/Child' }
+      : { example: '', second: '', other: '' },
+    mcpRowOrder: undefined,
+    mcpServerGroupOrder: undefined,
+    mcpGroupAfterRow: undefined,
+  }
   const settings = async (writable: string[]) =>
     writeFile(file, JSON.stringify({ directory, writable, password: 'PRIVATE' }))
 
-  await settings(['example'])
+  await settings(grouped ? ['example', 'second'] : ['example'])
   const actions: string[] = [],
     writes: string[] = [],
     cancelled: string[] = [],
@@ -47,11 +67,16 @@ async function fixture(mode = 'read') {
     location: { directory },
     data: [
       { name: 'example', status: { status: state.connected ? 'connected' : 'disabled', error: 'PRIVATE' } },
+      ...(grouped ? [{ name: 'second', status: { status: state.second ? 'connected' : 'disabled' } }] : []),
       { name: 'other', status: { status: 'failed', error: 'PRIVATE' } },
     ],
   })
   const host = {
-    options: { mobileSettings: mode === 'write' ? file : undefined, deckCommand: mode !== 'disabled' },
+    options: {
+      mobileSettings: mode === 'write' || grouped ? file : undefined,
+      mobileWritable: mode === 'managed' ? ['example'] : undefined,
+      deckCommand: mode !== 'disabled',
+    },
     location: { directory },
     command: {
       list: async () => ({ data: mode === 'conflict' ? [{ name: 'deck' }] : [] }),
@@ -111,22 +136,30 @@ async function fixture(mode = 'read') {
       },
     },
   }
-  const cleanup = await setupDeckCommand(host as unknown as Context, () => async (path, write) => {
-    if (write) {
-      writes.push(path)
+  const cleanup = await setupDeckCommand(
+    host as unknown as Context,
+    () => async (path, write) => {
+      if (write) {
+        writes.push(path)
 
-      if (!state.stuck) state.connected = path.includes('/connect?')
+        if (path.includes('/second/')) {
+          if (state.failSecond) throw new Error('PRIVATE')
 
-      return null
-    }
+          state.second = path.includes('/connect?')
+        } else if (!state.stuck) state.connected = path.includes('/connect?')
 
-    reads.push(path)
+        return null
+      }
 
-    if (path.startsWith('/api/session/'))
-      return { data: { id: sid, location: { directory: state.stale ? 'other' : directory }, time: {} } }
+      reads.push(path)
 
-    return listing()
-  })
+      if (path.startsWith('/api/session/'))
+        return { data: { id: sid, location: { directory: state.stale ? 'other' : directory }, time: {} } }
+
+      return listing()
+    },
+    async () => structuredClone(layout),
+  )
   const open = async () => {
     await registered!.execute({ sessionID: sid, prompt: { text: 'connect example' } })
 
@@ -159,6 +192,7 @@ async function fixture(mode = 'read') {
     cancelled,
     settings,
     registered,
+    layout,
     async dispose() {
       await cleanup()
       await rm(directory, { recursive: true, force: true })
@@ -174,7 +208,8 @@ test('/deck reads native status without a model, tools, HTTP or write opt-in', a
     const form = await f.open()
 
     expect(form.fields[0].title).toContain('只读')
-    expect(form.fields[0].options[0].label).toContain('example')
+    expect(form.fields[0].options[0].label).toContain('0/2')
+    expect(form.fields[0].options[1].label).toContain('example')
     expect(form.fields[0].description).toBe(f.state.directory)
     const details = await f.answer(form, '0')
 
@@ -321,6 +356,161 @@ test('no form for denied, archived or moved sessions; explicit opt-out and comma
 
     expect(other.registered).toBeUndefined()
     await other.dispose()
+  }
+})
+
+test('managed service switching requires explicit names and the current process registration', async () => {
+  const saved = process.env.XDG_STATE_HOME
+  const root = await mkdtemp(join(tmpdir(), 'deck-service-'))
+  const dir = join(root, 'opencode')
+
+  await mkdir(dir)
+  const register = async (pid: number) =>
+    writeFile(join(dir, 'service.json'), JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid }))
+  const f = await fixture('managed')
+
+  try {
+    process.env.XDG_STATE_HOME = root
+    await register(process.pid + 1)
+    expect((await f.open()).fields[0].title).toContain('只读')
+    await register(process.pid)
+    const list = await f.open()
+
+    expect(list.fields[0].options[1].description).toContain('Connect')
+    expect(list.fields[0].options[2].description).toContain('Read only')
+    const review = await f.answer(list, '0')
+
+    await register(process.pid + 1)
+    expect((await f.answer(review, 'apply')).fields[0].title).toContain('Unverified')
+    expect(f.writes).toHaveLength(0)
+    await register(process.pid)
+    const next = await f.answer(await f.open(), '0')
+
+    expect((await f.answer(next, 'apply')).fields[0].title).toContain('Connected')
+    expect(f.writes).toHaveLength(1)
+    expect(JSON.stringify(f.shown)).not.toContain('PRIVATE')
+  } finally {
+    if (saved === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = saved
+
+    await f.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('mobile lists populated groups in sidebar order, using only this server’s overrides', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((name) => ({ name, status: 'disabled' }))
+  const result = targets(
+    rows,
+    {
+      mcpServerGroups: {
+        a: 'Wrong',
+        '["peer","a"]': 'Tools',
+        '["peer","b"]': 'Tools',
+        c: 'Tools/First',
+        d: 'Tools/Middle',
+        e: '@server/peer/Media',
+        f: '@server/other/Media',
+        g: 'tools',
+        '["other","h"]': 'Other',
+        missing: 'Absent',
+      },
+      mcpServerGroupOrder: { '': ['tools', 'Tools'], Tools: ['Middle', 'First'] },
+      mcpRowOrder: ['["peer","b"]', '["peer","a"]'],
+      mcpGroupAfterRow: { 'Tools/First': '@start', 'Tools/Middle': '["peer","b"]' },
+    },
+    'peer',
+  )
+
+  expect(result.map((item) => item.group ?? rows[Number(item.value)].name)).toEqual([
+    'tools',
+    'g',
+    'Tools',
+    'Tools/First',
+    'c',
+    'b',
+    'Tools/Middle',
+    'd',
+    'a',
+    '默认分组 · Server default',
+    'f',
+    'h',
+    '默认分组 · Server default/Media',
+    'e',
+  ])
+  expect(result[2].label).toContain('0/4')
+  expect(result.every((item) => item.changes.length === 0)).toBe(true)
+})
+
+test('a group connects eligible descendants once, then disconnects only enabled writable members', async () => {
+  const f = await fixture('group')
+
+  try {
+    const list = await f.open()
+
+    expect(list.fields[0].options[0]).toMatchObject({
+      value: 'g0',
+      label: '▸ Work · 0/3',
+      description: '连接 · Connect × 2',
+    })
+    const review = await f.answer(list, 'g0')
+
+    expect(review.fields[0].options.find((o) => o.value === 'apply')?.label).toContain('example, second')
+    expect(JSON.stringify(review)).not.toContain('other')
+    const back = await f.answer(review, 'refresh')
+
+    expect(f.writes).toHaveLength(0)
+    const confirm = await f.answer(back, 'g0')
+    const pending = f.answer(confirm, 'apply')
+
+    f.send(confirm, 'apply')
+    const result = await pending
+
+    expect(result.fields[0].title).toContain('2/2 · 已连接')
+    const updated = await f.answer(result, 'refresh')
+
+    expect(updated.fields[0].options[0].label).toContain('2/3')
+    const off = await f.answer(updated, 'g0')
+
+    expect(off.fields[0].title).toContain('Disconnect Work')
+    expect((await f.answer(off, 'apply')).fields[0].title).toContain('2/2 · 已关闭')
+    expect(f.writes.map((path) => path.split('?', 1)[0])).toEqual(
+      ['example/connect', 'second/connect', 'example/disconnect', 'second/disconnect'].map(
+        (part) => `/api/experimental/mcp/${part}`,
+      ),
+    )
+    expect(f.actions.filter((a) => a === 'deck_change')).toHaveLength(2)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('mixed groups leave connected members alone and stop when membership or readback changes', async () => {
+  const f = await fixture('group')
+
+  try {
+    f.state.connected = true
+    const mixed = await f.answer(await f.open(), 'g0')
+
+    expect(mixed.fields[0].options[1].label).toContain('Connect second')
+    expect(mixed.fields[0].options[1].label).not.toContain('example')
+    f.layout.mcpServerGroups.second = 'Moved'
+    expect((await f.answer(mixed, 'apply')).fields[0].title).toContain('0/1')
+    expect(f.writes).toHaveLength(0)
+    f.state.connected = false
+    f.layout.mcpServerGroups.second = 'Work/Child'
+    f.state.failSecond = true
+    const review = await f.answer(await f.open(), 'g0')
+    const partial = await f.answer(review, 'apply')
+
+    expect(partial.fields[0].title).toContain('1/2')
+    expect(partial.fields[0].title).toContain('Unverified')
+    expect(f.writes).toHaveLength(2)
+    expect(f.state.connected).toBe(true)
+    expect(f.state.second).toBe(false)
+    expect(JSON.stringify(f.shown)).not.toContain('PRIVATE')
+  } finally {
+    await f.dispose()
   }
 })
 

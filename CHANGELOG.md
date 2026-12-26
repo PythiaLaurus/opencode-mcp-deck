@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show saved groups and live status in the OpenCode Mobile `/deck` command. Allow confirmed individual and group switches on approved services.
+
 - Restore the original Desktop layout and controls at all widths. Remove the experimental composer button and alternate touch layout. The server command remains independent of the Desktop GUI.
 
 ## [2.0.1] - 2026-12-25
