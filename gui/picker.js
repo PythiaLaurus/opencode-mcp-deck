@@ -1,5 +1,5 @@
 const { buildPanelView } = require('./mcp-logic')
-const { bindTarget } = require('./runtime-target')
+const { prepareTarget } = require('./runtime-target')
 
 function sessionInventory(snapshot, query, defaultGroup) {
   return buildPanelView({
@@ -29,13 +29,26 @@ function createPicker(contracts, changed) {
     state = undefined
   }
 
-  function open(id) {
-    const next = bindTarget(contracts, id)
+  function open(id, defer, ready) {
+    const bind = prepareTarget(contracts, id)
 
-    if (!next) return false
+    if (!bind || binding) return false
 
-    binding = next
-    reset(next.first)
+    binding = bind
+    // Rune cannot re-enter the caller's VM from its own open() call.
+    defer(() => {
+      if (binding !== bind) return
+
+      const next = bind()
+
+      if (binding !== bind) return
+
+      binding = next
+
+      if (next) reset(next.first)
+
+      ready(Boolean(next))
+    })
 
     return true
   }

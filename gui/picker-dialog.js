@@ -164,11 +164,16 @@ function registerPicker(ctx, runtime, ui) {
       if (dialog.IsOpen(dialogId)) dialog.Close()
     }
 
-    function open(id) {
-      if (picker.state() || dialog.AnyOpen?.() || !picker.open(id)) {
-        ctx
-          .GetService('Toast')
-          .Show({ title: runtime.t('Open the MCP panel in the current tab and try again.'), variant: 'error' })
+    function unavailable() {
+      ctx
+        .GetService('Toast')
+        .Show({ title: runtime.t('Open the MCP panel in the current tab and try again.'), variant: 'error' })
+    }
+
+    function show(ready) {
+      if (!ready || dialog.AnyOpen?.()) {
+        dismiss()
+        unavailable()
 
         return
       }
@@ -179,6 +184,9 @@ function registerPicker(ctx, runtime, ui) {
         if (!dialog.IsOpen(dialogId)) dismiss()
         else if (picker.state()?.snapshot) picker.check(picker.state())
       }, 750)
+    }
+    function open(id) {
+      if (dialog.AnyOpen?.() || !picker.open(id, (fn) => setTimeout(fn, 0), show)) unavailable()
     }
 
     ctx.AddDialog({

@@ -33,3 +33,5 @@ Use the `./server`, `./rpc`, `./tui` and `./gui-experimental` exports for the fu
 ## Optional window contracts
 
 Use the Rune window's Contracts service for the [session picker](runtime-targets.md). Resolve only the supplied active contract in that window. The window handle scopes discovery; Summary and Use do not authenticate the caller or prove a contribution came from a foreground tab. Only trusted plugins may participate. The provider must enforce visibility and revoke generations on tab or connection changes. The caller gains no native commands, preferences or session data. No app-level contribution, RPC, additional capability, package export or server routing change is required.
+
+Rune rejects re-entry into a plugin while it calls another contract. Capture the handle and contribution revision during `open`, then defer the first inspection to the next event turn. Cancel obsolete opens. The first successful inspection identifies the target shown for review; the opening call carries no session identity.

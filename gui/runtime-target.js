@@ -51,7 +51,7 @@ function snapshot(value) {
 
 // Use only the requesting window's handle. A new contribution under the
 // same id must never inherit an earlier window's selection.
-function bindTarget(contracts, id) {
+function prepareTarget(contracts, id) {
   try {
     if (typeof id !== 'string' || id.length > 192 || !targetId.test(id) || contracts.Summary()[id] !== 'active') return
 
@@ -85,26 +85,34 @@ function bindTarget(contracts, id) {
       return snapshot(result)
     }
 
-    const first = inspect()
+    function bind() {
+      const first = safeInspect()
 
-    if (!first) return
+      if (!first) return
 
-    const { generation, host } = first
+      const { generation, host } = first
 
-    function read() {
-      try {
-        const next = inspect()
+      function read() {
+        const next = safeInspect()
 
         if (next?.generation === generation && next.host === host) return next
+      }
+
+      return { id, first, read }
+    }
+
+    function safeInspect() {
+      try {
+        return inspect()
       } catch {
         // A lost or revoked provider invalidates the view.
       }
     }
 
-    return { id, first, read }
+    return bind
   } catch {
     return
   }
 }
 
-module.exports = { bindTarget }
+module.exports = { prepareTarget }

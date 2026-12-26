@@ -20,10 +20,16 @@ function listing(host: string) {
 }
 
 type Listing = ReturnType<typeof listing>
-const { bindTarget } = require('../../gui/runtime-target.js') as {
-  bindTarget: (contracts: unknown, name: string) => { first: Listing; read: () => Listing | undefined } | undefined
+const { prepareTarget } = require('../../gui/runtime-target.js') as {
+  prepareTarget: (
+    contracts: unknown,
+    name: string,
+  ) => (() => { first: Listing; read: () => Listing | undefined } | undefined) | undefined
 }
 
+function bindTarget(contracts: unknown, name: string) {
+  return prepareTarget(contracts, name)?.()
+}
 function windowFixture(host = 'One') {
   const state = { revision: 1, active: true, data: listing(host) as unknown }
   const provider = { inspect: () => state.data, stage: () => false }
@@ -88,7 +94,7 @@ test('discovery fails closed on unavailable, denied, conflicting or asynchronous
 
 type PickerState = { mode: string; desired: string[]; snapshot: Listing; collapsed: string[] }
 type Picker = {
-  open: (name: string) => boolean
+  open: (name: string, defer: (call: () => void) => void, ready: (ok: boolean) => void) => boolean
   state: () => PickerState
   check: (expected: PickerState, refresh?: boolean) => boolean
   choose: (expected: PickerState, refs: string[], checked: boolean) => void
@@ -109,7 +115,13 @@ test('search retains hidden subtree membership exactly once, separate from nativ
   const { contracts } = windowFixture()
   const picker = createPicker(contracts, () => {})
 
-  expect(picker.open(id)).toBe(true)
+  expect(
+    picker.open(
+      id,
+      (fn) => fn(),
+      () => {},
+    ),
+  ).toBe(true)
   const at = picker.state()
   const root = sessionInventory(at.snapshot, 'Alpha', 'Other').groupTree[0]
 
@@ -133,7 +145,11 @@ test('a disconnected or replaced target clears the draft and ignores callbacks f
   const { state, contracts } = windowFixture()
   const picker = createPicker(contracts, () => {})
 
-  picker.open(id)
+  picker.open(
+    id,
+    (fn) => fn(),
+    () => {},
+  )
   const old = picker.state()
 
   state.data = null
@@ -145,8 +161,47 @@ test('a disconnected or replaced target clears the draft and ignores callbacks f
   expect(picker.check(picker.state(), true)).toBe(false)
   picker.dismiss()
   expect(picker.state()).toBeUndefined()
-  picker.open(id)
+  picker.open(
+    id,
+    (fn) => fn(),
+    () => {},
+  )
   picker.choose(old, ['a'], true)
   expect(picker.state().desired).toEqual(['b'])
   expect(picker.state().snapshot.generation).toBe('new')
+})
+
+test('return from the caller VM before inspecting and revoke pending opens on replacement or dismissal', () => {
+  const { contracts, state, provider } = windowFixture()
+  const picker = createPicker(contracts, () => {})
+  let reads = 0
+  const tasks: (() => void)[] = []
+  const callbacks: boolean[] = []
+  const open = () =>
+    picker.open(
+      id,
+      (fn) => tasks.push(fn),
+      (ok) => callbacks.push(ok),
+    )
+
+  provider.inspect = () => {
+    reads++
+
+    return state.data
+  }
+  expect(open()).toBe(true)
+  expect(open()).toBe(false)
+  expect(reads).toBe(0)
+  state.revision++
+  tasks.shift()!()
+  expect(callbacks).toEqual([false])
+  expect(reads).toBe(0)
+  open()
+  picker.dismiss()
+  tasks.shift()!()
+  expect(reads).toBe(0)
+  open()
+  tasks.shift()!()
+  expect(reads).toBe(1)
+  expect(callbacks).toEqual([false, true])
 })
