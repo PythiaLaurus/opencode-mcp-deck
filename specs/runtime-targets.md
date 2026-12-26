@@ -16,6 +16,12 @@ Review the complete desired set against submitted additions (`active`), includin
 
 Send only `stage(generation, refs)` for an explicitly confirmed change to the provider draft. Skip an identical selection. Require synchronous true and an immediate matching readback, with the rest of the snapshot unchanged. On rejection, timeout, lost access or a mismatch, suppress raw errors, clear controls and require refresh and new review. Never auto-retry. The executing tab owns final preview, idle checks, confirmation, reload and verification. V1 cannot determine readiness, authentication, built-in conflicts, tool availability or application outcomes. There is no live apply, restart or implicit undo.
 
+### Preset mapping
+
+Settings lists active target contract IDs only; the user must choose a provider explicitly. Do not inspect services while building Settings. Only a provider with its foreground panel already open can supply a target. The session picker also has a Presets action. The source is the already loaded OpenCode preset catalog, labeled with its server, independent of the external target. Never use that source to identify the destination.
+
+Every member, including exclusions and exact name matches, starts unbound. Show a missing-name hint and allow explicit mapping to an approved equivalent. Require a one-to-one selection of target references. Block incomplete or duplicate bindings. Apply enabled and disabled intent to the local draft, preserving unrelated choices. Show the source and destination, then review the entire resulting selection against submitted membership. Back allows editing before a new review. Discard mappings when the preset source, target or panel changes. No mapping or authentication material enters native storage or crosses hosts.
+
 ## Product boundary
 
 MCP Deck organizes MCP services, presents their scope and state, and lets a user preview and request changes. It works independently with OpenCode. A runtime adapter may expose another execution context through an explicitly authorized host interface. No particular adapter is required.
@@ -28,7 +34,7 @@ MCP Deck organizes MCP services, presents their scope and state, and lets a user
 
 Keep conversation history, prompts, agent delegation and session lifecycle outside the product. Choosing MCP services cannot enforce a read-only agent or disable built-in tools. Do not forward an OpenCode connection, copy a local command to a remote host or synchronize credentials.
 
-## Interaction
+## Interaction goals for the proposed execution protocol
 
 1. Open the native panel as usual for an OpenCode session. An external workspace may request a separate contextual view for its foreground target. Bind it to the requesting window. Never use the underlying native tab or a global last-active session as a substitute. If foreground identity cannot be established, disable external writes.
 2. Show runtime, host, session label, scope and freshness above search. Render only services visible to that target. Distinguish managed additions from inherited or unknown tools. Unavailable services retain a reason. Offer refresh and a clear route back. Losing a target clears its controls and pending preview; never silently redirect an action.

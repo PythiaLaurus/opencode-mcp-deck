@@ -13,7 +13,7 @@ A feature change must update the relevant contract and regression tests together
 
 ## Product scope and proposals
 
-MCP Deck manages MCP service organization, configuration and connection choices for OpenCode. It remains usable on its own. [Optional runtime targets](runtime-targets.md) defines a proposed Desktop expansion and its ownership boundaries. See the [delivery plan](../PLAN.md) for sequencing. Proposed behavior does not change the shipped contracts above.
+MCP Deck manages MCP service organization, configuration and connection choices for OpenCode. It remains usable on its own. [Optional runtime targets](runtime-targets.md) defines the session draft picker, window contract and limits of the proposed execution protocol. See the [delivery plan](../PLAN.md) for sequencing.
 
 ## Public distribution
 

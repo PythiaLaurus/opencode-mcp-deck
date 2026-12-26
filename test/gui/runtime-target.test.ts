@@ -95,13 +95,23 @@ test('discovery fails closed on unavailable, denied, conflicting or asynchronous
   expect(bindTarget(contracts, id)).toBeUndefined()
 })
 
-type PickerState = { mode: string; desired: string[]; snapshot: Listing; collapsed: string[] }
+type PickerState = {
+  mode: string
+  desired: string[]
+  snapshot: Listing
+  collapsed: string[]
+  mapping: { refs: string[] }
+  catalog: { presets: unknown[] }
+}
 type Picker = {
   open: (name: string, defer: (call: () => void) => void, ready: (ok: boolean) => void) => boolean
   state: () => PickerState
   check: (expected: PickerState, refresh?: boolean) => boolean
   choose: (expected: PickerState, refs: string[], checked: boolean) => void
   collapse: (expected: PickerState, path: string) => void
+  presets: (expected: PickerState) => void
+  selectPreset: (expected: PickerState, preset: unknown) => void
+  assign: (expected: PickerState, index: number, ref: string) => void
   canStage: (expected: PickerState) => boolean
   confirm: (expected: PickerState) => void
   back: (expected: PickerState) => void
@@ -110,7 +120,13 @@ type Picker = {
 }
 
 const { createPicker, sessionInventory } = require('../../gui/picker.js') as {
-  createPicker: (contracts: unknown, changed: () => void, allowed?: () => boolean, clock?: () => number) => Picker
+  createPicker: (
+    contracts: unknown,
+    changed: () => void,
+    allowed?: () => boolean,
+    clock?: () => number,
+    source?: () => unknown,
+  ) => Picker
   sessionInventory: (
     snapshot: Listing,
     query: string,
@@ -343,4 +359,92 @@ test('same-name conflicts cannot be confirmed even with distinct opaque referenc
   expect(picker.canStage(picker.state())).toBe(false)
   picker.confirm(picker.state())
   expect(calls).toEqual([])
+})
+
+function mappingFixture() {
+  const { contracts, state, provider } = windowFixture('Target')
+  const data = listing('Target')
+
+  data.services.push({ name: 'Keep', ref: 'c', group: '', kind: 'stdio', headers: 'SECRET' })
+  data.selected = ['a', 'c']
+  state.data = data
+  const source = {
+    server: 'Native',
+    presets: { Example: { Alpha: 'disabled', Writer: 'enabled' } },
+    credentials: 'SECRET',
+  }
+  const picker = createPicker(
+    contracts,
+    () => {},
+    () => true,
+    Date.now,
+    () => source,
+  )
+  const sent: unknown[] = []
+
+  provider.stage = (generation, refs) => {
+    sent.push([generation, refs])
+    state.data = { ...data, selected: refs }
+
+    return true
+  }
+  picker.open(
+    id,
+    (fn) => fn(),
+    () => {},
+  )
+  picker.presets(picker.state())
+  picker.selectPreset(picker.state(), picker.state().catalog.presets[0])
+
+  return { picker, sent, source }
+}
+
+test('a preset requires one explicit binding per member, including exact names and exclusions', () => {
+  const { picker, sent, source } = mappingFixture()
+  const before = structuredClone(source)
+  const at = () => picker.state()
+
+  expect(at().mapping.refs).toEqual(['', ''])
+  expect(JSON.stringify(at())).not.toContain('SECRET')
+  picker.assign(at(), 0, 'foreign')
+  expect(at().mapping.refs).toEqual(['', ''])
+  picker.assign(at(), 0, 'a')
+  picker.review(at())
+  expect(at().mode).toBe('map')
+  picker.assign(at(), 1, 'a')
+  picker.review(at())
+  expect(at().mode).toBe('map')
+  picker.assign(at(), 1, 'b')
+  picker.review(at())
+  expect(at().mode).toBe('review')
+  expect(at().desired).toEqual(['b', 'c'])
+  expect(sent).toEqual([])
+  picker.confirm(at())
+  expect(sent).toEqual([['g1', ['b', 'c']]])
+  expect(source).toEqual(before)
+  expect(at().snapshot.active).toEqual(['a'])
+  expect(at().mode).toBe('staged')
+})
+
+test('source changes, cancellation and a fresh open discard in-memory bindings', () => {
+  const { picker, sent, source } = mappingFixture()
+  const at = () => picker.state()
+
+  picker.assign(at(), 0, 'a')
+  picker.assign(at(), 1, 'b')
+  picker.review(at())
+  source.presets.Example.Writer = 'disabled'
+  picker.confirm(at())
+  expect(at().mode).toBe('stale')
+  expect(sent).toEqual([])
+  picker.check(at(), true)
+  picker.presets(at())
+  picker.selectPreset(at(), at().catalog.presets[0])
+  expect(at().mapping.refs).toEqual(['', ''])
+  picker.back(at())
+  picker.back(at())
+  expect(at().mode).toBe('choose')
+  expect(at().desired).toEqual(['a', 'c'])
+  picker.dismiss()
+  expect(at()).toBeUndefined()
 })

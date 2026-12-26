@@ -2349,6 +2349,15 @@ function createRuntime(ctx) {
     folderName,
     copyPath: (path) => ctx.GetService('System').CopyText(path),
     scopeLabel,
+    presetSource: () => {
+      if (state.prefsLoading || state.prefsError || !state.prefs) return
+
+      const server = state.target?.serverId ?? homeServer
+
+      if (!server) return
+
+      return { server, presets: state.prefs.mcpPresets }
+    },
     start,
     checkSettingsServer,
     syncTarget,

@@ -1,5 +1,7 @@
 const { createPicker, sessionInventory, conflicts, difference } = require('./picker')
 const { pendingSwitch, searchField, sourceText } = require('./ui-helpers')
+const { renderMapping } = require('./picker-presets')
+const { providers } = require('./runtime-target')
 
 const dialogId = 'mcp-deck-picker'
 
@@ -22,7 +24,8 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
   const snapshot = at?.snapshot
   const rows = []
   const actions = []
-  const label = (key, text, props = small) => sourceText(ui, text, { key, ...props })
+  const label = (key, text, props = small) =>
+    /\S{32}/u.test(text) ? sourceText(ui, text, { key, ...props }) : ui.text(text, { key, ...props })
 
   function toggle(key, name, refs) {
     return pendingSwitch(view, ui, {
@@ -96,9 +99,12 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
       )
 
     actions.push(
+      button('presets', t('Presets'), () => picker.presets(at)),
       button('discard', t('Discard'), () => picker.check(at, true)),
       button('review', t('Review'), () => picker.review(at)),
     )
+  } else if (at?.mode === 'map') {
+    hint = renderMapping({ at, ui, view, button, label, t, picker, rows, actions, strong })
   } else if (snapshot) {
     renderReview()
   }
@@ -114,14 +120,28 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
     else if (blocked) hint = t('Permission to stage this selection is unavailable.')
     else hint = t('Replace the tab’s draft only. Review and confirm any idle reload in that tab.')
 
+    if (at.mapping)
+      rows.push(
+        label(
+          'source',
+          `${t('OpenCode presets · {{server}}', { server: at.catalog.server })} · ${at.mapping.name}`,
+          strong,
+        ),
+      )
+
     for (const row of difference(at)) {
       const change = t(row.change === 'remove' ? 'Remove' : 'Unchanged')
       const action = row.change === 'add' ? t('Add') : change
       const member = t(row.requested ? 'Selected' : 'Not selected')
+      const from = at.mapping?.members[at.mapping.refs.indexOf(row.ref)]
 
       rows.push(
         ui.col({ key: row.ref, gap: 3, w: 'full', py: 3 }, [
-          label('name', row.name, strong),
+          label(
+            'name',
+            from ? t('{{source}} → {{target}}', { source: from.name, target: row.name }) : row.name,
+            strong,
+          ),
           label('effect', [row.kind, action, member].filter(Boolean).join(' · ')),
         ]),
       )
@@ -155,13 +175,16 @@ function renderPicker(view, ui, runtime, picker, editor, close) {
             label('hint', hint),
             choosing ? searchField(ui, runtime, 'filter', editor) : null,
             ui.col({ key: 'services', gap: 6, w: 'full', maxH: 314, shrink: true, minH: 0, scrollY: true }, rows),
-            label(
-              'pending',
-              t('{{count}} pending changes', {
-                count: snapshot.services.filter(({ ref }) => snapshot.active.includes(ref) !== at.desired.includes(ref))
-                  .length,
-              }),
-            ),
+            at.mode === 'map'
+              ? null
+              : label(
+                  'pending',
+                  t('{{count}} pending changes', {
+                    count: snapshot.services.filter(
+                      ({ ref }) => snapshot.active.includes(ref) !== at.desired.includes(ref),
+                    ).length,
+                  }),
+                ),
           ]
         : [
             label(
@@ -198,6 +221,8 @@ function registerPicker(ctx, runtime, ui) {
       contracts,
       () => changed.Fire(),
       () => dialog.IsOpen(dialogId) && runtime.canWrite(),
+      Date.now,
+      runtime.presetSource,
     )
     let timer
 
@@ -234,8 +259,20 @@ function registerPicker(ctx, runtime, ui) {
         else if (picker.state()?.snapshot) picker.check(picker.state())
       }, 750)
     }
-    function open(id) {
-      if (dialog.AnyOpen?.() || !picker.open(id, (fn) => setTimeout(fn, 0), show)) unavailable()
+    function open(id, fromSettings = false) {
+      if (
+        dialog.AnyOpen?.() ||
+        !picker.open(
+          id,
+          (fn) => setTimeout(fn, 0),
+          (ready) => {
+            if (ready && fromSettings) picker.presets(picker.state())
+
+            show(ready)
+          },
+        )
+      )
+        unavailable()
     }
 
     ctx.AddDialog({
@@ -248,7 +285,8 @@ function registerPicker(ctx, runtime, ui) {
           renderPicker(view, ui, runtime, picker, editor, close),
         ),
     })
-    contracts.Provide(`${ctx.id}.mcp-picker-v1`, { open })
+    contracts.Provide(`${ctx.id}.mcp-picker-v1`, { open: (id) => open(id) })
+    runtime.sessionPicker = { providers: () => providers(contracts), openPresets: (id) => open(id, true) }
   } catch {
     // Older or restricted hosts can still mount all native surfaces.
   }

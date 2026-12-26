@@ -1,5 +1,6 @@
 const { buildPanelView } = require('./mcp-logic')
 const { prepareTarget } = require('./runtime-target')
+const { presetPlan, presetCatalog } = require('./picker-presets')
 
 function sessionInventory(snapshot, query, defaultGroup) {
   return buildPanelView({
@@ -28,7 +29,7 @@ function difference({ snapshot, desired }) {
   })
 }
 
-function createPicker(contracts, changed, allowed, clock = Date.now) {
+function createPicker(contracts, changed, allowed, clock = Date.now, source) {
   let state
   let binding
 
@@ -84,7 +85,11 @@ function createPicker(contracts, changed, allowed, clock = Date.now) {
 
     if (expected !== state) return false
 
-    if (!snapshot || (!refresh && !same)) {
+    if (
+      !snapshot ||
+      (!refresh &&
+        (!same || (expected.catalog && JSON.stringify(expected.catalog) !== JSON.stringify(presetCatalog(source())))))
+    ) {
       if (state.snapshot) update({ mode: 'stale' })
 
       return false
@@ -117,14 +122,45 @@ function createPicker(contracts, changed, allowed, clock = Date.now) {
     update({ ...expected, collapsed: paths.includes(path) ? paths.filter((key) => key !== path) : [...paths, path] })
   }
 
-  function review(expected) {
+  function presets(expected) {
     if (expected.mode !== 'choose' || !check(expected)) return
 
-    update({ ...expected, mode: 'review', expires: clock() + 60_000 })
+    update({ ...expected, mode: 'map', catalog: presetCatalog(source()) })
+  }
+
+  function selectPreset(expected, preset) {
+    if (expected.mode !== 'map' || !expected.catalog?.presets.includes(preset) || !check(expected)) return
+
+    update({ ...expected, mapping: { ...preset, refs: preset.members.map(() => '') } })
+  }
+
+  function assign(expected, index, ref) {
+    if (expected.mode !== 'map' || !expected.mapping?.members[index] || !check(expected)) return
+
+    if (ref !== '' && expected.snapshot.services.every((item) => item.ref !== ref)) return
+
+    const refs = [...expected.mapping.refs]
+
+    refs[index] = ref
+    update({ ...expected, mapping: { ...expected.mapping, refs } })
+  }
+
+  function review(expected) {
+    if (!['choose', 'map'].includes(expected.mode) || !check(expected)) return
+
+    const desired = expected.mode === 'choose' ? expected.desired : expected.mapping && presetPlan(expected).desired
+
+    if (!desired) return
+
+    update({ ...expected, desired, mode: 'review', expires: clock() + 60_000 })
   }
 
   function back(expected) {
-    if (expected.mode === 'review' && check(expected)) update({ ...expected, mode: 'choose' })
+    if (!check(expected)) return
+
+    if (expected.mode === 'map' && expected.mapping) update({ ...expected, mapping: undefined })
+    else if (['map', 'review'].includes(expected.mode))
+      update({ ...expected, mode: 'choose', mapping: undefined, catalog: undefined })
   }
 
   function canStage(expected) {
@@ -159,7 +195,21 @@ function createPicker(contracts, changed, allowed, clock = Date.now) {
     update({ ...expected, snapshot: fresh, mode: 'staged' })
   }
 
-  return { open, dismiss, check, choose, collapse, review, back, canStage, confirm, state: () => state }
+  return {
+    open,
+    dismiss,
+    check,
+    choose,
+    collapse,
+    presets,
+    selectPreset,
+    assign,
+    review,
+    back,
+    canStage,
+    confirm,
+    state: () => state,
+  }
 }
 
 module.exports = { createPicker, sessionInventory, conflicts, difference }

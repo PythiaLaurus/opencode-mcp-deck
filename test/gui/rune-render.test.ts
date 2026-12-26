@@ -2318,3 +2318,46 @@ for (const locale of desktopLocales()) {
     expect(findAll(render({ mode: 'stale' }), (n) => n.type === 'switch')).toHaveLength(0)
   })
 }
+
+for (const locale of desktopLocales()) {
+  test(`${locale}: Settings offers an explicit provider only when available; ambiguous mappings disable preview`, () => {
+    const catalog = require(`../../gui/locales/${locale}.json`) as Record<string, string>
+    const t = (key: string, args?: Record<string, unknown>) => formatMessage(catalog[key] ?? key, args)
+    const opened: string[] = []
+    const provider = 'demo.mcp-target-v1'
+    const runtime = baseRuntime({
+      t,
+      sessionPicker: { providers: () => [provider], openPresets: (name: string) => opened.push(name) },
+    })
+    const ui = createUi()
+    const button = (tree: Node) => find(tree, (n) => n.props.text === t('Map preset'))
+
+    expect(button(renderSettingsPage(view, baseRuntime({ t }), ui))).toBeUndefined()
+    const action = button(renderSettingsPage(view, runtime, ui))!.props.onPress as () => void
+
+    action()
+    expect(opened).toEqual([provider])
+    const mapping = {
+      name: 'Offline',
+      members: [
+        { name: 'same', enabled: true },
+        { name: 'other', enabled: false },
+      ],
+      refs: ['a', 'a'],
+    }
+    const snapshot = { host: 'Target', services: [{ ref: 'a', name: 'same', kind: 'http' }], active: [], selected: [] }
+    const state = {
+      mode: 'map',
+      provider,
+      snapshot,
+      desired: [],
+      catalog: { server: 'Native', presets: [mapping] },
+      mapping,
+    }
+    const tree = renderPicker(view, ui, runtime, { state: () => state }, { Text: () => '' }, () => {})
+
+    expect(textContent(tree)).toContain(t('Already mapped to another member.'))
+    expect(find(tree, (n) => n.props.key === 'preview')?.props.disabled).toBe(true)
+    expect(findAll(tree, (n) => n.type === 'select')).toHaveLength(2)
+  })
+}

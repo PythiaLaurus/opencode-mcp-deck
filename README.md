@@ -123,6 +123,12 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
 - **MCP groups** lists the MCPs visible to the current Desktop plugin. Drag rows to arrange MCPs within a group or across groups. See **MCP groups and native configuration** below for storage, filtering, and deletion behavior.
 
+### Optional session picker (Desktop, full package)
+
+Open the current tab’s MCP panel in a trusted workspace that supports the window contract, then choose **opencode-mcp-deck**. Check the provider and host. Search or select a group, including hidden descendants. **Review** compares your selection with the submitted services. **Confirm draft** updates only the pending selection. Return to the original tab for its final preview, confirmation and any idle reload. A submitted service can still be unavailable.
+
+For saved choices, use **Presets** in the picker or select **Map preset** beside the provider in **Settings → MCP Deck** while its panel is open. Map every member explicitly, even if the names match. Other choices are preserved. Refresh discards unconfirmed edits. A changed session requires reopening from that tab. No commands, credentials or native connection settings are transferred. Set the plugin option `sessionPicker` to `false` to disable this integration. See `specs/runtime-targets.md` for compatibility.
+
 ### Remembered MCP states
 
 In **Connection settings**, enable **Remember MCP states** to save each server's on/off choice. Servers remembered as on reconnect automatically; servers remembered as off are disconnected automatically. **Clear remembered states** removes saved remembered choices without changing current connections.

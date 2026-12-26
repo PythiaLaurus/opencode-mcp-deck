@@ -128,4 +128,16 @@ function prepareTarget(contracts, id) {
   }
 }
 
-module.exports = { prepareTarget }
+function providers(contracts) {
+  try {
+    const entries = contracts.Summary()
+
+    return Object.keys(entries)
+      .filter((id) => targetId.test(id) && entries[id] === 'active')
+      .sort()
+  } catch {
+    return []
+  }
+}
+
+module.exports = { prepareTarget, providers }
