@@ -13,6 +13,12 @@ const {
 const { mcpBucketLabel, mcpGroupStatus, mcpGroupToggleAction, mcpStatusLabel, mcpToggleAction } = require('./mcp-logic')
 const { iconAction, pendingSwitch, searchField, sourceText, touchTarget, groupIndent } = require('./ui-helpers')
 
+function rowText(ui, narrow, key, text, size, color) {
+  const props = { wrap: true, size, color }
+
+  return narrow ? sourceText(ui, text, { key, ...props }) : ui.text(text, props)
+}
+
 function renderRow(view, ui, runtime, item, node) {
   const at = runtime.state
   const t = runtime.t
@@ -33,10 +39,8 @@ function renderRow(view, ui, runtime, item, node) {
       serverKey ? rowGrip(view, ui, runtime, serverKey, item.name) : null,
       ui.row({ key: 'line', grow: 1, shrink: true, minW: 0, gap: 8, align: 'center', justify: 'between' }, [
         ui.col({ key: 'copy', gap: 1, grow: 1, shrink: true, minW: 0 }, [
-          sourceText(ui, item.name, { key: 'name', wrap: true, size: narrow ? 14 : 12, color: 'text-base' }),
-          item.title && item.title !== item.name
-            ? sourceText(ui, item.title, { key: 'title', wrap: true, size: 11, color: 'text-muted' })
-            : null,
+          rowText(ui, narrow, 'name', item.name, narrow ? 14 : 12, 'text-base'),
+          item.title && item.title !== item.name ? rowText(ui, narrow, 'title', item.title, 11, 'text-muted') : null,
           statusText
             ? ui.text(statusText, {
                 wrap: true,
@@ -133,6 +137,7 @@ function groupSlot(view, ui, runtime, node, depth, gap) {
 function renderGroupNode(view, ui, runtime, node, depth) {
   const at = runtime.state
   const t = runtime.t
+  const groupText = runtime.isNarrow() ? (text, props) => sourceText(ui, text, props) : ui.text
   const group = node.bucket?.name ?? node.path
   const buckets = node.bucket
   const full = node.members ?? buckets?.allItems ?? []
@@ -161,7 +166,7 @@ function renderGroupNode(view, ui, runtime, node, depth) {
       ui.row(
         { key: 'title-row', gap: 6, align: 'center', grow: 1, minW: 0 },
         [
-          sourceText(ui, `${title} ${node.count ?? full.length}`, {
+          groupText(`${title} ${node.count ?? full.length}`, {
             key: 'title',
             wrap: true,
             shrink: true,
@@ -308,8 +313,9 @@ function renderBody(view, ui, runtime) {
 // Drop zones must be rebuilt on every surface render: Rune prunes registrations that sit behind
 // a cached view.Memo subtree, which would silently disable live drag-and-drop.
 function renderPanel(view, host, ui, props) {
-  const narrow = props?.placement === 'mobile' || (props?.width > 0 && props.width <= 320)
-  const runtime = narrow ? { ...host, isNarrow: () => true } : host
+  // A desktop side panel can be narrower than a phone. Only the drawer and composer menu use touch controls.
+  const narrow = props?.placement === 'mobile'
+  const runtime = { ...host, isNarrow: () => narrow }
 
   return (() => {
     const at = runtime.state
@@ -330,7 +336,7 @@ function renderPanel(view, host, ui, props) {
 
     return ui.col({ key: 'panel', w: 'full', h: 'full', fill: 'bg-base' }, [
       ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: runtime.isCjk?.() ? 6 : 4, w: 'full' }, [
-        ui.row({ key: 'top', wrap: true, gap: 4, align: 'center', justify: 'between' }, [
+        ui.row({ key: 'top', ...(narrow && { wrap: true }), gap: 4, align: 'center', justify: 'between' }, [
           ui.row(
             { key: 'title', gap: 5, align: 'center', h: 24, grow: 1, minW: 0, shrink: true },
             [

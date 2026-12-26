@@ -2591,7 +2591,7 @@ for (const locale of desktopLocales()) {
     narrow = false
     for (const props of [
       { placement: 'mobile', width: 390 },
-      { placement: 'side', width: 300 },
+      { placement: 'mobile', width: 300 },
     ]) {
       const mobile = renderPanel(view, runtime, ui, props)
 
@@ -2607,3 +2607,26 @@ for (const locale of desktopLocales()) {
     expect(byKey(page(), 'rename-group').props.disabled).toBe(true)
   })
 }
+
+test('desktop side panels stay compact across resizing, even when the window reports narrow', () => {
+  const ui = createUi()
+  const byKey = (root: Node, key: string) => find(root, (n) => n.props.key === key)!
+  const runtime = baseRuntime({ isNarrow: () => true })
+  const before = JSON.stringify(renderPanel(view, runtime, ui, { placement: 'side', width: 340 }))
+
+  for (const width of [280, 300, 318, 320, 321, 340]) {
+    const panel = renderPanel(view, runtime, ui, { placement: 'side', width })
+    const row = byKey(panel, 'alpha')
+
+    expect(row.props.pl).toBe(18)
+    expect(byKey(row, 'handle').props).toMatchObject({ w: 14, h: 24, revealOnHover: true })
+    expect(byKey(row, 'switch').props).toMatchObject({ w: 34, h: 24 })
+    expect(byKey(row, 'info-slot').props.w).toBe(24)
+    expect(byKey(row, 'copy').children.at(0)?.props.size).toBe(12)
+    expect(byKey(panel, 'scaled').props.scale).toBeCloseTo(0.9)
+    expect(byKey(panel, 'filter').props.size).toBe('small')
+    expect(byKey(panel, 'refresh').props.size).toBe('small')
+    expect(byKey(panel, 'top').props.wrap).toBeUndefined()
+    expect(JSON.stringify(panel)).toBe(before)
+  }
+})
