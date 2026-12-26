@@ -21,6 +21,8 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
+For narrow Web windows and the optional MCP Apps server on OpenCode 2.6.7, see [mobile setup and compatibility](specs/mobile.md). Android rendering still needs device verification.
+
 ### OpenCode 1.x TUI
 
 Install for the current project:
