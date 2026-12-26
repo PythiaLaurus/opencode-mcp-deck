@@ -16,6 +16,9 @@ Use the same native settings list and row components for scope, persistence and 
 
 ## Desktop session panel
 
+- On Desktop and Mobile, show the last requested position. Connecting and failed connections stay on, with a separate status. A failed disconnect stays off with a disconnect error. Successful connections and deliberate disconnections need no status label. Reversing a failed request updates the choice even if the host already reports the requested state. Retain failed choices for restoration when persistence is enabled.
+- Recheck folder preferences before enforcing a remembered disconnect after a status event. Preset preview and preview retries only read state. Exclude the embedded transport from ordinary Desktop switches, restoration and presets only when this Location owns it.
+
 - Show only the routed server and folder's MCPs. The search placeholder includes the folder name with spaces around it in Chinese. Keep refresh, settings and transient undo in the header. Keep presets in Settings and omit Desktop favorite controls and special favorite buckets.
 - Provide individual and subtree switches, pending state, connection errors, details and retry for failed bulk operations. Search and collapse affect visibility only. A parent switch acts on each member exactly once, including hidden descendants.
 - Hide groups with no members in this folder; retain populated ancestors. Preserve empty custom groups in Settings. Display a short notice in place of a group that loses its last member. A search that hides a populated group must not trigger this notice.

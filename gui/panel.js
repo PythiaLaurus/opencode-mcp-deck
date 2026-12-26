@@ -10,7 +10,7 @@ const {
   rowGrip,
   serverBadge,
 } = require('./group-controls')
-const { mcpBucketLabel, mcpGroupStatus, mcpGroupToggleAction, mcpStatusLabel, mcpToggleAction } = require('./mcp-logic')
+const { mcpBucketLabel, mcpStatusLabel, panelSwitch, panelGroupAction } = require('./mcp-logic')
 const { iconAction, pendingSwitch, searchField } = require('./ui-helpers')
 
 function renderRow(view, ui, runtime, item, node) {
@@ -18,12 +18,12 @@ function renderRow(view, ui, runtime, item, node) {
   const t = runtime.t
   const pending = at.mcp.pending.has(item.name)
   const error = item.error || at.mcp.actionErrors[item.name] || ''
-  const action = mcpToggleAction(item.status)
+  const { action, checked, result } = panelSwitch(at, item)
   const switchDisabled =
-    !runtime.canWrite() || !at.prefs || at.prefsLoading || !action || at.mcp.mutating > 0 || pending
-  const exceptional = !['connected', 'disabled'].includes(item.status)
+    !runtime.canWrite() || !at.prefs || at.prefsLoading || !action || at.mcp.saving || at.mcp.mutating > 0 || pending
+  const exceptional = result && result !== 'pending'
   const showInfo = Boolean(error) || exceptional
-  const statusText = exceptional ? mcpStatusLabel(item.status, t) : ''
+  const statusText = result ? mcpStatusLabel(result, t) : ''
 
   const serverKey = at.target?.serverId
   const row = ui.row(
@@ -40,7 +40,7 @@ function renderRow(view, ui, runtime, item, node) {
             ? ui.text(statusText, {
                 wrap: true,
                 size: 11,
-                color: item.status === 'pending' ? 'text-weak' : 'status-danger-strong',
+                color: result === 'pending' ? 'text-weak' : 'status-danger-strong',
               })
             : null,
         ]),
@@ -56,8 +56,7 @@ function renderRow(view, ui, runtime, item, node) {
         pendingSwitch(view, ui, {
           key: 'switch',
           label: item.name,
-          checked: item.status === 'connected',
-          busy: pending,
+          checked,
           disabled: switchDisabled,
           t,
           onChange: () => void runtime.toggleServer(item),
@@ -130,11 +129,12 @@ function renderGroupNode(view, ui, runtime, node, depth) {
   const group = node.bucket?.name ?? node.path
   const buckets = node.bucket
   const full = node.members ?? buckets?.allItems ?? []
-  const action = mcpGroupToggleAction(full)
+  const action = panelGroupAction(at, full)
   const bulkBusy = at.mcp.bulk?.status === 'running' && at.mcp.bulk.group === group
   const busy = bulkBusy || full.some((item) => at.mcp.pending.has(item.name))
-  const disabled = busy || !at.prefs || at.prefsLoading || at.mcp.mutating > 0 || !action || !runtime.canWrite()
-  const checked = mcpGroupStatus(full, busy) === 'connected'
+  const disabled =
+    busy || !at.prefs || at.prefsLoading || at.mcp.saving || at.mcp.mutating > 0 || !action || !runtime.canWrite()
+  const checked = action === 'disconnect'
   const title = !node.bucket || node.custom || node.kind === 'server' ? node.name : panelGroupTitle(group, depth, t)
   const collapseKey = panelCollapseKey(node, group)
   const collapsed = Array.isArray(runtime.state.collapsedGroups) && runtime.state.collapsedGroups.includes(collapseKey)
@@ -176,7 +176,6 @@ function renderGroupNode(view, ui, runtime, node, depth) {
               ? t('{{group}} and all subgroups', { group: title })
               : t('{{group}} MCP group', { group: mcpBucketLabel(group, t) }),
           checked,
-          busy,
           disabled: disabled || !action,
           t,
           onChange: () => void runtime.toggleGroup(group, full),

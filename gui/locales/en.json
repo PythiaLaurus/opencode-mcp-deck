@@ -116,6 +116,8 @@
   "Expose this server's tools through Code Mode. OpenCode default: on.": "Expose this server's tools through Code Mode. OpenCode default: on.",
   "Expose tools through Code Mode. OpenCode default: on.": "Expose tools through Code Mode. OpenCode default: on.",
   "External session · MCP": "External session · MCP",
+  "Connecting": "Connecting",
+  "Disconnect failed": "Disconnect failed",
   "Failed": "Failed",
   "Filter presets": "Filter presets",
   "Finish OAuth setup for this MCP server before connecting.": "Finish OAuth setup for this MCP server before connecting.",

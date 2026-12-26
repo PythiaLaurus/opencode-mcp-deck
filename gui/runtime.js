@@ -7,10 +7,10 @@ const {
   mcpGroupParent,
   mcpGroupPreferenceKey,
   mcpGroupSegment,
-  mcpGroupToggleAction,
+  panelGroupAction,
+  panelSwitch,
   mcpPresetPreview,
   mcpRestoreAction,
-  mcpToggleAction,
   normalizeGroupStorageValue,
   normalizeMcpGroupPath,
   normalizeMcpItems,
@@ -132,6 +132,7 @@ function createRuntime(ctx) {
       error: '',
       loadedKey: '',
       pending: new Set(),
+      transient: new Map(),
       actionErrors: {},
       mutating: 0,
       bulk: undefined,
@@ -327,7 +328,7 @@ function createRuntime(ctx) {
     })
   }
 
-  function schedulePreferencesRetry(target, generation, attempt) {
+  function schedulePreferencesRetry(target, generation, attempt, options) {
     if (attempt >= MAX_PREFERENCES_RETRIES) return false
 
     const delay = PREFERENCES_RETRY_BASE_SECONDS * 2 ** attempt
@@ -335,7 +336,7 @@ function createRuntime(ctx) {
     task.delay(delay, () => {
       if (generation !== loadGeneration || !sameTarget(target)) return
 
-      task.spawn(() => loadAll(target, { preferencesAttempt: attempt + 1 }))
+      task.spawn(() => loadAll(target, { ...options, preferencesAttempt: attempt + 1 }))
     })
 
     return true
@@ -413,6 +414,29 @@ function createRuntime(ctx) {
     if (sameTarget(target)) state.prefs = prefs
   }
 
+  function setInventory(items) {
+    state.mcp.items = items.filter((item) => !state.prefs?.ownsDeck || item.name !== 'deck')
+    for (const item of state.mcp.items) {
+      const desired = state.prefs?.persistMcp
+        ? state.prefs.desiredMcpStates?.[item.name]
+        : state.mcp.transient.get(item.name)
+
+      if (item.status === (desired === 'enabled' ? 'connected' : 'disabled') && desired) {
+        state.mcp.transient.delete(item.name)
+        delete state.mcp.actionErrors[item.name]
+      }
+    }
+  }
+
+  function setIntent(name, desired) {
+    if (!state.prefs.persistMcp) state.mcp.transient.set(name, desired)
+
+    delete state.mcp.actionErrors[name]
+    state.mcp.retry = state.mcp.retry.filter((change) => change.name !== name)
+
+    if (state.mcp.retry.length === 0 && state.mcp.bulk?.status === 'error') state.mcp.bulk = undefined
+  }
+
   async function loadMcpOnly(target, quiet = false) {
     if (!sameTarget(target)) return
 
@@ -427,7 +451,7 @@ function createRuntime(ctx) {
 
       if (generation !== loadGeneration || !sameTarget(target)) return
 
-      state.mcp.items = items
+      setInventory(items)
       state.mcp.loadedKey = targetKey(target)
       state.mcp.error = ''
     } catch (error) {
@@ -1009,7 +1033,7 @@ function createRuntime(ctx) {
     if (generation !== loadGeneration || !sameTarget(target)) return
 
     const retryingPreferences =
-      prefsResult.status === 'rejected' && schedulePreferencesRetry(target, generation, attempt)
+      prefsResult.status === 'rejected' && schedulePreferencesRetry(target, generation, attempt, options)
 
     state.prefsLoading = retryingPreferences
 
@@ -1022,7 +1046,7 @@ function createRuntime(ctx) {
       state.mcp.loading = false
 
       if (mcpResult.status === 'fulfilled') {
-        state.mcp.items = normalizeMcpItems(mcpResult.value)
+        setInventory(normalizeMcpItems(mcpResult.value))
         state.mcp.loadedKey = targetKey(target)
       } else state.mcp.error = errorMessage(mcpResult.reason)
     } else {
@@ -1033,11 +1057,11 @@ function createRuntime(ctx) {
 
     notify()
 
-    if (target && prefsResult.status === 'fulfilled' && mcpResult.status === 'fulfilled')
-      await restoreDesired(generation, target, prefsResult.value, normalizeMcpItems(mcpResult.value))
+    if (options.restore !== false && target && prefsResult.status === 'fulfilled' && mcpResult.status === 'fulfilled')
+      await restoreDesired(generation, target, prefsResult.value, state.mcp.items)
   }
 
-  async function refreshAll() {
+  async function refreshAll(restore = true) {
     const target = state.target
 
     if (!target) {
@@ -1046,7 +1070,7 @@ function createRuntime(ctx) {
       return
     }
 
-    await Promise.all([loadAll(target), loadNativeConfig(true)])
+    await Promise.all([loadAll(target, { restore }), loadNativeConfig(true)])
   }
 
   async function reloadFromFile() {
@@ -1113,7 +1137,9 @@ function createRuntime(ctx) {
       state.mcp.loadedKey = ''
       state.mcp.error = ''
       state.mcp.loading = Boolean(next)
+      state.mcp.saving = false
       state.mcp.pending = new Set()
+      state.mcp.transient = new Map()
       state.mcp.actionErrors = {}
       state.mcp.mutating = 0
       state.mcp.bulk = undefined
@@ -1210,9 +1236,17 @@ function createRuntime(ctx) {
 
   async function toggleServer(item) {
     const target = state.target
-    const action = mcpToggleAction(item.status)
+    const { action } = panelSwitch(state, item)
 
-    if (!target || !action || state.mcp.mutating > 0 || state.mcp.pending.has(item.name) || !canWrite()) return
+    if (
+      !target ||
+      !action ||
+      state.mcp.saving ||
+      state.mcp.mutating > 0 ||
+      state.mcp.pending.has(item.name) ||
+      !canWrite()
+    )
+      return
 
     if (!state.prefs) {
       showPreferencesUnavailable()
@@ -1220,13 +1254,34 @@ function createRuntime(ctx) {
       return
     }
 
+    state.mcp.saving = true
+    notify()
     try {
       await saveDesiredState(target, item.name, action === 'connect')
-      await changeServerRaw(target, item.name, action)
+
+      if (!sameTarget(target) || (state.prefs.ownsDeck && item.name === 'deck')) return
+
+      const desired = action === 'connect' ? 'enabled' : 'disabled'
+
+      setIntent(item.name, desired)
+
+      if (mcpRestoreAction(item.status, desired)) {
+        try {
+          await changeServerRaw(target, item.name, action)
+        } catch {
+          // Read back the actual state even if the request was rejected.
+        }
+      }
 
       if (sameTarget(target)) await loadMcpOnly(target, true)
-    } catch {
-      if (sameTarget(target)) notify()
+    } catch (error) {
+      if (sameTarget(target))
+        Toast.Show({ title: t('MCP preferences'), description: errorMessage(error), variant: 'error' })
+    } finally {
+      if (sameTarget(target)) {
+        state.mcp.saving = false
+        notify()
+      }
     }
   }
 
@@ -1306,9 +1361,19 @@ function createRuntime(ctx) {
 
   async function toggleGroup(group, bucket) {
     const target = state.target
-    const action = mcpGroupToggleAction(bucket)
 
-    if (!target || !action || !canWrite() || state.mcp.mutating > 0 || state.mcp.bulk?.status === 'running') return
+    bucket = bucket.filter((item) => !(state.prefs?.ownsDeck && item.name === 'deck'))
+    const action = panelGroupAction(state, bucket)
+
+    if (
+      !target ||
+      !action ||
+      !canWrite() ||
+      state.mcp.saving ||
+      state.mcp.mutating > 0 ||
+      state.mcp.bulk?.status === 'running'
+    )
+      return
 
     if (!state.prefs) {
       showPreferencesUnavailable()
@@ -1321,12 +1386,18 @@ function createRuntime(ctx) {
         bucket.map((item) => [item.name, action === 'connect' ? 'enabled' : 'disabled']),
       )
 
-      await saveDesiredStates(target, desired)
+      state.mcp.saving = true
+      try {
+        await saveDesiredStates(target, desired)
+      } finally {
+        if (sameTarget(target)) state.mcp.saving = false
+      }
 
       if (!sameTarget(target)) return
 
+      for (const item of bucket) setIntent(item.name, desired[item.name])
       const changes = bucket
-        .filter((item) => mcpToggleAction(item.status) === action)
+        .filter((item) => mcpRestoreAction(item.status, desired[item.name]) === action)
         .map((item) => ({ name: item.name, action }))
 
       await runBulk(target, { action, group }, changes)
@@ -1376,7 +1447,7 @@ function createRuntime(ctx) {
       targetKey: targetKey(state.target),
     }
     notify()
-    task.spawn(() => refreshAll())
+    task.spawn(() => refreshAll(false))
   }
 
   function presetDialogState() {
@@ -1397,7 +1468,11 @@ function createRuntime(ctx) {
     if (dialog.targetKey !== targetKey(state.target))
       return { dialog, blocked: t('Session or server changed; reopen the preview.'), preview: undefined }
 
-    const preset = state.prefs?.mcpPresets?.[dialog.name]
+    const saved = state.prefs?.mcpPresets?.[dialog.name]
+    const preset =
+      saved && state.prefs.ownsDeck
+        ? Object.fromEntries(Object.entries(saved).filter(([name]) => name !== 'deck'))
+        : saved
 
     if (!preset) return { dialog, blocked: t('Preset no longer exists.'), preview: undefined }
 
@@ -1441,6 +1516,7 @@ function createRuntime(ctx) {
         if (!sameTarget(target)) throw new Error(t('Session or server changed; reopen the preview.'))
       }
 
+      for (const [name, desired] of Object.entries(info.preset)) setIntent(name, desired)
       const completed = await runBulk(target, { action: 'preset', preset: dialog.name }, info.preview.changes)
 
       if (!sameTarget(target) || completed === false)
@@ -2278,11 +2354,26 @@ function createRuntime(ctx) {
 
       if (target && event?.serverId === target.serverId && (!event.directory || event.directory === target.directory))
         task.spawn(async () => {
+          if (state.mcp.saving || state.mcp.mutating > 0) return
+
+          const generation = loadGeneration
+
+          await reloadPreferences()
+
+          if (generation !== loadGeneration || !sameTarget(target) || state.prefsLoading || state.prefsError) return
+
           await loadMcpOnly(target, true)
 
-          if (!sameTarget(target) || state.mcp.mutating > 0 || !state.prefs?.persistMcp) return
+          if (
+            generation !== loadGeneration ||
+            !sameTarget(target) ||
+            state.mcp.saving ||
+            state.mcp.error ||
+            !state.prefs?.persistMcp
+          )
+            return
 
-          await restoreDesired(loadGeneration, target, state.prefs, state.mcp.items, true)
+          await restoreDesired(generation, target, state.prefs, state.mcp.items, true)
         })
     })
     Server.OnEvent('config.updated').Connect(() => {

@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import html from '../../../scripts/mobile/panel.html' with { type: 'text' }
 import { protocol } from '../../../scripts/mobile/protocol'
+import { panelOwners } from '../sidebar-settings/server/desktop'
 
 import { appController } from './inventory'
 
@@ -90,7 +91,11 @@ export function servePanel(host: Context) {
     registration = await host.mcp.transform((editor) => {
       owner = !editor.get('deck')
 
+      panelOwners.delete(host)
+
       if (!owner || stopped) return
+
+      panelOwners.add(host)
 
       editor.set('deck', {
         type: 'remote',
@@ -131,6 +136,7 @@ export function servePanel(host: Context) {
   }
   async function dispose() {
     stopped = true
+    panelOwners.delete(host)
     await registering?.catch(() => {})
     transport.close()
     transport.closeAllConnections()

@@ -24,7 +24,7 @@ function pendingSwitch(view, ui, props) {
         key: 'switch',
         label,
         checked,
-        disabled: disabled || busy,
+        disabled: Boolean(disabled || busy),
         onChange: view.Handler((event) => {
           if (!busy && !disabled) onChange(Boolean(event?.checked))
         }),

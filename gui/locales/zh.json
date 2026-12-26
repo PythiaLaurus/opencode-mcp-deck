@@ -116,6 +116,8 @@
   "Expose this server's tools through Code Mode. OpenCode default: on.": "通过 Code Mode 提供此服务器的工具。OpenCode 默认：开启。",
   "Expose tools through Code Mode. OpenCode default: on.": "通过 Code Mode 提供工具。OpenCode 默认：开启。",
   "External session · MCP": "外部会话 · MCP",
+  "Connecting": "正在连接",
+  "Disconnect failed": "断开失败",
   "Failed": "连接失败",
   "Filter presets": "筛选预设",
   "Finish OAuth setup for this MCP server before connecting.": "请先完成此 MCP 服务器的 OAuth 设置后再连接。",

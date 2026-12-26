@@ -295,7 +295,7 @@ function baseRuntime(overrides: Record<string, unknown> = {}) {
   return runtime
 }
 
-test('panel renders guidance, grouped rows, stable info slots and a loader in the switch slot while pending', () => {
+test('panel renders guidance, grouped rows, stable info slots and the intended switch position while pending', () => {
   const ui = createUi()
   const idle = baseRuntime()
   const tree = renderPanel(view, idle, ui)
@@ -354,11 +354,25 @@ test('panel renders guidance, grouped rows, stable info slots and a loader in th
   expect(find(statusRow, (node) => node.type === 'iconButton' && node.props.key === 'info')?.props.disabled).toBe(false)
 
   idle.state.mcp.pending.add('beta')
+  Object.assign(idle.state.prefs.desiredMcpStates, { beta: 'enabled' })
   const pendingTree = renderPanel(view, idle, ui)
   const pendingBeta = find(pendingTree, (node) => node.type === 'row' && node.props.key === 'beta')!
 
-  expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].type).toBe('loader')
-  expect(find(pendingBeta, (node) => node.props.key === 'switch')?.children[0].props.size).toBe(14)
+  expect(find(pendingBeta, (node) => node.type === 'switch')?.props).toMatchObject({ checked: true, disabled: true })
+  expect(textContent(pendingBeta)).toContain('Connecting')
+  idle.state.mcp.pending.clear()
+  Object.assign(idle.state.prefs.desiredMcpStates, { alpha: 'disabled' })
+  const errorTree = renderPanel(view, idle, ui)
+
+  for (const [name, checked, label] of [
+    ['alpha', false, 'Disconnect failed'],
+    ['beta', true, 'Failed'],
+  ] as const) {
+    const row = find(errorTree, (node) => node.type === 'row' && node.props.key === name)!
+
+    expect(find(row, (node) => node.type === 'switch')?.props).toMatchObject({ checked, disabled: false })
+    expect(textContent(row)).toContain(label)
+  }
 
   Object.assign(idle.state, { groupUndo: 'latest', undoOpacity: 0.5, hiddenGroup: { name: 'Tools' } })
   const snapshot = idle.panelView()

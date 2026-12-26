@@ -2,6 +2,9 @@ import { hostname } from 'node:os'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
+// Track ownership per Location. A native MCP also named deck belongs to the user.
+export const panelOwners = new WeakSet<Context>()
+
 const key = 'desktop.presentation'
 
 type Presentation = { server: string; name: string; language: string }

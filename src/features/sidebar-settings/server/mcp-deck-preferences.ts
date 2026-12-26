@@ -35,7 +35,7 @@ import { pluginConfig } from '../../../shared/config'
 import { McpDeckPreferencesRpc } from '../rpc'
 
 import { readServerConfiguredDefaults } from './configured-defaults'
-import { saveDesktop } from './desktop'
+import { panelOwners, saveDesktop } from './desktop'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -160,6 +160,7 @@ function serializeState(host: Context, state: PreferenceState, groupUndo?: strin
 
   return JSON.stringify({
     groupUndo,
+    ...(panelOwners.has(host) && { ownsDeck: true }),
     scopeKey: state.scopeKey ?? 'global',
     preferenceScope: state.preferenceScope,
     canUseWorktreeScope: Boolean(state.scopeKey),

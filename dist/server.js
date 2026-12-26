@@ -226,7 +226,8 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     failed: "Failed",
     needs_auth: "Needs authentication",
     needs_client_registration: "Needs setup",
-    pending: "Pending"
+    pending: "Connecting",
+    disconnect_failed: "Disconnect failed"
   };
   var STATUS_HINTS = {
     connected: "This MCP server is connected.",
@@ -252,6 +253,33 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     if (status === "disabled")
       return "connect";
     if (status === "connected" || status === "failed" || status === "needs_auth" || status === "needs_client_registration" || status === "pending")
+      return "disconnect";
+  }
+  function mcpSwitchState(status, desired, busy = false) {
+    const available = mcpToggleAction(status);
+    const checked = desired === "enabled" || desired !== "disabled" && available === "disconnect";
+    const action = available && (checked ? "disconnect" : "connect");
+    let result;
+    if (checked && (busy || status === "pending"))
+      result = "pending";
+    else if (!busy && !checked && available === "disconnect")
+      result = "disconnect_failed";
+    else if (checked && status === "disabled")
+      result = "failed";
+    else if (!busy && status !== "connected" && status !== "disabled")
+      result = status;
+    return { checked, action, result };
+  }
+  function panelSwitch(state, item) {
+    const { mcp, prefs } = state;
+    const desired = prefs?.persistMcp ? prefs.desiredMcpStates?.[item.name] : mcp.transient?.get(item.name);
+    return mcpSwitchState(item.status, desired, mcp.pending.has(item.name));
+  }
+  function panelGroupAction(state, items) {
+    const actions = new Set(items.map((item) => panelSwitch(state, item).action));
+    if (actions.has("connect"))
+      return "connect";
+    if (actions.has("disconnect"))
       return "disconnect";
   }
   function mcpRestoreAction(status, desired) {
@@ -523,6 +551,9 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     mcpStatusHint,
     mcpStatusLabel,
     mcpToggleAction,
+    mcpSwitchState,
+    panelSwitch,
+    panelGroupAction,
     normalizeGroupStorageValue,
     normalizeMcpGroupPath,
     normalizeMcpItems,
@@ -542,6 +573,7 @@ import { randomUUID as randomUUID5 } from "crypto";
 
 // src/features/sidebar-settings/server/desktop.ts
 import { hostname } from "os";
+var panelOwners = new WeakSet;
 var key = "desktop.presentation";
 function parse(value) {
   if (!value || typeof value !== "object")
@@ -2873,6 +2905,7 @@ function serializeState(host, state, groupUndo) {
   const selected = state.preferenceScope === "worktree" ? active : effectivePreferences(host, state.defaults, state.document);
   return JSON.stringify({
     groupUndo,
+    ...panelOwners.has(host) && { ownsDeck: true },
     scopeKey: state.scopeKey ?? "global",
     preferenceScope: state.preferenceScope,
     canUseWorktreeScope: Boolean(state.scopeKey),
@@ -3815,8 +3848,10 @@ function servePanel(host) {
       throw new Error("MCP Deck unavailable");
     registration = await host.mcp.transform((editor) => {
       owner = !editor.get("deck");
+      panelOwners.delete(host);
       if (!owner || stopped)
         return;
+      panelOwners.add(host);
       editor.set("deck", {
         type: "remote",
         url: `http://127.0.0.1:${address.port}/mcp`,
@@ -3851,6 +3886,7 @@ function servePanel(host) {
   }
   async function dispose() {
     stopped = true;
+    panelOwners.delete(host);
     await registering?.catch(() => {});
     transport.close();
     transport.closeAllConnections();

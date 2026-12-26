@@ -1183,7 +1183,7 @@ test('MCP switches do not silently drop remembered changes while preferences are
   expect(fixture.runtime.state.prefsError).toBe('')
 })
 
-test('startup scopes MCP to the routed location and swaps the switch slot with a pending guard', async () => {
+test('startup scopes MCP to the routed location and guards against duplicate requests while pending', async () => {
   const fixture = createFixture()
   const { runtime } = fixture
 
@@ -2570,4 +2570,77 @@ test('without a picker, Home and routed sessions keep distinct same-name rows an
   expect(runtime.state.prefs?.mcpGroupPaths).toEqual(before.mcpGroupPaths)
   expect(runtime.state.prefs?.mcpPresets).toEqual(before.mcpPresets)
   expect(fixture.calls.posts).toEqual([])
+})
+
+test.each([true, false])(
+  'reversing rejected switches never repeats the rejected request (persist: %s)',
+  async (persistMcp) => {
+    const fixture = createFixture({ persistMcp })
+    const { runtime, backend, calls } = fixture
+
+    runtime.start()
+    await fixture.drain()
+    fixture.setPostFailure('Rejected')
+    for (const [name, intent, reverse] of [
+      ['beta', 'enabled', 'disabled'],
+      ['alpha', 'disabled', 'enabled'],
+    ]) {
+      const item = runtime.state.mcp.items.find((row) => row.name === name)!
+      const before = calls.requests.filter((request) => request.method === 'POST').length
+
+      await Promise.all([runtime.toggleServer(item), runtime.toggleServer(item)])
+      expect(calls.requests.filter((request) => request.method === 'POST')).toHaveLength(before + 1)
+      expect(backend.desiredMcpStates[name]).toBe(persistMcp ? intent : undefined)
+      expect(runtime.state.mcp.actionErrors[name]).toBeTruthy()
+      await runtime.toggleServer(item)
+      expect(calls.requests.filter((request) => request.method === 'POST')).toHaveLength(before + 1)
+      expect(backend.desiredMcpStates[name]).toBe(persistMcp ? reverse : undefined)
+      expect(runtime.state.mcp.actionErrors[name]).toBeUndefined()
+    }
+    await runtime.refreshAll()
+    expect(calls.requests.filter((request) => request.method === 'POST')).toHaveLength(2)
+  },
+)
+
+test('a host event reads fresh folder preferences before enforcing a remembered disconnect', async () => {
+  const f = createFixture()
+
+  f.backend.desiredMcpStates = { beta: 'disabled' }
+  f.runtime.start()
+  await f.drain()
+  f.backend.desiredMcpStates.beta = 'enabled'
+  f.state.items[1].status = 'connected'
+  f.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  await f.drain()
+  expect(f.runtime.state.prefs?.desiredMcpStates.beta).toBe('enabled')
+  expect(f.calls.posts).toEqual([])
+})
+
+test('preview is read-only and only Deck-owned transports are excluded from restore, groups and presets', async () => {
+  const items = [
+    { name: 'deck', status: 'connected' },
+    { name: 'docs', status: 'connected' },
+  ]
+  const f = createFixture({ items, presets: { Off: { deck: 'disabled', docs: 'disabled' } } })
+
+  Object.assign(f.backend, { ownsDeck: true, desiredMcpStates: { deck: 'disabled' } })
+  f.runtime.start()
+  await f.drain()
+  expect(f.runtime.state.mcp.items.map((row) => row.name)).toEqual(['docs'])
+  f.backend.desiredMcpStates = { docs: 'disabled' }
+  f.runtime.previewPreset('Off')
+  await f.drain()
+  expect(f.calls.posts).toHaveLength(0)
+  expect(f.runtime.presetDialogState().preset).toEqual({ docs: 'disabled' })
+  await f.runtime.applyPresetPreview()
+  expect(f.calls.posts.map((row) => row.name)).toEqual(['docs'])
+  await f.runtime.toggleGroup('Local', items)
+  expect(f.calls.posts.every((row) => row.name !== 'deck')).toBe(true)
+  expect(f.backend.desiredMcpStates.deck).toBeUndefined()
+
+  const native = createFixture({ items })
+
+  native.runtime.start()
+  await native.drain()
+  expect(native.runtime.state.mcp.items.some((row) => row.name === 'deck')).toBe(true)
 })

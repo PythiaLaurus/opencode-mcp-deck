@@ -223,7 +223,8 @@ const STATUS_LABELS = {
   failed: 'Failed',
   needs_auth: 'Needs authentication',
   needs_client_registration: 'Needs setup',
-  pending: 'Pending',
+  pending: 'Connecting',
+  disconnect_failed: 'Disconnect failed',
 }
 
 const STATUS_HINTS = {
@@ -262,6 +263,37 @@ function mcpToggleAction(status) {
     status === 'pending'
   )
     return 'disconnect'
+}
+
+// A switch represents the latest choice. The host reports the outcome
+// separately, and may still report the old state after a rejected request.
+function mcpSwitchState(status, desired, busy = false) {
+  const available = mcpToggleAction(status)
+  const checked = desired === 'enabled' || (desired !== 'disabled' && available === 'disconnect')
+  const action = available && (checked ? 'disconnect' : 'connect')
+  let result
+
+  if (checked && (busy || status === 'pending')) result = 'pending'
+  else if (!busy && !checked && available === 'disconnect') result = 'disconnect_failed'
+  else if (checked && status === 'disabled') result = 'failed'
+  else if (!busy && status !== 'connected' && status !== 'disabled') result = status
+
+  return { checked, action, result }
+}
+
+function panelSwitch(state, item) {
+  const { mcp, prefs } = state
+  const desired = prefs?.persistMcp ? prefs.desiredMcpStates?.[item.name] : mcp.transient?.get(item.name)
+
+  return mcpSwitchState(item.status, desired, mcp.pending.has(item.name))
+}
+
+function panelGroupAction(state, items) {
+  const actions = new Set(items.map((item) => panelSwitch(state, item).action))
+
+  if (actions.has('connect')) return 'connect'
+
+  if (actions.has('disconnect')) return 'disconnect'
 }
 
 function mcpRestoreAction(status, desired) {
@@ -635,6 +667,9 @@ module.exports = {
   mcpStatusHint,
   mcpStatusLabel,
   mcpToggleAction,
+  mcpSwitchState,
+  panelSwitch,
+  panelGroupAction,
   normalizeGroupStorageValue,
   normalizeMcpGroupPath,
   normalizeMcpItems,

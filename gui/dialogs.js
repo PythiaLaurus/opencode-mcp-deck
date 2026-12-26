@@ -261,7 +261,7 @@ function renderPresetPreview(view, runtime, ui) {
           key: 'refresh',
           size: 'small',
           text: t('Refresh'),
-          onPress: view.Handler(() => runtime.refreshAll()),
+          onPress: view.Handler(() => runtime.refreshAll(false)),
         }),
         ui.button({
           key: 'apply',
