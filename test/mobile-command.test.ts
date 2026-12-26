@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import server from '../src/app/opencode-v2/server-plugin'
 import { setupDeckCommand } from '../src/features/mobile/command'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
@@ -304,5 +305,55 @@ test('no form for denied, archived or moved sessions; explicit opt-out and comma
 
     expect(other.registered).toBeUndefined()
     await other.dispose()
+  }
+})
+
+test('a failed optional command leaves all desktop RPCs available and disposable', async () => {
+  for (const failure of ['list', 'transform']) {
+    const registered: string[] = []
+    const disposed: string[] = []
+    const attempts: string[] = []
+    const host = {
+      location: { directory: '/isolated' },
+      rpc: {
+        register: async ({ id }: { id: string }) => {
+          registered.push(id)
+
+          return {
+            dispose: async () => {
+              disposed.push(id)
+            },
+          }
+        },
+      },
+      command: {
+        list: async () => {
+          attempts.push('list')
+
+          if (failure === 'list') throw new Error('unavailable')
+
+          return { data: [] }
+        },
+        transform: async () => {
+          attempts.push('transform')
+          throw new Error('unavailable')
+        },
+      },
+      session: { form: { create: Object, get: Object, cancel: Object } },
+      event: { subscribe: Object },
+      permission: { assert: Object },
+      mcp: { list: Object },
+    }
+    const dispose = await server.setup(host as unknown as Context)
+
+    expect(attempts).toEqual(failure === 'list' ? ['list'] : ['list', 'transform'])
+    expect(registered).toEqual([
+      'opencode-mcp-deck.defaults',
+      'opencode-mcp-deck.preferences',
+      'opencode-mcp-deck.native-config',
+    ])
+    expect(disposed).toEqual([])
+    await dispose?.()
+    expect(disposed).toEqual(registered)
   }
 })

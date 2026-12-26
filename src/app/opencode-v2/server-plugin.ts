@@ -12,11 +12,12 @@ export default Plugin.define({
       setupMcpDefaultsServer(host),
       setupMcpDeckPreferencesServer(host),
       setupNativeMcpConfigServer(host),
-      setupDeckCommand(host),
+      // Command discovery and registration are optional on hosts serving the existing RPCs.
+      setupDeckCommand(host).catch(() => {}),
     ])
 
     return async () => {
-      await Promise.allSettled([defaults(), preferences(), nativeConfig(), command()])
+      await Promise.allSettled([defaults(), preferences(), nativeConfig(), command?.()])
     }
   },
 })

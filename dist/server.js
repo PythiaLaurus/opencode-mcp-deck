@@ -4244,10 +4244,10 @@ var server_plugin_default = Plugin.define({
       setupMcpDefaultsServer(host),
       setupMcpDeckPreferencesServer(host),
       setupNativeMcpConfigServer(host),
-      setupDeckCommand(host)
+      setupDeckCommand(host).catch(() => {})
     ]);
     return async () => {
-      await Promise.allSettled([defaults(), preferences(), nativeConfig(), command()]);
+      await Promise.allSettled([defaults(), preferences(), nativeConfig(), command?.()]);
     };
   }
 });
