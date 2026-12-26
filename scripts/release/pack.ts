@@ -3,7 +3,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
-import { packageVersionFor } from './versions'
+import manifestInfo from '../../package.json'
+
+import { checkCandidateVersion, packageVersionFor } from './versions'
 
 const destination = process.argv[2]
 
@@ -34,6 +36,7 @@ function pack(cwd: string): PackResult {
   return result
 }
 
+checkCandidateVersion(manifestInfo.version, await readFile('CHANGELOG.md', 'utf8'))
 await mkdir(output)
 const full = pack(process.cwd())
 const noGuiVersion = packageVersionFor(full.version, 'no-gui')

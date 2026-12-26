@@ -108,7 +108,7 @@ export function protocol(
       return ok({
         protocolVersion,
         capabilities: { tools: {}, ...(ui && { resources: {} }) },
-        serverInfo: { name: 'MCP Deck', version: '1.0.0' },
+        serverInfo: { name: 'MCP Deck', version: '2.1.0' },
       })
     }
 

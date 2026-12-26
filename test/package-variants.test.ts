@@ -5,7 +5,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import metadata from '../package.json'
-import { packageVersionFor } from '../scripts/release/versions'
+import { checkCandidateVersion, packageVersionFor } from '../scripts/release/versions'
+
+test('unreleased builds cannot reuse the previous release number', () => {
+  const log = '## Unreleased\n\n- New feature\n\n## [2.0.1] - 2026-12-25\n'
+
+  expect(() => checkCandidateVersion('2.0.1', log)).toThrow('newer')
+  expect(() => checkCandidateVersion('2.0.0', log)).toThrow('newer')
+  expect(() => checkCandidateVersion('2.1.0', log)).not.toThrow()
+  expect(() => checkCandidateVersion('2.0.1', log.replace('- New feature', ''))).not.toThrow()
+})
 
 test('the no-GUI update range never receives a stable 0.0.1 or changes its prefix', () => {
   expect(() => packageVersionFor('0.0.1', 'latest')).toThrow('reserved')
@@ -85,6 +94,10 @@ test('both install commands resolve to one package with matching builds and dist
         const bundle = await readFile(join(installed, file), 'utf8')
 
         expect(bundle).toEqual(await readFile(file, 'utf8'))
+
+        if (entry === 'server')
+          expect(bundle).toContain(`appInfo: { name: 'MCP Deck', version: '${metadata.version}' }`)
+
         expect(bundle.replace('opencode-mcp-deck.todo-server', '')).not.toMatch(
           /todo|subagent|skill|quota|copilot|codex|navigator|toolbar|quickAction|onboarding|projectProfile|codeModeActivity/iu,
         )

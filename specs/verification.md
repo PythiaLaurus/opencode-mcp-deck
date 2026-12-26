@@ -8,6 +8,8 @@ Run all required CI checks on the exact main commit before publishing. Use the s
 
 ## Model-free mobile access
 
+Package unreleased changes under a product version newer than the last dated changelog entry. Verify the same product version in the Desktop manifest, TUI, and MCP App, including the no-GUI build.
+
 Compare the Desktop panel, Settings and window registrations with the pre-mobile GUI. Follow the [mobile verification steps](mobile.md#phone-verification-scope). Check the MCP App and local launch path in both variants with MCP Apps on, then check refusal with it off. Use only dedicated test sessions and disposable MCPs. Archive and delete each test session on the same host by exact ID.
 
 ## Static checks
