@@ -8,7 +8,7 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 | Where does a drop land? What survives a rename, deletion or sync? | `groups.md` | `test/gui/rune-logic.test.ts`, `test/gui/rune-group-sync.test.ts`, `test/gui/rune-preferences-rpc.test.ts` |
 | Which server handles each request? | `host.md` | `test/gui/rune-runtime.test.ts`, `test/gui/rune-preferences-rpc.test.ts`, `scripts/smoke-opencode-gui.mjs` |
 | How do we verify a change? | `verification.md` | `bun run check` and live Desktop checks |
-| How does the optional mobile MCP App connect and limit access? | `mobile.md` | `test/mobile-app.test.ts`, sandbox and device checks |
+| How do mobile controls, `/deck` and the optional MCP App work? | `mobile.md` | `test/mobile-command.test.ts`, `test/mobile-app.test.ts`, sandbox and device checks |
 
 A feature change must update the relevant contract and regression tests together. Record any deliberate removals in the changelog. A failed acceptance check is a regression to investigate. Keep the expected behavior intact until a change is explicitly agreed.
 

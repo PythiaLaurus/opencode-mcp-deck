@@ -73,7 +73,7 @@ function connectionAction(status: string) {
   return ['connected', 'failed', 'needs_auth'].includes(status) ? 'disconnect' : null
 }
 
-function sanitize(input: unknown, allowed: Set<string>): Row[] {
+export function sanitize(input: unknown, allowed: Set<string>): Row[] {
   if (!Array.isArray(input) || input.length > 1000) throw new Error('Invalid list')
 
   const names = new Set<string>()
@@ -101,9 +101,7 @@ function sanitize(input: unknown, allowed: Set<string>): Row[] {
   })
 }
 
-// One context per unpooled stdio child. Only the host supplies the session ID.
-// A review belongs to one listing and one session. Consume it before awaiting I/O.
-export function controller(api: Get, folder: string, writable: string[] = [], clock = Date.now) {
+export function allowedNames(folder: string, writable: string[] = []) {
   if (
     !isAbsolute(folder) ||
     !Array.isArray(writable) ||
@@ -111,21 +109,45 @@ export function controller(api: Get, folder: string, writable: string[] = [], cl
   )
     throw new Error('Invalid scope')
 
-  const allowed = new Set(writable)
-  const query = `?location[directory]=${encodeURIComponent(folder)}`
+  return new Set(writable)
+}
+
+function locationQuery(folder: string) {
+  return `?location[directory]=${encodeURIComponent(folder)}`
+}
+
+export async function localInventory(api: Get, folder: string, session: string, allowed: Set<string>) {
+  if (!/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session)) throw new Error('Invalid session')
+
+  const query = locationQuery(folder)
+  const info = record(record(await api(`/api/session/${session}`)).data)
+
+  if (info.id !== session || record(info.location).directory !== folder || record(info.time).archived != null)
+    throw new Error('Stale session')
+
+  const data = record(await api(`/api/mcp${query}`))
+
+  if (record(data.location).directory !== folder) throw new Error('Stale folder')
+
+  const rows = sanitize(data.data, allowed)
+
+  return { directory: folder, rows }
+}
+
+export function changeConnection(api: Get, folder: string, row: Row) {
+  if (!row.action || !safeName.test(row.name) || row.name.toLowerCase() === 'deck') throw new Error('Invalid server')
+
+  return api(`/api/experimental/mcp/${row.name}/${row.action}${locationQuery(folder)}`, true)
+}
+
+// One context per unpooled stdio child. Only the host supplies the session ID.
+// A review belongs to one listing and one session. Consume it before awaiting I/O.
+export function controller(api: Get, folder: string, writable: string[] = [], clock = Date.now) {
+  const allowed = allowedNames(folder, writable)
   const tickets = new Map<string, { token: string; until: number; inventory: Inventory }>()
 
   async function inspect(session: string) {
-    const info = record(record(await api(`/api/session/${session}`)).data)
-
-    if (info.id !== session || record(info.location).directory !== folder || record(info.time).archived != null)
-      throw new Error('Stale session')
-
-    const data = record(await api(`/api/mcp${query}`))
-
-    if (record(data.location).directory !== folder) throw new Error('Stale folder')
-
-    const rows = sanitize(data.data, allowed)
+    const { rows } = await localInventory(api, folder, session, allowed)
 
     if (rows.every((r) => !(r.name === 'deck' && r.status === 'connected'))) throw new Error('Missing local app')
 
@@ -158,7 +180,7 @@ export function controller(api: Get, folder: string, writable: string[] = [], cl
       throw new Error('Stale review')
 
     tickets.clear()
-    await api(`/api/experimental/mcp/${row.name}/${row.action}${query}`, true)
+    await changeConnection(api, folder, row)
     const next = await list(session)
     const expected = row.action === 'connect' ? 'connected' : 'disabled'
 

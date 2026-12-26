@@ -1,4 +1,4 @@
-import type { controller } from './backend'
+import type { controller } from '../../src/features/mobile/backend'
 
 const uri = 'ui://deck/panel.html'
 const mimeType = 'text/html;profile=mcp-app'

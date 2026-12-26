@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
 
-import { controller, localApi } from './backend'
+import { controller, localApi } from '../../src/features/mobile/backend'
+
 import html from './panel.html' with { type: 'text' }
 import { protocol } from './protocol'
 

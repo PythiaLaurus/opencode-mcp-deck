@@ -2,11 +2,363 @@
 // src/app/opencode-v2/server-plugin.ts
 import { Plugin } from "@opencode/plugin";
 
-// src/features/native-mcp-config/server.ts
+// src/features/mobile/command.ts
 import { randomUUID } from "crypto";
-import { readFile, writeFile } from "fs/promises";
+import { readFile } from "fs/promises";
+import { isAbsolute as isAbsolute2 } from "path";
+
+// src/features/mobile/backend.ts
+import { request } from "http";
+import { isAbsolute } from "path";
+var safeName = /^[A-Za-z0-9_-]{1,128}$/u;
+function localApi({ origin, username = "opencode", password }) {
+  if (typeof origin !== "string" || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(origin))
+    throw new Error("Invalid loopback origin");
+  if (typeof username !== "string" || password !== undefined && typeof password !== "string")
+    throw new Error("Invalid auth");
+  const port = Number(new URL(origin).port || 80);
+  return (path, write = false) => new Promise((resolve, reject) => {
+    const req = request({
+      hostname: "127.0.0.1",
+      port,
+      path,
+      method: write ? "POST" : "GET",
+      signal: AbortSignal.timeout(1e4),
+      ...password && { auth: `${username}:${password}` }
+    }, (response) => {
+      response.on("error", reject);
+      if (response.statusCode !== (write ? 204 : 200)) {
+        response.resume();
+        reject(new Error("Host refused request"));
+        return;
+      }
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (part) => {
+        text += part;
+        if (text.length > 2000000)
+          response.destroy(new Error("Response too large"));
+      });
+      response.on("end", () => {
+        try {
+          resolve(write ? null : JSON.parse(text));
+        } catch {
+          reject(new Error("Invalid response"));
+        }
+      });
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+function record(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid record");
+  return value;
+}
+function connectionAction(status) {
+  if (status === "disabled")
+    return "connect";
+  return ["connected", "failed", "needs_auth"].includes(status) ? "disconnect" : null;
+}
+function sanitize(input, allowed) {
+  if (!Array.isArray(input) || input.length > 1000)
+    throw new Error("Invalid list");
+  const names = new Set;
+  return input.map((entry) => {
+    const item = record(entry);
+    const { name } = item;
+    const status = record(item.status).status;
+    if (typeof name !== "string" || !name.trim() || name.length > 256 || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(name.toLowerCase()) || typeof status !== "string")
+      throw new Error("Ambiguous list");
+    names.add(name.toLowerCase());
+    const action = allowed.has(name) ? connectionAction(status) : undefined;
+    const visible = ["disabled", "connected", "pending", "failed", "needs_auth"].includes(status) ? status : "unknown";
+    return { name, status: visible, ...action && { action } };
+  });
+}
+function allowedNames(folder, writable = []) {
+  if (!isAbsolute(folder) || !Array.isArray(writable) || writable.some((name) => typeof name !== "string" || !safeName.test(name) || name.toLowerCase() === "deck"))
+    throw new Error("Invalid scope");
+  return new Set(writable);
+}
+function locationQuery(folder) {
+  return `?location[directory]=${encodeURIComponent(folder)}`;
+}
+async function localInventory(api, folder, session, allowed) {
+  if (!/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session))
+    throw new Error("Invalid session");
+  const query = locationQuery(folder);
+  const info = record(record(await api(`/api/session/${session}`)).data);
+  if (info.id !== session || record(info.location).directory !== folder || record(info.time).archived != null)
+    throw new Error("Stale session");
+  const data = record(await api(`/api/mcp${query}`));
+  if (record(data.location).directory !== folder)
+    throw new Error("Stale folder");
+  const rows = sanitize(data.data, allowed);
+  return { directory: folder, rows };
+}
+function changeConnection(api, folder, row) {
+  if (!row.action || !safeName.test(row.name) || row.name.toLowerCase() === "deck")
+    throw new Error("Invalid server");
+  return api(`/api/experimental/mcp/${row.name}/${row.action}${locationQuery(folder)}`, true);
+}
+
+// src/features/mobile/command.ts
+var close = { value: "close", label: "\u5173\u95ED \xB7 Close" };
+var refresh = { value: "refresh", label: "\u5237\u65B0 \xB7 Refresh" };
+var status = {
+  connected: "\u5DF2\u8FDE\u63A5 \xB7 Connected",
+  disabled: "\u5DF2\u5173\u95ED \xB7 Off",
+  failed: "\u5931\u8D25 \xB7 Failed",
+  needs_auth: "\u9700\u8981\u767B\u5F55 \xB7 Sign in",
+  pending: "\u7B49\u5F85\u4E2D \xB7 Pending",
+  unknown: "\u672A\u77E5 \xB7 Unknown"
+};
+var verb = (row) => row.action === "connect" ? "\u8FDE\u63A5 \xB7 Connect" : "\u65AD\u5F00 \xB7 Disconnect";
+async function scope(host, makeApi) {
+  const file = host.options?.mobileSettings;
+  const folder = host.location.directory;
+  if (host.location.workspaceID || typeof file !== "string" || !isAbsolute2(file))
+    return null;
+  try {
+    const source = await readFile(file, "utf8");
+    const settings = JSON.parse(source.replace(/^\u{FEFF}/u, ""));
+    if (settings.directory !== folder || !settings.writable?.length)
+      return null;
+    return { source, allowed: allowedNames(folder, settings.writable), api: makeApi(settings) };
+  } catch {
+    return null;
+  }
+}
+async function setupDeckCommand(host, makeApi = localApi) {
+  const forms = host.session?.form;
+  if (host.options?.deckCommand === false || !host.command?.transform || !forms?.create || !forms.get || !forms.cancel || !host.event?.subscribe || !host.permission?.assert || !host.mcp?.list)
+    return () => Promise.resolve();
+  const existing = await host.command.list?.();
+  if (existing?.data.some((item) => item.name === "deck"))
+    return () => Promise.resolve();
+  const directory = host.location.directory;
+  const stop = new AbortController;
+  const sessions = new Map;
+  let writing = false;
+  async function cancel(sessionID, pending) {
+    if (!pending || pending.consumed)
+      return;
+    clearTimeout(pending.expire);
+    if (pending.creating)
+      return;
+    pending.consumed = true;
+    await forms.cancel({ sessionID, formID: pending.id }).catch(() => {});
+  }
+  async function open(sessionID) {
+    const previous = sessions.get(sessionID);
+    const run = {};
+    sessions.set(sessionID, run);
+    const active = () => !stop.signal.aborted && sessions.get(sessionID) === run;
+    const finish = () => {
+      if (active())
+        sessions.delete(sessionID);
+    };
+    await cancel(sessionID, previous?.pending);
+    async function check() {
+      if (!active())
+        throw new Error("Closed");
+      const session = await host.session.get({ sessionID });
+      if (!active() || session.id !== sessionID || session.location.directory !== directory || session.time.archived != null)
+        throw new Error("Session unavailable");
+    }
+    async function ask(question) {
+      await check();
+      const id = `frm_${randomUUID()}`;
+      const expire = setTimeout(() => {
+        if (run.pending?.id !== id)
+          return;
+        finish();
+        cancel(sessionID, run.pending);
+      }, 60000);
+      expire.unref();
+      const pending = { id, question, expire, until: Date.now() + 60000, creating: true, consumed: false };
+      run.pending = pending;
+      try {
+        const form = await forms.create({
+          id,
+          sessionID,
+          title: "MCP Deck",
+          fields: [
+            {
+              key: "choice",
+              type: "string",
+              title: question.title,
+              description: directory,
+              required: true,
+              custom: false,
+              options: question.options
+            }
+          ]
+        });
+        if (form.id !== id || form.sessionID !== sessionID)
+          throw new Error("Foreign form");
+        pending.creating = false;
+        if (!active())
+          await cancel(sessionID, pending);
+      } catch {
+        clearTimeout(expire);
+        finish();
+        throw new Error("MCP Deck: form unavailable");
+      }
+    }
+    async function inventory(allowed) {
+      await check();
+      const listing = await host.mcp.list();
+      if (listing.location.directory !== directory)
+        throw new Error("Location changed");
+      return sanitize(listing.data, allowed);
+    }
+    async function report(title) {
+      await ask({ title, options: [close, refresh], answer: async () => list() });
+    }
+    async function review(row, rows, access) {
+      const allowed = access.allowed;
+      const deadline = Date.now() + 60000;
+      async function apply(decision) {
+        await check();
+        if (decision !== "apply" || writing)
+          return report("\u8BF7\u5237\u65B0 \xB7 Refresh required");
+        await host.permission.assert({
+          sessionID,
+          action: "deck_change",
+          resources: ["*"],
+          metadata: { name: row.name, action: row.action, directory }
+        });
+        const current = await scope(host, makeApi);
+        if (!current || current.source !== access.source)
+          throw new Error("Review expired");
+        await check();
+        const remote = await localInventory(current.api, directory, sessionID, allowed);
+        const native = await inventory(allowed);
+        if (JSON.stringify(remote.rows) !== JSON.stringify(rows) || JSON.stringify(native) !== JSON.stringify(rows))
+          throw new Error("Inventory changed");
+        await check();
+        if (!active() || writing || Date.now() >= deadline)
+          throw new Error("Review expired");
+        writing = true;
+        try {
+          await changeConnection(current.api, directory, row);
+          const next = await inventory(allowed);
+          const expected = row.action === "connect" ? "connected" : "disabled";
+          const verified = next.some((item) => item.name === row.name && item.status === expected);
+          await report(verified ? `${row.name} \xB7 ${status[expected]}` : "\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0 \xB7 Unverified, refresh");
+        } finally {
+          writing = false;
+        }
+      }
+      await ask({
+        title: `${verb(row)} ${row.name}? \u5F71\u54CD\u672C\u76EE\u5F55\u5168\u90E8\u4F1A\u8BDD \xB7 All sessions in this folder`,
+        options: [close, { value: "apply", label: `\u786E\u8BA4 \xB7 ${verb(row)} ${row.name}` }],
+        answer: async (decision) => {
+          try {
+            await apply(decision);
+          } catch {
+            if (active())
+              await report("\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0 \xB7 Unverified, refresh");
+          }
+        }
+      });
+    }
+    async function list() {
+      await check();
+      await host.permission.assert({ sessionID, action: "deck_inventory", resources: ["*"] });
+      const access = await scope(host, makeApi);
+      const allowed = access?.allowed ?? new Set;
+      const rows = await inventory(allowed);
+      if (rows.length === 0)
+        return report("\u6CA1\u6709\u670D\u52A1 \xB7 No servers");
+      const options = rows.map((row, i) => ({
+        value: String(i),
+        label: `${row.name} \xB7 ${status[row.status]}`,
+        ...row.action && { description: verb(row) }
+      }));
+      await ask({
+        title: access ? "\u9009\u62E9\u670D\u52A1 \xB7 Choose server" : "\u53EA\u8BFB \xB7 Server status",
+        options: [close, refresh, ...options],
+        answer: async (value) => {
+          if (value === "refresh")
+            return list();
+          const row = rows[Number(value)];
+          if (!access || !row?.action)
+            return report(`${row.name} \xB7 ${status[row.status]}`);
+          await review(row, rows, access);
+        }
+      });
+    }
+    try {
+      await list();
+    } catch {
+      finish();
+      throw new Error("MCP Deck: check session and permissions");
+    }
+  }
+  async function receive(sessionID, id, replied) {
+    const run = sessions.get(sessionID);
+    const pending = run?.pending;
+    if (!run || !pending || pending.id !== id || pending.consumed)
+      return;
+    clearTimeout(pending.expire);
+    pending.consumed = true;
+    try {
+      if (!replied || Date.now() >= pending.until)
+        return;
+      const form = await forms.get({ sessionID, formID: id });
+      if (sessions.get(sessionID) !== run || form.id !== id || form.sessionID !== sessionID || form.state.status !== "answered")
+        return;
+      const choice = form.state.answer.choice;
+      if (typeof choice !== "string" || choice === "close" || pending.question.options.every((option) => option.value !== choice))
+        return;
+      await pending.question.answer(choice);
+    } catch {} finally {
+      if (sessions.get(sessionID) === run && run.pending === pending)
+        sessions.delete(sessionID);
+    }
+  }
+  async function listen() {
+    const events = host.event.subscribe({
+      types: ["form.replied", "form.cancelled"],
+      signal: stop.signal
+    });
+    for await (const event of events) {
+      if (stop.signal.aborted)
+        return;
+      receive(event.data.sessionID, event.data.id, event.type === "form.replied");
+    }
+  }
+  async function shutdown() {
+    stop.abort();
+    const pending = [...sessions].map(([sid, run]) => cancel(sid, run.pending));
+    sessions.clear();
+    await Promise.allSettled(pending);
+  }
+  const registration = await host.command.transform((editor) => editor.add({
+    name: "deck",
+    description: "MCP Deck \xB7 \u7BA1\u7406\u5F53\u524D\u76EE\u5F55\u7684\u8FDE\u63A5 / Manage folder connections",
+    execute: async ({ sessionID }) => {
+      if (stop.signal.aborted)
+        throw new Error("MCP Deck unavailable");
+      await open(sessionID);
+    }
+  }));
+  listen().then(shutdown).catch(shutdown);
+  return async () => {
+    await shutdown();
+    await registration.dispose();
+  };
+}
+
+// src/features/native-mcp-config/server.ts
+import { randomUUID as randomUUID2 } from "crypto";
+import { readFile as readFile2, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { isAbsolute, join, relative, resolve, sep } from "path";
+import { isAbsolute as isAbsolute3, join, relative, resolve, sep } from "path";
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
 function createScanner(text, ignoreTrivia = false) {
@@ -1613,11 +1965,11 @@ function isPlainObject2(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 function isConfigPath(path) {
-  return path.length <= MAX_PATH_LENGTH && isAbsolute(path) && /\.jsonc?$/iu.test(path);
+  return path.length <= MAX_PATH_LENGTH && isAbsolute3(path) && /\.jsonc?$/iu.test(path);
 }
 function isInside(parent, child) {
   const target = relative(resolve(parent), resolve(child));
-  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute(target);
+  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute3(target);
 }
 function configScope(path, directory) {
   const configRoot = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode");
@@ -1696,7 +2048,7 @@ function listServers(entries) {
   return [...merged].map(([name, value]) => ({ name, ...value })).sort((left, right) => left.name.localeCompare(right.name));
 }
 async function readSource(path) {
-  const source = await readFile(path, "utf8");
+  const source = await readFile2(path, "utf8");
   if (source.length > MAX_CONFIG_BYTES)
     throw new Error("The configuration is too large to edit safely.");
   return source;
@@ -1802,7 +2154,7 @@ async function setupNativeMcpConfigServer(host) {
     const updated = patchNativeMcpConfig(original, server, changes);
     if (updated === original)
       throw new Error("These settings already match the configuration file.");
-    const token = randomUUID();
+    const token = randomUUID2();
     previews.set(token, { sessionID, path, server, original, updated, created: Date.now() });
     if (previews.size > MAX_PREVIEWS)
       previews.delete(previews.keys().next().value);
@@ -1945,7 +2297,7 @@ var McpDeckPreferencesRpc = {
 };
 
 // src/features/sidebar-settings/server/configured-defaults.ts
-import { readFile as readFile2 } from "fs/promises";
+import { readFile as readFile3 } from "fs/promises";
 import { homedir as homedir2 } from "os";
 import { join as join2 } from "path";
 
@@ -2256,13 +2608,13 @@ function recordTransition(document, entry) {
 }
 
 // src/entities/preferences/model/schema.ts
-function record(value) {
+function record2(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return;
   return value;
 }
 function parsePluginSettings(value) {
-  const input = record(value);
+  const input = record2(value);
   if (!input)
     return {};
   const iconStyle = input.iconStyle ?? input.lspIconStyle;
@@ -2280,13 +2632,13 @@ function parsePluginSettings(value) {
   };
 }
 function parseDesiredMcpStates(value) {
-  const input = record(value);
+  const input = record2(value);
   if (!input)
     return {};
   return Object.fromEntries(Object.entries(input).filter((entry) => Boolean(entry[0]) && (entry[1] === "enabled" || entry[1] === "disabled")).sort(([left], [right]) => left.localeCompare(right)));
 }
 function parseMcpPresets(value) {
-  const input = record(value);
+  const input = record2(value);
   if (!input)
     return {};
   const presets = {};
@@ -2309,7 +2661,7 @@ function parseStringList(value) {
   return [...new Set(value.filter((item) => typeof item === "string" && item.length > 0))].sort();
 }
 function parseMcpServerGroups(value) {
-  const input = record(value);
+  const input = record2(value);
   if (!input)
     return {};
   return Object.fromEntries(Object.entries(input).flatMap(([server, rawGroup]) => {
@@ -2336,7 +2688,7 @@ function parseMcpGroupPaths(value) {
   return paths.slice(0, 500);
 }
 function parseGroupAfterRow(value) {
-  const entries = Object.entries(record(value) ?? {}).filter(([path, row]) => {
+  const entries = Object.entries(record2(value) ?? {}).filter(([path, row]) => {
     if (typeof row !== "string" || !path.includes("/") || normalizeGroupStorageValue(path) !== path)
       return false;
     if (row === GROUP_START)
@@ -2369,7 +2721,7 @@ function parseGroupOrderNames(value, parent) {
   return order;
 }
 function parseMcpGroupOrder(value) {
-  const input = record(value);
+  const input = record2(value);
   if (!input)
     return {};
   const result = {};
@@ -2393,13 +2745,13 @@ function emptyPreferencesDocument() {
   };
 }
 function parseWorktrees(value) {
-  const worktreesInput = record(value);
+  const worktreesInput = record2(value);
   const worktrees = {};
   const entries = Object.entries(worktreesInput ?? {}).sort(([left], [right]) => left.localeCompare(right));
   for (const [scope, candidate] of entries) {
     if (!scope)
       continue;
-    const candidateInput = record(candidate);
+    const candidateInput = record2(candidate);
     const scopedBehavior = parsePluginSettings(candidateInput?.behavior);
     const scopedLayout = parseSectionLayout(candidateInput?.layout);
     const mcp = parseDesiredMcpStates(candidateInput?.mcp);
@@ -2414,15 +2766,15 @@ function parseWorktrees(value) {
   return worktrees;
 }
 function parsePreferencesDocument(value) {
-  const input = record(value);
+  const input = record2(value);
   if (!input)
     throw new Error("Invalid preferences document");
-  const globalInput = record(input.global);
+  const globalInput = record2(input.global);
   const behavior = parsePluginSettings(globalInput?.behavior);
   const layout = parseSectionLayout(globalInput?.layout);
   const globalMcp = parseDesiredMcpStates(globalInput?.mcp);
   const worktrees = parseWorktrees(input.worktrees);
-  const userInput = record(input.user);
+  const userInput = record2(input.user);
   const mcpPresets = parseMcpPresets(userInput?.mcpPresets);
   const favoriteMcpServers = parseStringList(userInput?.favoriteMcpServers);
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups);
@@ -2480,7 +2832,7 @@ function resolvePreferences(input) {
 }
 
 // src/entities/preferences/model/configured-defaults.ts
-function record2(value) {
+function record3(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return;
   return value;
@@ -2489,7 +2841,7 @@ function present(value) {
   return value && Object.keys(value).length > 0;
 }
 function parseConfiguredDefaults(value) {
-  const input = record2(value);
+  const input = record3(value);
   if (!input)
     throw new Error("Expected a JSON object");
   const behavior = parsePluginSettings(input.behavior);
@@ -2508,8 +2860,8 @@ function parseConfiguredDefaults(value) {
 function mergeRecords(left, right) {
   const result = { ...left };
   for (const [key, value] of Object.entries(right)) {
-    const previous = record2(result[key]);
-    const next = record2(value);
+    const previous = record3(result[key]);
+    const next = record3(value);
     result[key] = previous && next ? mergeRecords(previous, next) : value;
   }
   return result;
@@ -2530,7 +2882,7 @@ async function readServerConfiguredDefaults(host, project) {
   const warnings = [];
   async function read(path, label) {
     try {
-      const source = await readFile2(path, "utf8");
+      const source = await readFile3(path, "utf8");
       if (source.length > 1e6)
         throw new Error("Configuration is too large");
       return parseConfiguredDefaults(JSON.parse(source));
@@ -2572,7 +2924,7 @@ async function setupMcpDefaultsServer(host) {
   return () => rpc.dispose();
 }
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
-import { randomUUID as randomUUID3 } from "crypto";
+import { randomUUID as randomUUID4 } from "crypto";
 import { homedir as homedir3 } from "os";
 import { join as join4 } from "path";
 // src/entities/preferences/model/reducer.ts
@@ -3164,8 +3516,8 @@ function normalizePresetName(value) {
   return name;
 }
 // src/entities/preferences/model/store.ts
-import { randomUUID as randomUUID2 } from "crypto";
-import { link, mkdir, readFile as readFile3, readdir, rename, rm, unlink, writeFile as writeFile2 } from "fs/promises";
+import { randomUUID as randomUUID3 } from "crypto";
+import { link, mkdir, readFile as readFile4, readdir, rename, rm, unlink, writeFile as writeFile2 } from "fs/promises";
 import { join as join3 } from "path";
 var LOCK_TIMEOUT_MS = 3000;
 function errno(error, code) {
@@ -3180,7 +3532,7 @@ function createPreferencesStore(stateDirectory) {
   const lock = join3(directory, "preferences.lock");
   let writes = Promise.resolve();
   async function readLockOwner() {
-    const source = await readFile3(lock, "utf8").catch((error) => {
+    const source = await readFile4(lock, "utf8").catch((error) => {
       if (errno(error, "ENOENT"))
         return;
       throw error;
@@ -3205,7 +3557,7 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   async function moveLockToTombstone(suffix) {
-    const tombstone = `${lock}.${suffix}.${randomUUID2()}`;
+    const tombstone = `${lock}.${suffix}.${randomUUID3()}`;
     try {
       await rename(lock, tombstone);
     } catch (error) {
@@ -3223,7 +3575,7 @@ function createPreferencesStore(stateDirectory) {
       if (!entry.startsWith(prefix) || entry.endsWith(".candidate"))
         continue;
       const path = join3(directory, entry);
-      const markerOwner = await readFile3(path, "utf8").then((source) => JSON.parse(source)).catch(() => {});
+      const markerOwner = await readFile4(path, "utf8").then((source) => JSON.parse(source)).catch(() => {});
       if (typeof markerOwner?.pid === "number" && processIsAlive(markerOwner.pid))
         markers.push(path);
       else
@@ -3237,7 +3589,7 @@ function createPreferencesStore(stateDirectory) {
   async function reapStaleLock(owner) {
     const token = Buffer.from(owner.token).toString("base64url");
     const prefix = `preferences.lock.recover.${token}.`;
-    const recovery = join3(directory, `${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID2()}`);
+    const recovery = join3(directory, `${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID3()}`);
     const markers = await liveRecoveryMarkers(prefix);
     if (markers.length > 0)
       return false;
@@ -3265,7 +3617,7 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   async function tryAcquireLock(deadline) {
-    const token = randomUUID2();
+    const token = randomUUID3();
     const candidate = `${lock}.${token}.candidate`;
     let acquired = false;
     let handedOff = false;
@@ -3334,7 +3686,7 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   async function readSource(path) {
-    return readFile3(path, "utf8").catch((error) => {
+    return readFile4(path, "utf8").catch((error) => {
       if (errno(error, "ENOENT"))
         return;
       throw error;
@@ -3356,7 +3708,7 @@ function createPreferencesStore(stateDirectory) {
     return parseSource(source, file);
   }
   async function write(value) {
-    const temporary = `${file}.${process.pid}.${randomUUID2()}.tmp`;
+    const temporary = `${file}.${process.pid}.${randomUUID3()}.tmp`;
     try {
       await writeFile2(temporary, `${JSON.stringify(value)}
 `, { mode: 384 });
@@ -3588,14 +3940,14 @@ async function editGroups(host, input, change) {
       const command = input;
       const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : "";
       const to = command.destination ? normalizeMcpGroupPath(command.destination) : undefined;
-      const transition = from && from !== to && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to) ? { id: `${Date.now()}-${randomUUID3()}`, from, to } : undefined;
+      const transition = from && from !== to && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to) ? { id: `${Date.now()}-${randomUUID4()}`, from, to } : undefined;
       if (transition)
         next = recordTransition(next, transition);
       undo = { before: groupFields(current.user), expected, transition };
     }
     return next;
   });
-  const token = randomUUID3();
+  const token = randomUUID4();
   if (undo) {
     undoEntries.set(token, undo);
     const oldest = undoEntries.keys().next().value;
@@ -3622,7 +3974,7 @@ async function undoGroupRequest(host, input) {
     if (!prior)
       return result;
     return recordTransition(result, {
-      id: `${Date.now()}-${randomUUID3()}`,
+      id: `${Date.now()}-${randomUUID4()}`,
       from: prior.to ?? prior.from,
       ...prior.to ? { to: prior.from } : { undo: prior.id }
     });
@@ -3888,13 +4240,14 @@ async function setupMcpDeckPreferencesServer(host) {
 var server_plugin_default = Plugin.define({
   id: "opencode-mcp-deck.todo-server",
   async setup(host) {
-    const [defaults, preferences, nativeConfig] = await Promise.all([
+    const [defaults, preferences, nativeConfig, command] = await Promise.all([
       setupMcpDefaultsServer(host),
       setupMcpDeckPreferencesServer(host),
-      setupNativeMcpConfigServer(host)
+      setupNativeMcpConfigServer(host),
+      setupDeckCommand(host)
     ]);
     return async () => {
-      await Promise.allSettled([defaults(), preferences(), nativeConfig()]);
+      await Promise.allSettled([defaults(), preferences(), nativeConfig(), command()]);
     };
   }
 });

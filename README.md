@@ -21,7 +21,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-For narrow Web windows and the optional MCP Apps server on OpenCode 2.6.7, see [mobile setup and compatibility](specs/mobile.md). Android rendering still needs device verification.
+On OpenCode 2.6.7, tap **MCP Deck** above the narrow session composer, or run the registered `/deck` command in a client with native forms. Both work without a model. See [mobile setup and compatibility](specs/mobile.md) for read-only defaults, optional connection changes and MCP Apps. Android rendering still needs device verification.
 
 ### OpenCode 1.x TUI
 

@@ -5,8 +5,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-import { controller, localApi } from '../scripts/mobile/backend'
 import { protocol } from '../scripts/mobile/protocol'
+import { controller, localApi } from '../src/features/mobile/backend'
 
 const app = readFileSync('scripts/mobile/panel.html', 'utf8')
 const folder = resolve('Synthetic + 工作')

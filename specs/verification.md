@@ -6,6 +6,10 @@ Check both npm tags in an isolated registry with OpenCode 2.6.7. Test `@^0.0.1-n
 
 Run all required CI checks on the exact main commit before publishing. Use the same pinned npm version for the main CI check, publishing and signature verification. Accept both npm 11 and 12 pack reports from local builds. Publish the checked commit without changing the source tree. Reject either archive if it contains unrelated runtime modules.
 
+## Model-free mobile access
+
+Verify the narrow composer button renders the same permission-aware controls for the routed session, hides for drafts or stale locations and leaves wide windows alone. Test both variants with `experimental.mcp_apps` off on an isolated 2.6.7 host. Wait for plugin activation before relying on the command list. Execute the registered `deck` command, inspect the native form, reply, refresh, cancel and check that no messages were created. Deny reads and changes, and test successful changes against a disposable local service. Distinguish embedded host checks from device rendering. Archive and then remove only the dedicated test session by its exact ID on the same host.
+
 ## Static checks
 
 `bun run test:gui` checks Desktop message use in the source, including conditional branches, known message tables, static RPC errors, placeholders and untranslated labels. Render tests exercise the shipped catalogs, including folder overrides, preset matches, the remote-only notice and recovery. `bun run check` runs these checks before publishing. Package tests retain the public MCP methods and events in both archives.
