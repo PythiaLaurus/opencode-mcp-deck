@@ -5,7 +5,6 @@ export function mobileLabels(language: unknown) {
 
   return {
     command: zh ? 'MCP Deck · 分组与开关' : 'MCP Deck · Groups & switches',
-    list: zh ? '选择分组或服务' : 'Groups & servers',
     statusOnly: zh ? '服务状态（只读）' : 'Server status (read only)',
     readOnly: zh ? '只读' : 'Read only',
     empty: zh ? '没有服务' : 'No servers',

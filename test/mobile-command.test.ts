@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import server from '../src/app/opencode-v2/server-plugin'
@@ -408,6 +408,7 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
     Object.assign(f.layout.mcpServerGroups, { [initialKey]: 'Initial' })
     const initial = await f.open()
 
+    expect(initial.fields[0].title).toBe(hostname())
     expect(initial.fields[0].options[0].label).toContain('Initial')
     expect(JSON.stringify(initial)).not.toContain('127.0.0.1')
     const key = 'ssh:MyMachine'
@@ -418,6 +419,8 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
     const list = await f.open()
     const labels = list.fields[0].options.map((o) => o.label)
 
+    expect(list.fields[0].title).toBe('My Server')
+    expect(list.fields[0].description).toBe(`My Server · ${f.state.directory}`)
     expect(f.state.reloads).toBe(1)
     expect(labels).toContain('▾ 团队 · 0/1 → 连接 × 1')
     expect(labels).toContain('▾ My Server · 0/1 · 只读')
@@ -430,6 +433,7 @@ test('fresh install discovers configured switches, Desktop renames, scope and la
     expect(expired.fields[0].title).toContain('0/1')
     const next = await f.answer(expired, 'refresh')
 
+    expect(next.fields[0].title).toBe('New Server')
     expect(f.state.reloads).toBe(2)
 
     expect(next.fields[0].options.map((o) => o.label)).toContain('▾ New Server · 0/1 · Read only')

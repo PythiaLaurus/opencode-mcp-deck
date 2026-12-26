@@ -5,10 +5,12 @@
 [OpenCode Mobile](https://opencode.ai/mobile) connects to OpenCode running on your computer. Install one MCP Deck plugin variant on the server the phone uses. Both variants register `/deck`. The server plugin cannot add a permanent button to the native Android or iOS composer.
 
 1. In an existing phone session, start with an empty input and type `/de` to filter the command menu. Tap **/deck** (MCP Deck). If it remains selected in the input, tap **Send**. Use the selected command by itself, without attachments. If no command is listed or the input remains plain text, stop. Sending a plain message can invoke the model. See [mobile issue #123](https://github.com/anomalyco/opencode-mobile/issues/123).
-2. Approve the read if asked. Check the folder, then look for **▾** group rows. Each shows connected / total, including nested groups. The indented rows show individual server states. Scroll down for **Refresh** or **Close**. Dismiss a request to cancel.
+2. Approve the read if asked. Check the server name and folder, then look for **▾** group rows. Each shows connected / total, including nested groups. The indented rows show individual server states. Scroll down for **Refresh** or **Close**. Dismiss a request to cancel.
 3. On a [registered service](#without-a-model), select a group or one server and submit. Check the operation and the exact server names in the second form. Choose **Confirm** or **Back**, then answer any host permission request. Changes affect all sessions in this folder. No model or MCP Apps support is needed.
 
 ### Session groups
+
+Title the switch list with the current Desktop server name. Use the service hostname until the display name arrives. Refresh the title with the list and keep the read-only status and confirmation prompts intact.
 
 Use one language for each `/deck` session form. The command API does not supply a client locale. Set the server plugin option `mobileLanguage` to `zh` or `en` to choose explicitly. Otherwise, follow Desktop’s language when available, then the process locale. Use “MCP Deck” in the command menu until a language is known. Each directory refreshes its cached command description when `/deck` opens or refreshes. Keep names unchanged. Put the status and proposed action in the same indented label, for example `browse · Connected → Disconnect`. Omit option descriptions so the native client does not start a second line at the left edge. Let long labels wrap.
 

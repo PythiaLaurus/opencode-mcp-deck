@@ -549,6 +549,7 @@ import { Plugin } from "@opencode/plugin";
 // src/features/mobile/command.ts
 import { createHash, randomUUID as randomUUID3 } from "crypto";
 import { readFile as readFile3 } from "fs/promises";
+import { hostname as hostname2 } from "os";
 import { isAbsolute as isAbsolute2, join as join4 } from "path";
 
 // src/features/sidebar-settings/server/desktop.ts
@@ -2795,7 +2796,6 @@ function mobileLabels(language) {
   const zh = /^zh(?:[-_]|$)/iu.test(locale);
   return {
     command: zh ? "MCP Deck \xB7 \u5206\u7EC4\u4E0E\u5F00\u5173" : "MCP Deck \xB7 Groups & switches",
-    list: zh ? "\u9009\u62E9\u5206\u7EC4\u6216\u670D\u52A1" : "Groups & servers",
     statusOnly: zh ? "\u670D\u52A1\u72B6\u6001\uFF08\u53EA\u8BFB\uFF09" : "Server status (read only)",
     readOnly: zh ? "\u53EA\u8BFB" : "Read only",
     empty: zh ? "\u6CA1\u6709\u670D\u52A1" : "No servers",
@@ -3080,7 +3080,7 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
         return { value, label: `${label} \u2192 ${suffix}` };
       });
       await ask({
-        title: access ? text.list : text.statusOnly,
+        title: access ? name || hostname2() : text.statusOnly,
         options: [...options, refresh, close],
         answer: async (value) => {
           if (value === "refresh")

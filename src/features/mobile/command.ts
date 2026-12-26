@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
@@ -373,7 +374,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
       })
 
       await ask({
-        title: access ? text.list : text.statusOnly,
+        title: access ? name || hostname() : text.statusOnly,
         options: [...options, refresh, close],
         answer: async (value) => {
           if (value === 'refresh') return list()
