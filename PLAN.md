@@ -2,7 +2,15 @@
 
 The current release manages OpenCode MCP services independently. See [specifications](specs/README.md) for behavior and acceptance criteria. No release number or external installation is required by this plan.
 
-The local Desktop implementation covers stages 1–3, draft confirmation and readback in stage 4, and explicit in-memory preset mapping in stage 5. The [window protocol](specs/runtime-targets.md) ends at the executing tab's pending selection. Isolated Desktop testing reached that tab's final preview with synthetic services. Live application, idle reload and per-tool results remain unverified and disabled in MCP Deck. They require an authorized execution protocol and dedicated runtime before the stage 4 execution criteria can pass.
+The local Desktop implementation covers stages 1–3, draft confirmation and readback in stage 4, and explicit in-memory preset mapping in stage 5. The [window protocol](specs/runtime-targets.md) ends at the executing tab's pending selection. That tab owns final preview, confirmation and idle reload.
+
+## Verified execution boundary
+
+On Windows Desktop 2.6.7, an isolated two-plugin test of the full archive built at `29113e2` used a dedicated Ubuntu session and a temporary stdio diagnostic service. The executing tab confirmed two idle reloads: attach, then clear. Each returned a fresh connection in the ready state. The session identity, directory, list entry and all 18 history events matched the baseline. The submitted set went from empty to one service and back to empty. The previous selection remained available, and closing the tab prompted for the unsent draft. No model prompt was sent.
+
+This verifies the handoff and the executing tab's reload path. Service initialization and tool calls were not observable through the window contract. Direct application, live changes and per-tool results still require separate authorization, support and acceptance tests.
+
+## Stages
 
 | Stage | Deliverable | Exit decision |
 | --- | --- | --- |
