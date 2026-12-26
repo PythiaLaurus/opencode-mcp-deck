@@ -2,6 +2,7 @@
 // package without a GUI. Keep this boundary limited to the fields /deck uses.
 declare module '*/gui/mcp-logic' {
   export type PanelGroup<T> = {
+    kind: string
     path: string
     name: string
     children: PanelGroup<T>[]

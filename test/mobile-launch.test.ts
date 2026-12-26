@@ -1,0 +1,201 @@
+import { expect, test } from 'bun:test'
+
+import { setupDeckCommand } from '../src/features/mobile/command'
+
+import type { Context } from '@opencode/plugin/promise/plugin'
+
+const sessionID = 'ses_syntheticDeck'
+const location = { directory: '/fixture' }
+
+async function host(mode = 'ok') {
+  const hooks: Record<string, (event: any) => unknown> = {}
+  const registration = { dispose: async () => {} }
+  const hook = async (name: string, handler: (event: any) => unknown) => {
+    hooks[name] = handler
+
+    return registration
+  }
+  const prompts: any[] = []
+  const history: any[] = []
+  const config: any = {}
+  const command: any = {}
+  const model: any = { id: '', providerID: 'fixture' }
+  const ctx = {
+    location,
+    options: { deckCommand: mode !== 'off' },
+    storage: { get: async () => {}, set: async () => {}, scan: async () => ({ entries: [] }), remove: async () => {} },
+    command: {
+      list: async () => ({ data: mode === 'taken' ? [{ name: 'deck' }] : [] }),
+      transform: async (fn: any) => {
+        fn({ add: (item: any) => Object.assign(command, item) })
+
+        return registration
+      },
+    },
+    aisdk: { hook },
+    model: {
+      transform: async (fn: any) => {
+        fn({
+          provider: { list: () => [{ provider: { id: 'fixture' } }] },
+          get: () => {},
+          update: (_: string, id: string, edit: any) => {
+            model.id = id
+            edit(model)
+          },
+        })
+
+        return registration
+      },
+    },
+    session: {
+      hook,
+      context: async () => history,
+      get: async () => ({ id: sessionID, location, time: mode === 'busy' ? { busy: 2, idle: 1 } : {} }),
+      prompt: async (input: any) => {
+        prompts.push(input)
+      },
+      wait: () => new Promise(() => {}),
+    },
+    mcp: {
+      transform: async (fn: any) => {
+        fn({
+          get: () => mode === 'collision',
+          set: (key: string, value: any) => {
+            expect(key).toBe('deck')
+            Object.assign(config, value)
+          },
+        })
+
+        return registration
+      },
+      list: async () => {
+        if (config.url) {
+          const extensions =
+            mode === 'unsupported' ? {} : { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } }
+          const response = await fetch(config.url, {
+            method: 'POST',
+            headers: { Authorization: config.headers.Authorization },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'initialize',
+              params: { capabilities: { extensions } },
+            }),
+          })
+
+          expect(response.status).toBe(200)
+          await response.text()
+        }
+
+        return { data: [{ name: 'deck', status: { status: 'connected' } }] }
+      },
+    },
+  }
+  const dispose = await setupDeckCommand(ctx as unknown as Context)
+  const execute = () => command.execute({ sessionID, prompt: { text: 'ignored argument' } })
+
+  return { dispose, execute, hooks, model, command, config, history, prompts }
+}
+
+test('command collisions and opt-out leave the host alone; unsupported, busy or occupied launches submit nothing', async () => {
+  for (const mode of ['off', 'taken', 'collision', 'busy', 'unsupported']) {
+    const h = await host(mode)
+
+    try {
+      if (mode === 'off' || mode === 'taken') expect(h.command.name).toBeUndefined()
+      else await Promise.resolve(expect(h.execute()).rejects.toThrow())
+
+      expect(h.prompts).toHaveLength(0)
+
+      if (mode !== 'unsupported') expect(h.config.url).toBeUndefined()
+    } finally {
+      await h.dispose?.()
+    }
+  }
+})
+
+test('the local launcher isolates turns, never forwards history, and only emits deck_open once', async () => {
+  const h = await host()
+
+  try {
+    expect(h.config.url).toBeUndefined()
+    expect(h.command.name).toBe('deck')
+    await h.execute()
+    await h.execute()
+    expect(h.prompts).toHaveLength(1)
+    expect(h.config).toMatchObject({ pool: false, codemode: false, oauth: false })
+    expect((await fetch(h.config.url, { method: 'POST' })).status).toBe(403)
+    expect(
+      (await fetch(h.config.url, { method: 'POST', headers: { ...h.config.headers, Origin: 'https://example.com' } }))
+        .status,
+    ).toBe(403)
+    const [prompt] = h.prompts
+
+    expect(prompt.text).toBe('/deck')
+    const marker = prompt.metadata.mcpDeckPanel
+    const ordinary = {
+      sessionID,
+      kind: 'primary',
+      model: { providerID: 'fixture', id: 'normal' },
+      tools: { deck_open: {}, chat: {} },
+      delivery: 'steer',
+    }
+
+    h.hooks.prompt(ordinary)
+    expect(ordinary.delivery).toBe('queue')
+    h.history.push({ type: 'user', text: '/deck' })
+    await h.hooks['experimental.model.resolve'](ordinary)
+    expect(ordinary.model.id).toBe('normal')
+    h.hooks.context(ordinary)
+    expect(Object.keys(ordinary.tools)).toEqual(['chat'])
+    const route = { ...ordinary }
+
+    h.history.push({ type: 'user', ...prompt })
+    await h.hooks['experimental.model.resolve'](route)
+    expect(route.model.id).toBe(h.model.id)
+    expect(h.model.enabled).toBe(false)
+    const adapter: any = { package: h.model.package.slice(6), model: h.model }
+
+    h.hooks.sdk(adapter)
+    const local = adapter.sdk.languageModel()
+
+    async function run(last: unknown) {
+      const turn = {
+        ...route,
+        tools: { deck_open: {}, other: {} },
+        system: ['private'],
+        messages: [{ role: 'user', content: 'private' }, last],
+      }
+
+      h.hooks.context(turn)
+      expect(JSON.stringify(turn)).not.toContain('private')
+      const { stream } = await local.doStream({
+        prompt: turn.messages,
+        tools: Object.keys(turn.tools).map((name) => ({ name })),
+      })
+      const parts = await Array.fromAsync<{ type: string; toolName?: string; toolCallId?: string; input?: string }>(
+        stream,
+      )
+
+      return parts.filter((p) => p.type === 'tool-call')
+    }
+    expect(await run({ role: 'user', metadata: prompt.metadata })).toEqual([
+      { type: 'tool-call', toolName: 'deck_open', input: '{}', toolCallId: marker },
+    ])
+    h.history.push({ type: 'assistant', model: h.model, content: [{ type: 'tool', name: 'deck_open', id: marker }] })
+    const follow = { ...ordinary }
+
+    await h.hooks['experimental.model.resolve'](follow)
+    expect(follow.model.id).toBe(h.model.id)
+    expect(
+      await run({
+        role: 'tool',
+        content: [{ type: 'tool-result', name: 'deck_open', id: marker, result: { type: 'text' } }],
+      }),
+    ).toEqual([])
+    await h.hooks['experimental.model.resolve'](ordinary)
+    expect(ordinary.model.id).toBe('normal')
+  } finally {
+    await h.dispose?.()
+  }
+})

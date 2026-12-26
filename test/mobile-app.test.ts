@@ -79,7 +79,7 @@ function fixture(writable = ['example']) {
   return { initialize, call, rpc, state, attempts, writes }
 }
 
-test('only open reaches the model; loading the sandbox performs no host reads', async () => {
+test('only the launcher tool has model visibility; reading HTML alone performs no host reads', async () => {
   const { initialize, rpc, call, attempts } = fixture()
 
   await initialize()
@@ -107,7 +107,8 @@ test('without negotiated UI, a second initialize cannot expose any app calls', a
 
   await initialize(false)
   expect((await initialize()).error).toBeDefined()
-  expect((await rpc('tools/list')).result.tools.map((tool: any) => tool.name)).toEqual(['open'])
+  expect((await rpc('tools/list')).result.tools.map((tool: any) => tool.name)).toEqual([])
+  expect((await call('open')).isError).toBe(true)
   expect((await call('inventory')).isError).toBe(true)
   expect((await call('change')).isError).toBe(true)
   expect((await rpc('resources/read', { uri })).error).toBeDefined()
@@ -122,10 +123,11 @@ test('host metadata, local approval and a fresh, one-use review gate each runtim
   expect((await call('inventory', { sessionID: sid })).isError).toBe(true)
   expect((await call('inventory', {}, '../other')).isError).toBe(true)
   expect(attempts).toEqual([])
-  const { token, rows } = (await call('inventory')).structuredContent
+  const { token, entries } = (await call('inventory')).structuredContent
 
-  expect(rows).toEqual([
-    { name: 'deck', status: 'connected' },
+  expect(
+    entries.filter((e: any) => !e.group).map(({ name, status, action }: any) => ({ name, status, action })),
+  ).toEqual([
     { name: 'example', status: 'disabled', action: 'connect' },
     { name: 'readOnly', status: 'connected' },
   ])
@@ -217,9 +219,9 @@ test('local-only API and read-only default reject arbitrary hosts, paths and wri
   const { initialize, call, writes } = fixture([])
 
   await initialize()
-  const { rows, token } = (await call('inventory')).structuredContent
+  const { entries, token } = (await call('inventory')).structuredContent
 
-  expect(rows.every((row: any) => !row.action)).toBe(true)
+  expect(entries.every((row: any) => !row.action)).toBe(true)
   expect((await call('change', { name: 'example', action: 'connect', token })).isError).toBe(true)
   expect(writes).toEqual([])
 })
@@ -230,7 +232,7 @@ test('wrong UI MIME and unknown tools cannot reach the local host', async () => 
   await rpc('initialize', {
     capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html'] } } },
   })
-  expect((await rpc('tools/list')).result.tools).toHaveLength(1)
+  expect((await rpc('tools/list')).result.tools).toHaveLength(0)
   expect((await call('inventory')).isError).toBe(true)
   expect((await call('connect')).isError).toBe(true)
   expect(attempts).toEqual([])

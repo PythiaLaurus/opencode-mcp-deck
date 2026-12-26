@@ -21,7 +21,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. The native form shows this folder’s saved groups, connection status and actions. The [registered background service](specs/mobile.md#without-a-model) picks up configured MCPs automatically. Select a server or group, check the names and confirm. Desktop supplies its server name and interface language. Set `mobileWritable` to `[]` for read-only access.
+On [OpenCode Mobile](https://opencode.ai/mobile), enable `experimental.mcp_apps` on the service and select **/deck** from the command menu in an idle session. Both plugin variants include the [MCP App](specs/mobile.md). It opens locally without inference and leaves a tool record in chat. Search or fold the sidebar groups and confirm individual or group changes for this folder. A registered service discovers switches automatically. Set `mobileWritable` to `[]` for read-only access. The client must render MCP Apps; Android 0.9.15 includes a bridge, and iOS rendering is unconfirmed.
 
 ### OpenCode 1.x TUI
 

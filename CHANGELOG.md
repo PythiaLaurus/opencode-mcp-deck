@@ -4,11 +4,7 @@
 
 - Discover configured MCP switches automatically on the registered service. Follow Desktop server names, scoped assignments and language on refresh. Preserve explicit restrictions and reject changes after a configuration edit.
 
-- Use the Desktop sidebar’s group tree and original MCP names in `/deck`. Increase indentation and support the Desktop server name on the automatic group.
-
-- Keep `/deck` choices in one language and put each action beside its status. Show the prompt and folder together on Desktop.
-
-- Show saved groups and live status in the OpenCode Mobile `/deck` command. Allow confirmed individual and group switches on approved services.
+- Replace the mobile native forms with an embedded MCP App in both packages. Open `/deck` locally without inference on OpenCode 2.6.7 with MCP Apps enabled. Follow the Desktop sidebar’s names, group order and indentation, with search, folding and confirmed individual and group switches. Omit editing and drag controls.
 
 - Restore the original Desktop layout and controls at all widths. Remove the experimental composer button and alternate touch layout. The server command remains independent of the Desktop GUI.
 

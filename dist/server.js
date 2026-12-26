@@ -547,10 +547,8 @@ var require_mcp_logic = __commonJS(function(exports, module) {
 import { Plugin } from "@opencode/plugin";
 
 // src/features/mobile/command.ts
-import { createHash, randomUUID as randomUUID3 } from "crypto";
-import { readFile as readFile3 } from "fs/promises";
-import { hostname as hostname2 } from "os";
-import { isAbsolute as isAbsolute2, join as join4 } from "path";
+import { Model } from "@opencode/plugin";
+import { randomUUID as randomUUID5 } from "crypto";
 
 // src/features/sidebar-settings/server/desktop.ts
 import { hostname } from "os";
@@ -588,6 +586,644 @@ async function desktopPresentation(host, registered, assignments) {
   const name = typeof configured === "string" && configured.trim() || label || (server === "local" ? hostname() : "");
   return { server, name, language: options?.mobileLanguage ?? desktop?.language };
 }
+
+// src/features/mobile/endpoint.ts
+import { randomUUID as randomUUID4 } from "crypto";
+import { createServer } from "http";
+import { setTimeout as delay2 } from "timers/promises";
+
+// scripts/mobile/panel.html
+var panel_default = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>MCP Deck</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --text: light-dark(#373737, #dedede);
+        --weak: light-dark(#707070, #aaa);
+        --strong: light-dark(#171717, #f5f5f5);
+        --line: light-dark(#dedede, #494949);
+        --off: light-dark(#c4c4c4, #606060);
+        --on: light-dark(#252525, #eee);
+        --thumb: light-dark(white, #222);
+        --highlight: light-dark(#00000008, #ffffff0d);
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        font:
+          12px/1.45 system-ui,
+          sans-serif;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+      main {
+        padding: 4px 6px 6px;
+      }
+      button,
+      input {
+        color: inherit;
+        font: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        border-radius: 5px;
+      }
+      button {
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button:disabled {
+        opacity: 0.52;
+        cursor: default;
+      }
+      button:enabled:active,
+      li:active {
+        background: var(--highlight);
+      }
+      :focus-visible {
+        outline: 2px solid #548ae6;
+        outline-offset: -2px;
+      }
+      header,
+      li,
+      .group,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      header {
+        justify-content: space-between;
+        margin-bottom: 4px;
+      }
+      h1,
+      h2 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 0;
+        color: var(--strong);
+      }
+      #load {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        flex: none;
+      }
+      svg {
+        height: 15px;
+        width: 15px;
+      }
+      input {
+        border: 1px solid var(--line);
+        width: 100%;
+        padding: 6px 9px;
+        margin-bottom: 4px;
+        background: var(--highlight);
+      }
+      input::placeholder {
+        color: var(--weak);
+      }
+      #rows,
+      #review {
+        max-height: 354px;
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 0;
+        margin: 0;
+      }
+      li {
+        min-height: 32px;
+        padding-inline-start: min(calc(var(--depth) * 18px), 45%);
+        justify-content: space-between;
+      }
+      .group,
+      .copy {
+        min-width: 0;
+        flex: 1;
+        text-align: start;
+      }
+      .group {
+        font-weight: 600;
+        color: var(--strong);
+        min-height: 32px;
+        gap: 6px;
+      }
+      .group:before {
+        content: '';
+        border-right: 1.4px solid;
+        border-bottom: 1.4px solid;
+        transform: rotate(-45deg);
+        width: 5px;
+        height: 5px;
+        margin: 0 4px;
+        flex: none;
+      }
+      .group[aria-expanded='true']:before {
+        transform: translateY(-1px) rotate(45deg);
+      }
+      .group small {
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 1px 5px;
+        flex: none;
+      }
+      small,
+      p {
+        color: var(--weak);
+        font-size: 11px;
+        font-weight: 400;
+        display: block;
+      }
+      p {
+        margin: 6px 0;
+      }
+      p:empty {
+        display: none;
+      }
+      [data-error='true'] {
+        color: light-dark(#b33522, #ff9987);
+      }
+      [role='switch'] {
+        width: 36px;
+        min-height: 32px;
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      [role='switch'] span {
+        display: block;
+        border-radius: 12px;
+        width: 28px;
+        height: 16px;
+        padding: 2px;
+        background: var(--off);
+      }
+      [aria-checked='true'] span {
+        background: var(--on);
+      }
+      [role='switch'] span:after {
+        content: '';
+        display: block;
+        width: 12px;
+        height: 12px;
+        background: white;
+        border-radius: 50%;
+        box-shadow: 0 1px 2px #0002;
+      }
+      [aria-checked='true'] span:after {
+        transform: translateX(12px);
+        background: var(--thumb);
+      }
+      #names {
+        white-space: pre-wrap;
+        overflow: auto;
+        max-height: 130px;
+        margin: 10px 0;
+      }
+      .actions {
+        justify-content: flex-end;
+      }
+      .actions button {
+        padding: 7px 14px;
+        border: 1px solid var(--line);
+      }
+      #confirm {
+        background: var(--on);
+        color: var(--thumb);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1 dir="auto">MCP Deck</h1>
+        <button id="load" disabled>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6" />
+          </svg>
+        </button>
+      </header>
+      <section id="list" hidden>
+        <input type="search" id="search" autocomplete="off" />
+        <ul id="rows"></ul>
+        <p id="empty"></p>
+      </section>
+      <section id="review" hidden>
+        <h2 id="question"></h2>
+        <div id="names" dir="auto"></div>
+        <p id="scope"></p>
+        <p id="folder" dir="auto"></p>
+        <div class="actions"><button id="cancel"></button><button id="confirm"></button></div>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
+    </main>
+    <script>
+      ;(function () {
+        'use strict'
+        const el = (id) => document.getElementById(id)
+        const strings = {
+          refresh: ['Refresh', '\u5237\u65B0'],
+          server: ['Server', '\u670D\u52A1\u5668'],
+          search: ['Search MCP servers or groups', '\u641C\u7D22 MCP \u670D\u52A1\u6216\u5206\u7EC4'],
+          loading: ['Waiting for OpenCode\u2026', '\u6B63\u5728\u7B49\u5F85 OpenCode\u2026'],
+          unavailable: [
+            'The host did not complete this request. Check access and refresh before trying again.',
+            '\u5BBF\u4E3B\u672A\u5B8C\u6210\u8BF7\u6C42\u3002\u8BF7\u68C0\u67E5\u6743\u9650\uFF0C\u5237\u65B0\u540E\u518D\u8BD5\u3002',
+          ],
+          disconnected: [
+            'Open this panel in a client that supports MCP Apps.',
+            '\u8BF7\u5728\u652F\u6301 MCP Apps \u7684\u5BA2\u6237\u7AEF\u6253\u5F00\u6B64\u9762\u677F\u3002',
+          ],
+          verified: ['Connection state verified.', '\u5DF2\u6838\u5BF9\u8FDE\u63A5\u72B6\u6001\u3002'],
+          uncertain: ['Change unverified. Refresh before retrying.', '\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u53D8\u66F4\u3002\u8BF7\u5237\u65B0\u540E\u518D\u8BD5\u3002'],
+          readonly: ['Read only', '\u53EA\u8BFB'],
+          note: [
+            'Changes affect all sessions in this folder. Saved preferences stay unchanged.',
+            '\u66F4\u6539\u5F71\u54CD\u6B64\u6587\u4EF6\u5939\u4E0B\u7684\u6240\u6709\u4F1A\u8BDD\uFF0C\u4E0D\u4FEE\u6539\u5DF2\u4FDD\u5B58\u7684\u504F\u597D\u8BBE\u7F6E\u3002',
+          ],
+          connected: ['Connected', '\u5DF2\u8FDE\u63A5'],
+          disabled: ['Off', '\u5DF2\u5173\u95ED'],
+          failed: ['Failed', '\u8FDE\u63A5\u5931\u8D25'],
+          pending: ['Pending', '\u7B49\u5F85\u4E2D'],
+          needs_auth: ['Sign-in required', '\u9700\u8981\u767B\u5F55'],
+          unknown: ['Unknown', '\u672A\u77E5'],
+          connect: ['Connect', '\u8FDE\u63A5'],
+          disconnect: ['Disconnect', '\u65AD\u5F00'],
+          cancel: ['Cancel', '\u53D6\u6D88'],
+          confirm: ['Confirm', '\u786E\u8BA4'],
+          empty: ['No matching servers', '\u6CA1\u6709\u5339\u914D\u7684\u670D\u52A1'],
+        }
+        let lang = 0,
+          seq = 0,
+          pending = null,
+          data = null,
+          choice = null,
+          ready = false
+        const t = (key) => (strings[key] || strings.unknown)[lang]
+        function context(c) {
+          if (c.theme) document.documentElement.dataset.theme = c.theme
+          const locale = data?.language || c.locale
+          if (locale) lang = /^zh/i.test(locale) ? 1 : 0
+          document.documentElement.lang = lang ? 'zh-CN' : 'en'
+          el('cancel').textContent = t('cancel')
+          el('confirm').textContent = t('confirm')
+          el('scope').textContent = t('note')
+          el('search').placeholder = t('search')
+          el('search').setAttribute('aria-label', t('search'))
+          el('load').setAttribute('aria-label', t('refresh'))
+        }
+        function status(key, error = false) {
+          el('message').dataset.key = key
+          el('message').textContent = key ? t(key) : ''
+          if (key === 'uncertain' && data) el('message').textContent += \` (\${data.completed}/\${data.total})\`
+          el('message').dataset.error = String(error)
+        }
+        function send(packet) {
+          if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, '*')
+        }
+        function fail() {
+          const init = !ready
+          if (pending) clearTimeout(pending.timer)
+          pending = null
+          data = null
+          choice = null
+          el('review').hidden = el('list').hidden = true
+          el('rows').replaceChildren()
+          el('load').disabled = init
+          status(init ? 'disconnected' : 'unavailable', true)
+        }
+        function request(method, params) {
+          if (pending) return
+          const id = ++seq
+          pending = { id, timer: setTimeout(fail, method === 'ui/initialize' ? 10000 : 90000) }
+          send({ method, id, params })
+        }
+        function call(name, args) {
+          if (!ready || pending) return
+          el('load').disabled = true
+          el('review').hidden = el('list').hidden = true
+          status('loading')
+          request('tools/call', { name, arguments: args })
+        }
+        const collapsed = new Set(),
+          filteredClosed = new Set()
+        function node(tag, text = '', cls = '') {
+          const element = document.createElement(tag)
+          element.textContent = text
+          element.className = cls
+          return element
+        }
+        function preview(item) {
+          choice = item
+          status('')
+          el('question').textContent = t(item.action) + ' \xB7 ' + item.name + (lang ? '\uFF1F' : '?')
+          el('names').textContent = item.changes.join('\\n')
+          el('folder').textContent = data.directory
+          el('list').hidden = true
+          el('review').hidden = false
+          el('cancel').focus()
+        }
+        function show() {
+          const rows = el('rows')
+          const q = el('search').value.trim().toLowerCase()
+          const folded = q ? filteredClosed : collapsed
+          const scroll = rows.scrollTop
+          const parents = [],
+            visible = new Set()
+          const entries = data.entries
+          // Keep each matching row's ancestors. A matching group includes
+          // its subtree. Searching never changes the reviewed membership.
+          if (q)
+            for (const item of entries) {
+              parents.length = item.depth
+              if ([item, ...parents].some((row) => [row.name, row.title].some((v) => v?.toLowerCase().includes(q)))) {
+                visible.add(item)
+                for (const parent of parents) visible.add(parent)
+              }
+              if (item.group) parents.push(item)
+            }
+          rows.replaceChildren()
+          parents.length = 0
+          for (const item of entries) {
+            parents.length = item.depth
+            if ((q && !visible.has(item)) || parents.some((key) => folded.has(key))) {
+              if (item.group) parents.push('')
+              continue
+            }
+            const li = node('li')
+            li.style.setProperty('--depth', item.depth)
+            const label = node('span', item.name)
+            label.dir = 'auto'
+            if (item.group) {
+              const key = (parents.at(-1) || '') + '/' + JSON.stringify([item.automatic, item.name])
+              parents.push(key)
+              const button = node('button', '', 'group')
+              const expanded = !folded.has(key)
+              button.setAttribute('aria-expanded', expanded)
+              label.append(' ' + item.count)
+              button.append(label)
+              if (item.automatic) button.append(node('small', t('server')))
+              button.onclick = () => {
+                if (expanded) folded.add(key)
+                else folded.delete(key)
+                show()
+              }
+              li.append(button)
+            } else {
+              const copy = node('div', '', 'copy')
+              copy.append(label)
+              if (item.title) copy.append(node('small', item.title))
+              if (!['connected', 'disabled'].includes(item.status)) copy.append(node('small', t(item.status)))
+              li.append(copy)
+            }
+            const toggle = node('button')
+            toggle.setAttribute('role', 'switch')
+            toggle.setAttribute(
+              'aria-checked',
+              item.group ? item.connected === item.count : item.status === 'connected',
+            )
+            toggle.setAttribute('aria-label', item.name + ' \xB7 ' + t(item.action || 'readonly'))
+            toggle.disabled = !item.action
+            toggle.append(node('span'))
+            toggle.onclick = () => preview(item)
+            li.append(toggle)
+            rows.append(li)
+          }
+          el('empty').textContent = rows.children.length ? '' : t('empty')
+          rows.scrollTop = scroll
+        }
+        el('search').oninput = () => {
+          filteredClosed.clear()
+          if (data) show()
+        }
+        el('load').onclick = () => {
+          choice = null
+          call('inventory', {})
+        }
+        el('cancel').onclick = () => {
+          choice = null
+          el('review').hidden = true
+          el('list').hidden = false
+          el('search').focus()
+        }
+        el('confirm').onclick = () => {
+          if (!choice || !data || pending) return
+          const { name, group, action } = choice
+          choice = null
+          call('change', { ...(group ? { group } : { name }), action, token: data.token })
+        }
+        function resize() {
+          if (ready)
+            send({
+              method: 'ui/notifications/size-changed',
+              params: { height: Math.ceil(document.querySelector('main').getBoundingClientRect().height) },
+            })
+        }
+        window.addEventListener('message', (e) => {
+          const m = e.data
+          if (e.source !== window.parent || window.parent === window || m?.jsonrpc !== '2.0') return
+          if (ready && m.method === 'ui/notifications/host-context-changed') {
+            context(m.params || {})
+            const message = el('message').dataset
+            status(message.key, message.error === 'true')
+            if (data && !pending) show()
+            if (choice) preview(choice)
+            return
+          }
+          if (!pending || m.id !== pending.id || m.method) return
+          clearTimeout(pending.timer)
+          pending = null
+          if (m.error || !m.result || m.result.isError) return fail()
+          if (!ready) {
+            context(m.result.hostContext || {})
+            if (!m.result.hostCapabilities?.serverTools) return fail()
+            ready = true
+            send({ method: 'ui/notifications/initialized', params: {} })
+            call('inventory', {})
+            resize()
+            return
+          }
+          data = m.result.structuredContent
+          if (
+            !data ||
+            typeof data.token !== 'string' ||
+            typeof data.directory !== 'string' ||
+            !Array.isArray(data.entries) ||
+            typeof data.name !== 'string'
+          )
+            return fail()
+          context({})
+          document.querySelector('h1').textContent = data.name
+          el('load').disabled = el('list').hidden = false
+          status(data.entries.some((s) => s.action) || !data.entries.length ? '' : 'readonly')
+          if (typeof data.verified === 'boolean') status(data.verified ? 'verified' : 'uncertain', !data.verified)
+          show()
+        })
+        if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(document.querySelector('main'))
+        context({})
+        status('loading')
+        request('ui/initialize', {
+          appInfo: { name: 'MCP Deck', version: '1.0.0' },
+          appCapabilities: {},
+          protocolVersion: '2026-01-26',
+        })
+      })()
+    </script>
+  </body>
+</html>
+`;
+
+// scripts/mobile/protocol.ts
+var uri = "ui://deck/panel.html";
+var mimeType = "text/html;profile=mcp-app";
+var uiExtension = "io.modelcontextprotocol/ui";
+var empty = { type: "object", properties: {}, additionalProperties: false };
+var edit = {
+  type: "object",
+  properties: {
+    token: { type: "string" },
+    name: { type: "string" },
+    group: { type: "string" },
+    action: { enum: ["connect", "disconnect"], type: "string" }
+  },
+  required: ["token", "action"],
+  additionalProperties: false
+};
+var open = {
+  name: "open",
+  description: "Display MCP Deck for the user. No connection changes or inventory are returned.",
+  inputSchema: empty,
+  annotations: { readOnlyHint: true },
+  _meta: { ui: { resourceUri: uri, visibility: ["model"] } }
+};
+var appTools = [
+  {
+    name: "inventory",
+    description: "Read MCP connection names and states for this folder.",
+    inputSchema: empty,
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: "change",
+    description: "Apply one reviewed service or group switch for this folder.",
+    inputSchema: edit,
+    annotations: { readOnlyHint: false, destructiveHint: true }
+  }
+].map((tool) => ({ ...tool, _meta: { ui: { visibility: ["app"] } } }));
+var resource = { uri, name: "MCP Deck", mimeType };
+function text(message) {
+  return [{ type: "text", text: message }];
+}
+function obj(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
+function exact(value, keys) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join(",") === keys.join(",") && keys.every((k) => Object.hasOwn(value, k));
+}
+function protocol(html, backend, negotiation) {
+  let initialized = false;
+  let ui = false;
+  async function call(params) {
+    const { name, arguments: input = {} } = params;
+    if (ui && name === "open" && exact(input, []))
+      return {
+        content: text("MCP Deck")
+      };
+    const session = obj(params._meta)["ai.opencode/sessionID"];
+    if (!ui || !backend || typeof session !== "string" || !/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session))
+      throw new Error("Unavailable");
+    if (name === "inventory" && exact(input, []))
+      return { content: [], structuredContent: await backend.list(session) };
+    if (name === "change" && (exact(input, ["action", "name", "token"]) || exact(input, ["action", "group", "token"])))
+      return { content: [], structuredContent: await backend.change(session, obj(input)) };
+    throw new Error("Refused");
+  }
+  return async (message) => {
+    const { jsonrpc, id, method, params: raw } = obj(message);
+    if (id === undefined)
+      return;
+    const params = obj(raw);
+    const ok = (result) => ({ jsonrpc: "2.0", id, result });
+    const fail = (code) => ({ jsonrpc: "2.0", id, error: { code, message: "Request unavailable" } });
+    if (jsonrpc !== "2.0" || typeof id !== "string" && typeof id !== "number")
+      return fail(-32600);
+    if (method === "ping")
+      return ok({});
+    if (method === "initialize" && !initialized) {
+      initialized = true;
+      const ext = obj(obj(obj(params.capabilities).extensions)[uiExtension]);
+      ui = Array.isArray(ext.mimeTypes) && ext.mimeTypes.includes(mimeType);
+      negotiation?.(ui);
+      const version = params.protocolVersion;
+      const protocolVersion = version === "2025-06-18" || version === "2025-03-26" || version === "2024-11-05" ? version : "2025-11-25";
+      return ok({
+        protocolVersion,
+        capabilities: { tools: {}, ...ui && { resources: {} } },
+        serverInfo: { name: "MCP Deck", version: "1.0.0" }
+      });
+    }
+    if (!initialized)
+      return fail(-32600);
+    if (method === "tools/list")
+      return ok({ tools: ui ? [open, ...appTools] : [] });
+    if (method === "resources/list" && ui)
+      return ok({ resources: [resource] });
+    if (method === "resources/templates/list" && ui)
+      return ok({ resourceTemplates: [] });
+    if (method === "resources/read" && ui && params.uri === uri)
+      return ok({
+        contents: [
+          {
+            uri,
+            mimeType,
+            text: html,
+            _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } }
+          }
+        ]
+      });
+    if (method !== "tools/call")
+      return fail(-32601);
+    try {
+      return ok(await call(params));
+    } catch {
+      return ok({ isError: true, content: text("Unavailable. Refresh and review before retrying.") });
+    }
+  };
+}
+
+// src/features/mobile/inventory.ts
+import { createHash } from "crypto";
+import { readFile as readFile3 } from "fs/promises";
+import { hostname as hostname2 } from "os";
+import { isAbsolute as isAbsolute2, join as join4 } from "path";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
@@ -1950,12 +2586,12 @@ function createPreferencesStore(stateDirectory) {
   };
 }
 // src/features/sidebar-settings/rpc.ts
-var text = { type: "string", minLength: 1, maxLength: 1e6 };
+var text2 = { type: "string", minLength: 1, maxLength: 1e6 };
 var McpDeckDefaultsRpc = {
   id: "opencode-mcp-deck.defaults",
   methods: {
     defaults: {
-      input: { type: "object", properties: { sessionID: text }, additionalProperties: false },
+      input: { type: "object", properties: { sessionID: text2 }, additionalProperties: false },
       output: { type: "string", maxLength: 1e6 }
     }
   },
@@ -1963,7 +2599,7 @@ var McpDeckDefaultsRpc = {
 };
 var preferenceScope = { type: "string", enum: ["global", "worktree"] };
 var preferenceContext = {
-  sessionID: text,
+  sessionID: text2,
   scopeKey: { type: "string", minLength: 1, maxLength: 4096 },
   preferenceScope
 };
@@ -1991,61 +2627,61 @@ var McpDeckPreferencesRpc = {
     },
     state: { input: preferencesInput(), output: preferencesOutput },
     groupLayout: {
-      input: preferencesInput({ server: text, expected: text, layout: text }),
+      input: preferencesInput({ server: text2, expected: text2, layout: text2 }),
       output: preferencesOutput
     },
     mergeGroups: {
-      input: preferencesInput({ server: text, base: text, layout: text }),
+      input: preferencesInput({ server: text2, base: text2, layout: text2 }),
       output: preferencesOutput
     },
     moveGroup: {
       input: preferencesInput({
-        group: text,
-        destination: text,
-        anchor: text,
-        afterRow: text,
+        group: text2,
+        destination: text2,
+        anchor: text2,
+        afterRow: text2,
         after: { type: "boolean" }
       }),
       output: preferencesOutput
     },
-    undoGroup: { input: preferencesInput({ token: text }), output: preferencesOutput },
+    undoGroup: { input: preferencesInput({ token: text2 }), output: preferencesOutput },
     setGroup: {
       input: preferencesInput({
-        server: text,
-        order: text,
-        afterRow: text,
+        server: text2,
+        order: text2,
+        afterRow: text2,
         group: { type: "string", minLength: 1, maxLength: 1024 }
       }),
       output: preferencesOutput
     },
     createGroup: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, name: text }),
+      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, name: text2 }),
       output: preferencesOutput
     },
     deleteGroup: {
-      input: preferencesInput({ group: text }),
+      input: preferencesInput({ group: text2 }),
       output: preferencesOutput
     },
     setGroupOrder: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, order: text }),
+      input: preferencesInput({ parent: { type: "string", maxLength: 1024 }, order: text2 }),
       output: preferencesOutput
     },
     setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
-    savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
-    updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
-    renamePreset: { input: preferencesInput({ name: text, next: text }), output: preferencesOutput },
-    deletePreset: { input: preferencesInput({ name: text }), output: preferencesOutput },
+    savePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
+    updatePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
+    renamePreset: { input: preferencesInput({ name: text2, next: text2 }), output: preferencesOutput },
+    deletePreset: { input: preferencesInput({ name: text2 }), output: preferencesOutput },
     clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
     setDesiredMcpState: {
       input: preferencesInput({
-        scope: text,
-        server: text,
+        scope: text2,
+        server: text2,
         state: { type: "string", enum: ["enabled", "disabled"] }
       }),
       output: preferencesOutput
     },
     setDesiredMcpStates: {
-      input: preferencesInput({ scope: text, states: text }),
+      input: preferencesInput({ scope: text2, states: text2 }),
       output: preferencesOutput
     }
   },
@@ -2632,8 +3268,61 @@ async function setupMcpDeckPreferencesServer(host) {
 }
 
 // src/features/mobile/backend.ts
+import { randomUUID as randomUUID3 } from "crypto";
 import { request } from "http";
 import { isAbsolute } from "path";
+
+// src/features/mobile/groups.ts
+var import_mcp_logic = __toESM(require_mcp_logic(), 1);
+function targets(rows, layout, server, serverName) {
+  const { groupTree } = import_mcp_logic.buildPanelView({
+    items: rows.filter((row) => row.name !== "deck"),
+    serverKey: server,
+    defaultGroup: serverName,
+    groups: layout.mcpServerGroups,
+    groupOrder: layout.mcpServerGroupOrder,
+    rowOrder: layout.mcpRowOrder
+  });
+  const anchors = layout.mcpGroupAfterRow ?? {};
+  const result = [];
+  function add(group, depth) {
+    const { members, children } = group;
+    const name = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ");
+    const action = members.some((row) => row.action === "connect") ? "connect" : "disconnect";
+    const changes = members.filter((row) => row.action === action).map((row) => row.name);
+    result.push({
+      group: `g${result.length}`,
+      name,
+      depth,
+      automatic: group.kind === "server",
+      count: members.length,
+      connected: members.filter((row) => row.status === "connected").length,
+      action: changes.length > 0 ? action : undefined,
+      changes
+    });
+    const pending = new Set(children);
+    function place(anchor) {
+      for (const child of pending) {
+        if (anchor && anchors[child.path] !== anchor)
+          continue;
+        pending.delete(child);
+        add(child, depth + 1);
+      }
+    }
+    place("@start");
+    const items = group.bucket?.visibleItems ?? [];
+    for (const { name: service, status, action: toggle, title } of items) {
+      result.push({ depth: depth + 1, name: service, status, title, action: toggle, changes: toggle ? [service] : [] });
+      place(JSON.stringify([server, service]));
+    }
+    place();
+  }
+  for (const group of groupTree)
+    add(group, 0);
+  return result;
+}
+
+// src/features/mobile/backend.ts
 var safeName = /^[A-Za-z0-9_-]{1,128}$/u;
 function switchable(name) {
   return /^[\p{L}\p{M}\p{N}_.-]{1,256}$/u.test(name) && name !== "." && name !== ".." && name.toLowerCase() !== "deck";
@@ -2704,7 +3393,8 @@ function sanitize(input, allowed, exact = false) {
     names.add(key);
     const action = allowed.has(name) ? connectionAction(status) : undefined;
     const visible = ["disabled", "connected", "pending", "failed", "needs_auth"].includes(status) ? status : "unknown";
-    return { name, status: visible, ...action && { action } };
+    const title = typeof item.title === "string" && item.title !== name && item.title.length <= 256 && !/[\p{Cc}\p{Cf}]/u.test(item.title) ? item.title : undefined;
+    return { name, title, status: visible, ...action && { action } };
   });
 }
 function allowedNames(folder, writable = []) {
@@ -2733,104 +3423,66 @@ function changeConnection(api, folder, row) {
     throw new Error("Invalid server");
   return api(`/api/experimental/mcp/${encodeURIComponent(row.name)}/${row.action}${locationQuery(folder)}`, true);
 }
-
-// src/features/mobile/groups.ts
-var import_mcp_logic = __toESM(require_mcp_logic(), 1);
-var step = "\u3000\u3000";
-function targets(rows, layout, server, text, serverName) {
-  const status = text.status;
-  const { groupTree } = import_mcp_logic.buildPanelView({
-    items: rows,
-    serverKey: server,
-    defaultGroup: serverName,
-    groups: layout.mcpServerGroups,
-    groupOrder: layout.mcpServerGroupOrder,
-    rowOrder: layout.mcpRowOrder
-  });
-  const anchors = layout.mcpGroupAfterRow ?? {};
-  const ids = new Map(rows.map((row, i) => [row.name, String(i)]));
-  const result = [];
-  function add(group, depth, prefix) {
-    const { members, children } = group;
-    const indent = step.repeat(depth);
-    const heading = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ");
-    const name = prefix + heading;
-    const connected = members.filter((row) => row.status === "connected").length;
-    const action = members.some((row) => row.action === "connect") ? "connect" : "disconnect";
-    const changes = members.filter((row) => row.action === action);
-    result.push({
-      value: `g${result.length}`,
-      label: `${indent}\u25BE ${heading} \xB7 ${connected}/${members.length}`,
-      group: name,
-      changes
-    });
-    const pending = new Set(children);
-    function place(anchor) {
-      for (const child of pending) {
-        if (anchor && anchors[child.path] !== anchor)
-          continue;
-        pending.delete(child);
-        add(child, depth + 1, `${name}/`);
-      }
-    }
-    place("@start");
-    const items = group.bucket?.visibleItems ?? [];
-    for (const row of items) {
-      result.push({
-        value: ids.get(row.name),
-        label: `${indent}${step}\u3000${row.name} \xB7 ${status[row.status]}`,
-        changes: row.action ? [row] : []
-      });
-      place(JSON.stringify([server, row.name]));
-    }
-    place();
+function reviews(directory, inspect, clock = Date.now) {
+  const tickets = new Map;
+  let writing = false;
+  async function list(session) {
+    tickets.delete(session);
+    const state = await inspect(session, false);
+    const entries = targets(state.rows, state.layout, state.server, state.name);
+    const token = randomUUID3();
+    if (tickets.size >= 64)
+      tickets.clear();
+    tickets.set(session, { token, until: clock() + 60000, state, entries });
+    return { token, directory, name: state.name, language: state.language, entries };
   }
-  for (const group of groupTree)
-    add(group, 0, "");
-  return result;
+  async function change(session, input) {
+    const ticket = tickets.get(session);
+    if (writing || !ticket || input.token !== ticket.token || clock() >= ticket.until)
+      throw new Error("Review required");
+    tickets.delete(session);
+    const entry = ticket.entries.find((item) => item.group ? item.group === input.group : item.name === input.name);
+    if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
+      throw new Error("Invalid change");
+    const expected = new Map(ticket.state.rows.map((row) => [row.name, row]));
+    const matches = (state) => state.revision === ticket.state.revision && state.name === ticket.state.name && state.server === ticket.state.server && JSON.stringify(state.layout) === JSON.stringify(ticket.state.layout) && state.rows.length === expected.size && state.rows.every((row) => {
+      const item = expected.get(row.name);
+      return item?.status === row.status && item.action === row.action && item.title === row.title;
+    });
+    const status = entry.action === "connect" ? "connected" : "disabled";
+    let completed = 0;
+    writing = true;
+    try {
+      for (const name of entry.changes) {
+        const current = await inspect(session, true);
+        const row = current.rows.find((item) => item.name === name);
+        if (!matches(current) || !current.write || !row || row.action !== entry.action || clock() >= ticket.until)
+          throw new Error("Stale review");
+        await current.write(row);
+        const next = await inspect(session, false);
+        const updated = next.rows.find((item) => item.name === name);
+        if (updated?.status !== status)
+          break;
+        completed++;
+        expected.set(name, updated);
+      }
+    } catch (error) {
+      if (!completed)
+        throw error;
+    } finally {
+      writing = false;
+    }
+    return {
+      ...await list(session),
+      verified: completed === entry.changes.length,
+      completed,
+      total: entry.changes.length
+    };
+  }
+  return { list, change };
 }
 
-// src/features/mobile/labels.ts
-function mobileLabels(language) {
-  const locale = typeof language === "string" ? language : Intl.DateTimeFormat().resolvedOptions().locale;
-  const zh = /^zh(?:[-_]|$)/iu.test(locale);
-  return {
-    command: zh ? "MCP Deck \xB7 \u5206\u7EC4\u4E0E\u5F00\u5173" : "MCP Deck \xB7 Groups & switches",
-    statusOnly: zh ? "\u670D\u52A1\u72B6\u6001\uFF08\u53EA\u8BFB\uFF09" : "Server status (read only)",
-    readOnly: zh ? "\u53EA\u8BFB" : "Read only",
-    empty: zh ? "\u6CA1\u6709\u670D\u52A1" : "No servers",
-    local: zh ? "\u672C\u5730" : "Local",
-    ungrouped: zh ? "\u672A\u5206\u7EC4" : "Ungrouped",
-    refresh: zh ? "\u5237\u65B0" : "Refresh",
-    close: zh ? "\u5173\u95ED" : "Close",
-    back: zh ? "\u8FD4\u56DE" : "Back",
-    connect: zh ? "\u8FDE\u63A5" : "Connect",
-    disconnect: zh ? "\u65AD\u5F00" : "Disconnect",
-    status: zh ? {
-      connected: "\u5DF2\u8FDE\u63A5",
-      disabled: "\u5DF2\u5173\u95ED",
-      failed: "\u8FDE\u63A5\u5931\u8D25",
-      needs_auth: "\u9700\u8981\u767B\u5F55",
-      pending: "\u7B49\u5F85\u4E2D",
-      unknown: "\u672A\u77E5"
-    } : {
-      connected: "Connected",
-      disabled: "Off",
-      failed: "Failed",
-      needs_auth: "Sign in",
-      pending: "Pending",
-      unknown: "Unknown"
-    },
-    review: (action, target) => zh ? `${action} ${target}\uFF1F\u5C06\u5F71\u54CD\u672C\u76EE\u5F55\u6240\u6709\u4F1A\u8BDD` : `${action} ${target}? Affects all sessions in this folder`,
-    confirm: (action, names) => zh ? `\u786E\u8BA4${action} ${names}` : `Confirm: ${action} ${names}`,
-    unverified: (done, total) => zh ? `\u5DF2\u6838\u5B9E ${done}/${total}\uFF0C\u5176\u4F59\u672A\u786E\u8BA4\uFF0C\u8BF7\u5237\u65B0` : `Verified ${done}/${total}. Unverified changes, refresh to check.`
-  };
-}
-
-// src/features/mobile/command.ts
-function menuLabel(language) {
-  return language ? mobileLabels(language).command : "MCP Deck";
-}
+// src/features/mobile/inventory.ts
 function matches(actual, expected) {
   const byName = new Map(expected.map((row) => [row.name, row]));
   return actual.length === expected.length && actual.every((row) => {
@@ -2893,271 +3545,383 @@ async function scope(host, makeApi) {
     return null;
   }
 }
-async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessionLayout) {
-  const forms = host.session?.form;
-  if (host.options?.deckCommand === false || !host.command?.transform || !forms?.create || !forms.get || !forms.cancel || !host.event?.subscribe || !host.permission?.assert || !host.mcp?.list)
-    return () => Promise.resolve();
-  const existing = await host.command.list?.();
-  if (existing?.data.some((item) => item.name === "deck"))
-    return () => Promise.resolve();
+function appController(host, makeApi = localApi, readLayout = readSessionLayout, active = () => true) {
   const directory = host.location.directory;
-  const stop = new AbortController;
-  const sessions = new Map;
-  let writing = false;
-  async function cancel(sessionID, pending) {
-    if (!pending || pending.consumed)
-      return;
-    clearTimeout(pending.expire);
-    if (pending.creating)
-      return;
-    pending.consumed = true;
-    await forms.cancel({ sessionID, formID: pending.id }).catch(() => {});
+  async function check(sessionID) {
+    const session = await host.session.get({ sessionID });
+    if (!active() || session.id !== sessionID || session.location.directory !== directory || session.time.archived != null)
+      throw new Error("Unavailable session");
   }
-  async function open(sessionID) {
-    const previous = sessions.get(sessionID);
-    const run = {};
-    sessions.set(sessionID, run);
-    const active = () => !stop.signal.aborted && sessions.get(sessionID) === run;
-    const finish = () => {
-      if (active())
-        sessions.delete(sessionID);
+  return reviews(directory, async (sessionID, verify) => {
+    await check(sessionID);
+    const access = await scope(host, makeApi);
+    const layout = await readLayout(host, sessionID);
+    const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups);
+    const listing = await host.mcp.list();
+    if (listing.location.directory !== directory)
+      throw new Error("Location changed");
+    const rows = sanitize(listing.data, access?.allowed ?? new Set, true);
+    if (verify && access) {
+      const remote = await localInventory(access.api, directory, sessionID, access.allowed, true);
+      if (!matches(remote.rows, rows))
+        throw new Error("Inventory changed");
+    }
+    return {
+      rows,
+      layout,
+      server: display.server,
+      name: display.name || hostname2(),
+      language: typeof display.language === "string" ? display.language : undefined,
+      revision: createHash("sha256").update(access?.source ?? "").digest("hex"),
+      write: access ? async (row) => {
+        await check(sessionID);
+        return changeConnection(access.api, directory, row);
+      } : undefined
     };
-    await cancel(sessionID, previous?.pending);
-    async function check() {
-      if (!active())
-        throw new Error("Closed");
-      const session = await host.session.get({ sessionID });
-      if (!active() || session.id !== sessionID || session.location.directory !== directory || session.time.archived != null)
-        throw new Error("Session unavailable");
+  });
+}
+
+// src/features/mobile/endpoint.ts
+function servePanel(host) {
+  let stopped = false;
+  let owner = false;
+  let negotiated = false;
+  let registering;
+  let registration;
+  const secret = `Bearer ${randomUUID4()}`;
+  const ready = () => !stopped && owner && negotiated;
+  const backend = appController(host, undefined, undefined, ready);
+  const handler = () => protocol(String(panel_default), backend, (enabled) => {
+    negotiated = enabled;
+  });
+  let handle = handler();
+  const transport = createServer((req, res) => {
+    respond(req, res);
+  });
+  async function respond(req, res) {
+    const fail = (code) => {
+      res.writeHead(code);
+      res.end();
+    };
+    if (stopped || !owner || req.url !== "/mcp" || req.headers.host !== `127.0.0.1:${req.socket.localPort}` || req.headers.origin !== undefined || req.headers.authorization !== secret)
+      return fail(403);
+    if (req.method !== "POST")
+      return fail(405);
+    try {
+      req.setEncoding("utf8");
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 1048576)
+          return fail(413);
+      }
+      const packet = JSON.parse(raw);
+      if (packet?.jsonrpc !== "2.0")
+        return fail(400);
+      if (packet.method === "initialize") {
+        negotiated = false;
+        handle = handler();
+      }
+      const response = await handle(packet);
+      if (!response)
+        return fail(202);
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(response));
+    } catch {
+      fail(400);
     }
-    async function ask(question) {
-      await check();
-      const id = `frm_${randomUUID3()}`;
-      const expire = setTimeout(() => {
-        if (run.pending?.id !== id)
-          return;
-        finish();
-        cancel(sessionID, run.pending);
-      }, 60000);
-      expire.unref();
-      const pending = { id, question, expire, until: Date.now() + 60000, creating: true, consumed: false };
-      run.pending = pending;
-      try {
-        const form = await forms.create({
-          id,
-          sessionID,
-          title: "MCP Deck",
-          metadata: { message: directory },
-          fields: [
-            {
-              key: "choice",
-              type: "string",
-              title: question.title,
-              description: `${question.title} \xB7 ${directory}`,
-              required: true,
-              custom: false,
-              options: question.options
+  }
+  async function register() {
+    await new Promise((resolve, reject) => {
+      transport.once("error", reject);
+      transport.listen(0, "127.0.0.1", resolve);
+    });
+    transport.unref();
+    const address = transport.address();
+    if (!address || typeof address === "string" || stopped)
+      throw new Error("MCP Deck unavailable");
+    registration = await host.mcp.transform((editor) => {
+      owner = !editor.get("deck");
+      if (!owner || stopped)
+        return;
+      editor.set("deck", {
+        type: "remote",
+        url: `http://127.0.0.1:${address.port}/mcp`,
+        headers: { Authorization: secret },
+        oauth: false,
+        protocol: "legacy",
+        pool: false,
+        codemode: false
+      });
+    });
+  }
+  async function start() {
+    if (stopped)
+      throw new Error("MCP Deck unavailable");
+    registering ??= register();
+    await registering;
+    for (let i = 0;i < 50 && !stopped; i++) {
+      const list = await host.mcp.list();
+      if (!owner)
+        throw new Error("MCP server name \u201Cdeck\u201D is in use");
+      const status = list.data.find((row) => row.name === "deck")?.status.status;
+      if (status === "connected")
+        return;
+      if (status && status !== "pending")
+        break;
+      await delay2(100);
+    }
+    throw new Error("MCP Deck disconnected");
+  }
+  async function dispose() {
+    stopped = true;
+    await registering?.catch(() => {});
+    transport.close();
+    transport.closeAllConnections();
+    await registration?.dispose();
+  }
+  return { start, ready, owned: () => owner, dispose };
+}
+
+// src/features/mobile/command.ts
+var local = Model.ID.make("mcp-deck-local-v1");
+var adapter = "mcp-deck-panel-v1";
+var tool = "deck_open";
+var marker = "/deck";
+var unavailable = "MCP Deck \xB7 Panel unavailable";
+function launcher(provider) {
+  return {
+    specificationVersion: "v3",
+    provider,
+    modelId: local,
+    supportedUrls: {},
+    async doGenerate() {
+      throw new Error("MCP Deck only handles panel launches");
+    },
+    async doStream({ prompt, tools }) {
+      const part = prompt.at(-1);
+      const input = part?.role === "user" && part.content.length === 1 ? part.content[0] : undefined;
+      const text = input?.type === "text" ? input.text : "";
+      const show = /^deck-[0-9a-f-]{36}$/.test(text) && tools?.some((t) => t.name === tool);
+      return {
+        stream: new ReadableStream({
+          start(c) {
+            c.enqueue({ type: "stream-start", warnings: [] });
+            if (show)
+              c.enqueue({ type: "tool-call", toolCallId: text, toolName: tool, input: "{}" });
+            else {
+              c.enqueue({ type: "text-start", id: "ack" });
+              c.enqueue({
+                type: "text-delta",
+                id: "ack",
+                delta: text === "done" ? "MCP Deck" : unavailable
+              });
+              c.enqueue({ type: "text-end", id: "ack" });
             }
-          ]
-        });
-        if (form.id !== id || form.sessionID !== sessionID)
-          throw new Error("Foreign form");
-        pending.creating = false;
-        if (!active())
-          await cancel(sessionID, pending);
-      } catch {
-        clearTimeout(expire);
-        finish();
-        throw new Error("MCP Deck: form unavailable");
-      }
-    }
-    async function inventory(allowed) {
-      await check();
-      const listing = await host.mcp.list();
-      if (listing.location.directory !== directory)
-        throw new Error("Location changed");
-      return sanitize(listing.data, allowed, true);
-    }
-    async function report(title) {
-      await ask({ title, options: [close, refresh], answer: async () => list() });
-    }
-    let text = mobileLabels(host.options?.mobileLanguage);
-    const close = { value: "close", label: text.close };
-    const refresh = { value: "refresh", label: text.refresh };
-    async function snapshot(access) {
-      const layout = await readLayout(host, sessionID);
-      const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups);
-      return { layout, display };
-    }
-    async function review(target, rows, layout, access) {
-      const { changes, group } = target;
-      const names = changes.map((row) => row.name).join(", ");
-      const action = changes[0].action;
-      const label = text[action];
-      const expected = action === "connect" ? "connected" : "disabled";
-      const deadline = Date.now() + 60000;
-      const remaining = rows.map((row) => ({ ...row }));
-      let verified = 0;
-      async function apply() {
-        await check();
-        await host.permission.assert({
-          sessionID,
-          action: "deck_change",
-          resources: ["*"],
-          metadata: { name: names, action, directory }
-        });
-        if (writing)
-          throw new Error("Busy");
-        writing = true;
-        try {
-          for (const row of changes) {
-            const current = await scope(host, makeApi);
-            if (!current || current.source !== access.source)
-              throw new Error("Review expired");
-            await check();
-            const remote = await localInventory(current.api, directory, sessionID, current.allowed, true);
-            const native = await inventory(current.allowed);
-            if (!matches(remote.rows, remaining) || !matches(native, remaining) || JSON.stringify(await snapshot(current)) !== layout)
-              throw new Error("Inventory changed");
-            await check();
-            if (!active() || Date.now() >= deadline)
-              throw new Error("Review expired");
-            await changeConnection(current.api, directory, row);
-            const next = await inventory(current.allowed);
-            if (next.every((item) => !(item.name === row.name && item.status === expected)))
-              throw new Error("Unverified");
-            verified++;
-            const changed = remaining.find((item) => item.name === row.name);
-            changed.status = expected;
-            changed.action = action === "connect" ? "disconnect" : "connect";
+            c.enqueue({
+              type: "finish",
+              finishReason: { unified: show ? "tool-calls" : "stop", raw: undefined },
+              usage: {
+                inputTokens: { total: 0, noCache: 0, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 0, text: 0, reasoning: 0 }
+              }
+            });
+            c.close();
           }
-        } finally {
-          writing = false;
-        }
+        })
+      };
+    }
+  };
+}
+async function setupDeckCommand(ctx) {
+  if (ctx.options?.deckCommand === false || ctx.options?.mobile === false || !ctx.command?.transform || !ctx.aisdk?.hook || !ctx.mcp?.transform || !ctx.session?.hook)
+    return;
+  const commands = await ctx.command.list();
+  if (commands.data.some((item) => item.name === "deck"))
+    return;
+  let zh = false;
+  async function updateLanguage() {
+    const { language } = await desktopPresentation(ctx);
+    const next = typeof language === "string" && /^zh/iu.test(language);
+    if (next === zh)
+      return;
+    zh = next;
+    await ctx.command.reload?.().catch(() => {});
+  }
+  await updateLanguage();
+  const active = new Map;
+  const prefix = "panel-launch/";
+  const key = (session, token) => `${prefix}${session}/${token}`;
+  const recovering = new Map;
+  let after;
+  do {
+    const page = await ctx.storage.scan({ prefix, after });
+    for (const entry of page.entries) {
+      const [session, token] = entry.key.slice(prefix.length).split("/", 2);
+      if (session && token) {
+        const tokens = recovering.get(session) ?? new Set;
+        tokens.add(token);
+        recovering.set(session, tokens);
       }
-      await ask({
-        title: text.review(label, group ?? names),
-        options: [{ value: "refresh", label: text.back }, { value: "apply", label: text.confirm(label, names) }, close],
-        answer: async (decision) => {
-          if (decision === "refresh")
-            return list();
-          try {
-            await apply();
-          } catch {
-            if (active())
-              await report(text.unverified(verified, changes.length));
+    }
+    after = page.next;
+  } while (after);
+  const forget = async (session, token) => {
+    if (active.get(session) === token)
+      active.delete(session);
+    recovering.get(session)?.delete(token);
+    await ctx.storage.remove(key(session, token)).catch(() => {});
+  };
+  const panel = servePanel(ctx);
+  let stopped = false;
+  const registrations = [panel];
+  const track = (registration) => {
+    registrations.push(registration);
+  };
+  const stop = async () => {
+    stopped = true;
+    active.clear();
+    await Promise.allSettled(registrations.map((r) => r.dispose()));
+    registrations.length = 0;
+  };
+  try {
+    track(await ctx.aisdk.hook("sdk", (e) => {
+      if (e.package === adapter && e.model.id === local)
+        e.sdk = { languageModel: () => launcher(e.model.providerID) };
+    }));
+    track(await ctx.model.transform((ed) => {
+      for (const {
+        provider: { id }
+      } of ed.provider.list()) {
+        if (ed.get(id, local))
+          continue;
+        ed.update(id, local, (m) => {
+          m.enabled = false;
+          m.package = `aisdk:${adapter}`;
+          m.limit = { context: 0, output: 256 };
+        });
+      }
+    }));
+    track(await ctx.session.hook("prompt", (e) => {
+      const token = active.get(e.sessionID);
+      if (token && e.metadata?.mcpDeckPanel !== token)
+        e.delivery = "queue";
+    }));
+    track(await ctx.session.hook("experimental.model.resolve", async (e) => {
+      if (stopped)
+        return;
+      const current = active.get(e.sessionID);
+      if (e.kind === "title" && current) {
+        e.model = { providerID: e.model.providerID, id: local };
+        return;
+      }
+      const recovered = recovering.get(e.sessionID);
+      if (e.kind !== "primary" || !current && !recovered?.size)
+        return;
+      const history = await ctx.session.context({ sessionID: e.sessionID });
+      if (stopped)
+        return;
+      const last = history.at(-1);
+      let token;
+      if (last?.type === "user" && last.text === marker)
+        token = last.metadata?.mcpDeckPanel;
+      if (last?.type === "assistant" && last.model.id === local)
+        token = last.content.filter((p) => p.type === "tool").find((p) => p.name === tool)?.id;
+      if (recovered) {
+        for (const old of recovered)
+          if (old !== token)
+            await forget(e.sessionID, old);
+      }
+      if (typeof token !== "string" || active.get(e.sessionID) !== token && !recovered?.has(token))
+        return;
+      if (recovered?.has(token))
+        await forget(e.sessionID, token);
+      e.model = { providerID: e.model.providerID, id: local };
+    }));
+    track(await ctx.session.hook("title", (e) => {
+      if (e.model.id === local || active.has(e.sessionID))
+        e.result = "MCP Deck";
+    }));
+    const hideLauncher = (e) => {
+      if (panel.owned())
+        delete e.tools[tool];
+    };
+    track(await ctx.session.hook("generate", hideLauncher));
+    track(await ctx.session.hook("compaction", hideLauncher));
+    track(await ctx.session.hook("context", (e) => {
+      if (e.model.id !== local)
+        return hideLauncher(e);
+      const token = active.get(e.sessionID);
+      const last = e.messages.at(-1);
+      const open = token && last?.role === "user" && last.metadata?.mcpDeckPanel === token && panel.ready() && Object.hasOwn(e.tools, tool);
+      const done = token && last?.role === "tool" && last.content.some((p) => p.type === "tool-result" && p.name === tool && p.id === token && !p.result.type.startsWith("error"));
+      for (const name of Object.keys(e.tools))
+        if (!open || name !== tool)
+          delete e.tools[name];
+      const result = done ? "done" : "failed";
+      e.messages = [
+        {
+          role: "user",
+          content: [{ type: "text", text: open ? token : result }]
+        }
+      ];
+      e.system = [];
+      if (!open)
+        active.delete(e.sessionID);
+    }));
+    track(await ctx.command.transform((ed) => ed.add({
+      name: "deck",
+      description: zh ? "MCP Deck \xB7 \u5206\u7EC4\u4E0E\u5F00\u5173" : "MCP Deck",
+      async execute({ sessionID }) {
+        if (stopped || active.has(sessionID))
+          return;
+        const session = await ctx.session.get({ sessionID });
+        if (session.id !== sessionID || session.location.directory !== ctx.location.directory || session.time.archived != null)
+          throw new Error("MCP Deck: session unavailable");
+        if ((session.time.busy ?? 0) > (session.time.idle ?? 0))
+          throw new Error(zh ? "\u8BF7\u7B49\u5F53\u524D\u56DE\u590D\u7ED3\u675F\u540E\u518D\u6253\u5F00 MCP Deck" : "Wait until the session is idle");
+        await updateLanguage();
+        await panel.start();
+        if (!panel.ready())
+          throw new Error(zh ? "\u8BF7\u68C0\u67E5 deck \u670D\u52A1\u548C experimental.mcp_apps \u662F\u5426\u542F\u7528" : "Check the deck server and experimental.mcp_apps");
+        if (stopped || active.has(sessionID))
+          return;
+        const token = `deck-${randomUUID5()}`;
+        active.set(sessionID, token);
+        const release = async () => {
+          if (!stopped)
+            await forget(sessionID, token);
+        };
+        try {
+          await ctx.storage.set(key(sessionID, token), true);
+          if (stopped) {
+            await forget(sessionID, token);
             return;
           }
-          const result = text.status[expected];
-          const summary = group ? `${group} \xB7 ${verified}/${changes.length}` : names;
-          await report(`${summary} \xB7 ${result}`);
+          await ctx.session.prompt({
+            sessionID,
+            text: marker,
+            metadata: { mcpDeckPanel: token },
+            delivery: "queue"
+          });
+          ctx.session.wait({ sessionID }).then(release).catch(release);
+        } catch (error) {
+          await release();
+          throw error;
         }
-      });
-    }
-    async function list() {
-      await check();
-      await host.permission.assert({ sessionID, action: "deck_inventory", resources: ["*"] });
-      const access = await scope(host, makeApi);
-      const current = await snapshot(access);
-      const { server, name, language } = current.display;
-      const next = menuLabel(language);
-      if (description !== next) {
-        description = next;
-        await host.command.reload().catch(() => {});
       }
-      text = mobileLabels(language);
-      close.label = text.close;
-      refresh.label = text.refresh;
-      const rows = await inventory(access?.allowed ?? new Set);
-      if (rows.length === 0)
-        return report(text.empty);
-      const entries = targets(rows, current.layout, server, text, name || text.ungrouped);
-      const options = entries.map(({ value, label, changes, group }) => {
-        const action = changes[0]?.action;
-        if (!action)
-          return { value, label: access ? `${label} \xB7 ${text.readOnly}` : label };
-        const suffix = group ? `${text[action]} \xD7 ${changes.length}` : text[action];
-        return { value, label: `${label} \u2192 ${suffix}` };
-      });
-      await ask({
-        title: access ? name || hostname2() : text.statusOnly,
-        options: [...options, refresh, close],
-        answer: async (value) => {
-          if (value === "refresh")
-            return list();
-          const entry = entries.find((item) => item.value === value);
-          if (!access || entry.changes.length === 0)
-            return report(entry.label.trim());
-          await review(entry, rows, JSON.stringify(current), access);
-        }
-      });
-    }
-    try {
-      await list();
-    } catch {
-      finish();
-      throw new Error("MCP Deck: check session and permissions");
-    }
+    })));
+    if (ctx.options?.mobile === true)
+      await panel.start();
+    return stop;
+  } catch (error) {
+    await stop();
+    throw error;
   }
-  async function receive(sessionID, id, replied) {
-    const run = sessions.get(sessionID);
-    const pending = run?.pending;
-    if (!run || !pending || pending.id !== id || pending.consumed)
-      return;
-    clearTimeout(pending.expire);
-    pending.consumed = true;
-    try {
-      if (!replied || Date.now() >= pending.until)
-        return;
-      const form = await forms.get({ sessionID, formID: id });
-      if (sessions.get(sessionID) !== run || form.id !== id || form.sessionID !== sessionID || form.state.status !== "answered")
-        return;
-      const choice = form.state.answer.choice;
-      if (typeof choice !== "string" || choice === "close" || pending.question.options.every((option) => option.value !== choice))
-        return;
-      await pending.question.answer(choice);
-    } catch {} finally {
-      if (sessions.get(sessionID) === run && run.pending === pending)
-        sessions.delete(sessionID);
-    }
-  }
-  async function listen() {
-    const events = host.event.subscribe({
-      types: ["form.replied", "form.cancelled"],
-      signal: stop.signal
-    });
-    for await (const event of events) {
-      if (stop.signal.aborted)
-        return;
-      receive(event.data.sessionID, event.data.id, event.type === "form.replied");
-    }
-  }
-  async function shutdown() {
-    stop.abort();
-    const pending = [...sessions].map(([sid, run]) => cancel(sid, run.pending));
-    sessions.clear();
-    await Promise.allSettled(pending);
-  }
-  const display = await desktopPresentation(host);
-  let description = menuLabel(display.language);
-  const registration = await host.command.transform((editor) => editor.add({
-    name: "deck",
-    description,
-    execute: async ({ sessionID }) => {
-      if (stop.signal.aborted)
-        throw new Error("MCP Deck unavailable");
-      await open(sessionID);
-    }
-  }));
-  listen().then(shutdown).catch(shutdown);
-  return async () => {
-    await shutdown();
-    await registration.dispose();
-  };
 }
 
 // src/features/native-mcp-config/server.ts
-import { randomUUID as randomUUID4 } from "crypto";
+import { randomUUID as randomUUID6 } from "crypto";
 import { readFile as readFile4, writeFile as writeFile2 } from "fs/promises";
 import { homedir as homedir3 } from "os";
 import { isAbsolute as isAbsolute3, join as join5, relative, resolve, sep } from "path";
@@ -4709,7 +5473,7 @@ function patchNativeMcpConfig(source, server, changes) {
   return prefix + text;
 }
 // src/features/native-mcp-config/rpc.ts
-var text2 = { type: "string", minLength: 1, maxLength: 1e6 };
+var text3 = { type: "string", minLength: 1, maxLength: 1e6 };
 var sessionText = { type: "string", maxLength: 1e6 };
 var NativeMcpConfigRpc = {
   id: "opencode-mcp-deck.native-config",
@@ -4717,22 +5481,22 @@ var NativeMcpConfigRpc = {
     state: {
       input: {
         type: "object",
-        properties: { sessionID: sessionText, entries: text2 },
+        properties: { sessionID: sessionText, entries: text3 },
         required: ["entries"],
         additionalProperties: false
       },
-      output: text2
+      output: text3
     },
     preview: {
       input: {
         type: "object",
-        properties: { sessionID: sessionText, path: text2, server: text2, changes: text2 },
+        properties: { sessionID: sessionText, path: text3, server: text3, changes: text3 },
         required: ["path", "server", "changes"],
         additionalProperties: false
       },
       output: {
         type: "object",
-        properties: { token: text2, path: text2 },
+        properties: { token: text3, path: text3 },
         required: ["token", "path"],
         additionalProperties: false
       }
@@ -4740,13 +5504,13 @@ var NativeMcpConfigRpc = {
     save: {
       input: {
         type: "object",
-        properties: { sessionID: sessionText, token: text2 },
+        properties: { sessionID: sessionText, token: text3 },
         required: ["token"],
         additionalProperties: false
       },
       output: {
         type: "object",
-        properties: { file: text2 },
+        properties: { file: text3 },
         required: ["file"],
         additionalProperties: false
       }
@@ -4956,7 +5720,7 @@ async function setupNativeMcpConfigServer(host) {
     const updated = patchNativeMcpConfig(original, server, changes);
     if (updated === original)
       throw new Error("These settings already match the configuration file.");
-    const token = randomUUID4();
+    const token = randomUUID6();
     previews.set(token, { sessionID, path, server, original, updated, created: Date.now() });
     if (previews.size > MAX_PREVIEWS)
       previews.delete(previews.keys().next().value);

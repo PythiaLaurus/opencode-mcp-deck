@@ -10,222 +10,254 @@
     <title>MCP Deck</title>
     <style>
       :root {
-        color-scheme: light;
-        --paper: #fafbf9;
-        --ink: #172621;
-        --secondary: #566460;
-        --line: #d5ded9;
-        --accent: #17604a;
-        --on: #fff;
-        --wash: #e1f2e9;
-        --warn: #a33c1c;
+        color-scheme: light dark;
+        --text: light-dark(#373737, #dedede);
+        --weak: light-dark(#707070, #aaa);
+        --strong: light-dark(#171717, #f5f5f5);
+        --line: light-dark(#dedede, #494949);
+        --off: light-dark(#c4c4c4, #606060);
+        --on: light-dark(#252525, #eee);
+        --thumb: light-dark(white, #222);
+        --highlight: light-dark(#00000008, #ffffff0d);
       }
       :root[data-theme='dark'] {
         color-scheme: dark;
-        --paper: #171c1b;
-        --ink: #eef5f0;
-        --secondary: #adbbb5;
-        --line: #374440;
-        --accent: #84e2bc;
-        --on: #112c21;
-        --wash: #203f35;
-        --warn: #ffac91;
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
       }
       * {
         box-sizing: border-box;
       }
+      [hidden] {
+        display: none !important;
+      }
       body {
         margin: 0;
-        background: var(--paper);
-        color: var(--ink);
         font:
-          15px/1.48 system-ui,
+          12px/1.45 system-ui,
           sans-serif;
+        color: var(--text);
         overflow-wrap: anywhere;
       }
       main {
-        max-width: 46rem;
-        padding: 14px;
-        margin: auto;
-      }
-      header,
-      .service,
-      .actions,
-      .identity {
-        display: flex;
-        gap: 10px;
-        align-items: center;
-        flex-wrap: wrap;
-      }
-      header,
-      .service {
-        justify-content: space-between;
-      }
-      h1,
-      h2,
-      p,
-      ul {
-        margin: 0;
-      }
-      h1 {
-        font-size: 18px;
-        letter-spacing: -0.03em;
-      }
-      h2 {
-        font-size: 16px;
-      }
-      .logo {
-        display: grid;
-        gap: 3px;
-        padding: 8px;
-        border-radius: 10px;
-        background: var(--accent);
-      }
-      .logo i {
-        background: var(--on);
-        height: 3px;
-        width: 16px;
-        border-radius: 3px;
-      }
-      .logo i:nth-child(2) {
-        width: 11px;
+        padding: 4px 6px 6px;
       }
       button,
       input {
         color: inherit;
-        background: transparent;
         font: inherit;
-        min-height: 44px;
-        border: 1px solid var(--line);
-        border-radius: 11px;
-        padding: 8px 13px;
-        max-width: 100%;
+        background: none;
+        border: 0;
+        padding: 0;
+        border-radius: 5px;
       }
       button {
-        font-weight: 600;
         cursor: pointer;
         touch-action: manipulation;
-        font-size: 14px;
-      }
-      button.primary {
-        background: var(--accent);
-        color: var(--on);
-        border-color: transparent;
       }
       button:disabled {
-        opacity: 0.55;
+        opacity: 0.52;
         cursor: default;
       }
+      button:enabled:active,
+      li:active {
+        background: var(--highlight);
+      }
       :focus-visible {
-        outline: 3px solid var(--accent);
-        outline-offset: 2px;
+        outline: 2px solid #548ae6;
+        outline-offset: -2px;
+      }
+      header,
+      li,
+      .group,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      header {
+        justify-content: space-between;
+        margin-bottom: 4px;
+      }
+      h1,
+      h2 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 0;
+        color: var(--strong);
+      }
+      #load {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        flex: none;
+      }
+      svg {
+        height: 15px;
+        width: 15px;
       }
       input {
+        border: 1px solid var(--line);
         width: 100%;
-        font-size: 16px;
-        margin-bottom: 10px;
+        padding: 6px 9px;
+        margin-bottom: 4px;
+        background: var(--highlight);
       }
-      p,
-      .status {
-        color: var(--secondary);
-        font-size: 14px;
+      input::placeholder {
+        color: var(--weak);
       }
-      #message {
-        margin: 12px 0;
-      }
-      #message[data-error='true'] {
-        color: var(--warn);
-      }
-      #folder {
-        margin-top: 10px;
-        font:
-          13px/1.5 ui-monospace,
-          monospace;
-        white-space: pre-wrap;
-        user-select: all;
-      }
-      ul {
-        list-style: none;
+      #rows,
+      #review {
+        max-height: 354px;
+        overflow: auto;
+        overscroll-behavior: contain;
         padding: 0;
+        margin: 0;
       }
-      .service {
-        padding: 12px 0;
-        border-bottom: 1px solid var(--line);
+      li {
+        min-height: 32px;
+        padding-inline-start: min(calc(var(--depth) * 18px), 45%);
+        justify-content: space-between;
       }
-      .service div {
-        flex: 1 1 8rem;
+      .group,
+      .copy {
         min-width: 0;
+        flex: 1;
+        text-align: start;
       }
-      strong,
-      .status {
+      .group {
+        font-weight: 600;
+        color: var(--strong);
+        min-height: 32px;
+        gap: 6px;
+      }
+      .group:before {
+        content: '';
+        border-right: 1.4px solid;
+        border-bottom: 1.4px solid;
+        transform: rotate(-45deg);
+        width: 5px;
+        height: 5px;
+        margin: 0 4px;
+        flex: none;
+      }
+      .group[aria-expanded='true']:before {
+        transform: translateY(-1px) rotate(45deg);
+      }
+      .group small {
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 1px 5px;
+        flex: none;
+      }
+      small,
+      p {
+        color: var(--weak);
+        font-size: 11px;
+        font-weight: 400;
         display: block;
       }
-      .status {
-        font-size: 13px;
-        margin-top: 3px;
+      p {
+        margin: 6px 0;
       }
-      .connected {
-        color: var(--accent);
+      p:empty {
+        display: none;
       }
-      .connected:before {
+      [data-error='true'] {
+        color: light-dark(#b33522, #ff9987);
+      }
+      [role='switch'] {
+        width: 36px;
+        min-height: 32px;
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      [role='switch'] span {
+        display: block;
+        border-radius: 12px;
+        width: 28px;
+        height: 16px;
+        padding: 2px;
+        background: var(--off);
+      }
+      [aria-checked='true'] span {
+        background: var(--on);
+      }
+      [role='switch'] span:after {
         content: '';
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        margin-right: 6px;
+        display: block;
+        width: 12px;
+        height: 12px;
+        background: white;
         border-radius: 50%;
-        background: currentColor;
+        box-shadow: 0 1px 2px #0002;
       }
-      #review {
-        background: var(--wash);
-        border-radius: 13px;
-        padding: 14px;
+      [aria-checked='true'] span:after {
+        transform: translateX(12px);
+        background: var(--thumb);
       }
-      #review p {
-        margin: 8px 0 14px;
+      #names {
+        white-space: pre-wrap;
+        overflow: auto;
+        max-height: 130px;
+        margin: 10px 0;
       }
-      #review button {
-        flex: 1 1 auto;
+      .actions {
+        justify-content: flex-end;
       }
-      [hidden] {
-        display: none !important;
+      .actions button {
+        padding: 7px 14px;
+        border: 1px solid var(--line);
+      }
+      #confirm {
+        background: var(--on);
+        color: var(--thumb);
       }
     </style>
   </head>
   <body>
     <main>
       <header>
-        <div class="identity">
-          <span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>
-          <h1>MCP Deck</h1>
-        </div>
-        <button id="load" class="primary" disabled>Load servers</button>
+        <h1 dir="auto">MCP Deck</h1>
+        <button id="load" disabled>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6" />
+          </svg>
+        </button>
       </header>
-      <p id="folder" dir="auto" hidden></p>
-      <p id="message" role="status" aria-live="polite">Waiting for OpenCode…</p>
-      <section id="review" hidden>
-        <h2 id="question"></h2>
-        <p id="scope"></p>
-        <div class="actions"><button id="cancel"></button><button class="primary" id="confirm"></button></div>
-      </section>
       <section id="list" hidden>
         <input type="search" id="search" autocomplete="off" />
-        <p id="count"></p>
         <ul id="rows"></ul>
+        <p id="empty"></p>
       </section>
+      <section id="review" hidden>
+        <h2 id="question"></h2>
+        <div id="names" dir="auto"></div>
+        <p id="scope"></p>
+        <p id="folder" dir="auto"></p>
+        <div class="actions"><button id="cancel"></button><button id="confirm"></button></div>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
     </main>
     <script>
       ;(function () {
         'use strict'
         const el = (id) => document.getElementById(id)
         const strings = {
-          load: ['Load servers', '读取服务'],
           refresh: ['Refresh', '刷新'],
-          search: ['Find a server', '搜索服务'],
-          idle: [
-            'Load this folder’s connections with your host’s permission.',
-            '经宿主授权后读取当前文件夹的连接状态。',
-          ],
+          server: ['Server', '服务器'],
+          search: ['Search MCP servers or groups', '搜索 MCP 服务或分组'],
           loading: ['Waiting for OpenCode…', '正在等待 OpenCode…'],
           unavailable: [
             'The host did not complete this request. Check access and refresh before trying again.',
@@ -237,14 +269,10 @@
           ],
           verified: ['Connection state verified.', '已核对连接状态。'],
           uncertain: ['Change unverified. Refresh before retrying.', '暂时无法确认变更。请刷新后再试。'],
-          readonly: [
-            'Read only · Changes require host authorization and local approval.',
-            '只读 · 变更需宿主授权并在本机允许。',
-          ],
-          note: ['Changes affect all sessions in this folder.', '更改影响此文件夹下的所有会话。'],
-          explain: [
-            'This changes the runtime connection for this folder. Saved preferences stay unchanged.',
-            '仅更改当前文件夹的运行时连接，已保存的偏好设置保持不变。',
+          readonly: ['Read only', '只读'],
+          note: [
+            'Changes affect all sessions in this folder. Saved preferences stay unchanged.',
+            '更改影响此文件夹下的所有会话，不修改已保存的偏好设置。',
           ],
           connected: ['Connected', '已连接'],
           disabled: ['Off', '已关闭'],
@@ -267,18 +295,20 @@
         const t = (key) => (strings[key] || strings.unknown)[lang]
         function context(c) {
           if (c.theme) document.documentElement.dataset.theme = c.theme
-          if (c.locale) lang = /^zh/i.test(c.locale) ? 1 : 0
+          const locale = data?.language || c.locale
+          if (locale) lang = /^zh/i.test(locale) ? 1 : 0
           document.documentElement.lang = lang ? 'zh-CN' : 'en'
           el('cancel').textContent = t('cancel')
           el('confirm').textContent = t('confirm')
-          el('scope').textContent = t('explain')
+          el('scope').textContent = t('note')
           el('search').placeholder = t('search')
           el('search').setAttribute('aria-label', t('search'))
-          el('load').textContent = t(data ? 'refresh' : 'load')
+          el('load').setAttribute('aria-label', t('refresh'))
         }
         function status(key, error = false) {
           el('message').dataset.key = key
-          el('message').textContent = t(key)
+          el('message').textContent = key ? t(key) : ''
+          if (key === 'uncertain' && data) el('message').textContent += ` (${data.completed}/${data.total})`
           el('message').dataset.error = String(error)
         }
         function send(packet) {
@@ -290,10 +320,9 @@
           pending = null
           data = null
           choice = null
-          el('review').hidden = el('list').hidden = el('folder').hidden = true
+          el('review').hidden = el('list').hidden = true
           el('rows').replaceChildren()
           el('load').disabled = init
-          el('load').textContent = t('load')
           status(init ? 'disconnected' : 'unavailable', true)
         }
         function request(method, params) {
@@ -309,41 +338,95 @@
           status('loading')
           request('tools/call', { name, arguments: args })
         }
+        const collapsed = new Set(),
+          filteredClosed = new Set()
+        function node(tag, text = '', cls = '') {
+          const element = document.createElement(tag)
+          element.textContent = text
+          element.className = cls
+          return element
+        }
+        function preview(item) {
+          choice = item
+          status('')
+          el('question').textContent = t(item.action) + ' · ' + item.name + (lang ? '？' : '?')
+          el('names').textContent = item.changes.join('\n')
+          el('folder').textContent = data.directory
+          el('list').hidden = true
+          el('review').hidden = false
+          el('cancel').focus()
+        }
         function show() {
-          const rows = el('rows'),
-            q = el('search').value.trim().toLowerCase()
-          rows.replaceChildren()
-          const filtered = data.rows.filter((s) => s.name.toLowerCase().includes(q))
-          el('count').textContent = filtered.length ? `${filtered.length} / ${data.rows.length}` : t('empty')
-          for (const item of filtered) {
-            const li = document.createElement('li'),
-              copy = document.createElement('div'),
-              label = document.createElement('strong'),
-              state = document.createElement('span')
-            li.className = 'service'
-            label.dir = 'auto'
-            label.textContent = item.name
-            state.className = item.status === 'connected' ? 'status connected' : 'status'
-            state.textContent = t(item.status)
-            copy.append(label, state)
-            li.append(copy)
-            if (item.action === 'connect' || item.action === 'disconnect') {
-              const btn = document.createElement('button')
-              btn.textContent = t(item.action)
-              btn.setAttribute('aria-label', t(item.action) + ' ' + item.name)
-              btn.onclick = () => {
-                choice = item
-                el('question').textContent = t(item.action) + ' ' + item.name + (lang ? '？' : '?')
-                el('list').hidden = true
-                el('review').hidden = false
-                el('cancel').focus()
+          const rows = el('rows')
+          const q = el('search').value.trim().toLowerCase()
+          const folded = q ? filteredClosed : collapsed
+          const scroll = rows.scrollTop
+          const parents = [],
+            visible = new Set()
+          const entries = data.entries
+          // Keep each matching row's ancestors. A matching group includes
+          // its subtree. Searching never changes the reviewed membership.
+          if (q)
+            for (const item of entries) {
+              parents.length = item.depth
+              if ([item, ...parents].some((row) => [row.name, row.title].some((v) => v?.toLowerCase().includes(q)))) {
+                visible.add(item)
+                for (const parent of parents) visible.add(parent)
               }
-              li.append(btn)
+              if (item.group) parents.push(item)
             }
+          rows.replaceChildren()
+          parents.length = 0
+          for (const item of entries) {
+            parents.length = item.depth
+            if ((q && !visible.has(item)) || parents.some((key) => folded.has(key))) {
+              if (item.group) parents.push('')
+              continue
+            }
+            const li = node('li')
+            li.style.setProperty('--depth', item.depth)
+            const label = node('span', item.name)
+            label.dir = 'auto'
+            if (item.group) {
+              const key = (parents.at(-1) || '') + '/' + JSON.stringify([item.automatic, item.name])
+              parents.push(key)
+              const button = node('button', '', 'group')
+              const expanded = !folded.has(key)
+              button.setAttribute('aria-expanded', expanded)
+              label.append(' ' + item.count)
+              button.append(label)
+              if (item.automatic) button.append(node('small', t('server')))
+              button.onclick = () => {
+                if (expanded) folded.add(key)
+                else folded.delete(key)
+                show()
+              }
+              li.append(button)
+            } else {
+              const copy = node('div', '', 'copy')
+              copy.append(label)
+              if (item.title) copy.append(node('small', item.title))
+              if (!['connected', 'disabled'].includes(item.status)) copy.append(node('small', t(item.status)))
+              li.append(copy)
+            }
+            const toggle = node('button')
+            toggle.setAttribute('role', 'switch')
+            toggle.setAttribute(
+              'aria-checked',
+              item.group ? item.connected === item.count : item.status === 'connected',
+            )
+            toggle.setAttribute('aria-label', item.name + ' · ' + t(item.action || 'readonly'))
+            toggle.disabled = !item.action
+            toggle.append(node('span'))
+            toggle.onclick = () => preview(item)
+            li.append(toggle)
             rows.append(li)
           }
+          el('empty').textContent = rows.children.length ? '' : t('empty')
+          rows.scrollTop = scroll
         }
         el('search').oninput = () => {
+          filteredClosed.clear()
           if (data) show()
         }
         el('load').onclick = () => {
@@ -358,9 +441,9 @@
         }
         el('confirm').onclick = () => {
           if (!choice || !data || pending) return
-          const { name, action } = choice
+          const { name, group, action } = choice
           choice = null
-          call('change', { name, action, token: data.token })
+          call('change', { ...(group ? { group } : { name }), action, token: data.token })
         }
         function resize() {
           if (ready)
@@ -377,7 +460,7 @@
             const message = el('message').dataset
             status(message.key, message.error === 'true')
             if (data && !pending) show()
-            if (choice) el('question').textContent = t(choice.action) + ' ' + choice.name + (lang ? '？' : '?')
+            if (choice) preview(choice)
             return
           }
           if (!pending || m.id !== pending.id || m.method) return
@@ -389,8 +472,7 @@
             if (!m.result.hostCapabilities?.serverTools) return fail()
             ready = true
             send({ method: 'ui/notifications/initialized', params: {} })
-            el('load').disabled = false
-            status('idle')
+            call('inventory', {})
             resize()
             return
           }
@@ -399,18 +481,20 @@
             !data ||
             typeof data.token !== 'string' ||
             typeof data.directory !== 'string' ||
-            !Array.isArray(data.rows)
+            !Array.isArray(data.entries) ||
+            typeof data.name !== 'string'
           )
             return fail()
-          el('folder').textContent = data.directory
-          el('load').textContent = t('refresh')
-          el('load').disabled = el('folder').hidden = el('list').hidden = false
-          status(data.rows.some((s) => s.action) ? 'note' : 'readonly')
+          context({})
+          document.querySelector('h1').textContent = data.name
+          el('load').disabled = el('list').hidden = false
+          status(data.entries.some((s) => s.action) || !data.entries.length ? '' : 'readonly')
           if (typeof data.verified === 'boolean') status(data.verified ? 'verified' : 'uncertain', !data.verified)
           show()
         })
         if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(document.querySelector('main'))
-        context({ locale: navigator.language })
+        context({})
+        status('loading')
         request('ui/initialize', {
           appInfo: { name: 'MCP Deck', version: '1.0.0' },
           appCapabilities: {},

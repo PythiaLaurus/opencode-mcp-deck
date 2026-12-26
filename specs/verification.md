@@ -8,7 +8,7 @@ Run all required CI checks on the exact main commit before publishing. Use the s
 
 ## Model-free mobile access
 
-Compare the desktop panel, Settings and window registrations with the pre-mobile GUI. Test both variants with `experimental.mcp_apps` off on an isolated 2.6.7 host. Wait for plugin activation before relying on the command list. Execute the registered `deck` command, inspect the native form, reply, refresh, cancel and check that no messages were created. Deny reads and changes, and test successful changes against a disposable local service. Follow the [phone verification steps](mobile.md#phone-verification-scope) for Android and iOS. Distinguish embedded host checks from device rendering. Archive and then remove only the dedicated test session by its exact ID on the same host.
+Compare the Desktop panel, Settings and window registrations with the pre-mobile GUI. Follow the [mobile verification steps](mobile.md#phone-verification-scope). Check the MCP App and local launch path in both variants with MCP Apps on, then check refusal with it off. Use only dedicated test sessions and disposable MCPs. Archive and delete each test session on the same host by exact ID.
 
 ## Static checks
 

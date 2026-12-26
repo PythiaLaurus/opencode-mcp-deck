@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { request } from 'node:http'
+import { hostname } from 'node:os'
 import { isAbsolute } from 'node:path'
 
-export type Row = { name: string; status: string; action?: 'connect' | 'disconnect' }
+import { type Entry, type Layout, targets } from './groups'
+
+export type Row = { name: string; title?: string; status: string; action?: 'connect' | 'disconnect' }
 export type Inventory = { directory: string; rows: Row[] }
 type Settings = { origin: string; username?: string; password?: string }
 type Get = (path: string, write?: boolean) => Promise<unknown>
@@ -104,7 +107,15 @@ export function sanitize(input: unknown, allowed: Set<string>, exact = false): R
     const action = allowed.has(name) ? connectionAction(status) : undefined
     const visible = ['disabled', 'connected', 'pending', 'failed', 'needs_auth'].includes(status) ? status : 'unknown'
 
-    return { name, status: visible, ...(action && { action }) }
+    const title =
+      typeof item.title === 'string' &&
+      item.title !== name &&
+      item.title.length <= 256 &&
+      !/[\p{Cc}\p{Cf}]/u.test(item.title)
+        ? item.title
+        : undefined
+
+    return { name, title, status: visible, ...(action && { action }) }
   })
 }
 
@@ -147,52 +158,121 @@ export function changeConnection(api: Get, folder: string, row: Row) {
   return api(`/api/experimental/mcp/${encodeURIComponent(row.name)}/${row.action}${locationQuery(folder)}`, true)
 }
 
-// One context per unpooled stdio child. Only the host supplies the session ID.
-// A review belongs to one listing and one session. Consume it before awaiting I/O.
-export function controller(api: Get, folder: string, writable: string[] = [], clock = Date.now) {
-  const allowed = allowedNames(folder, writable)
-  const tickets = new Map<string, { token: string; until: number; inventory: Inventory }>()
+export type Snapshot = {
+  rows: Row[]
+  name: string
+  server: string
+  layout: Layout
+  revision: string
+  language?: string
+  write?: (row: Row) => Promise<unknown>
+}
 
-  async function inspect(session: string) {
-    const { rows } = await localInventory(api, folder, session, allowed)
+type Ticket = { token: string; until: number; state: Snapshot; entries: Entry[] }
 
-    if (rows.every((r) => !(r.name === 'deck' && r.status === 'connected'))) throw new Error('Missing local app')
+export function reviews(
+  directory: string,
+  inspect: (session: string, verify: boolean) => Promise<Snapshot>,
+  clock = Date.now,
+) {
+  const tickets = new Map<string, Ticket>()
+  let writing = false
 
-    return { directory: folder, rows }
-  }
   async function list(session: string) {
     tickets.delete(session)
-    const inventory = await inspect(session)
+    const state = await inspect(session, false)
+    const entries = targets(state.rows, state.layout, state.server, state.name)
+    const token = randomUUID()
 
     if (tickets.size >= 64) tickets.clear()
 
-    const token = randomUUID()
+    tickets.set(session, { token, until: clock() + 60_000, state, entries })
 
-    tickets.set(session, { inventory, token, until: clock() + 60_000 })
-
-    return { ...inventory, token }
+    return { token, directory, name: state.name, language: state.language, entries }
   }
-  async function change(session: string, args: Record<string, unknown>) {
+
+  async function change(session: string, input: Record<string, unknown>) {
     const ticket = tickets.get(session)
 
-    tickets.delete(session)
-    const row = ticket?.inventory.rows.find((r) => r.name === args.name)
-
-    if (!ticket || ticket.token !== args.token || !row?.action || row.action !== args.action || clock() >= ticket.until)
+    if (writing || !ticket || input.token !== ticket.token || clock() >= ticket.until)
       throw new Error('Review required')
 
-    const current = await inspect(session)
+    tickets.delete(session)
+    const entry = ticket.entries.find((item) => (item.group ? item.group === input.group : item.name === input.name))
 
-    if (JSON.stringify(current) !== JSON.stringify(ticket.inventory) || clock() >= ticket.until)
-      throw new Error('Stale review')
+    if (!entry?.action || entry.action !== input.action || entry.changes.length === 0) throw new Error('Invalid change')
 
-    tickets.clear()
-    await changeConnection(api, folder, row)
-    const next = await list(session)
-    const expected = row.action === 'connect' ? 'connected' : 'disabled'
+    const expected = new Map(ticket.state.rows.map((row) => [row.name, row]))
+    const matches = (state: Snapshot) =>
+      state.revision === ticket.state.revision &&
+      state.name === ticket.state.name &&
+      state.server === ticket.state.server &&
+      JSON.stringify(state.layout) === JSON.stringify(ticket.state.layout) &&
+      state.rows.length === expected.size &&
+      state.rows.every((row) => {
+        const item = expected.get(row.name)
 
-    return { ...next, verified: next.rows.some((item) => item.name === row.name && item.status === expected) }
+        return item?.status === row.status && item.action === row.action && item.title === row.title
+      })
+    const status = entry.action === 'connect' ? 'connected' : 'disabled'
+    let completed = 0
+
+    writing = true
+    try {
+      for (const name of entry.changes) {
+        const current = await inspect(session, true)
+        const row = current.rows.find((item) => item.name === name)
+
+        if (!matches(current) || !current.write || !row || row.action !== entry.action || clock() >= ticket.until)
+          throw new Error('Stale review')
+
+        await current.write(row)
+        const next = await inspect(session, false)
+        const updated = next.rows.find((item) => item.name === name)
+
+        if (updated?.status !== status) break
+
+        completed++
+        expected.set(name, updated)
+      }
+    } catch (error) {
+      if (!completed) throw error
+    } finally {
+      writing = false
+    }
+
+    return {
+      ...(await list(session)),
+      verified: completed === entry.changes.length,
+      completed,
+      total: entry.changes.length,
+    }
   }
 
   return { list, change }
+}
+
+// Standalone stdio installations keep their explicit, folder-bound policy.
+export function controller(api: Get, folder: string, writable: string[] = [], clock = Date.now) {
+  const allowed = allowedNames(folder, writable)
+
+  return reviews(
+    folder,
+    async (session) => {
+      const { rows } = await localInventory(api, folder, session, allowed)
+
+      if (rows.every((row) => !(row.name === 'deck' && row.status === 'connected')))
+        throw new Error('Missing local app')
+
+      return {
+        rows,
+        layout: {},
+        name: hostname(),
+        server: 'local',
+        revision: '',
+        write: (row) => changeConnection(api, folder, row),
+      }
+    },
+    clock,
+  )
 }

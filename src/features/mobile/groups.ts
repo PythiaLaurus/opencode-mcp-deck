@@ -2,22 +2,26 @@ import { type PanelGroup, buildPanelView } from '../../../gui/mcp-logic'
 
 import type { PreferencesDocument } from '../../entities/preferences/server'
 import type { Row } from './backend'
-import type { MobileLabels } from './labels'
 
-export type Target = { value: string; label: string; changes: Row[]; group?: string }
+export type Layout = PreferencesDocument['user']
+export type Entry = {
+  name: string
+  depth: number
+  status?: string
+  title?: string
+  group?: string
+  automatic?: boolean
+  count?: number
+  connected?: number
+  action?: Row['action']
+  changes: string[]
+}
 
-const step = '\u{3000}\u{3000}'
-
-export function targets(
-  rows: Row[],
-  layout: PreferencesDocument['user'],
-  server: string,
-  text: MobileLabels,
-  serverName: string,
-) {
-  const status: Record<string, string> = text.status
+// Group identifiers live only for this review. Never send scoped storage
+// keys, endpoints or missing services to the view.
+export function targets(rows: Row[], layout: Layout, server: string, serverName: string) {
   const { groupTree } = buildPanelView({
-    items: rows,
+    items: rows.filter((row) => row.name !== 'deck'),
     serverKey: server,
     defaultGroup: serverName,
     groups: layout.mcpServerGroups,
@@ -25,25 +29,24 @@ export function targets(
     rowOrder: layout.mcpRowOrder,
   })
   const anchors = layout.mcpGroupAfterRow ?? {}
-  const ids = new Map(rows.map((row, i) => [row.name, String(i)]))
-  const result: Target[] = []
+  const result: Entry[] = []
 
-  function add(group: PanelGroup<Row>, depth: number, prefix: string) {
+  function add(group: PanelGroup<Row>, depth: number) {
     const { members, children } = group
-    const indent = step.repeat(depth)
-    const heading = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, ' ')
-    const name = prefix + heading
-    const connected = members.filter((row) => row.status === 'connected').length
+    const name = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, ' ')
     const action = members.some((row) => row.action === 'connect') ? 'connect' : 'disconnect'
-    const changes = members.filter((row) => row.action === action)
+    const changes = members.filter((row) => row.action === action).map((row) => row.name)
 
     result.push({
-      value: `g${result.length}`,
-      label: `${indent}▾ ${heading} · ${connected}/${members.length}`,
-      group: name,
+      group: `g${result.length}`,
+      name,
+      depth,
+      automatic: group.kind === 'server',
+      count: members.length,
+      connected: members.filter((row) => row.status === 'connected').length,
+      action: changes.length > 0 ? action : undefined,
       changes,
     })
-
     const pending = new Set(children)
 
     function place(anchor?: string) {
@@ -51,24 +54,19 @@ export function targets(
         if (anchor && anchors[child.path] !== anchor) continue
 
         pending.delete(child)
-        add(child, depth + 1, `${name}/`)
+        add(child, depth + 1)
       }
     }
     place('@start')
     const items = group.bucket?.visibleItems ?? []
 
-    for (const row of items) {
-      // Align a leaf with a sibling subgroup's name, past its disclosure mark.
-      result.push({
-        value: ids.get(row.name)!,
-        label: `${indent}${step}\u{3000}${row.name} · ${status[row.status]}`,
-        changes: row.action ? [row] : [],
-      })
-      place(JSON.stringify([server, row.name]))
+    for (const { name: service, status, action: toggle, title } of items) {
+      result.push({ depth: depth + 1, name: service, status, title, action: toggle, changes: toggle ? [service] : [] })
+      place(JSON.stringify([server, service]))
     }
     place()
   }
-  for (const group of groupTree) add(group, 0, '')
+  for (const group of groupTree) add(group, 0)
 
   return result
 }

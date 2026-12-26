@@ -9,9 +9,10 @@ const edit = {
   properties: {
     token: { type: 'string' },
     name: { type: 'string' },
+    group: { type: 'string' },
     action: { enum: ['connect', 'disconnect'], type: 'string' },
   },
-  required: ['token', 'name', 'action'],
+  required: ['token', 'action'],
   additionalProperties: false,
 }
 const open = {
@@ -30,7 +31,7 @@ const appTools = [
   },
   {
     name: 'change',
-    description: 'Change one reviewed connection for this folder.',
+    description: 'Apply one reviewed service or group switch for this folder.',
     inputSchema: edit,
     annotations: { readOnlyHint: false, destructiveHint: true },
   },
@@ -52,18 +53,20 @@ function exact(value: unknown, keys: string[]) {
     keys.every((k) => Object.hasOwn(value, k))
   )
 }
-export function protocol(html: string, backend: ReturnType<typeof controller> | undefined) {
+export function protocol(
+  html: string,
+  backend: ReturnType<typeof controller> | undefined,
+  negotiation?: (enabled: boolean) => void,
+) {
   let initialized = false
   let ui = false
 
   async function call(params: Record<string, unknown>) {
     const { name, arguments: input = {} } = params
 
-    if (name === 'open' && exact(input, []))
+    if (ui && name === 'open' && exact(input, []))
       return {
-        content: text(
-          ui ? 'MCP Deck · Use the panel to review connections.' : 'MCP Deck needs a client with MCP Apps enabled.',
-        ),
+        content: text('MCP Deck'),
       }
 
     const session = obj(params._meta)['ai.opencode/sessionID']
@@ -73,7 +76,7 @@ export function protocol(html: string, backend: ReturnType<typeof controller> | 
 
     if (name === 'inventory' && exact(input, [])) return { content: [], structuredContent: await backend.list(session) }
 
-    if (name === 'change' && exact(input, ['action', 'name', 'token']))
+    if (name === 'change' && (exact(input, ['action', 'name', 'token']) || exact(input, ['action', 'group', 'token'])))
       return { content: [], structuredContent: await backend.change(session, obj(input)) }
 
     throw new Error('Refused')
@@ -97,6 +100,7 @@ export function protocol(html: string, backend: ReturnType<typeof controller> | 
       const ext = obj(obj(obj(params.capabilities).extensions)[uiExtension])
 
       ui = Array.isArray(ext.mimeTypes) && ext.mimeTypes.includes(mimeType)
+      negotiation?.(ui)
       const version = params.protocolVersion
       const protocolVersion =
         version === '2025-06-18' || version === '2025-03-26' || version === '2024-11-05' ? version : '2025-11-25'
@@ -110,7 +114,7 @@ export function protocol(html: string, backend: ReturnType<typeof controller> | 
 
     if (!initialized) return fail(-32_600)
 
-    if (method === 'tools/list') return ok({ tools: ui ? [open, ...appTools] : [open] })
+    if (method === 'tools/list') return ok({ tools: ui ? [open, ...appTools] : [] })
 
     if (method === 'resources/list' && ui) return ok({ resources: [resource] })
 
@@ -118,7 +122,14 @@ export function protocol(html: string, backend: ReturnType<typeof controller> | 
 
     if (method === 'resources/read' && ui && params.uri === uri)
       return ok({
-        contents: [{ uri, mimeType, text: html, _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } } }],
+        contents: [
+          {
+            uri,
+            mimeType,
+            text: html,
+            _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } },
+          },
+        ],
       })
 
     if (method !== 'tools/call') return fail(-32_601)
