@@ -15,8 +15,11 @@ const sid = 'ses_mobileFixture'
 const uri = 'ui://deck/panel.html'
 const mime = 'text/html;profile=mcp-app'
 
-test('the embedded panel labels search with the current Desktop folder and locale', () => {
+function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
   const fields = new Map<string, any>()
+  const styles = new Map<string, string>()
+  const attributes = new Map<string, boolean>()
+  const dataset: Record<string, string> = {}
 
   function element(id: string) {
     if (!fields.has(id))
@@ -41,7 +44,16 @@ test('the embedded panel labels search with the current Desktop folder and local
       receive = listener
     },
   }
-  const document = { documentElement: { dataset: {} }, getElementById: element, querySelector: element }
+  const document = {
+    documentElement: {
+      dataset,
+      style: { setProperty: (key: string, value: string) => styles.set(key, value) },
+      toggleAttribute: (key: string, on: boolean) => attributes.set(key, on),
+      hasAttribute: (key: string) => attributes.get(key),
+    },
+    getElementById: element,
+    querySelector: element,
+  }
   const script = app.slice(app.indexOf('<script>') + 8, app.indexOf('</script>'))
 
   // Only the checked-in panel script runs here; fixtures arrive later via the bridge.
@@ -54,7 +66,41 @@ test('the embedded panel labels search with the current Desktop folder and local
   })
   const reply = (id: number, result: unknown) => receive({ source: parent, data: { jsonrpc: '2.0', id, result } })
 
-  reply(1, { hostContext: { locale: 'zh-CN' }, hostCapabilities: { serverTools: {} } })
+  reply(1, {
+    hostContext: { locale: 'zh-CN', platform, containerDimensions: { maxHeight } },
+    hostCapabilities: { serverTools: {} },
+  })
+
+  return { element, reply, styles, dataset }
+}
+
+test('mobile search stays compact during composition and preserves the query on Done or Enter', () => {
+  const { element, dataset } = panel('mobile', 480)
+  const search = element('search')
+
+  search.onfocus()
+  search.value = '服务'
+  search.onkeydown({ key: 'Enter', isComposing: true })
+  expect(dataset.editing).toBeDefined()
+  search.onkeydown({ key: 'Enter', isComposing: false })
+  expect(dataset.editing).toBeUndefined()
+  search.onfocus()
+  expect(dataset.editing).toBeDefined()
+  element('done').onclick()
+  expect(dataset.editing).toBeUndefined()
+  expect(search.value).toBe('服务')
+})
+
+test('desktop can reach the host wheel capture height and keeps its search layout', () => {
+  const { element, dataset, styles } = panel('desktop', 640)
+
+  expect(styles.get('--panel-height')).toBe('640px')
+  element('search').onfocus()
+  expect(dataset.editing).toBeUndefined()
+})
+
+test('the embedded panel labels search with the current Desktop folder and locale', () => {
+  const { element, reply } = panel('mobile', 480)
   const cases = [
     ['zh', 'C:\\Work\\测试\\', '测试'],
     ['en', '/home/example/My $& project/', 'My $& project'],

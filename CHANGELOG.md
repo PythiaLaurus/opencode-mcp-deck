@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove switch outlines from the MCP App. Let the mobile WebView scroll long lists, make room for the keyboard during search and use the Desktop host's wheel capture height.
+
 - Match the mobile search prompt to the Desktop folder, enlarge text and touch targets, and style switches after the Android OpenCode controls.
 
 - Discover configured MCP switches automatically on the registered service. Follow Desktop server names, scoped assignments and language on refresh. Preserve explicit restrictions and reject changes after a configuration edit.

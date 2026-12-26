@@ -24,7 +24,11 @@ Use the Desktop `buildPanelView` tree, saved assignments, scoped server override
 
 Match the Desktop search placeholder and accessible label: `Search in {{folder}}` / `在 {{folder}} 中搜索`. Use the last directory component, ignoring trailing slashes of either kind. Preserve a root path and use the generic sidebar search label for an empty path.
 
-Use 15 px list text and the [Android OpenCodeSwitch](https://github.com/anomalyco/opencode-mobile/blob/34e14353b5925e324426523cb4be295436eaab98/android/core/src/main/kotlin/ai/opencode/core/ui/OpenCodeFormControls.kt) proportions: a 40 × 24 px rounded track, 18 px thumb and 48 px touch target. Use the OpenCode blue selection color, a muted outline when off and reduced opacity when disabled. Keep search visible while the list scrolls within the host height limit (480 px on Android).
+Use 15 px list text and the [Android OpenCodeSwitch](https://github.com/anomalyco/opencode-mobile/blob/34e14353b5925e324426523cb4be295436eaab98/android/core/src/main/kotlin/ai/opencode/core/ui/OpenCodeFormControls.kt) proportions: a 40 × 24 px rounded track, 18 px thumb and 48 px touch target. Use flat, borderless tracks and thumbs, OpenCode blue when on, neutral gray when off and reduced opacity when disabled. Retain keyboard focus indicators.
+
+On mobile, report the full height of lists and confirmations. [Android](https://github.com/anomalyco/opencode-mobile/blob/34e14353b5925e324426523cb4be295436eaab98/android/feature/media/src/main/kotlin/ai/opencode/feature/media/mcpapp/McpAppView.kt) limits the WebView to 480 dp and checks its scroll range before keeping a drag. Let that view scroll the whole panel, including the heading and search. While typing, keep the field at the top of a compact, stable preview. Done and the keyboard search action restore the full filtered list. Respect text composition. Cancelling a change should return focus to its switch without reopening the keyboard.
+
+On Desktop, keep the search field above the scrolling list and use the host's advertised maximum height. [OpenCode 2.6.7](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/desktop/features/mcp-apps/src/view.rs) forwards inline wheel events only at its 640 px ceiling. Keep long confirmation lists in the same scroll area as the actions.
 
 Use the Desktop server display name for the heading and automatic group, falling back to the service hostname. Use Desktop language when supplied, then the client's locale, with English fallback. Follow the host theme. Refresh after Desktop changes.
 

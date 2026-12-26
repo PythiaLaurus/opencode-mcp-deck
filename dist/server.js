@@ -647,9 +647,22 @@ var panel_default = `<!doctype html>
         min-height: 0;
       }
       header,
-      input,
+      .search,
       p {
         flex: none;
+      }
+      .search {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 4px;
+      }
+      #done {
+        display: none;
+        flex: none;
+        min-width: 48px;
+        min-height: 48px;
+        color: light-dark(#284bd7, #93adff);
       }
       h1 {
         max-height: 4.2em;
@@ -712,11 +725,11 @@ var panel_default = `<!doctype html>
       }
       input {
         border: 1px solid var(--line);
+        min-width: 0;
         width: 100%;
         padding: 9px 12px;
         border-radius: 8px;
         font-size: 16px;
-        margin-bottom: 4px;
         background: var(--highlight);
       }
       input::placeholder {
@@ -725,9 +738,31 @@ var panel_default = `<!doctype html>
       #rows,
       #review {
         overflow: auto;
-        overscroll-behavior: contain;
+        overscroll-behavior-y: contain;
+        scrollbar-width: thin;
         padding: 0;
         margin: 0;
+      }
+      /* OpenCode Android checks whether the WebView itself can scroll
+         before letting it keep a drag. Report the full document height. */
+      :root[data-mobile]:not([data-editing]) main {
+        max-height: none;
+      }
+      :root[data-mobile]:not([data-editing]) :is(#rows, #review) {
+        overflow: visible;
+        overscroll-behavior-y: auto;
+      }
+      /* The transcript can move up with the IME. Keep the editing surface
+         short and stable as the number of matching rows changes. */
+      :root[data-editing] main {
+        height: 206px;
+      }
+      :root[data-editing] header,
+      :root[data-editing] #message {
+        display: none;
+      }
+      :root[data-editing] #done {
+        display: block;
       }
       li {
         min-height: 48px;
@@ -794,14 +829,12 @@ var panel_default = `<!doctype html>
         box-sizing: border-box;
         width: 40px;
         height: 24px;
-        border: 1px solid light-dark(#818181, #808080);
         border-radius: 7px;
-        padding: 2px;
+        padding: 3px;
         background: light-dark(#d8d8d7, #313030);
       }
       [aria-checked='true'] span {
         background: var(--selection);
-        border-color: var(--selection);
       }
       [role='switch'] span:after {
         content: '';
@@ -810,9 +843,6 @@ var panel_default = `<!doctype html>
         height: 18px;
         background: light-dark(#f8f8f8, #a0a0a0);
         border-radius: 4px;
-        box-shadow:
-          inset 0 0 0 0.5px light-dark(#0000001a, transparent),
-          0 1px 2px light-dark(#0003, transparent);
       }
       [aria-checked='true'] span:after {
         transform: translateX(16px);
@@ -833,8 +863,6 @@ var panel_default = `<!doctype html>
       }
       #names {
         white-space: pre-wrap;
-        overflow: auto;
-        max-height: 130px;
         margin: 10px 0;
       }
       .actions {
@@ -870,7 +898,10 @@ var panel_default = `<!doctype html>
         </button>
       </header>
       <section id="list" hidden>
-        <input type="search" id="search" autocomplete="off" />
+        <div class="search">
+          <input type="search" id="search" enterkeyhint="search" autocomplete="off" />
+          <button id="done"></button>
+        </div>
         <ul id="rows"></ul>
         <p id="empty"></p>
       </section>
@@ -889,6 +920,7 @@ var panel_default = `<!doctype html>
         const el = (id) => document.getElementById(id)
         const strings = {
           refresh: ['Refresh', '\u5237\u65B0'],
+          done: ['Done', '\u5B8C\u6210'],
           server: ['Server', '\u670D\u52A1\u5668'],
           search: ['Search MCP servers or groups', '\u641C\u7D22 MCP \u6216\u5206\u7EC4'],
           searchIn: ['Search in {{folder}}', '\u5728 {{folder}} \u4E2D\u641C\u7D22'],
@@ -934,14 +966,17 @@ var panel_default = `<!doctype html>
           document.documentElement.lang = lang ? 'zh-CN' : 'en'
           el('cancel').textContent = t('cancel')
           el('confirm').textContent = t('confirm')
+          el('done').textContent = t('done')
           el('scope').textContent = t('note')
           const path = data?.directory || ''
           const folder = path.split(/[\\\\/]/).filter(Boolean).at(-1) || path
           const placeholder = folder ? t('searchIn').replace('{{folder}}', () => folder) : t('search')
           el('search').placeholder = placeholder
           el('search').setAttribute('aria-label', placeholder)
+          // Desktop captures the wheel only at its own inline height limit.
           const height = c.containerDimensions?.maxHeight
-          if (height > 0) document.documentElement.style.setProperty('--panel-height', Math.min(height, 480) + 'px')
+          if (height > 0) document.documentElement.style.setProperty('--panel-height', height + 'px')
+          if (c.platform) document.documentElement.toggleAttribute('data-mobile', c.platform === 'mobile')
           el('load').setAttribute('aria-label', t('refresh'))
         }
         function status(key, error = false) {
@@ -985,15 +1020,17 @@ var panel_default = `<!doctype html>
           element.className = cls
           return element
         }
-        function preview(item) {
+        function preview(item, trigger) {
+          finishSearch()
           choice = item
+          if (trigger) returnFocus = trigger
           status('')
           el('question').textContent = t(item.action) + ' \xB7 ' + item.name + (lang ? '\uFF1F' : '?')
           el('names').textContent = item.changes.join('\\n')
           el('folder').textContent = data.directory
           el('list').hidden = true
           el('review').hidden = false
-          el('cancel').focus()
+          el('cancel').focus({ preventScroll: true })
         }
         function show() {
           const rows = el('rows')
@@ -1036,6 +1073,7 @@ var panel_default = `<!doctype html>
               button.append(label)
               if (item.automatic) button.append(node('small', t('server')))
               button.onclick = () => {
+                finishSearch()
                 if (expanded) folded.add(key)
                 else folded.delete(key)
                 show()
@@ -1057,15 +1095,34 @@ var panel_default = `<!doctype html>
             toggle.setAttribute('aria-label', item.name + ' \xB7 ' + t(item.action || 'readonly'))
             toggle.disabled = !item.action
             toggle.append(node('span'))
-            toggle.onclick = () => preview(item)
+            toggle.onclick = () => preview(item, toggle)
             li.append(toggle)
             rows.append(li)
           }
           el('empty').textContent = rows.children.length ? '' : t('empty')
           rows.scrollTop = scroll
         }
-        el('search').oninput = () => {
+        let returnFocus
+        const search = el('search')
+        function finishSearch() {
+          delete document.documentElement.dataset.editing
+          if (document.activeElement === search) search.blur()
+        }
+        search.onfocus = () => {
+          const root = document.documentElement
+          if (root.hasAttribute('data-mobile')) root.dataset.editing = ''
+        }
+        search.onkeydown = (event) => {
+          if (event.key === 'Enter' && !event.isComposing) finishSearch()
+        }
+        // Keep the tapped row in place between blur and click.
+        search.onblur = (event) => {
+          if (!el('list').contains(event.relatedTarget)) finishSearch()
+        }
+        el('done').onclick = finishSearch
+        search.oninput = () => {
           filteredClosed.clear()
+          el('rows').scrollTop = 0
           if (data) show()
         }
         el('load').onclick = () => {
@@ -1076,12 +1133,14 @@ var panel_default = `<!doctype html>
           choice = null
           el('review').hidden = true
           el('list').hidden = false
-          el('search').focus()
+          returnFocus?.focus({ preventScroll: true })
+          returnFocus = null
         }
         el('confirm').onclick = () => {
           if (!choice || !data || pending) return
           const { name, group, action } = choice
           choice = null
+          returnFocus = null
           call('change', { ...(group ? { group } : { name }), action, token: data.token })
         }
         function resize() {
