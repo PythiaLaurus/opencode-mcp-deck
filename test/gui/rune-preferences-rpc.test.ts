@@ -76,6 +76,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       'createGroup',
       'deleteGroup',
       'deletePreset',
+      'desktopPresentation',
       'groupLayout',
       'mergeGroups',
       'moveGroup',

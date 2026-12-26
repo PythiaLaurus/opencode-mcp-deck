@@ -1,0 +1,52 @@
+import { hostname } from 'node:os'
+
+import type { Context } from '@opencode/plugin/promise/plugin'
+
+const key = 'desktop.presentation'
+
+type Presentation = { server: string; name: string; language: string }
+
+function parse(value: unknown): Presentation | undefined {
+  if (!value || typeof value !== 'object') return
+
+  const { server, name, language } = value as Presentation
+
+  if (
+    typeof server !== 'string' ||
+    !server.trim() ||
+    server.length > 2048 ||
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.length > 256 ||
+    typeof language !== 'string' ||
+    !/^(?:en|zh)$/u.test(language) ||
+    /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(server + name) ||
+    /[?#@]/u.test(server) ||
+    /:\/\/[^/]*@/u.test(name)
+  )
+    return
+
+  return { server, name, language }
+}
+
+// Presentation only: never use a Desktop key or label as a network address.
+export async function saveDesktop(host: Context, input: unknown) {
+  const value = parse(input)
+
+  if (!value) throw new Error('Invalid Desktop presentation')
+
+  await host.storage.set(key, value)
+
+  return 'true'
+}
+
+export async function desktopPresentation(host: Context) {
+  const desktop = parse(await host.storage?.get(key).catch(() => {}))
+  const options = host.options
+  const server = (typeof options?.mobileServerKey === 'string' && options.mobileServerKey) || desktop?.server || 'local'
+  const configured = options?.mobileServerName
+  const label = desktop?.server === server ? desktop.name : undefined
+  const name = (typeof configured === 'string' && configured.trim()) || label || (server === 'local' ? hostname() : '')
+
+  return { server, name, language: options?.mobileLanguage ?? desktop?.language }
+}

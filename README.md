@@ -21,7 +21,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ## Installation
 
-On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. The native form shows this folder’s saved groups, connection status and actions. Set `mobileServerName` to match the [Desktop server name](specs/mobile.md#session-groups). Set `mobileLanguage` to `zh` or `en` to override the server language. [Enable switches](specs/mobile.md#without-a-model) to connect or disconnect one server or a whole group, including subgroups.
+On [OpenCode Mobile](https://opencode.ai/mobile), type `/de` in an empty session input, select **/deck** in the command menu and send the selected command. If it is missing, avoid sending plain text. The native form shows this folder’s saved groups, connection status and actions. The [registered background service](specs/mobile.md#without-a-model) picks up configured MCPs automatically. Select a server or group, check the names and confirm. Desktop supplies its server name and interface language. Set `mobileWritable` to `[]` for read-only access.
 
 ### OpenCode 1.x TUI
 

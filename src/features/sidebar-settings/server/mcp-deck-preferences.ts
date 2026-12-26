@@ -36,6 +36,7 @@ import { pluginConfig } from '../../../shared/config'
 import { McpDeckPreferencesRpc } from '../rpc'
 
 import { readServerConfiguredDefaults } from './configured-defaults'
+import { saveDesktop } from './desktop'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -685,6 +686,7 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
   }
 
   const rpc = await host.rpc.register(McpDeckPreferencesRpc, {
+    desktopPresentation: (input) => saveDesktop(host, input),
     groupLayout: (input) => {
       const request = input as GroupSyncInput
 

@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 
+import { desktopPresentation } from '../sidebar-settings/server/desktop'
 import { readSessionLayout, stateRoot } from '../sidebar-settings/server/mcp-deck-preferences'
 
-import { allowedNames, changeConnection, localApi, localInventory, sanitize } from './backend'
+import { allowedNames, changeConnection, localApi, localInventory, sanitize, switchable } from './backend'
 import { type Target, targets } from './groups'
 import { mobileLabels } from './labels'
 
@@ -35,7 +36,42 @@ function matches(actual: Row[], expected: Row[]) {
   )
 }
 
-// Only the server operator supplies the allowlist. Commands accept no connection parameters.
+// Inspect the host's resolved documents for this directory, never command input.
+// Retain only names and a digest to invalidate a review on a same-name edit.
+async function configured(api: ReturnType<typeof localApi>, directory: string) {
+  const documents = await api(`/api/config?location[directory]=${encodeURIComponent(directory)}`)
+
+  if (!Array.isArray(documents)) throw new Error('Missing configuration')
+
+  const allowed = new Set<string>()
+  const revision = createHash('sha256')
+
+  for (const document of documents) {
+    if (document?.type !== 'document') continue
+
+    const definitions = document.info?.mcp?.servers
+
+    if (definitions === undefined) continue
+
+    if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions))
+      throw new Error('Invalid MCP configuration')
+
+    revision.update(JSON.stringify(definitions))
+    for (const [name, value] of Object.entries(definitions)) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        'type' in value &&
+        (value.type === 'local' || value.type === 'remote') &&
+        switchable(name)
+      )
+        allowed.add(name)
+    }
+  }
+
+  return { allowed, revision: revision.digest('hex') }
+}
+
 async function scope(host: Context, makeApi: typeof localApi) {
   if (host.location.workspaceID) return null
 
@@ -44,21 +80,30 @@ async function scope(host: Context, makeApi: typeof localApi) {
 
   try {
     if (file === undefined) {
-      // Opt-in for the account's registered local service. Never copy credentials into plugin options.
       const names = host.options?.mobileWritable
 
-      if (!Array.isArray(names) || names.length === 0) return null
+      if (names !== undefined && (!Array.isArray(names) || names.length === 0)) return null
 
       const source = await readFile(join(stateRoot(), 'service.json'), 'utf8')
       const service = JSON.parse(source)
 
-      if (service.pid !== process.pid || typeof service.password !== 'string' || !service.password) return null
+      if (
+        service.pid !== process.pid ||
+        typeof service.password !== 'string' ||
+        !service.password ||
+        !isAbsolute(folder)
+      )
+        return null
 
-      return {
-        source,
-        allowed: allowedNames(folder, names),
-        api: makeApi({ origin: service.url, password: service.password }),
-      }
+      const api = makeApi({ origin: service.url, password: service.password })
+
+      if (names !== undefined) return { source, allowed: allowedNames(folder, names), api }
+
+      const { allowed, revision } = await configured(api, folder)
+
+      if (allowed.size === 0) return null
+
+      return { source: source + revision, allowed, api }
     }
 
     if (typeof file !== 'string' || !isAbsolute(file)) return null
@@ -93,9 +138,6 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
 
   if (existing?.data.some((item) => item.name === 'deck')) return () => Promise.resolve()
 
-  const text = mobileLabels(host.options?.mobileLanguage)
-  const close = { value: 'close', label: text.close }
-  const refresh = { value: 'refresh', label: text.refresh }
   const directory = host.location.directory
   const stop = new AbortController()
   const sessions = new Map<string, { pending?: Pending }>()
@@ -189,16 +231,20 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
 
       if (listing.location.directory !== directory) throw new Error('Location changed')
 
-      return sanitize(listing.data, allowed)
+      return sanitize(listing.data, allowed, true)
     }
     async function report(title: string) {
       await ask({ title, options: [close, refresh], answer: async () => list() })
     }
-    const server = (typeof host.options?.mobileServerKey === 'string' && host.options.mobileServerKey) || 'local'
+    let text = mobileLabels(host.options?.mobileLanguage)
+    const close = { value: 'close', label: text.close }
+    const refresh = { value: 'refresh', label: text.refresh }
 
-    const configuredName = host.options?.mobileServerName
-    const fallback = server === 'local' ? text.local : text.ungrouped
-    const serverName = typeof configuredName === 'string' && configuredName.trim() ? configuredName.trim() : fallback
+    async function snapshot() {
+      const [layout, display] = await Promise.all([readLayout(host, sessionID), desktopPresentation(host)])
+
+      return { layout, display }
+    }
 
     async function review(
       target: Target,
@@ -234,13 +280,13 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
             if (!current || current.source !== access.source) throw new Error('Review expired')
 
             await check()
-            const remote = await localInventory(current.api, directory, sessionID, current.allowed)
+            const remote = await localInventory(current.api, directory, sessionID, current.allowed, true)
             const native = await inventory(current.allowed)
 
             if (
               !matches(remote.rows, remaining) ||
               !matches(native, remaining) ||
-              JSON.stringify(await readLayout(host, sessionID)) !== layout
+              JSON.stringify(await snapshot()) !== layout
             )
               throw new Error('Inventory changed')
 
@@ -289,13 +335,18 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
     async function list() {
       await check()
       await host.permission.assert({ sessionID, action: 'deck_inventory', resources: ['*'] })
+      const current = await snapshot()
+      const { server, name, language } = current.display
+
+      text = mobileLabels(language)
+      close.label = text.close
+      refresh.label = text.refresh
       const access = await scope(host, makeApi)
       const rows = await inventory(access?.allowed ?? new Set<string>())
 
       if (rows.length === 0) return report(text.empty)
 
-      const layout = await readLayout(host, sessionID)
-      const entries = targets(rows, layout, server, text, serverName)
+      const entries = targets(rows, current.layout, server, text, name || text.ungrouped)
       // Native option descriptions always occupy a separate, unindented line.
       const options = entries.map(({ value, label, changes, group }) => {
         const action = changes[0]?.action
@@ -317,7 +368,7 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
 
           if (!access || entry.changes.length === 0) return report(entry.label.trim())
 
-          await review(entry, rows, JSON.stringify(layout), access)
+          await review(entry, rows, JSON.stringify(current), access)
         },
       })
     }
@@ -388,10 +439,12 @@ export async function setupDeckCommand(host: Context, makeApi = localApi, readLa
     sessions.clear()
     await Promise.allSettled(pending)
   }
+  const display = await desktopPresentation(host)
+  const description = mobileLabels(display.language).command
   const registration = await host.command.transform((editor) =>
     editor.add({
       name: 'deck',
-      description: text.command,
+      description,
       execute: async ({ sessionID }) => {
         if (stop.signal.aborted) throw new Error('MCP Deck unavailable')
 

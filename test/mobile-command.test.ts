@@ -7,6 +7,7 @@ import server from '../src/app/opencode-v2/server-plugin'
 import { setupDeckCommand } from '../src/features/mobile/command'
 import { targets } from '../src/features/mobile/groups'
 import { mobileLabels } from '../src/features/mobile/labels'
+import { saveDesktop } from '../src/features/sidebar-settings/server/desktop'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -41,6 +42,10 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
     stuck: false,
     second: false,
     failSecond: false,
+    configError: false,
+    extra: '',
+    definitions: { example: { type: 'local', command: ['PRIVATE'] } },
+    display: undefined as unknown,
   }
   const grouped = mode === 'group'
   const layout = {
@@ -68,18 +73,28 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
     location: { directory },
     data: [
       { name: 'example', status: { status: state.connected ? 'connected' : 'disabled', error: 'PRIVATE' } },
+      ...(state.extra ? [{ name: state.extra, status: { status: 'disabled' } }] : []),
       ...(grouped ? [{ name: 'second', status: { status: state.second ? 'connected' : 'disabled' } }] : []),
       { name: 'other', status: { status: 'failed', error: 'PRIVATE' } },
     ],
   })
   const host = {
-    options: {
-      mobileLanguage,
-      mobileServerName: 'Workstation',
-      mobileSettings: mode === 'write' || grouped ? file : undefined,
-      mobileWritable: mode === 'managed' ? ['example'] : undefined,
-      deckCommand: mode !== 'disabled',
+    storage: {
+      get: async () => state.display,
+      set: async (_key: string, value: unknown) => {
+        state.display = value
+      },
     },
+    options:
+      mode === 'auto'
+        ? {}
+        : {
+            mobileLanguage,
+            mobileServerName: 'Workstation',
+            mobileSettings: mode === 'write' || grouped ? file : undefined,
+            mobileWritable: mode === 'managed' ? ['example'] : undefined,
+            deckCommand: mode !== 'disabled',
+          },
     location: { directory },
     command: {
       list: async () => ({ data: mode === 'conflict' ? [{ name: 'deck' }] : [] }),
@@ -156,6 +171,12 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
 
       reads.push(path)
 
+      if (path.startsWith('/api/config?')) {
+        if (state.configError) throw new Error('PRIVATE')
+
+        return [{ type: 'document', info: { mcp: { servers: state.definitions } } }]
+      }
+
       if (path.startsWith('/api/session/'))
         return { data: { id: sid, location: { directory: state.stale ? 'other' : directory }, time: {} } }
 
@@ -195,6 +216,7 @@ async function fixture(mode = 'read', mobileLanguage = 'en') {
     cancelled,
     settings,
     registered,
+    host: host as unknown as Context,
     layout,
     async dispose() {
       await cleanup()
@@ -362,7 +384,86 @@ test('no form for denied, archived or moved sessions; explicit opt-out and comma
   }
 })
 
-test('managed service switching requires explicit names and the current process registration', async () => {
+test('fresh install discovers configured switches, Desktop renames, scope and language without options', async () => {
+  const saved = process.env.XDG_STATE_HOME
+  const root = await mkdtemp(join(tmpdir(), 'deck-auto-'))
+  const dir = join(root, 'opencode')
+
+  await mkdir(dir)
+  await writeFile(
+    join(dir, 'service.json'),
+    JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid: process.pid }),
+  )
+  const f = await fixture('auto')
+
+  try {
+    process.env.XDG_STATE_HOME = root
+    expect(f.host.options).toEqual({})
+    const key = 'ssh:MyMachine'
+    const display = { server: key, name: 'My Server', language: 'zh' }
+
+    await saveDesktop(f.host, display)
+    Object.assign(f.layout.mcpServerGroups, { [JSON.stringify([key, 'example'])]: '团队/One' })
+    const list = await f.open()
+    const labels = list.fields[0].options.map((o) => o.label)
+
+    expect(labels).toContain('▾ 团队 · 0/1 → 连接 × 1')
+    expect(labels).toContain('▾ My Server · 0/1 · 只读')
+    expect(f.reads[0]).toBe(`/api/config?location[directory]=${encodeURIComponent(f.state.directory)}`)
+    const first = await f.answer(list, '0')
+
+    await saveDesktop(f.host, { ...display, name: 'New Server', language: 'en' })
+    const expired = await f.answer(first, 'apply')
+
+    expect(expired.fields[0].title).toContain('0/1')
+    const next = await f.answer(expired, 'refresh')
+
+    expect(next.fields[0].options.map((o) => o.label)).toContain('▾ New Server · 0/1 · Read only')
+    const second = await f.answer(next, '0')
+
+    f.state.definitions.example.command = ['changed']
+    expect((await f.answer(second, 'apply')).fields[0].title).toContain('Unverified')
+    expect(f.writes).toEqual([])
+    const third = await f.answer(await f.open(), '0')
+
+    expect((await f.answer(third, 'apply')).fields[0].title).toContain('Connected')
+    expect(f.writes).toHaveLength(1)
+    Object.assign(f.state.definitions, { other: { type: 'remote' } })
+    const refreshed = await f.open()
+
+    expect(refreshed.fields[0].options.map((o) => o.label)).toContain('▾ New Server · 0/1 → Disconnect × 1')
+    for (const [name, expected] of [
+      ['Example', 'Connect'],
+      ['Repo.文档', 'Connect'],
+      ['../escape', 'Read only'],
+    ]) {
+      f.state.extra = name
+      Object.assign(f.state.definitions, { [name]: { type: 'remote' } })
+      const distinct = await f.open()
+      const choices = distinct.fields[0].options.map((o) => o.label.trim())
+
+      expect(choices.find((l) => l.startsWith(`${name} · Off`))).toContain(expected)
+      expect(choices).toContain('example · Connected → Disconnect')
+    }
+    f.state.configError = true
+    expect((await f.open()).fields[0].title).toContain('read only')
+    f.state.configError = false
+    for (const options of [{ mobileWritable: [] }, { mobileWritable: false }, { mobileSettings: 'invalid' }]) {
+      Object.assign(f.host.options, options)
+      expect((await f.open()).fields[0].title).toContain('read only')
+    }
+    expect(JSON.stringify(f.shown)).not.toContain('PRIVATE')
+    expect(JSON.stringify(f.shown)).not.toContain(key)
+  } finally {
+    if (saved === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = saved
+
+    await f.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an explicit switch list restricts the registered service to reviewed names', async () => {
   const saved = process.env.XDG_STATE_HOME
   const root = await mkdtemp(join(tmpdir(), 'deck-service-'))
   const dir = join(root, 'opencode')

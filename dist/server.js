@@ -547,9 +547,37 @@ var require_mcp_logic = __commonJS(function(exports, module) {
 import { Plugin } from "@opencode/plugin";
 
 // src/features/mobile/command.ts
-import { randomUUID as randomUUID3 } from "crypto";
+import { createHash, randomUUID as randomUUID3 } from "crypto";
 import { readFile as readFile3 } from "fs/promises";
 import { isAbsolute as isAbsolute2, join as join4 } from "path";
+
+// src/features/sidebar-settings/server/desktop.ts
+import { hostname } from "os";
+var key = "desktop.presentation";
+function parse(value) {
+  if (!value || typeof value !== "object")
+    return;
+  const { server, name, language } = value;
+  if (typeof server !== "string" || !server.trim() || server.length > 2048 || typeof name !== "string" || !name.trim() || name.length > 256 || typeof language !== "string" || !/^(?:en|zh)$/u.test(language) || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(server + name) || /[?#@]/u.test(server) || /:\/\/[^/]*@/u.test(name))
+    return;
+  return { server, name, language };
+}
+async function saveDesktop(host, input) {
+  const value = parse(input);
+  if (!value)
+    throw new Error("Invalid Desktop presentation");
+  await host.storage.set(key, value);
+  return "true";
+}
+async function desktopPresentation(host) {
+  const desktop = parse(await host.storage?.get(key).catch(() => {}));
+  const options = host.options;
+  const server = typeof options?.mobileServerKey === "string" && options.mobileServerKey || desktop?.server || "local";
+  const configured = options?.mobileServerName;
+  const label = desktop?.server === server ? desktop.name : undefined;
+  const name = typeof configured === "string" && configured.trim() || label || (server === "local" ? hostname() : "");
+  return { server, name, language: options?.mobileLanguage ?? desktop?.language };
+}
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
@@ -1938,6 +1966,19 @@ var preferencesOutput = { type: "string", maxLength: 1e6 };
 var McpDeckPreferencesRpc = {
   id: "opencode-mcp-deck.preferences",
   methods: {
+    desktopPresentation: {
+      input: {
+        type: "object",
+        properties: {
+          server: { type: "string", minLength: 1, maxLength: 2048 },
+          name: { type: "string", minLength: 1, maxLength: 256 },
+          language: { type: "string", enum: ["en", "zh"] }
+        },
+        required: ["server", "name", "language"],
+        additionalProperties: false
+      },
+      output: preferencesOutput
+    },
     state: { input: preferencesInput(), output: preferencesOutput },
     groupLayout: {
       input: preferencesInput({ server: text, expected: text, layout: text }),
@@ -2555,6 +2596,7 @@ async function setupMcpDeckPreferencesServer(host) {
     return output;
   }
   const rpc = await host.rpc.register(McpDeckPreferencesRpc, {
+    desktopPresentation: (input) => saveDesktop(host, input),
     groupLayout: (input) => {
       const request = input;
       return request.layout === undefined ? groupLayoutRequest(request) : changed(groupLayoutRequest(request));
@@ -2583,6 +2625,9 @@ async function setupMcpDeckPreferencesServer(host) {
 import { request } from "http";
 import { isAbsolute } from "path";
 var safeName = /^[A-Za-z0-9_-]{1,128}$/u;
+function switchable(name) {
+  return /^[\p{L}\p{M}\p{N}_.-]{1,256}$/u.test(name) && name !== "." && name !== ".." && name.toLowerCase() !== "deck";
+}
 function localApi({ origin, username = "opencode", password }) {
   if (typeof origin !== "string" || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(origin))
     throw new Error("Invalid loopback origin");
@@ -2633,17 +2678,20 @@ function connectionAction(status) {
     return "connect";
   return ["connected", "failed", "needs_auth"].includes(status) ? "disconnect" : null;
 }
-function sanitize(input, allowed) {
+function sanitize(input, allowed, exact = false) {
   if (!Array.isArray(input) || input.length > 1000)
     throw new Error("Invalid list");
   const names = new Set;
   return input.map((entry) => {
     const item = record3(entry);
     const { name } = item;
+    if (typeof name !== "string")
+      throw new Error("Invalid name");
     const status = record3(item.status).status;
-    if (typeof name !== "string" || !name.trim() || name.length > 256 || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(name.toLowerCase()) || typeof status !== "string")
+    const key = exact ? name : name.toLowerCase();
+    if (!name.trim() || name.length > 256 || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(key) || typeof status !== "string")
       throw new Error("Ambiguous list");
-    names.add(name.toLowerCase());
+    names.add(key);
     const action = allowed.has(name) ? connectionAction(status) : undefined;
     const visible = ["disabled", "connected", "pending", "failed", "needs_auth"].includes(status) ? status : "unknown";
     return { name, status: visible, ...action && { action } };
@@ -2657,7 +2705,7 @@ function allowedNames(folder, writable = []) {
 function locationQuery(folder) {
   return `?location[directory]=${encodeURIComponent(folder)}`;
 }
-async function localInventory(api, folder, session, allowed) {
+async function localInventory(api, folder, session, allowed, exact = false) {
   if (!/^ses_[A-Za-z0-9_-]{1,180}$/u.test(session))
     throw new Error("Invalid session");
   const query = locationQuery(folder);
@@ -2667,13 +2715,13 @@ async function localInventory(api, folder, session, allowed) {
   const data = record3(await api(`/api/mcp${query}`));
   if (record3(data.location).directory !== folder)
     throw new Error("Stale folder");
-  const rows = sanitize(data.data, allowed);
+  const rows = sanitize(data.data, allowed, exact);
   return { directory: folder, rows };
 }
 function changeConnection(api, folder, row) {
-  if (!row.action || !safeName.test(row.name) || row.name.toLowerCase() === "deck")
+  if (!row.action || !switchable(row.name))
     throw new Error("Invalid server");
-  return api(`/api/experimental/mcp/${row.name}/${row.action}${locationQuery(folder)}`, true);
+  return api(`/api/experimental/mcp/${encodeURIComponent(row.name)}/${row.action}${locationQuery(folder)}`, true);
 }
 
 // src/features/mobile/groups.ts
@@ -2778,6 +2826,28 @@ function matches(actual, expected) {
     return item?.status === row.status && item.action === row.action;
   });
 }
+async function configured(api, directory) {
+  const documents = await api(`/api/config?location[directory]=${encodeURIComponent(directory)}`);
+  if (!Array.isArray(documents))
+    throw new Error("Missing configuration");
+  const allowed = new Set;
+  const revision = createHash("sha256");
+  for (const document of documents) {
+    if (document?.type !== "document")
+      continue;
+    const definitions = document.info?.mcp?.servers;
+    if (definitions === undefined)
+      continue;
+    if (!definitions || typeof definitions !== "object" || Array.isArray(definitions))
+      throw new Error("Invalid MCP configuration");
+    revision.update(JSON.stringify(definitions));
+    for (const [name, value] of Object.entries(definitions)) {
+      if (value && typeof value === "object" && "type" in value && (value.type === "local" || value.type === "remote") && switchable(name))
+        allowed.add(name);
+    }
+  }
+  return { allowed, revision: revision.digest("hex") };
+}
 async function scope(host, makeApi) {
   if (host.location.workspaceID)
     return null;
@@ -2786,17 +2856,19 @@ async function scope(host, makeApi) {
   try {
     if (file === undefined) {
       const names = host.options?.mobileWritable;
-      if (!Array.isArray(names) || names.length === 0)
+      if (names !== undefined && (!Array.isArray(names) || names.length === 0))
         return null;
       const source = await readFile3(join4(stateRoot(), "service.json"), "utf8");
       const service = JSON.parse(source);
-      if (service.pid !== process.pid || typeof service.password !== "string" || !service.password)
+      if (service.pid !== process.pid || typeof service.password !== "string" || !service.password || !isAbsolute2(folder))
         return null;
-      return {
-        source,
-        allowed: allowedNames(folder, names),
-        api: makeApi({ origin: service.url, password: service.password })
-      };
+      const api = makeApi({ origin: service.url, password: service.password });
+      if (names !== undefined)
+        return { source, allowed: allowedNames(folder, names), api };
+      const { allowed, revision } = await configured(api, folder);
+      if (allowed.size === 0)
+        return null;
+      return { source: source + revision, allowed, api };
     }
     if (typeof file !== "string" || !isAbsolute2(file))
       return null;
@@ -2816,9 +2888,6 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
   const existing = await host.command.list?.();
   if (existing?.data.some((item) => item.name === "deck"))
     return () => Promise.resolve();
-  const text = mobileLabels(host.options?.mobileLanguage);
-  const close = { value: "close", label: text.close };
-  const refresh = { value: "refresh", label: text.refresh };
   const directory = host.location.directory;
   const stop = new AbortController;
   const sessions = new Map;
@@ -2895,15 +2964,18 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
       const listing = await host.mcp.list();
       if (listing.location.directory !== directory)
         throw new Error("Location changed");
-      return sanitize(listing.data, allowed);
+      return sanitize(listing.data, allowed, true);
     }
     async function report(title) {
       await ask({ title, options: [close, refresh], answer: async () => list() });
     }
-    const server = typeof host.options?.mobileServerKey === "string" && host.options.mobileServerKey || "local";
-    const configuredName = host.options?.mobileServerName;
-    const fallback = server === "local" ? text.local : text.ungrouped;
-    const serverName = typeof configuredName === "string" && configuredName.trim() ? configuredName.trim() : fallback;
+    let text = mobileLabels(host.options?.mobileLanguage);
+    const close = { value: "close", label: text.close };
+    const refresh = { value: "refresh", label: text.refresh };
+    async function snapshot() {
+      const [layout, display] = await Promise.all([readLayout(host, sessionID), desktopPresentation(host)]);
+      return { layout, display };
+    }
     async function review(target, rows, layout, access) {
       const { changes, group } = target;
       const names = changes.map((row) => row.name).join(", ");
@@ -2930,9 +3002,9 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
             if (!current || current.source !== access.source)
               throw new Error("Review expired");
             await check();
-            const remote = await localInventory(current.api, directory, sessionID, current.allowed);
+            const remote = await localInventory(current.api, directory, sessionID, current.allowed, true);
             const native = await inventory(current.allowed);
-            if (!matches(remote.rows, remaining) || !matches(native, remaining) || JSON.stringify(await readLayout(host, sessionID)) !== layout)
+            if (!matches(remote.rows, remaining) || !matches(native, remaining) || JSON.stringify(await snapshot()) !== layout)
               throw new Error("Inventory changed");
             await check();
             if (!active() || Date.now() >= deadline)
@@ -2972,12 +3044,16 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
     async function list() {
       await check();
       await host.permission.assert({ sessionID, action: "deck_inventory", resources: ["*"] });
+      const current = await snapshot();
+      const { server, name, language } = current.display;
+      text = mobileLabels(language);
+      close.label = text.close;
+      refresh.label = text.refresh;
       const access = await scope(host, makeApi);
       const rows = await inventory(access?.allowed ?? new Set);
       if (rows.length === 0)
         return report(text.empty);
-      const layout = await readLayout(host, sessionID);
-      const entries = targets(rows, layout, server, text, serverName);
+      const entries = targets(rows, current.layout, server, text, name || text.ungrouped);
       const options = entries.map(({ value, label, changes, group }) => {
         const action = changes[0]?.action;
         if (!action)
@@ -2994,7 +3070,7 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
           const entry = entries.find((item) => item.value === value);
           if (!access || entry.changes.length === 0)
             return report(entry.label.trim());
-          await review(entry, rows, JSON.stringify(layout), access);
+          await review(entry, rows, JSON.stringify(current), access);
         }
       });
     }
@@ -3044,9 +3120,11 @@ async function setupDeckCommand(host, makeApi = localApi, readLayout = readSessi
     sessions.clear();
     await Promise.allSettled(pending);
   }
+  const display = await desktopPresentation(host);
+  const description = mobileLabels(display.language).command;
   const registration = await host.command.transform((editor) => editor.add({
     name: "deck",
-    description: text.command,
+    description,
     execute: async ({ sessionID }) => {
       if (stop.signal.aborted)
         throw new Error("MCP Deck unavailable");

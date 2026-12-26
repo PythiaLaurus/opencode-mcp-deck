@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Discover configured MCP switches automatically on the registered service. Follow Desktop server names, scoped assignments and language on refresh. Preserve explicit restrictions and reject changes after a configuration edit.
+
 - Use the Desktop sidebar’s group tree and original MCP names in `/deck`. Increase indentation and support the Desktop server name on the automatic group.
 
 - Keep `/deck` choices in one language and put each action beside its status. Show the prompt and folder together on Desktop.

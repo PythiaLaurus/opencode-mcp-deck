@@ -30,6 +30,19 @@ const preferencesOutput = { type: 'string', maxLength: 1_000_000 } as const
 export const McpDeckPreferencesRpc = {
   id: 'opencode-mcp-deck.preferences',
   methods: {
+    desktopPresentation: {
+      input: {
+        type: 'object',
+        properties: {
+          server: { type: 'string', minLength: 1, maxLength: 2048 },
+          name: { type: 'string', minLength: 1, maxLength: 256 },
+          language: { type: 'string', enum: ['en', 'zh'] },
+        },
+        required: ['server', 'name', 'language'],
+        additionalProperties: false,
+      },
+      output: preferencesOutput,
+    },
     state: { input: preferencesInput(), output: preferencesOutput },
     groupLayout: {
       input: preferencesInput({ server: text, expected: text, layout: text }),
