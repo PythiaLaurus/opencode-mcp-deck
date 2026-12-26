@@ -610,6 +610,43 @@ test('mobile access shows server-specific switches and separates reload from the
   expect(find(row(), (node) => node.type === 'button')!.props.disabled).toBe(true)
 })
 
+test('mobile access keeps every server on Home and in sessions regardless of the MCP group filter', () => {
+  const ui = createUi()
+  const writes: unknown[] = []
+  const runtime = baseRuntime({
+    setMcpApps: (key: string, enabled: boolean) => writes.push([key, enabled]),
+  })
+  const local = runtime.state.nativeConfig.groups[0]
+  const session = runtime.state.target
+
+  runtime.state.nativeConfig.groups = [
+    { ...local, mcpApps: true },
+    { ...local, key: 'remote', name: 'Remote', isLocal: false, mcpApps: false },
+    { ...local, key: 'offline', name: 'Offline', isLocal: false, error: 'Unavailable', servers: [] },
+  ]
+  for (const target of [undefined, session, { ...session, serverId: 'remote', isLocal: false }]) {
+    runtime.state.target = target
+    for (const filter of [undefined, 'all', 'local', 'remote']) {
+      runtime.state.groupFilter = filter
+      const page = renderSettingsPage(view, runtime, ui)
+      const rows = findAll(page, (node) => String(node.props.id).startsWith('mcp-deck-apps-'))
+
+      expect(rows.map((row) => row.props.title)).toEqual(['WSL', 'Remote', 'Offline'])
+      expect(find(rows[0], (node) => node.type === 'switch')?.props.checked).toBe(true)
+      expect(find(rows[1], (node) => node.type === 'switch')?.props.checked).toBe(false)
+      expect(rows[2].props.description).toContain('unavailable')
+      expect(rows[2].children).toHaveLength(0)
+    }
+  }
+  expect(writes).toEqual([])
+  const page = renderSettingsPage(view, runtime, ui)
+
+  find(page, (node) => node.type === 'switch' && node.props.label === 'MCP Apps on WSL')!.props.onChange({
+    checked: false,
+  })
+  expect(writes).toEqual([['local', false]])
+})
+
 test('settings pages expose groups, connection preferences, presets, scope and reload actions', () => {
   const ui = createUi()
   const runtime = baseRuntime()

@@ -82,6 +82,8 @@ OpenCode adds the package to the global configuration. If you manage `~/.config/
 
 ### Multiple servers in one Desktop
 
+**Settings → MCP Deck → Mobile access** lists every server Desktop shares with the plugin. The active session and the MCP group filter do not narrow this list. If a server is missing, compare the list with **Settings → Servers** and check which package is installed on each server.
+
 **Since OpenCode Desktop 2.6.6 (confirmed through 2.6.7)**, [Desktop prefers the active server's GUI when plugin IDs match](https://github.com/anomalyco/opencode/issues/74678). With the full package on both servers, switching to the remote server limits MCP Deck to that server. Other MCPs are still configured. To see them again, select a local project on Home and reopen **Settings → MCP Deck**. The no-GUI package keeps the local GUI in control across server switches.
 
 **Switching:** on OpenCode 2.6.7, run the desired install command on that server. For npm entries in the global `plugins` array, OpenCode replaces the existing selection by package name. Keep just one entry.

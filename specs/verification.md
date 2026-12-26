@@ -20,6 +20,8 @@ Use the project TypeScript compiler and the shared Oxlint and Oxfmt presets. Kee
 
 ## Live Desktop acceptance
 
+For **Mobile access**, compare the list with Desktop’s **Servers** page from Home and from both local and remote sessions. Keep the group filter on the current server and check that all server rows remain. On isolated servers, change a different server’s switch, verify the flags on all servers and restore the original value.
+
 Manually check each new Desktop feature in a live window. Automated fixtures can supply all servers even when the real host exposes only one. Record the active Home server, selected filter, expected identities and observed counts.
 
 1. Build once and run `bun scripts/release/pack.ts <new-directory>`. Test the full package locally with the no-GUI package on two remote servers. Check the GUI origin, identical server/RPC/TUI files and the same package name with distinct versions. Include an MCP with the same name on all three. Test new installs, upgrades and switching tags. Repeat with the full package everywhere to check the Desktop compatibility fallback.
