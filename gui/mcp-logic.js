@@ -771,6 +771,7 @@ module.exports = {
   captureMcpPreset,
   collectMcpGroupPaths,
   compareGroupChildren,
+  groupChildComparator,
   groupPathKey,
   matchesFilter,
   matchingMcpPreset,

@@ -121,6 +121,33 @@ function createKeyedThrottler(schedule = (fn) => task.spawn(fn)) {
   return { queue, cancelPending, cancelPendingPrefix }
 }
 
+function isUnsafeServerLabel(value, serverId, info) {
+  if (!value || /[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u.test(value)) return true
+
+  if (value === serverId) return true
+
+  if (typeof info?.label === 'string' && info.label.trim() && value === info.label.trim() && /[:/\\]/u.test(value))
+    return true
+
+  if (
+    value.includes('/') ||
+    value.includes('\\') ||
+    /^[^\s@]+@[^\s@]+$/u.test(value) ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/u.test(value)
+  )
+    return true
+
+  if (/^\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?$/u.test(value)) return true
+
+  if (/^\[?[0-9a-fA-F:]+\]?(?::\d{1,5})?$/u.test(value) && value.includes(':')) return true
+
+  if (/^[^\s/:]+:\d{1,5}$/u.test(value)) return true
+
+  if (/^localhost$/iu.test(value) || /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/u.test(value)) return true
+
+  return false
+}
+
 function nativeServerInfo(info) {
   return {
     key: info.key,
@@ -235,6 +262,7 @@ function createRuntime(ctx) {
   const throttler = createKeyedThrottler()
   const nativeServerState = new Map()
   let selectionGeneration = 0
+  let scopeGeneration = 0
   let loadGeneration = 0
   let mcpGeneration = 0
   let prefsGeneration = 0
@@ -246,6 +274,7 @@ function createRuntime(ctx) {
   let nativeSettingEditors = false
   let scopeFolderKey = ''
   let homeServer
+  let loadedPrefsMeta
   let initialized = false
   let localeRevision = 0
 
@@ -305,11 +334,18 @@ function createRuntime(ctx) {
     return sameSelection(selGen, target) && state.preferenceScope === scope
   }
 
+  function recordLoadedPrefs(prefs, target = state.target, scope = state.preferenceScope) {
+    state.prefs = prefs
+    loadedPrefsMeta = prefs
+      ? { serverId: target?.serverId ?? homeServer ?? '', targetKey: targetKey(target), scope }
+      : undefined
+  }
+
   function commitPrefs(selGen, target, scope, prefs) {
     if (!samePrefsSelection(selGen, target, scope)) return false
 
     prefsGeneration++
-    state.prefs = prefs
+    recordLoadedPrefs(prefs, target, scope)
     state.prefsLoading = false
     state.prefsError = ''
 
@@ -1377,7 +1413,7 @@ function createRuntime(ctx) {
     state.prefsLoading = retryingPreferences
 
     if (prefsResult.status === 'fulfilled') {
-      state.prefs = prefsResult.value
+      recordLoadedPrefs(prefsResult.value, target, scope)
       state.prefsError = ''
       showWarnings(prefsResult.value.warnings)
 
@@ -1498,7 +1534,7 @@ function createRuntime(ctx) {
 
       if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
 
-      state.prefs = prefs
+      recordLoadedPrefs(prefs, target, scope)
       showWarnings(prefs.warnings)
 
       return true
@@ -1564,7 +1600,7 @@ function createRuntime(ctx) {
       throttler.cancelPendingPrefix('prefs:')
       state.groupUndo = undefined
       state.hiddenGroup = undefined
-      state.prefs = undefined
+      recordLoadedPrefs()
       state.prefsError = ''
       state.mcp.items = []
       state.mcp.loadedKey = ''
@@ -1601,7 +1637,7 @@ function createRuntime(ctx) {
   function applyPanelMembership(prefs, name) {
     const previous = panelView().visible.find((item) => item.name === name)
 
-    state.prefs = prefs
+    recordLoadedPrefs(prefs, state.target, state.preferenceScope)
     state.hiddenGroup = undefined
 
     if (!previous) return
@@ -2045,6 +2081,7 @@ function createRuntime(ctx) {
     if (state.preferenceScope === next) return
 
     state.preferenceScope = next
+    scopeGeneration++
     scopeFolderKey = next === 'worktree' ? (state.target?.scopeKey ?? '') : ''
     state.settings.status = ''
     state.settings.statusError = false
@@ -2376,7 +2413,7 @@ function createRuntime(ctx) {
       state.prefsError = ''
 
       if (serverKey === target?.serverId) applyPanelMembership(prefs, name)
-      else state.prefs = prefs
+      else recordLoadedPrefs(prefs, target, scope)
 
       notify()
 
@@ -2990,14 +3027,90 @@ function createRuntime(ctx) {
     folderName,
     copyPath: (path) => ctx.GetService('System').CopyText(path),
     scopeLabel,
-    presetSource: () => {
-      if (state.prefsLoading || state.prefsError || !state.prefs) return
+    organizationSource: () => {
+      let liveTarget
 
-      const server = state.target?.serverId ?? homeServer
+      try {
+        liveTarget = resolveTarget()
+      } catch {
+        return { status: 'unavailable' }
+      }
 
-      if (!server) return
+      if (targetKey(liveTarget) !== targetKey(state.target)) return { status: 'unavailable' }
 
-      return { server, presets: state.prefs.mcpPresets }
+      let serverId = ''
+
+      if (state.target) {
+        serverId = typeof state.target.serverId === 'string' ? state.target.serverId : ''
+      } else {
+        let liveHome
+
+        try {
+          liveHome = Servers?.Current?.()
+        } catch {
+          return { status: 'unavailable' }
+        }
+
+        if (!homeServer || liveHome !== homeServer) return { status: 'unavailable' }
+
+        serverId = homeServer
+      }
+
+      if (!serverId) return { status: 'unavailable' }
+
+      let infos
+
+      try {
+        infos = Servers?.List?.()
+      } catch {
+        return { status: 'unavailable' }
+      }
+
+      const info = Array.isArray(infos) ? infos.find((entry) => entry && entry.key === serverId) : undefined
+
+      if (!info) return { status: 'unavailable' }
+
+      const identityKey = JSON.stringify([
+        serverId,
+        targetKey(state.target),
+        state.preferenceScope,
+        selectionGeneration,
+        scopeGeneration,
+      ])
+
+      if (state.prefsLoading) return { status: 'loading', identityKey }
+
+      if (state.prefsError || !state.prefs) return { status: 'unavailable' }
+
+      if (
+        !loadedPrefsMeta ||
+        loadedPrefsMeta.serverId !== serverId ||
+        loadedPrefsMeta.targetKey !== targetKey(state.target) ||
+        loadedPrefsMeta.scope !== state.preferenceScope
+      ) {
+        return {
+          status:
+            loadedPrefsMeta &&
+            loadedPrefsMeta.serverId === serverId &&
+            loadedPrefsMeta.targetKey === targetKey(state.target)
+              ? 'loading'
+              : 'unavailable',
+          identityKey,
+        }
+      }
+
+      const rawName = typeof info.name === 'string' ? info.name.trim() : ''
+      const fallbackQualifier = t(info.isLocal ? 'Local' : 'Server')
+      const label = isUnsafeServerLabel(rawName, serverId, info) ? fallbackQualifier : rawName
+
+      return {
+        status: 'ready',
+        identityKey,
+        serverId,
+        label,
+        fallbackQualifier,
+        prefs: state.prefs,
+      }
     },
     start,
     checkSettingsServer,

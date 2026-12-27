@@ -32,6 +32,6 @@ In the 2.x TUI, check ownership in the current Location before including a servi
 
 Support the OpenCode 1.x and 2.x TUI entry points. Keep keyboard navigation, search, individual and group connection actions, favorites, groups, presets and remembered connection settings. Desktop changes must preserve terminal favorites and existing user preferences. Show every matching MCP without an item limit or expansion control. Ignore old display limits and keep server-specific Desktop paths out of TUI group choices. Keep the optional corner font independent of MCP management.
 
-## Optional Desktop context (proposal)
+## Optional Desktop organization contract
 
-Use a separate target-bound view for external runtimes. Keep native session controls, Settings presets and terminal behavior unchanged. See [optional runtime targets](runtime-targets.md) for staged selections, confirmation and fallback.
+Expose a strictly data-only, read-only window contract for MCP Deck’s already-loaded group hierarchy and saved presets. MCP Deck does not render external UI components, dialogs or settings rows for other runtimes. Keep native session controls, Settings, group sync, presets, mobile and terminal behavior unchanged. See [optional organization metadata](runtime-targets.md) for contract semantics and limits.

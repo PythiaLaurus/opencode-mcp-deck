@@ -134,11 +134,14 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
 - **MCP groups** lists the MCPs visible to the current Desktop plugin. Drag rows to arrange MCPs within a group or across groups. See **MCP groups and native configuration** below for storage, filtering, and deletion behavior.
 
-### Optional session picker (Desktop, full package)
+### Optional organization metadata (Desktop, full package)
 
-Open the current tab’s MCP panel in a trusted workspace that supports the window contract, then choose **opencode-mcp-deck**. Check the provider and host. Search or select a group, including hidden descendants. **Review** compares your selection with the submitted services. **Confirm draft** updates only the pending selection. Return to the original tab for its final preview, confirmation and any idle reload. A submitted service can still be unavailable.
+In a compatible OpenCode Desktop window, the full package registers a read-only, data-only window contract (`opencode-mcp-deck.mcp-organization-v1`) so another trusted plugin in the same window can read MCP Deck’s already-loaded group hierarchy and saved presets for the current authorized server. MCP Deck does not render external pickers, dialogs or settings rows, and never modifies external sessions or native connections through this contract.
 
-For saved choices, use **Presets** in the picker or select **Map preset** beside the provider in **Settings → MCP Deck** while its panel is open. Map every member explicitly, even if the names match. Other choices are preserved. Refresh discards unconfirmed edits. A changed session requires reopening from that tab. No commands, credentials or native connection settings are transferred. Set the plugin option `sessionPicker` to `false` to disable this integration. See `specs/runtime-targets.md` for compatibility.
+- Only the already-loaded current server (the routed session server, or the current Home server when no session is active) is exposed, and only while host write access is granted.
+- Group assignments include only server-qualified entries for that exact server, with readable nested paths and no internal server keys. Presets preserve their saved order and include both enabled and disabled members.
+- No configuration paths, server addresses, credentials, session IDs or native connection states are exposed, and no extra RPC requests or background timers are created.
+- Set the plugin option `sessionPicker` to `false` to omit this contract entirely. See `specs/runtime-targets.md` for details and limits.
 
 ### Remembered MCP states
 

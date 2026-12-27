@@ -99,11 +99,8 @@ try {
       ? [
           'gui/plugin.toml',
           'gui/init.js',
+          'gui/organization.js',
           'gui/panel.js',
-          'gui/picker.js',
-          'gui/picker-dialog.js',
-          'gui/picker-presets.js',
-          'gui/runtime-target.js',
           'gui/settings.js',
           'gui/dialogs.js',
           'gui/runtime.js',

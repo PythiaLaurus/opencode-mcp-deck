@@ -629,6 +629,7 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     captureMcpPreset,
     collectMcpGroupPaths,
     compareGroupChildren,
+    groupChildComparator,
     groupPathKey,
     matchesFilter,
     matchingMcpPreset,
@@ -1254,7 +1255,7 @@ var panel_default = `<!doctype html>
         context({})
         status('loading')
         request('ui/initialize', {
-          appInfo: { name: 'MCP Deck', version: '2.1.0' },
+          appInfo: { name: 'MCP Deck', version: '2.2.0' },
           appCapabilities: {},
           protocolVersion: '2026-01-26',
         })
@@ -1350,7 +1351,7 @@ function protocol(html, backend, negotiation) {
       return ok({
         protocolVersion,
         capabilities: { tools: {}, ...ui && { resources: {} } },
-        serverInfo: { name: "MCP Deck", version: "2.1.0" }
+        serverInfo: { name: "MCP Deck", version: "2.2.0" }
       });
     }
     if (!initialized)

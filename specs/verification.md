@@ -48,21 +48,15 @@ For each catalog in `gui/locales`, select that language in the real Desktop wind
 
 Only after this review, enter the full reviewed SHA followed by `features:pass` and one `<locale>:pass` for every catalog in the Release workflow's `review` input. The current format is `<full SHA> features:pass en:pass zh:pass`. This is a manual declaration. Never generate it from test outcomes. Release records the reviewer and results in its job summary. Both npm Publish triggers verify that one Release run for this commit passed review and source CI.
 
-## Optional runtime acceptance
+## Optional organization contract acceptance
 
 Keep the native-only baseline in `test/gui/rune-runtime.test.ts` (three Home sources, a routed folder, synchronized case-sensitive groups, overrides and presets). Exercise both packaged terminal mounts in `test/plugin-smoke.test.tsx` and `test/plugin-v2.test.tsx` without a window service. No external UI, new preference keys or startup writes are required.
 
-Run `bun test --conditions browser test/gui/runtime-target.test.ts test/gui/rune-render.test.ts` to exercise the [window protocol](runtime-targets.md). Register two windows with identical provider ids, generations and service refs. Revoke one while confirming in the other. Check that one draft changed exactly once, submitted membership stayed fixed and native state did not change. Deny access before and during confirmation; restoring permission must never reactivate an old confirmation.
+Run `bun test --conditions browser test/gui/organization.test.ts test/gui/rune-render.test.ts` to verify the [organization window contract](runtime-targets.md):
 
-In isolated Desktop profiles, try a missing provider, an incompatible version and the plugin option `sessionPicker: false`. Reopen native Settings and verify a saved preset. With a trusted test panel, filter a nested group, select its parent and review the hidden members. Map a preset from both Settings and the picker. Compare the provider's final preview with the confirmed draft. Change the session during review and check that Refresh cannot adopt its replacement. Keep execution disabled for this fixture.
+- Exact synchronous shapes for `sources()` and `read(id, revision)` with no extra methods or fields, defensive copying and zero extra RPC calls or timers.
+- Data safety: opaque window-local source IDs, safe display labels, server-scoped group filtering (excluding peers, TUI-only entries, empty groups and `@server` keys), ordered presets with exclusions and zero leakage of paths, addresses, secrets or session IDs.
+- Authority and lifecycle: `Server.CanWrite() === true` enforced on both reads, revocation and restoration invalidating prior revisions, identical background reload preserving revision, target/scope/content changes and `A → B → A` transitions issuing fresh revisions, opt-out via `sessionPicker: false`, and graceful handling of missing or partial host services.
+- Native isolation: Settings and panel render with no external picker dialogs, rows or callbacks.
 
-The remaining execution checks require a separate authorized runtime. Add live checks for each advertised mode before enabling it.
-
-| Case | Required evidence |
-| --- | --- |
-| Missing, incompatible or unauthorized adapter | Native Home, session panel, Settings, TUI and existing preferences remain usable. No external writes. |
-| Two windows, same service name, different hosts | Correct scope labels, independent selections and no cross-host calls. Switching foreground context invalidates previews. |
-| Stale generation, changed preview, busy target or lost permission | Rejected apply, no restart, no fallback and a clear recovery action. |
-| Lazy loading, duplicate request, partial failure or timeout | Unknown state is visible, no duplicate execution, retry follows reconciliation. |
-| Preset with missing or ambiguous services | Preview blocks application until resolved. No inferred bindings or copied secrets. |
-| Exit and re-entry | No external state appears in native group sync, Home inventory, folder overrides, logs or persisted session references. Inspect both locales, keyboard navigation and narrow layouts. |
+In isolated Desktop profiles, verify `sessionPicker: false` omits the contract while native Home, session panel, Settings, group sync, presets and TUI remain unchanged.

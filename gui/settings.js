@@ -1201,24 +1201,6 @@ function renderPresets(view, ui, runtime, prefs) {
         onPress: view.Handler(() => runtime.openPresets()),
       }),
     ),
-    ...(runtime.sessionPicker?.providers() ?? []).map((id) =>
-      ui.settingsRow(
-        {
-          key: `external-${id}`,
-          id: `mcp-deck-external-${id}`,
-          title: t('Session draft · {{runtime}}', { runtime: id.split('.mcp-target-v1', 1)[0] }),
-          description: t(
-            'Open the MCP panel in the target tab first. Map a preset without changing OpenCode connections.',
-          ),
-        },
-        ui.button({
-          key: 'map',
-          size: 'small',
-          text: t('Map preset'),
-          onPress: view.Handler(() => runtime.sessionPicker.openPresets(id)),
-        }),
-      ),
-    ),
     ...names.map((preset) => {
       const states = prefs.mcpPresets?.[preset] ?? {}
       const total = Object.keys(states).length
