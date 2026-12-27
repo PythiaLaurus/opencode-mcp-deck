@@ -3493,6 +3493,101 @@ function targets(rows, layout, server, serverName, desired = {}) {
   return entries;
 }
 
+// src/features/mobile/lru.ts
+class BoundedLru {
+  #entries = new Map;
+  #max;
+  #maxSize;
+  #sizeCalculation;
+  #dispose;
+  #calculatedSize = 0;
+  #highWaterEntries = 0;
+  #highWaterBytes = 0;
+  constructor(options) {
+    if (!Number.isSafeInteger(options.max) || options.max <= 0)
+      throw new RangeError("max must be a positive integer");
+    if (!Number.isSafeInteger(options.maxSize) || options.maxSize <= 0)
+      throw new RangeError("maxSize must be a positive integer");
+    this.#max = options.max;
+    this.#maxSize = options.maxSize;
+    this.#sizeCalculation = options.sizeCalculation;
+    this.#dispose = options.dispose;
+  }
+  get size() {
+    return this.#entries.size;
+  }
+  get calculatedSize() {
+    return this.#calculatedSize;
+  }
+  get highWaterEntries() {
+    return this.#highWaterEntries;
+  }
+  get highWaterBytes() {
+    return this.#highWaterBytes;
+  }
+  has(key) {
+    return this.#entries.has(key);
+  }
+  peek(key) {
+    return this.#entries.get(key)?.value;
+  }
+  get(key) {
+    const entry = this.#entries.get(key);
+    if (!entry)
+      return;
+    this.#entries.delete(key);
+    this.#entries.set(key, entry);
+    return entry.value;
+  }
+  set(key, value) {
+    const raw = this.#sizeCalculation(value, key);
+    const size = Number.isFinite(raw) ? Math.max(1, Math.ceil(raw)) : 1;
+    const existing = this.#entries.get(key);
+    if (existing) {
+      this.#entries.delete(key);
+      this.#calculatedSize -= existing.size;
+      this.#dispose?.(existing.value, key, "set");
+    }
+    if (size > this.#maxSize) {
+      this.#dispose?.(value, key, "evict");
+      return false;
+    }
+    while (this.#entries.size >= this.#max || this.#calculatedSize + size > this.#maxSize) {
+      const oldest = this.#entries.entries().next().value;
+      if (!oldest)
+        break;
+      const [evictedKey, evicted] = oldest;
+      this.#entries.delete(evictedKey);
+      this.#calculatedSize -= evicted.size;
+      this.#dispose?.(evicted.value, evictedKey, "evict");
+    }
+    this.#entries.set(key, { value, size });
+    this.#calculatedSize += size;
+    if (this.#entries.size > this.#highWaterEntries)
+      this.#highWaterEntries = this.#entries.size;
+    if (this.#calculatedSize > this.#highWaterBytes)
+      this.#highWaterBytes = this.#calculatedSize;
+    return true;
+  }
+  delete(key) {
+    const existing = this.#entries.get(key);
+    if (!existing)
+      return false;
+    this.#entries.delete(key);
+    this.#calculatedSize -= existing.size;
+    this.#dispose?.(existing.value, key, "delete");
+    return true;
+  }
+  clear() {
+    if (this.#dispose) {
+      for (const [key, entry] of this.#entries)
+        this.#dispose(entry.value, key, "clear");
+    }
+    this.#entries.clear();
+    this.#calculatedSize = 0;
+  }
+}
+
 // src/features/mobile/backend.ts
 function switchable(name) {
   return /^[\p{L}\p{M}\p{N}_.-]+$/u.test(name) && name !== "." && name !== ".." && name.toLowerCase() !== "deck";
@@ -3585,6 +3680,19 @@ function changeConnection(api, folder, row) {
     method: "POST"
   });
 }
+
+class SessionUnavailableError extends Error {
+  definitive;
+  constructor(message, definitive) {
+    super(message);
+    this.name = "SessionUnavailableError";
+    this.definitive = definitive;
+  }
+}
+var DEFAULT_MAX_TRANSIENT = 256;
+var DEFAULT_MAX_TRANSIENT_BYTES = 256 * 1024;
+var DEFAULT_TICKET_PRUNE_THRESHOLD = 128;
+var DEFAULT_MAX_PRUNE_BATCH = 128;
 function fingerprint(state) {
   const { revision, server, name, layout, rows, desired } = state;
   const inventory = rows.map((row) => [row.name, row.title, row.status, row.action, desired?.[row.name]]);
@@ -3595,23 +3703,180 @@ function fingerprint(state) {
   });
   return createHash("sha256").update(JSON.stringify([revision, server, name, layout, !!desired, inventory])).digest("hex");
 }
-function reviews(directory, inspect) {
-  const tickets = new Map;
-  let writing = false;
-  async function list(session, previous = tickets.get(session)) {
-    tickets.delete(session);
-    const state = await inspect(session, false);
-    const transient = Object.create(null);
-    if (!state.desired && previous?.server === state.server) {
-      for (const row of state.rows) {
-        const intent = previous.transient[row.name];
-        if (intent && import_mcp_logic2.mcpSwitchState(row.status, intent).result)
-          transient[row.name] = intent;
-      }
+function setChoice(target, name, value) {
+  Object.defineProperty(target, name, { value, enumerable: true, configurable: true });
+}
+function cloneChoices(source) {
+  const copy = Object.create(null);
+  if (!source)
+    return copy;
+  for (const [name, value] of Object.entries(source))
+    setChoice(copy, name, value);
+  return copy;
+}
+function deriveTransient(state, previous) {
+  const transient = Object.create(null);
+  if (state.desired || previous?.server !== state.server)
+    return transient;
+  for (const row of state.rows) {
+    const intent = previous.choices[row.name];
+    if (intent && import_mcp_logic2.mcpSwitchState(row.status, intent).result)
+      setChoice(transient, row.name, intent);
+  }
+  return transient;
+}
+function measureTransient(value, session) {
+  let bytes = 64 + (session.length + value.server.length) * 2;
+  for (const [name, intent] of Object.entries(value.choices))
+    bytes += 32 + (name.length + intent.length) * 2;
+  return bytes;
+}
+async function readbackAfterWrite(inspect, session, name, status, hasMore) {
+  try {
+    return { next: await inspect(session, hasMore), verifiedNext: hasMore };
+  } catch (error) {
+    if (!hasMore || error instanceof SessionUnavailableError && error.definitive)
+      throw error;
+    const fallback = await inspect(session, false);
+    const fallbackRow = fallback.rows.find((item) => item.name === name);
+    if (fallbackRow?.status === status)
+      throw error;
+    return { next: fallback, verifiedNext: false };
+  }
+}
+async function applyChanges(params) {
+  const { inspect, session, expected, changes, action, status, recheckFirst, isCancelled } = params;
+  const expectedRows = new Map(expected.rows.map((row) => [row.name, row]));
+  let expectedDigest = fingerprint(expected);
+  let current = recheckFirst ? undefined : expected;
+  let latest = expected;
+  let completed = 0;
+  let index = 0;
+  for (const name of changes) {
+    const hasMore = index + 1 < changes.length;
+    index++;
+    if (!current) {
+      current = await inspect(session, true);
+      latest = current;
     }
+    const row = current.rows.find((item) => item.name === name);
+    if (isCancelled() || !current.write || !row?.action || current !== expected && fingerprint(current) !== expectedDigest)
+      break;
+    if (row.status !== status) {
+      const runWrite = current.write;
+      current = undefined;
+      try {
+        await runWrite({ ...row, action });
+      } catch {}
+      const { next, verifiedNext } = await readbackAfterWrite(inspect, session, name, status, hasMore);
+      latest = next;
+      const updated = next.rows.find((item) => item.name === name);
+      if (updated?.status !== status)
+        break;
+      const original = expectedRows.get(name);
+      original.status = updated.status;
+      original.action = updated.action;
+      expectedDigest = fingerprint(expected);
+      if (verifiedNext)
+        current = next;
+    }
+    completed++;
+  }
+  return { latest, completed };
+}
+function reviews(directory, inspect, options = {}) {
+  const isAlive = options.isAlive;
+  const ticketPruneThreshold = options.ticketPruneThreshold ?? DEFAULT_TICKET_PRUNE_THRESHOLD;
+  const maxPruneBatch = Math.max(1, options.maxPruneBatch ?? Math.min(ticketPruneThreshold * 2, DEFAULT_MAX_PRUNE_BATCH));
+  const tickets = new Map;
+  const transients = new BoundedLru({
+    max: options.maxTransient ?? DEFAULT_MAX_TRANSIENT,
+    maxSize: options.maxTransientBytes ?? DEFAULT_MAX_TRANSIENT_BYTES,
+    sizeCalculation: measureTransient
+  });
+  const activeLists = new Map;
+  let seq = 0;
+  let writeEpoch = 0;
+  let writing = false;
+  let activeWrite;
+  let disposed = false;
+  let pruning = false;
+  let nextPruneAt = ticketPruneThreshold;
+  let highWaterTickets = 0;
+  function deleteTicket(session) {
+    tickets.delete(session);
+    if (tickets.size <= ticketPruneThreshold)
+      nextPruneAt = ticketPruneThreshold;
+  }
+  function schedulePrune() {
+    if (pruning || !isAlive || disposed || tickets.size <= nextPruneAt)
+      return;
+    pruning = true;
+    (async () => {
+      let removed = 0;
+      try {
+        const candidates = [];
+        for (const entry of tickets) {
+          candidates.push(entry);
+          if (candidates.length >= maxPruneBatch)
+            break;
+        }
+        for (const [session, ticket] of candidates) {
+          if (disposed)
+            break;
+          if (tickets.get(session) !== ticket || activeLists.has(session) || activeWrite?.session === session)
+            continue;
+          let alive = true;
+          try {
+            alive = await isAlive(session);
+          } catch {
+            alive = true;
+          }
+          if (disposed || tickets.get(session) !== ticket || activeLists.has(session) || activeWrite?.session === session)
+            continue;
+          tickets.delete(session);
+          if (alive)
+            tickets.set(session, ticket);
+          else {
+            transients.delete(session);
+            removed++;
+          }
+        }
+      } finally {
+        pruning = false;
+        if (tickets.size <= ticketPruneThreshold)
+          nextPruneAt = ticketPruneThreshold;
+        else if (removed > 0) {
+          nextPruneAt = ticketPruneThreshold;
+          schedulePrune();
+        } else {
+          nextPruneAt = Math.max(ticketPruneThreshold, tickets.size * 2);
+        }
+      }
+    })();
+  }
+  function commit(session, state, previous, retain = true) {
+    const transient = deriveTransient(state, previous);
     const entries = targets(state.rows, state.layout, state.server, state.name, state.desired ?? transient);
-    const token = randomUUID3();
-    tickets.set(session, { token, fingerprint: fingerprint(state), transient, server: state.server });
+    const writable = Boolean(state.write) && entries.some((entry) => entry.action);
+    let token = "";
+    if (retain && !disposed) {
+      if (Object.keys(transient).length > 0)
+        transients.set(session, { server: state.server, choices: transient });
+      else
+        transients.delete(session);
+      if (writable) {
+        token = randomUUID3();
+        tickets.set(session, { token, fingerprint: fingerprint(state), server: state.server });
+        if (tickets.size > highWaterTickets)
+          highWaterTickets = tickets.size;
+        schedulePrune();
+      } else
+        deleteTicket(session);
+    } else {
+      deleteTicket(session);
+      transients.delete(session);
+    }
     return {
       token,
       directory,
@@ -3620,17 +3885,52 @@ function reviews(directory, inspect) {
       entries: entries.map(({ members: _members, ...entry }) => entry)
     };
   }
+  async function list(session) {
+    if (disposed || writing)
+      throw new Error("Refresh required");
+    const startEpoch = writeEpoch;
+    const gen = ++seq;
+    let slot = activeLists.get(session);
+    if (!slot) {
+      slot = { latest: gen, count: 0 };
+      activeLists.set(session, slot);
+    }
+    slot.latest = gen;
+    slot.count++;
+    deleteTicket(session);
+    try {
+      const state = await inspect(session, false);
+      if (disposed || writing || slot.latest !== gen || writeEpoch !== startEpoch)
+        throw new Error("Stale inventory");
+      return commit(session, state, transients.get(session));
+    } catch (error) {
+      if (error instanceof SessionUnavailableError && error.definitive && !disposed && !writing && slot.latest === gen && writeEpoch === startEpoch && !tickets.has(session))
+        transients.delete(session);
+      throw error;
+    } finally {
+      slot.count--;
+      if (slot.count === 0 && activeLists.get(session) === slot)
+        activeLists.delete(session);
+    }
+  }
   async function change(session, input) {
     const ticket = tickets.get(session);
-    if (writing || !ticket || input.token !== ticket.token)
+    if (disposed || writing || !ticket || input.token !== ticket.token)
       throw new Error("Refresh required");
-    tickets.delete(session);
+    deleteTicket(session);
+    const slot = activeLists.get(session);
+    if (slot)
+      slot.latest = ++seq;
     writing = true;
+    const currentWrite = { session, forgotten: false };
+    activeWrite = currentWrite;
     try {
       const expected = await inspect(session, true);
-      if (!expected.write || fingerprint(expected) !== ticket.fingerprint)
+      if (disposed || currentWrite.forgotten || !expected.write || fingerprint(expected) !== ticket.fingerprint)
         throw new Error("Stale inventory");
-      const choices = expected.desired ?? ticket.transient;
+      const previousTransient = transients.get(session);
+      const pendingTransient = cloneChoices(previousTransient?.server === expected.server ? previousTransient.choices : undefined);
+      const choices = expected.desired ?? pendingTransient;
       const entries = targets(expected.rows, expected.layout, expected.server, expected.name, choices);
       const entry = entries.find((item) => item.group ? item.group === input.group : item.name === input.name);
       if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
@@ -3639,40 +3939,70 @@ function reviews(directory, inspect) {
       const desired = action === "connect" ? "enabled" : "disabled";
       const status = action === "connect" ? "connected" : "disabled";
       const members = entry.members ?? [entry.name];
-      await expected.remember?.(members, action);
+      writeEpoch++;
+      if (expected.remember)
+        await expected.remember(members, action);
       for (const name of members)
-        Object.defineProperty(choices, name, { value: desired, enumerable: true, configurable: true });
-      let completed = 0;
-      for (const name of entry.changes) {
-        const current = await inspect(session, true);
-        const row = current.rows.find((item) => item.name === name);
-        if (!current.write || !row?.action || fingerprint(current) !== fingerprint(expected))
-          break;
-        if (row.status !== status) {
-          try {
-            await current.write({ ...row, action });
-          } catch {}
-          const next = await inspect(session, false);
-          const updated = next.rows.find((item) => item.name === name);
-          if (updated?.status !== status)
-            break;
-          const original = expected.rows.find((item) => item.name === name);
-          original.status = updated.status;
-          original.action = updated.action;
-        }
-        completed++;
-      }
+        setChoice(choices, name, desired);
+      if (!expected.desired && !disposed && !currentWrite.forgotten && Object.keys(pendingTransient).length > 0)
+        transients.set(session, { server: expected.server, choices: cloneChoices(pendingTransient) });
+      const { latest, completed } = await applyChanges({
+        inspect,
+        session,
+        expected,
+        changes: entry.changes,
+        action,
+        status,
+        recheckFirst: Boolean(expected.remember),
+        isCancelled: () => disposed || currentWrite.forgotten
+      });
+      const nextTransient = expected.desired ? undefined : { server: expected.server, choices: pendingTransient };
       return {
-        ...await list(session, ticket),
+        ...commit(session, latest, nextTransient, !currentWrite.forgotten),
         verified: completed === entry.changes.length,
         completed,
         total: entry.changes.length
       };
+    } catch (error) {
+      if (error instanceof SessionUnavailableError && error.definitive && !disposed)
+        transients.delete(session);
+      throw error;
     } finally {
       writing = false;
+      activeWrite = undefined;
     }
   }
-  return { list, change };
+  function forget(session) {
+    deleteTicket(session);
+    transients.delete(session);
+    const slot = activeLists.get(session);
+    if (slot)
+      slot.latest = ++seq;
+    if (activeWrite?.session === session)
+      activeWrite.forgotten = true;
+  }
+  function dispose() {
+    disposed = true;
+    tickets.clear();
+    transients.clear();
+    nextPruneAt = ticketPruneThreshold;
+    for (const slot of activeLists.values())
+      slot.latest = ++seq;
+    if (activeWrite)
+      activeWrite.forgotten = true;
+  }
+  function stats() {
+    return {
+      tickets: tickets.size,
+      highWaterTickets,
+      transients: transients.size,
+      transientBytes: transients.calculatedSize,
+      highWaterTransients: transients.highWaterEntries,
+      highWaterTransientBytes: transients.highWaterBytes,
+      inFlight: activeLists.size
+    };
+  }
+  return { list, change, forget, dispose, stats };
 }
 
 // src/features/mobile/service.ts
@@ -3883,14 +4213,62 @@ async function scope(host, makeApi) {
     return null;
   }
 }
+function watchSessionLifecycle(host, directory, signal, forget) {
+  const subscribe = host.event?.subscribe;
+  if (typeof subscribe !== "function")
+    return;
+  const stream = subscribe.call(host.event, {
+    types: ["session.archived", "session.deleted", "session.moved"],
+    signal
+  });
+  (async () => {
+    try {
+      for await (const event of stream) {
+        if (signal.aborted)
+          break;
+        if (event.type === "session.archived" || event.type === "session.deleted" || event.type === "session.moved" && event.data.location.directory !== directory)
+          forget(event.data.sessionID);
+      }
+    } catch {}
+  })();
+}
+function isDefinitiveSessionMissing(error, sessionID) {
+  if (!error || typeof error !== "object")
+    return false;
+  const info = error;
+  if (info._tag === "SessionNotFoundError" || info.name === "SessionNotFoundError")
+    return info.sessionID === undefined || info.sessionID === sessionID;
+  return false;
+}
 function appController(host, makeApi = localApi, preferences = readSessionPreferences, active = () => true) {
   const directory = host.location.directory;
   async function check(sessionID) {
-    const session = await host.session.get({ sessionID });
-    if (!active() || session.id !== sessionID || session.location.directory !== directory || session.time.archived != null)
-      throw new Error("Unavailable session");
+    let session;
+    try {
+      session = await host.session.get({ sessionID });
+    } catch (error) {
+      if (isDefinitiveSessionMissing(error, sessionID))
+        throw new SessionUnavailableError("Unavailable session", true);
+      throw error;
+    }
+    if (session.id === sessionID && (session.location.directory !== directory || session.time.archived != null))
+      throw new SessionUnavailableError("Unavailable session", true);
+    if (!active() || session.id !== sessionID)
+      throw new SessionUnavailableError("Unavailable session", false);
   }
-  return reviews(directory, async (sessionID, verify) => {
+  async function isAlive(sessionID) {
+    if (!active())
+      return true;
+    try {
+      const session = await host.session.get({ sessionID });
+      if (session.id !== sessionID)
+        return true;
+      return session.location.directory === directory && session.time.archived == null;
+    } catch (error) {
+      return !isDefinitiveSessionMissing(error, sessionID);
+    }
+  }
+  const controller = reviews(directory, async (sessionID, verify) => {
     await check(sessionID);
     const access = await scope(host, makeApi);
     const { layout, choices, remember } = await preferences(host, sessionID);
@@ -3921,7 +4299,16 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
         return changeConnection(access.api, directory, row);
       } : undefined
     };
-  });
+  }, { isAlive });
+  const events = new AbortController;
+  watchSessionLifecycle(host, directory, events.signal, controller.forget);
+  return {
+    ...controller,
+    dispose() {
+      events.abort();
+      controller.dispose();
+    }
+  };
 }
 
 // src/features/mobile/endpoint.ts
@@ -4024,6 +4411,7 @@ function servePanel(host) {
   async function dispose() {
     stopped = true;
     panelOwners.delete(host);
+    backend.dispose();
     await registering?.catch(() => {});
     transport.close();
     transport.closeAllConnections();

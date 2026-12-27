@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 
 import { protocol } from '../scripts/mobile/protocol'
 import {
+  SessionUnavailableError,
   changeConnection,
   localApi,
   localInventory,
@@ -12,6 +13,7 @@ import {
   sanitize,
   switchable,
 } from '../src/features/mobile/backend'
+import { BoundedLru } from '../src/features/mobile/lru'
 
 const app = readFileSync('scripts/mobile/panel.html', 'utf8')
 const folder = resolve('Synthetic + 工作')
@@ -508,4 +510,575 @@ test('the mobile panel keeps the selected position during connection, after fail
   expect(element('list').hidden).toBe(false)
   expect(switches[0].disabled).toBe(true)
   expect(element('load').disabled).toBe(false)
+})
+
+test('same-session reversed list completion preserves the newer ticket and rejects stale UI payloads', async () => {
+  let releaseFirst!: () => void
+  const waitFirst = new Promise<void>((done) => {
+    releaseFirst = done
+  })
+  let callCount = 0
+  let status = 'disabled'
+  const writes: string[] = []
+  const backend = reviews(folder, async () => {
+    const current = ++callCount
+
+    if (current === 1) {
+      await waitFirst
+
+      return {
+        rows: [{ name: 'demo', status: 'failed', action: 'connect' as const }],
+        layout: {},
+        name: 'Stale',
+        server: 'local',
+        revision: 'old',
+        write: async () => {
+          writes.push('stale')
+        },
+      }
+    }
+
+    return {
+      rows: [{ name: 'demo', status, action: status === 'connected' ? ('disconnect' as const) : ('connect' as const) }],
+      layout: {},
+      name: 'Fresh',
+      server: 'local',
+      revision: 'new',
+      write: async (row) => {
+        writes.push(`${row.name}:${row.action}`)
+        status = row.action === 'connect' ? 'connected' : 'disabled'
+      },
+    }
+  })
+  const handler = protocol(app, backend)
+  let rpcId = 0
+  const rpc = (method: string, params: unknown = {}) =>
+    handler({ jsonrpc: '2.0', id: ++rpcId, method, params }) as Promise<{ result?: any }>
+
+  await rpc('initialize', {
+    protocolVersion: '2025-11-25',
+    capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [mime] } } },
+  })
+  const call = (name: string, args: unknown = {}, session = sid) =>
+    rpc('tools/call', { name, arguments: args, _meta: { 'ai.opencode/sessionID': session } }).then((r) => r.result)
+
+  const earlier = call('inventory')
+  const latest = await call('inventory')
+
+  expect(latest.isError).toBeUndefined()
+  expect(latest.structuredContent.name).toBe('Fresh')
+
+  releaseFirst()
+  const stale = await earlier
+
+  // Stale completion fails closed so it cannot replace current UI or overwrite the newer ticket.
+  expect(stale.isError).toBe(true)
+  expect(stale.structuredContent).toBeUndefined()
+
+  const changed = await call('change', { token: latest.structuredContent.token, name: 'demo', action: 'connect' })
+
+  expect(changed.structuredContent.verified).toBe(true)
+  expect(writes).toEqual(['demo:connect'])
+  expect(backend.stats().inFlight).toBe(0)
+})
+
+test('concurrent refresh cannot interfere with an in-flight write, cross-session grants or transient intent', async () => {
+  let releaseWrite!: () => void
+  const writeStarted = new Promise<void>((done) => {
+    releaseWrite = done
+  })
+  let finishWrite!: () => void
+  const allowWrite = new Promise<void>((done) => {
+    finishWrite = done
+  })
+  let failNext = true
+  let status = 'disabled'
+  const backend = reviews(folder, async () => ({
+    rows: [{ name: 'demo', status, action: status === 'connected' ? ('disconnect' as const) : ('connect' as const) }],
+    layout: {},
+    name: 'Host',
+    server: 'local',
+    revision: '',
+    write: async () => {
+      releaseWrite()
+      await allowWrite
+
+      if (failNext) throw new Error('denied')
+
+      status = 'connected'
+    },
+  }))
+
+  const first = await backend.list(sid)
+  const other = await backend.list('ses_other')
+
+  // Cross-session token reuse fails closed without consuming the legitimate owner's ticket.
+  await Promise.resolve(
+    expect(backend.change('ses_other', { token: first.token, name: 'demo', action: 'connect' })).rejects.toThrow(
+      'Refresh required',
+    ),
+  )
+
+  const pendingChange = backend.change(sid, { token: first.token, name: 'demo', action: 'connect' })
+
+  await writeStarted
+
+  // Concurrent refresh during an active write is rejected and cannot clobber the write or transient intent.
+  await Promise.resolve(expect(backend.list(sid)).rejects.toThrow('Refresh required'))
+  await Promise.resolve(expect(backend.list('ses_other')).rejects.toThrow('Refresh required'))
+  await Promise.resolve(
+    expect(backend.change('ses_other', { token: other.token, name: 'demo', action: 'connect' })).rejects.toThrow(
+      'Refresh required',
+    ),
+  )
+
+  finishWrite()
+  const failed = await pendingChange
+
+  expect(failed.verified).toBe(false)
+  expect(failed.entries.find((row) => row.name === 'demo')).toMatchObject({
+    checked: true,
+    result: 'failed',
+    action: 'disconnect',
+  })
+
+  // Concurrent overlapping refreshes preserve transient failure intent rather than dropping it.
+  let releaseSlow!: () => void
+  const slowWait = new Promise<void>((done) => {
+    releaseSlow = done
+  })
+  let holdNext = true
+  const backend2 = reviews(folder, async () => {
+    if (holdNext) {
+      holdNext = false
+      await slowWait
+    }
+
+    return {
+      rows: [{ name: 'demo', status: 'disabled', action: 'connect' as const }],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: async () => {
+        throw new Error('denied')
+      },
+    }
+  })
+
+  holdNext = false
+  const initial = await backend2.list(sid)
+  const failed2 = await backend2.change(sid, { token: initial.token, name: 'demo', action: 'connect' })
+
+  expect(failed2.entries.find((row) => row.name === 'demo')).toMatchObject({ result: 'failed', checked: true })
+  holdNext = true
+  const slowRefresh = backend2.list(sid)
+  const fastRefresh = await backend2.list(sid)
+
+  expect(fastRefresh.entries.find((row) => row.name === 'demo')).toMatchObject({
+    result: 'failed',
+    checked: true,
+    action: 'disconnect',
+  })
+  releaseSlow()
+  await Promise.resolve(expect(slowRefresh).rejects.toThrow('Stale inventory'))
+  // Reversing the failed choice still works with the newer ticket.
+  const reversed = await backend2.change(sid, { token: fastRefresh.token, name: 'demo', action: 'disconnect' })
+
+  expect(reversed.verified).toBe(true)
+  expect(backend2.stats().transients).toBe(0)
+  failNext = false
+  expect(failNext).toBe(false)
+})
+
+test('empty and read-only inventories retain zero tickets while dead tickets prune without expiring live sessions', async () => {
+  const emptyBackend = reviews(folder, async () => ({
+    rows: [],
+    layout: {},
+    name: 'Host',
+    server: 'local',
+    revision: '',
+    write: async () => {},
+  }))
+
+  for (let i = 0; i < 500; i++) {
+    const result = await emptyBackend.list(`ses_empty_${i}`)
+
+    expect(result.token).toBe('')
+  }
+
+  expect(emptyBackend.stats()).toMatchObject({ tickets: 0, highWaterTickets: 0, transients: 0, inFlight: 0 })
+
+  const readOnlyBackend = reviews(folder, async () => ({
+    rows: [{ name: 'readonly', status: 'connected' }],
+    layout: {},
+    name: 'Host',
+    server: 'local',
+    revision: '',
+  }))
+
+  for (let i = 0; i < 500; i++) {
+    const result = await readOnlyBackend.list(`ses_ro_${i}`)
+
+    expect(result.token).toBe('')
+  }
+
+  expect(readOnlyBackend.stats()).toMatchObject({ tickets: 0, highWaterTickets: 0, transients: 0, inFlight: 0 })
+
+  // Liveness-checked pruning removes confirmed dead sessions without silently expiring live authorizations.
+  const alive = new Set<string>(['ses_live'])
+  const pruned = reviews(
+    folder,
+    async () => ({
+      rows: [{ name: 'demo', status: 'disabled', action: 'connect' as const }],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: async () => {},
+    }),
+    {
+      ticketPruneThreshold: 4,
+      isAlive: async (session) => alive.has(session),
+    },
+  )
+
+  const live = await pruned.list('ses_live')
+
+  for (let i = 0; i < 4; i++) await pruned.list(`ses_dead_${i}`)
+
+  // Allow the coalesced background liveness prune to settle.
+  await new Promise((done) => setTimeout(done, 20))
+  expect(pruned.stats().tickets).toBe(1)
+
+  // A burst of abandoned sessions stays bounded at or below the threshold while keeping live tickets intact.
+  for (let i = 0; i < 12; i++) await pruned.list(`ses_burst_${i}`)
+
+  await new Promise((done) => setTimeout(done, 20))
+  expect(pruned.stats().tickets).toBeLessThanOrEqual(4)
+  const changed = await pruned.change('ses_live', { token: live.token, name: 'demo', action: 'connect' })
+
+  expect(changed.verified).toBe(false)
+
+  // Explicit forget/dispose invalidates in-flight refreshes so forgotten sessions cannot resurrect state.
+  let releaseInFlight!: () => void
+  const inFlightWait = new Promise<void>((done) => {
+    releaseInFlight = done
+  })
+  const racing = reviews(folder, async () => {
+    await inFlightWait
+
+    return {
+      rows: [{ name: 'demo', status: 'disabled', action: 'connect' as const }],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: async () => {},
+    }
+  })
+
+  const pending = racing.list('ses_gone')
+
+  racing.forget('ses_gone')
+  releaseInFlight()
+  await Promise.resolve(expect(pending).rejects.toThrow('Stale inventory'))
+  expect(racing.stats()).toMatchObject({ tickets: 0, transients: 0, inFlight: 0 })
+
+  racing.dispose()
+  await Promise.resolve(expect(racing.list('ses_after')).rejects.toThrow('Refresh required'))
+})
+
+test('bounded LRU enforces entry and byte budgets with recency promotion and disposal reasons', () => {
+  const events: string[] = []
+  const cache = new BoundedLru<string, string>({
+    max: 3,
+    maxSize: 10,
+    sizeCalculation: (value) => value.length,
+    dispose: (_value, key, reason) => events.push(`${reason}:${key}`),
+  })
+
+  expect(cache.set('a', '1234')).toBe(true)
+  expect(cache.set('b', '1234')).toBe(true)
+  expect(cache.get('a')).toBe('1234')
+  // Exceeds maxSize (8 + 4 > 10), so oldest ('b') is evicted while recently-used 'a' remains.
+  expect(cache.set('c', '1234')).toBe(true)
+  expect(cache.has('b')).toBe(false)
+  expect(cache.has('a')).toBe(true)
+  // Oversized single entry is rejected and disposed rather than overflowing maxSize.
+  expect(cache.set('huge', '12345678901')).toBe(false)
+  expect(cache.has('huge')).toBe(false)
+  expect(cache.delete('a')).toBe(true)
+  cache.clear()
+  expect(cache.size).toBe(0)
+  expect(cache.calculatedSize).toBe(0)
+  expect(events).toEqual(['evict:b', 'evict:huge', 'delete:a', 'clear:c'])
+})
+
+test('group changes reuse validated snapshots safely, verify fresh before every write, and preserve partial failure', async () => {
+  for (const [size, expectedInspects] of [
+    [1, 2],
+    [10, 11],
+    [50, 51],
+  ] as const) {
+    const rows = Array.from({ length: size }, (_, i) => ({
+      name: `example${i}`,
+      action: 'connect' as const,
+      status: 'disabled',
+    }))
+    const log: string[] = []
+    const backend = reviews(folder, async (_session, verify) => {
+      log.push(verify ? 'verify' : 'read')
+
+      return {
+        rows: structuredClone(rows),
+        server: 'local',
+        name: 'local',
+        layout: {},
+        revision: '',
+        write: async (row) => {
+          log.push(`write:${row.name}`)
+          Object.assign(
+            rows.find((item) => item.name === row.name)!,
+            {
+              action: 'disconnect',
+              status: 'connected',
+            },
+          )
+        },
+      }
+    })
+    const first = await backend.list(sid)
+
+    log.length = 0
+    const result = await backend.change(sid, {
+      token: first.token,
+      action: 'connect',
+      group: first.entries[0].group,
+    })
+
+    const inspects = log.filter((entry) => entry === 'verify' || entry === 'read')
+    const writes = log.filter((entry) => entry.startsWith('write:'))
+
+    expect(result).toMatchObject({ verified: true, completed: size, total: size })
+    expect(writes).toHaveLength(size)
+    expect(inspects).toHaveLength(expectedInspects)
+    // Every write is immediately preceded by a fresh verify=true inspection.
+    for (let i = 0; i < log.length; i++) {
+      if (log[i].startsWith('write:')) expect(log[i - 1]).toBe('verify')
+    }
+    expect(log.at(-1)).toBe('read')
+  }
+
+  // Mid-group external fingerprint change stops before the next write and reports partial progress.
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    name: `svc${i}`,
+    action: 'connect' as const,
+    status: 'disabled',
+  }))
+  let revision = 'v1'
+  let writes = 0
+  let inspects = 0
+  const backend = reviews(folder, async () => {
+    inspects++
+
+    return {
+      rows: structuredClone(rows),
+      server: 'local',
+      name: 'local',
+      layout: {},
+      revision,
+      write: async (row) => {
+        writes++
+        Object.assign(
+          rows.find((item) => item.name === row.name)!,
+          { action: 'disconnect', status: 'connected' },
+        )
+
+        if (writes === 2) revision = 'v2'
+      },
+    }
+  })
+
+  const first = await backend.list(sid)
+
+  inspects = 0
+  const partial = await backend.change(sid, { token: first.token, action: 'connect', group: first.entries[0].group })
+
+  expect(partial).toMatchObject({ verified: false, completed: 2, total: 6 })
+  expect(writes).toBe(2)
+  expect(inspects).toBe(3)
+})
+
+test('superseded list errors, stale prune results, all-live growth, microtask yield and divergent non-final failures stay safe', async () => {
+  // 1. An obsolete list rejecting with a definitive SessionUnavailableError cannot clear a newer ticket or transient intent.
+  let releaseObsolete!: () => void
+  const obsoleteWait = new Promise<void>((done) => {
+    releaseObsolete = done
+  })
+  let failObsolete = false
+  let demoStatus = 'disabled'
+  let failWrite = true
+  const backend = reviews(folder, async () => {
+    if (failObsolete) {
+      failObsolete = false
+      await obsoleteWait
+      throw new SessionUnavailableError('Unavailable session', true)
+    }
+
+    return {
+      rows: [
+        {
+          name: 'demo',
+          status: demoStatus,
+          action: demoStatus === 'connected' ? ('disconnect' as const) : ('connect' as const),
+        },
+      ],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: async (row) => {
+        if (failWrite) throw new Error('denied')
+
+        demoStatus = row.action === 'connect' ? 'connected' : 'disabled'
+      },
+    }
+  })
+
+  const start = await backend.list(sid)
+  const failed = await backend.change(sid, { token: start.token, name: 'demo', action: 'connect' })
+
+  expect(failed.entries.find((row) => row.name === 'demo')).toMatchObject({ result: 'failed', checked: true })
+  failObsolete = true
+  const obsoleteList = backend.list(sid)
+  const newerList = await backend.list(sid)
+
+  releaseObsolete()
+  await Promise.resolve(expect(obsoleteList).rejects.toThrow('Unavailable session'))
+  expect(backend.stats()).toMatchObject({ tickets: 1, transients: 1, inFlight: 0 })
+  failWrite = false
+  const reversed = await backend.change(sid, { token: newerList.token, name: 'demo', action: 'disconnect' })
+
+  expect(reversed.verified).toBe(true)
+
+  // 2. Prune snapshot identity prevents a slow definitive-false probe from deleting a refreshed newer ticket.
+  let releaseProbe!: (alive: boolean) => void
+  const probeStarted = new Promise<void>((done) => {
+    releaseProbe = () => {
+      done()
+    }
+  })
+  let finishProbe!: (alive: boolean) => void
+  const probeResult = new Promise<boolean>((done) => {
+    finishProbe = done
+  })
+  const racePrune = reviews(
+    folder,
+    async () => ({
+      rows: [{ name: 'demo', status: 'disabled', action: 'connect' as const }],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: async () => {},
+    }),
+    {
+      ticketPruneThreshold: 2,
+      isAlive: async (session) => {
+        if (session === 'ses_race') {
+          releaseProbe(false)
+
+          return probeResult
+        }
+
+        return true
+      },
+    },
+  )
+
+  await racePrune.list('ses_race')
+  await racePrune.list('ses_keep_1')
+  await racePrune.list('ses_keep_2')
+  await probeStarted
+  const refreshedRace = await racePrune.list('ses_race')
+
+  finishProbe(false)
+  await new Promise((done) => setTimeout(done, 20))
+  expect(racePrune.stats().tickets).toBe(3)
+  const afterRace = await racePrune.change('ses_race', { token: refreshedRace.token, name: 'demo', action: 'connect' })
+
+  expect(afterRace.verified).toBe(false)
+
+  // 3. Sustained all-live growth stays sub-quadratic (bounded batch + geometric backoff) and keeps every live ticket.
+  let probeCalls = 0
+  const allLive = reviews(
+    folder,
+    async () => ({
+      rows: [{ name: 'demo', status: 'disabled', action: 'connect' as const }],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: async () => {},
+    }),
+    {
+      ticketPruneThreshold: 4,
+      maxPruneBatch: 8,
+      isAlive: async () => {
+        probeCalls++
+
+        return true
+      },
+    },
+  )
+
+  const earliest = await allLive.list('ses_live_0')
+
+  for (let i = 1; i < 500; i++) await allLive.list(`ses_live_${i}`)
+
+  await new Promise((done) => setTimeout(done, 20))
+  expect(allLive.stats().tickets).toBe(500)
+  expect(probeCalls).toBeLessThan(100)
+  expect((await allLive.change('ses_live_0', { token: earliest.token, name: 'demo', action: 'connect' })).total).toBe(1)
+
+  // 4. Absent remember does not insert an extra microtask yield between pre-write inspect and the first write.
+  const order: string[] = []
+  let firstDone = false
+  let resolveVerify!: (snapshot: any) => void
+  const noYield = reviews(folder, (_session, verify) => {
+    const snapshot = {
+      rows: [
+        {
+          name: 'demo',
+          status: firstDone ? 'connected' : 'disabled',
+          action: firstDone ? ('disconnect' as const) : ('connect' as const),
+        },
+      ],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: '',
+      write: async () => {
+        order.push('write')
+        firstDone = true
+      },
+    }
+
+    if (!verify) return Promise.resolve(snapshot)
+
+    return new Promise((done) => {
+      resolveVerify = done
+      queueMicrotask(() => {
+        resolveVerify(snapshot)
+        // Queued strictly after resolveVerify enqueues change()'s resumption microtask.
+        queueMicrotask(() => order.push('extra-yield'))
+      })
+    })
+  })
+  const noYieldFirst = await noYield.list(sid)
+  const noYieldResult = await noYield.change(sid, { token: noYieldFirst.token, name: 'demo', action: 'connect' })
+
+  expect(noYieldResult.verified).toBe(true)
+  expect(order[0]).toBe('write')
 })

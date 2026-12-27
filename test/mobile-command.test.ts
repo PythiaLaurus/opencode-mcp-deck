@@ -574,3 +574,401 @@ test('failed group choices remain reversible after refresh with persistence enab
     await f.dispose()
   }
 })
+
+test('appController disposes session tickets on archive, delete, move-away and dispose while preserving other sessions', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-events-'))
+  const previous = process.env.XDG_STATE_HOME
+  const listeners: ((event: any) => void)[] = []
+  let aborted = false
+
+  try {
+    process.env.XDG_STATE_HOME = directory
+    await mkdir(join(directory, 'opencode'))
+    await writeFile(
+      join(directory, 'opencode/service.json'),
+      JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid: process.pid }),
+    )
+    const listing = () => ({
+      location: { directory },
+      data: [{ name: 'example', status: { status: 'disabled' } }],
+    })
+    const host = {
+      storage: { get: async () => {}, set: async () => {} },
+      options: {},
+      location: { directory },
+      mcp: { list: async () => listing() },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, location: { directory }, time: {} }),
+      },
+      event: {
+        subscribe: ({ signal }: { signal?: AbortSignal }) => {
+          signal?.addEventListener('abort', () => {
+            aborted = true
+          })
+
+          return {
+            async *[Symbol.asyncIterator]() {
+              while (!signal?.aborted) {
+                const next = await new Promise<any>((resolve) => {
+                  listeners.push(resolve)
+                  signal?.addEventListener('abort', () => resolve(null), { once: true })
+                })
+
+                if (!next) break
+
+                yield next
+              }
+            },
+          }
+        },
+      },
+    }
+    const controller = appController(
+      host as unknown as Context,
+      () => async (path) => {
+        if (path.startsWith('/api/config?')) return [{ type: 'document', info: { mcp: { servers: {} } } }]
+
+        if (path.startsWith('/api/session/'))
+          return { data: { id: path.split('/').at(-1), location: { directory }, time: {} } }
+
+        return listing()
+      },
+      async () => ({
+        layout: {
+          mcpServerGroups: {},
+          mcpRowOrder: undefined,
+          mcpServerGroupOrder: undefined,
+          mcpGroupAfterRow: undefined,
+        },
+        choices(): Record<string, 'enabled' | 'disabled'> | undefined {
+          return
+        },
+        remember: async () => {},
+      }),
+    )
+
+    const emit = async (event: unknown) => {
+      listeners.shift()?.(event)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+
+    const archived = await controller.list('ses_archived')
+    const deleted = await controller.list('ses_deleted')
+    const movedAway = await controller.list('ses_moved_away')
+    const movedSame = await controller.list('ses_moved_same')
+
+    expect(controller.stats().tickets).toBe(4)
+    await emit({ type: 'session.archived', data: { sessionID: 'ses_archived' } })
+    await emit({ type: 'session.deleted', data: { sessionID: 'ses_deleted' } })
+    await emit({ type: 'session.moved', data: { sessionID: 'ses_moved_away', location: { directory: '/other' } } })
+    await emit({ type: 'session.moved', data: { sessionID: 'ses_moved_same', location: { directory } } })
+
+    expect(controller.stats().tickets).toBe(1)
+    await Promise.resolve(
+      expect(
+        controller.change('ses_archived', { token: archived.token, name: 'example', action: 'connect' }),
+      ).rejects.toThrow('Refresh required'),
+    )
+    await Promise.resolve(
+      expect(
+        controller.change('ses_deleted', { token: deleted.token, name: 'example', action: 'connect' }),
+      ).rejects.toThrow('Refresh required'),
+    )
+    await Promise.resolve(
+      expect(
+        controller.change('ses_moved_away', { token: movedAway.token, name: 'example', action: 'connect' }),
+      ).rejects.toThrow('Refresh required'),
+    )
+    expect(movedSame.token).not.toBe('')
+
+    controller.dispose()
+    expect(aborted).toBe(true)
+    expect(controller.stats().tickets).toBe(0)
+    await Promise.resolve(
+      expect(
+        controller.change('ses_moved_same', { token: movedSame.token, name: 'example', action: 'connect' }),
+      ).rejects.toThrow('Refresh required'),
+    )
+  } finally {
+    if (previous === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previous
+
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('appController reduces full inspections for a 50-item group while preserving remember and per-write verification', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-group50-'))
+  const previous = process.env.XDG_STATE_HOME
+
+  try {
+    process.env.XDG_STATE_HOME = directory
+    await mkdir(join(directory, 'opencode'))
+    await writeFile(
+      join(directory, 'opencode/service.json'),
+      JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid: process.pid }),
+    )
+    const connected = new Map(Array.from({ length: 50 }, (_, i) => [`svc${i}`, false]))
+    let listCalls = 0
+    let writes = 0
+    const listing = () => ({
+      location: { directory },
+      data: Array.from(connected, ([name, on]) => ({ name, status: { status: on ? 'connected' : 'disabled' } })),
+    })
+    const host = {
+      storage: { get: async () => {}, set: async () => {} },
+      options: {},
+      location: { directory },
+      mcp: {
+        list: async () => {
+          listCalls++
+
+          return listing()
+        },
+      },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, location: { directory }, time: {} }),
+      },
+    }
+    const controller = appController(
+      host as unknown as Context,
+      () => async (path, write) => {
+        if (write) {
+          writes++
+          const match = /\/mcp\/([^/]+)\/connect\?/u.exec(path)
+
+          if (match) connected.set(match[1], true)
+
+          return null
+        }
+
+        if (path.startsWith('/api/config?')) return [{ type: 'document', info: { mcp: { servers: {} } } }]
+
+        if (path.startsWith('/api/session/')) return { data: { id: sid, location: { directory }, time: {} } }
+
+        return listing()
+      },
+      async () => ({
+        layout: {
+          mcpServerGroups: {},
+          mcpRowOrder: undefined,
+          mcpServerGroupOrder: undefined,
+          mcpGroupAfterRow: undefined,
+        },
+        choices(): Record<string, 'enabled' | 'disabled'> | undefined {
+          return
+        },
+        remember: async () => {},
+      }),
+    )
+
+    try {
+      const initial = await controller.list(sid)
+
+      listCalls = 0
+      const result = await controller.change(sid, {
+        token: initial.token,
+        group: initial.entries[0].group,
+        action: 'connect',
+      })
+
+      expect(result).toMatchObject({ verified: true, completed: 50, total: 50 })
+      expect(writes).toBe(50)
+      // 1 initial verify + 1 post-remember verify + 49 combined readback/verify + 1 final readback = 52 (down from 102).
+      expect(listCalls).toBe(52)
+    } finally {
+      controller.dispose()
+    }
+  } finally {
+    if (previous === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previous
+
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('appController keeps tickets on ambiguous session errors, guards obsolete list failures, and reports divergent non-final failures', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-guard-'))
+  const previous = process.env.XDG_STATE_HOME
+
+  try {
+    process.env.XDG_STATE_HOME = directory
+    await mkdir(join(directory, 'opencode'))
+    await writeFile(
+      join(directory, 'opencode/service.json'),
+      JSON.stringify({ url: 'http://127.0.0.1:1', password: 'PRIVATE', pid: process.pid }),
+    )
+    const missing = new Set<string>()
+    const transientErrors = new Set<string>()
+    let releaseObsolete!: () => void
+    const obsoleteWait = new Promise<void>((done) => {
+      releaseObsolete = done
+    })
+    let stallFirst = false
+    let pluginFirstStatus = 'disabled'
+    let remoteFirstStatus = 'disabled'
+    let secondStatus = 'disabled'
+    const writes: string[] = []
+    let failFirstWrite = false
+
+    const host = {
+      storage: { get: async () => {}, set: async () => {} },
+      options: {},
+      location: { directory },
+      mcp: {
+        list: async () => ({
+          location: { directory },
+          data: [
+            { name: 'example', status: { status: pluginFirstStatus } },
+            { name: 'second', status: { status: secondStatus } },
+          ],
+        }),
+      },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => {
+          if (stallFirst && sessionID === sid) {
+            stallFirst = false
+            await obsoleteWait
+            throw new Error('ambiguous timeout')
+          }
+
+          if (transientErrors.has(sessionID)) throw new Error('temporary database busy')
+
+          if (missing.has(sessionID))
+            throw Object.assign(new Error('not found'), { _tag: 'SessionNotFoundError', sessionID })
+
+          return { id: sessionID, location: { directory }, time: {} }
+        },
+      },
+    }
+    const controller = appController(
+      host as unknown as Context,
+      () => async (path, write) => {
+        if (write) {
+          writes.push(path)
+
+          if (path.includes('/example/')) {
+            if (failFirstWrite) {
+              pluginFirstStatus = 'failed'
+              remoteFirstStatus = 'disabled'
+              throw new Error('connect failed')
+            }
+
+            pluginFirstStatus = 'connected'
+            remoteFirstStatus = 'disabled'
+
+            return null
+          }
+
+          secondStatus = 'connected'
+
+          return null
+        }
+
+        if (path.startsWith('/api/config?')) return [{ type: 'document', info: { mcp: { servers: {} } } }]
+
+        if (path.startsWith('/api/session/'))
+          return { data: { id: path.split('/').at(-1), location: { directory }, time: {} } }
+
+        return {
+          location: { directory },
+          data: [
+            { name: 'example', status: { status: remoteFirstStatus } },
+            { name: 'second', status: { status: secondStatus } },
+          ],
+        }
+      },
+      async () => ({
+        layout: {
+          mcpServerGroups: {},
+          mcpRowOrder: undefined,
+          mcpServerGroupOrder: undefined,
+          mcpGroupAfterRow: undefined,
+        },
+        choices(): Record<string, 'enabled' | 'disabled'> | undefined {
+          return
+        },
+        remember: async () => {},
+      }),
+    )
+
+    try {
+      // 1. Obsolete list rejecting with an ambiguous error cannot wipe a newer valid ticket.
+      stallFirst = true
+      const obsolete = controller.list(sid)
+      const fresh = await controller.list(sid)
+
+      releaseObsolete()
+      await Promise.resolve(expect(obsolete).rejects.toThrow('ambiguous timeout'))
+      expect(controller.stats().tickets).toBe(1)
+
+      // 2. Failed non-final write with divergent plugin/loopback status still reports visible partial failure and stops.
+      failFirstWrite = true
+      const partial = await controller.change(sid, {
+        token: fresh.token,
+        group: fresh.entries[0].group,
+        action: 'connect',
+      })
+
+      expect(partial).toMatchObject({ verified: false, completed: 0, total: 2 })
+      expect(partial.entries.find((row) => row.name === 'example')).toMatchObject({
+        checked: true,
+        result: 'failed',
+        action: 'disconnect',
+      })
+      expect(writes).toHaveLength(1)
+
+      // 3. Succeeded non-final write with divergent loopback status still fails closed before the next write.
+      writes.length = 0
+      failFirstWrite = false
+      pluginFirstStatus = 'disabled'
+      remoteFirstStatus = 'disabled'
+      const fresh2 = await controller.list('ses_divergent_ok')
+
+      await Promise.resolve(
+        expect(
+          controller.change('ses_divergent_ok', {
+            token: fresh2.token,
+            group: fresh2.entries[0].group,
+            action: 'connect',
+          }),
+        ).rejects.toThrow('Inventory changed'),
+      )
+      expect(writes).toHaveLength(1)
+
+      // 4. Background prune keeps tickets on ambiguous session.get errors and drops only definitive SessionNotFoundError.
+      pluginFirstStatus = 'disabled'
+      remoteFirstStatus = 'disabled'
+      const kept = await controller.list('ses_transient')
+      const missingTicket = await controller.list('ses_missing')
+
+      transientErrors.add('ses_transient')
+      missing.add('ses_missing')
+      for (let i = 0; i < 130; i++) await controller.list(`ses_fill_${i}`)
+
+      await new Promise((done) => setTimeout(done, 40))
+      transientErrors.delete('ses_transient')
+      missing.delete('ses_missing')
+      // ses_missing was definitively pruned; ses_transient survived the ambiguous error.
+      expect(controller.stats().tickets).toBe(132)
+      await Promise.resolve(
+        expect(
+          controller.change('ses_missing', { token: missingTicket.token, name: 'example', action: 'connect' }),
+        ).rejects.toThrow('Refresh required'),
+      )
+      expect(kept.token).not.toBe('')
+      await Promise.resolve(
+        expect(
+          controller.change('ses_transient', { token: kept.token, name: 'example', action: 'connect' }),
+        ).resolves.toMatchObject({ total: 1 }),
+      )
+    } finally {
+      controller.dispose()
+    }
+  } finally {
+    if (previous === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previous
+
+    await rm(directory, { recursive: true, force: true })
+  }
+})

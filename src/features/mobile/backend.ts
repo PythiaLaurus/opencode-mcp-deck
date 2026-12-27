@@ -4,6 +4,7 @@ import { request } from 'node:http'
 import { mcpSwitchState, mcpToggleAction } from '../../../gui/mcp-logic'
 
 import { type Layout, targets } from './groups'
+import { BoundedLru } from './lru'
 
 export type Row = { name: string; title?: string; status: string; action?: 'connect' | 'disconnect' }
 export type Inventory = { directory: string; rows: Row[] }
@@ -148,7 +149,31 @@ export type Snapshot = {
 }
 
 type Choices = Record<string, string>
-type Ticket = { token: string; fingerprint: string; transient: Choices; server: string }
+type Ticket = { token: string; fingerprint: string; server: string }
+type TransientState = { server: string; choices: Choices }
+
+export class SessionUnavailableError extends Error {
+  readonly definitive: boolean
+
+  constructor(message: string, definitive: boolean) {
+    super(message)
+    this.name = 'SessionUnavailableError'
+    this.definitive = definitive
+  }
+}
+
+export type ReviewOptions = {
+  isAlive?: (session: string) => Promise<boolean>
+  maxTransient?: number
+  maxTransientBytes?: number
+  ticketPruneThreshold?: number
+  maxPruneBatch?: number
+}
+
+const DEFAULT_MAX_TRANSIENT = 256
+const DEFAULT_MAX_TRANSIENT_BYTES = 256 * 1024
+const DEFAULT_TICKET_PRUNE_THRESHOLD = 128
+const DEFAULT_MAX_PRUNE_BATCH = 128
 
 // Store a digest rather than a live Snapshot: a snapshot holds the host API,
 // session closures and every row. Refresh replaces only this session's token.
@@ -167,27 +192,256 @@ function fingerprint(state: Snapshot) {
     .digest('hex')
 }
 
-export function reviews(directory: string, inspect: (session: string, verify: boolean) => Promise<Snapshot>) {
-  const tickets = new Map<string, Ticket>()
-  let writing = false
+function setChoice(target: Choices, name: string, value: string) {
+  Object.defineProperty(target, name, { value, enumerable: true, configurable: true })
+}
 
-  async function list(session: string, previous = tickets.get(session)) {
-    tickets.delete(session)
-    const state = await inspect(session, false)
-    const transient: Choices = Object.create(null)
+function cloneChoices(source?: Choices): Choices {
+  const copy: Choices = Object.create(null)
 
-    if (!state.desired && previous?.server === state.server) {
-      for (const row of state.rows) {
-        const intent = previous.transient[row.name]
+  if (!source) return copy
 
-        if (intent && mcpSwitchState(row.status, intent).result) transient[row.name] = intent
-      }
+  for (const [name, value] of Object.entries(source)) setChoice(copy, name, value)
+
+  return copy
+}
+
+function deriveTransient(state: Snapshot, previous?: TransientState): Choices {
+  const transient: Choices = Object.create(null)
+
+  if (state.desired || previous?.server !== state.server) return transient
+
+  for (const row of state.rows) {
+    const intent = previous.choices[row.name]
+
+    if (intent && mcpSwitchState(row.status, intent).result) setChoice(transient, row.name, intent)
+  }
+
+  return transient
+}
+
+function measureTransient(value: TransientState, session: string) {
+  let bytes = 64 + (session.length + value.server.length) * 2
+
+  for (const [name, intent] of Object.entries(value.choices)) bytes += 32 + (name.length + intent.length) * 2
+
+  return bytes
+}
+
+type InspectFn = (session: string, verify: boolean) => Promise<Snapshot>
+
+async function readbackAfterWrite(
+  inspect: InspectFn,
+  session: string,
+  name: string,
+  status: string,
+  hasMore: boolean,
+): Promise<{ next: Snapshot; verifiedNext: boolean }> {
+  try {
+    return { next: await inspect(session, hasMore), verifiedNext: hasMore }
+  } catch (error) {
+    if (!hasMore || (error instanceof SessionUnavailableError && error.definitive)) throw error
+
+    // When a non-final write failed and plugin/loopback inventories temporarily diverged,
+    // fall back to read-only readback to preserve visible partial failure reporting
+    // without weakening pre-write verification for any subsequent write.
+    const fallback = await inspect(session, false)
+    const fallbackRow = fallback.rows.find((item) => item.name === name)
+
+    if (fallbackRow?.status === status) throw error
+
+    return { next: fallback, verifiedNext: false }
+  }
+}
+
+async function applyChanges(params: {
+  inspect: InspectFn
+  session: string
+  expected: Snapshot
+  changes: string[]
+  action: NonNullable<Row['action']>
+  status: string
+  recheckFirst: boolean
+  isCancelled: () => boolean
+}) {
+  const { inspect, session, expected, changes, action, status, recheckFirst, isCancelled } = params
+  const expectedRows = new Map(expected.rows.map((row) => [row.name, row]))
+  let expectedDigest = fingerprint(expected)
+  let current: Snapshot | undefined = recheckFirst ? undefined : expected
+  let latest = expected
+  let completed = 0
+  let index = 0
+
+  for (const name of changes) {
+    const hasMore = index + 1 < changes.length
+
+    index++
+
+    if (!current) {
+      current = await inspect(session, true)
+      latest = current
     }
 
-    const entries = targets(state.rows, state.layout, state.server, state.name, state.desired ?? transient)
-    const token = randomUUID()
+    const row = current.rows.find((item) => item.name === name)
 
-    tickets.set(session, { token, fingerprint: fingerprint(state), transient, server: state.server })
+    if (
+      isCancelled() ||
+      !current.write ||
+      !row?.action ||
+      (current !== expected && fingerprint(current) !== expectedDigest)
+    )
+      break
+
+    // Cancelling a failed choice can be a preference-only operation.
+    if (row.status !== status) {
+      const runWrite = current.write
+
+      current = undefined
+      try {
+        await runWrite({ ...row, action })
+      } catch {
+        // The request might have reached the host. Only read back; never retry.
+      }
+
+      const { next, verifiedNext } = await readbackAfterWrite(inspect, session, name, status, hasMore)
+
+      latest = next
+      const updated = next.rows.find((item) => item.name === name)
+
+      if (updated?.status !== status) break
+
+      const original = expectedRows.get(name)!
+
+      original.status = updated.status
+      original.action = updated.action
+      expectedDigest = fingerprint(expected)
+
+      if (verifiedNext) current = next
+    }
+
+    completed++
+  }
+
+  return { latest, completed }
+}
+
+export function reviews(
+  directory: string,
+  inspect: (session: string, verify: boolean) => Promise<Snapshot>,
+  options: ReviewOptions = {},
+) {
+  const isAlive = options.isAlive
+  const ticketPruneThreshold = options.ticketPruneThreshold ?? DEFAULT_TICKET_PRUNE_THRESHOLD
+  const maxPruneBatch = Math.max(
+    1,
+    options.maxPruneBatch ?? Math.min(ticketPruneThreshold * 2, DEFAULT_MAX_PRUNE_BATCH),
+  )
+  const tickets = new Map<string, Ticket>()
+  const transients = new BoundedLru<string, TransientState>({
+    max: options.maxTransient ?? DEFAULT_MAX_TRANSIENT,
+    maxSize: options.maxTransientBytes ?? DEFAULT_MAX_TRANSIENT_BYTES,
+    sizeCalculation: measureTransient,
+  })
+  const activeLists = new Map<string, { latest: number; count: number }>()
+  let seq = 0
+  let writeEpoch = 0
+  let writing = false
+  let activeWrite: { session: string; forgotten: boolean } | undefined
+  let disposed = false
+  let pruning = false
+  let nextPruneAt = ticketPruneThreshold
+  let highWaterTickets = 0
+
+  function deleteTicket(session: string) {
+    tickets.delete(session)
+
+    if (tickets.size <= ticketPruneThreshold) nextPruneAt = ticketPruneThreshold
+  }
+
+  function schedulePrune() {
+    if (pruning || !isAlive || disposed || tickets.size <= nextPruneAt) return
+
+    pruning = true
+    void (async () => {
+      let removed = 0
+
+      try {
+        const candidates: [string, Ticket][] = []
+
+        for (const entry of tickets) {
+          candidates.push(entry)
+
+          if (candidates.length >= maxPruneBatch) break
+        }
+
+        for (const [session, ticket] of candidates) {
+          if (disposed) break
+
+          if (tickets.get(session) !== ticket || activeLists.has(session) || activeWrite?.session === session) continue
+
+          let alive = true
+
+          try {
+            alive = await isAlive(session)
+          } catch {
+            // Never silently expire a potentially valid authorization on probe error.
+            alive = true
+          }
+
+          if (
+            disposed ||
+            tickets.get(session) !== ticket ||
+            activeLists.has(session) ||
+            activeWrite?.session === session
+          )
+            continue
+
+          // Rotate checked live tickets to the back so later bounded sweeps inspect unchecked sessions.
+          tickets.delete(session)
+
+          if (alive) tickets.set(session, ticket)
+          else {
+            transients.delete(session)
+            removed++
+          }
+        }
+      } finally {
+        pruning = false
+
+        if (tickets.size <= ticketPruneThreshold) nextPruneAt = ticketPruneThreshold
+        else if (removed > 0) {
+          nextPruneAt = ticketPruneThreshold
+          schedulePrune()
+        } else {
+          // Back off geometrically under sustained all-live growth to avoid O(n^2) re-scans.
+          nextPruneAt = Math.max(ticketPruneThreshold, tickets.size * 2)
+        }
+      }
+    })()
+  }
+
+  function commit(session: string, state: Snapshot, previous?: TransientState, retain = true) {
+    const transient = deriveTransient(state, previous)
+    const entries = targets(state.rows, state.layout, state.server, state.name, state.desired ?? transient)
+    const writable = Boolean(state.write) && entries.some((entry) => entry.action)
+    let token = ''
+
+    if (retain && !disposed) {
+      if (Object.keys(transient).length > 0) transients.set(session, { server: state.server, choices: transient })
+      else transients.delete(session)
+
+      if (writable) {
+        token = randomUUID()
+        tickets.set(session, { token, fingerprint: fingerprint(state), server: state.server })
+
+        if (tickets.size > highWaterTickets) highWaterTickets = tickets.size
+
+        schedulePrune()
+      } else deleteTicket(session)
+    } else {
+      deleteTicket(session)
+      transients.delete(session)
+    }
 
     return {
       token,
@@ -198,19 +452,73 @@ export function reviews(directory: string, inspect: (session: string, verify: bo
     }
   }
 
+  async function list(session: string) {
+    if (disposed || writing) throw new Error('Refresh required')
+
+    const startEpoch = writeEpoch
+    const gen = ++seq
+    let slot = activeLists.get(session)
+
+    if (!slot) {
+      slot = { latest: gen, count: 0 }
+      activeLists.set(session, slot)
+    }
+
+    slot.latest = gen
+    slot.count++
+    deleteTicket(session)
+
+    try {
+      const state = await inspect(session, false)
+
+      if (disposed || writing || slot.latest !== gen || writeEpoch !== startEpoch) throw new Error('Stale inventory')
+
+      return commit(session, state, transients.get(session))
+    } catch (error) {
+      if (
+        error instanceof SessionUnavailableError &&
+        error.definitive &&
+        !disposed &&
+        !writing &&
+        slot.latest === gen &&
+        writeEpoch === startEpoch &&
+        !tickets.has(session)
+      )
+        transients.delete(session)
+
+      throw error
+    } finally {
+      slot.count--
+
+      if (slot.count === 0 && activeLists.get(session) === slot) activeLists.delete(session)
+    }
+  }
+
   async function change(session: string, input: Record<string, unknown>) {
     const ticket = tickets.get(session)
 
-    if (writing || !ticket || input.token !== ticket.token) throw new Error('Refresh required')
+    if (disposed || writing || !ticket || input.token !== ticket.token) throw new Error('Refresh required')
 
-    tickets.delete(session)
+    deleteTicket(session)
+    const slot = activeLists.get(session)
+
+    if (slot) slot.latest = ++seq
+
     writing = true
+    const currentWrite = { session, forgotten: false }
+
+    activeWrite = currentWrite
     try {
       const expected = await inspect(session, true)
 
-      if (!expected.write || fingerprint(expected) !== ticket.fingerprint) throw new Error('Stale inventory')
+      if (disposed || currentWrite.forgotten || !expected.write || fingerprint(expected) !== ticket.fingerprint)
+        throw new Error('Stale inventory')
 
-      const choices = expected.desired ?? ticket.transient
+      const previousTransient = transients.get(session)
+      const pendingTransient = cloneChoices(
+        previousTransient?.server === expected.server ? previousTransient.choices : undefined,
+      )
+      const choices = expected.desired ?? pendingTransient
       const entries = targets(expected.rows, expected.layout, expected.server, expected.name, choices)
       const entry = entries.find((item) => (item.group ? item.group === input.group : item.name === input.name))
 
@@ -222,50 +530,76 @@ export function reviews(directory: string, inspect: (session: string, verify: bo
       const status = action === 'connect' ? 'connected' : 'disabled'
       const members = entry.members ?? [entry.name]
 
+      writeEpoch++
+
       // Remember the entire writable subtree, including already matching rows.
-      await expected.remember?.(members, action)
-      for (const name of members)
-        Object.defineProperty(choices, name, { value: desired, enumerable: true, configurable: true })
+      if (expected.remember) await expected.remember(members, action)
 
-      let completed = 0
+      for (const name of members) setChoice(choices, name, desired)
 
-      for (const name of entry.changes) {
-        const current = await inspect(session, true)
-        const row = current.rows.find((item) => item.name === name)
+      if (!expected.desired && !disposed && !currentWrite.forgotten && Object.keys(pendingTransient).length > 0)
+        transients.set(session, { server: expected.server, choices: cloneChoices(pendingTransient) })
 
-        if (!current.write || !row?.action || fingerprint(current) !== fingerprint(expected)) break
+      const { latest, completed } = await applyChanges({
+        inspect,
+        session,
+        expected,
+        changes: entry.changes,
+        action,
+        status,
+        recheckFirst: Boolean(expected.remember),
+        isCancelled: () => disposed || currentWrite.forgotten,
+      })
 
-        // Cancelling a failed choice can be a preference-only operation.
-        if (row.status !== status) {
-          try {
-            await current.write({ ...row, action })
-          } catch {
-            // The request might have reached the host. Only read back; never retry.
-          }
-          const next = await inspect(session, false)
-          const updated = next.rows.find((item) => item.name === name)
-
-          if (updated?.status !== status) break
-
-          const original = expected.rows.find((item) => item.name === name)!
-
-          original.status = updated.status
-          original.action = updated.action
-        }
-
-        completed++
-      }
+      const nextTransient = expected.desired ? undefined : { server: expected.server, choices: pendingTransient }
 
       return {
-        ...(await list(session, ticket)),
+        ...commit(session, latest, nextTransient, !currentWrite.forgotten),
         verified: completed === entry.changes.length,
         completed,
         total: entry.changes.length,
       }
+    } catch (error) {
+      if (error instanceof SessionUnavailableError && error.definitive && !disposed) transients.delete(session)
+
+      throw error
     } finally {
       writing = false
+      activeWrite = undefined
     }
   }
 
-  return { list, change }
+  function forget(session: string) {
+    deleteTicket(session)
+    transients.delete(session)
+    const slot = activeLists.get(session)
+
+    if (slot) slot.latest = ++seq
+
+    if (activeWrite?.session === session) activeWrite.forgotten = true
+  }
+
+  function dispose() {
+    disposed = true
+    tickets.clear()
+    transients.clear()
+    nextPruneAt = ticketPruneThreshold
+    for (const slot of activeLists.values()) slot.latest = ++seq
+
+    if (activeWrite) activeWrite.forgotten = true
+  }
+
+  function stats() {
+    return {
+      tickets: tickets.size,
+      highWaterTickets,
+      transients: transients.size,
+      transientBytes: transients.calculatedSize,
+      highWaterTransients: transients.highWaterEntries,
+      highWaterTransientBytes: transients.highWaterBytes,
+      inFlight: activeLists.size,
+    }
+  }
+
+  return { list, change, forget, dispose, stats }
 }

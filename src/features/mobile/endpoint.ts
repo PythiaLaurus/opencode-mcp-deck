@@ -137,6 +137,7 @@ export function servePanel(host: Context) {
   async function dispose() {
     stopped = true
     panelOwners.delete(host)
+    backend.dispose()
     await registering?.catch(() => {})
     transport.close()
     transport.closeAllConnections()

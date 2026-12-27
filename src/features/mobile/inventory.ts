@@ -4,7 +4,15 @@ import { isAbsolute } from 'node:path'
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
 import { readSessionPreferences } from '../sidebar-settings/server/mcp-deck-preferences'
 
-import { changeConnection, localApi, localInventory, reviews, sanitize, switchable } from './backend'
+import {
+  SessionUnavailableError,
+  changeConnection,
+  localApi,
+  localInventory,
+  reviews,
+  sanitize,
+  switchable,
+} from './backend'
 import { registeredService } from './service'
 
 import type { Row } from './backend'
@@ -65,6 +73,50 @@ async function scope(host: Context, makeApi: typeof localApi) {
   }
 }
 
+function watchSessionLifecycle(
+  host: Context,
+  directory: string,
+  signal: AbortSignal,
+  forget: (sessionID: string) => void,
+) {
+  const subscribe = host.event?.subscribe
+
+  if (typeof subscribe !== 'function') return
+
+  const stream = subscribe.call(host.event, {
+    types: ['session.archived', 'session.deleted', 'session.moved'] as const,
+    signal,
+  })
+
+  void (async () => {
+    try {
+      for await (const event of stream) {
+        if (signal.aborted) break
+
+        if (
+          event.type === 'session.archived' ||
+          event.type === 'session.deleted' ||
+          (event.type === 'session.moved' && event.data.location.directory !== directory)
+        )
+          forget(event.data.sessionID)
+      }
+    } catch {
+      // Stop watching on abort or stream end; live checks still guard every write.
+    }
+  })()
+}
+
+function isDefinitiveSessionMissing(error: unknown, sessionID: string) {
+  if (!error || typeof error !== 'object') return false
+
+  const info = error as { _tag?: unknown; name?: unknown; sessionID?: unknown }
+
+  if (info._tag === 'SessionNotFoundError' || info.name === 'SessionNotFoundError')
+    return info.sessionID === undefined || info.sessionID === sessionID
+
+  return false
+}
+
 export function appController(
   host: Context,
   makeApi = localApi,
@@ -74,58 +126,93 @@ export function appController(
   const directory = host.location.directory
 
   async function check(sessionID: string) {
-    const session = await host.session.get({ sessionID })
+    let session: Awaited<ReturnType<Context['session']['get']>>
 
-    if (
-      !active() ||
-      session.id !== sessionID ||
-      session.location.directory !== directory ||
-      session.time.archived != null
-    )
-      throw new Error('Unavailable session')
+    try {
+      session = await host.session.get({ sessionID })
+    } catch (error) {
+      if (isDefinitiveSessionMissing(error, sessionID)) throw new SessionUnavailableError('Unavailable session', true)
+
+      throw error
+    }
+
+    if (session.id === sessionID && (session.location.directory !== directory || session.time.archived != null))
+      throw new SessionUnavailableError('Unavailable session', true)
+
+    if (!active() || session.id !== sessionID) throw new SessionUnavailableError('Unavailable session', false)
   }
 
-  return reviews(directory, async (sessionID, verify) => {
-    await check(sessionID)
-    const access = await scope(host, makeApi)
-    const { layout, choices, remember } = await preferences(host, sessionID)
-    const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
-    const listing = await host.mcp.list()
+  async function isAlive(sessionID: string) {
+    if (!active()) return true
 
-    if (listing.location.directory !== directory) throw new Error('Location changed')
+    try {
+      const session = await host.session.get({ sessionID })
 
-    const rows = sanitize(listing.data, access?.allowed ?? new Set<string>())
+      if (session.id !== sessionID) return true
 
-    if (verify && access) {
-      const remote = await localInventory(access.api, directory, sessionID, access.allowed)
-
-      if (!matches(remote.rows, rows)) throw new Error('Inventory changed')
+      return session.location.directory === directory && session.time.archived == null
+    } catch (error) {
+      return !isDefinitiveSessionMissing(error, sessionID)
     }
+  }
 
-    return {
-      rows,
-      layout,
-      server: display.server,
-      desired: choices(display.server),
-      name: display.name,
-      language: display.language,
-      revision: createHash('sha256')
-        .update(access?.source ?? '')
-        .digest('hex'),
-      remember:
-        verify && access
-          ? async (names, action) => {
+  const controller = reviews(
+    directory,
+    async (sessionID, verify) => {
+      await check(sessionID)
+      const access = await scope(host, makeApi)
+      const { layout, choices, remember } = await preferences(host, sessionID)
+      const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
+      const listing = await host.mcp.list()
+
+      if (listing.location.directory !== directory) throw new Error('Location changed')
+
+      const rows = sanitize(listing.data, access?.allowed ?? new Set<string>())
+
+      if (verify && access) {
+        const remote = await localInventory(access.api, directory, sessionID, access.allowed)
+
+        if (!matches(remote.rows, rows)) throw new Error('Inventory changed')
+      }
+
+      return {
+        rows,
+        layout,
+        server: display.server,
+        desired: choices(display.server),
+        name: display.name,
+        language: display.language,
+        revision: createHash('sha256')
+          .update(access?.source ?? '')
+          .digest('hex'),
+        remember:
+          verify && access
+            ? async (names, action) => {
+                await check(sessionID)
+                await remember(display.server, names, action)
+              }
+            : undefined,
+        write: access
+          ? async (row: Row) => {
               await check(sessionID)
-              await remember(display.server, names, action)
+
+              return changeConnection(access.api, directory, row)
             }
           : undefined,
-      write: access
-        ? async (row: Row) => {
-            await check(sessionID)
+      }
+    },
+    { isAlive },
+  )
 
-            return changeConnection(access.api, directory, row)
-          }
-        : undefined,
-    }
-  })
+  const events = new AbortController()
+
+  watchSessionLifecycle(host, directory, events.signal, controller.forget)
+
+  return {
+    ...controller,
+    dispose() {
+      events.abort()
+      controller.dispose()
+    },
+  }
 }
