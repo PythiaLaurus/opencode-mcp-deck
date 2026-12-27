@@ -4,6 +4,8 @@ Use this checklist for every MCP Deck release. It governs the decision to publis
 
 ## During development
 
+Apply the **User-facing content** rule in `specs/README.md` from the first edit onward.
+
 `CHANGELOG.md` records formal releases only. Never add draft entries, pending changes, placeholders or an `Unreleased` heading, even temporarily. Keep development notes in commits or private review records. Leave previous release entries intact.
 
 ## 1. Prepare the candidate
@@ -11,6 +13,7 @@ Use this checklist for every MCP Deck release. It governs the decision to publis
 - [ ] Choose a new `X.Y.Z` in `package.json` above the last dated release. Check that `vX.Y.Z` and both npm versions are unused. Keep `0.0.1` reserved for no-GUI updates.
 - [ ] Once the release scope, version and date are confirmed, write the final entry directly under `# Changelog` as `## [X.Y.Z] - YYYY-MM-DD`. Include only changes shipping in this release. Use the commits since the previous tag to account for every user-visible change.
 - [ ] Compare the entry with the changes since the previous tag. Include approved removals, upgrade instructions and known limitations. Check the public documentation for prerequisites, permissions and supported hosts for each variant.
+- [ ] Manually review all user-facing changes in every language against the **User-facing content** rule. Include both packages and preview the complete release notes, including generated text. Block publication if any development material appears.
 - [ ] Commit the final files and record the full candidate SHA. Review and publish that exact commit on `main`. Any change to the candidate, including the changelog, requires a new review.
 
 The package checks in `bun run check` require dated version headings even during development. Before dispatch, manually verify the first entry against the release scope, version and date. `scripts/release/publish.ts` extracts the matching section for GitHub.

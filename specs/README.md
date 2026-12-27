@@ -19,6 +19,12 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 
 For an approved feature change, update the relevant contract and regression tests together. Record deliberate removals in the commit and include them in the formal release entry. Keep pending changes out of `CHANGELOG.md` throughout development.
 
+## User-facing content
+
+At every stage, including initial development, keep all user-facing content accurate, complete and ready for its audience. Never put development logs, pending changes, internal plans, temporary notes or development placeholders in it, even briefly. Keep work in progress in commit history or private working notes.
+
+This rule covers every language and surface, including README files, changelogs, release notes, help, interface text, command output and all user-visible material in either package. Review generated content under the same rule before it reaches users.
+
 ## Product scope and proposals
 
 MCP Deck manages MCP service organization, configuration and connection choices for OpenCode. It remains usable on its own. [Optional organization metadata](runtime-targets.md) defines the read-only window contract, data boundaries and limits. See the [delivery plan](../PLAN.md) for sequencing.
