@@ -1,7 +1,10 @@
+import { heapStats } from 'bun:jsc'
 import { expect, test } from 'bun:test'
+import { getEventListeners } from 'node:events'
 
 import { createV2McpSource } from '../src/app/opencode-v2/mcp-source'
 import { createMcpController, matchingMcpPreset } from '../src/entities/mcp'
+import { locationTargetKey } from '../src/shared/lib/location'
 
 import type { DesiredMcpState } from '../src/entities/preferences/model/schema'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
@@ -953,4 +956,429 @@ test('the v2 terminal leaves only the plugin-owned transport out of groups, rest
   deck = { ...item }
   await controller.refresh()
   expect(controller.capturePreset()).toEqual({ deck: 'enabled', docs: 'enabled' })
+})
+
+test('bounds rebuildable state across 10,000 targets while protecting retries, in-flight mutations and disposal', async () => {
+  const lifecycle = new AbortController()
+  let route = { name: 'session', params: { sessionID: 'retry-row' } }
+  const pendingMutation = deferred<{ data: true }>()
+  let failRow = true
+  let failBulk = true
+  const payload = Object.fromEntries(
+    Array.from({ length: 12 }, (_, index) => [
+      `server-${index}`,
+      { status: index % 2 === 0 ? 'connected' : 'disabled' },
+    ]),
+  )
+  const api = {
+    route: {
+      get current() {
+        return route
+      },
+    },
+    state: {
+      path: { worktree: '/repo', directory: '/repo' },
+      session: {
+        get: (sessionID: string) => ({ directory: `/repo/${sessionID}`, workspaceID: `ws-${sessionID}` }),
+      },
+      mcp: () => [],
+    },
+    client: {
+      mcp: {
+        status: async () => ({ data: payload }),
+        connect: ({ name, directory }: { name: string; directory?: string }) => {
+          if (directory === '/repo/inflight') return pendingMutation.promise
+
+          if (directory === '/repo/retry-row' && name === 'server-1' && failRow)
+            return Promise.reject(new Error('row failed'))
+
+          if (directory === '/repo/retry-bulk' && name === 'server-1' && failBulk)
+            return Promise.reject(new Error('bulk failed'))
+
+          return Promise.resolve({ data: true })
+        },
+        disconnect: () => Promise.resolve({ data: true }),
+      },
+    },
+    ui: { toast: () => {} },
+    lifecycle: { signal: lifecycle.signal },
+  } as unknown as TuiPluginApi
+  const controller = createMcpController(api, () => false, preferences().access)
+
+  const rowTarget = controller.target()
+
+  await controller.refresh(rowTarget)
+  await Promise.resolve(expect(controller.toggle('server-1')).rejects.toThrow('row failed'))
+
+  route = { name: 'session', params: { sessionID: 'retry-bulk' } }
+  const bulkTarget = controller.target()
+
+  await controller.refresh(bulkTarget)
+  await controller.connectAll(bulkTarget)
+  expect(controller.bulkState(bulkTarget)).toMatchObject({ status: 'error', failed: ['server-1'] })
+  controller.deactivate(bulkTarget)
+
+  route = { name: 'session', params: { sessionID: 'inflight' } }
+  const inflightTarget = controller.target()
+
+  await controller.refresh(inflightTarget)
+  const inflightCall = controller.toggle('server-1').catch(() => {})
+
+  expect(controller.mutating(inflightTarget)).toBe(true)
+
+  Bun.gc(true)
+  const heapBefore = heapStats().heapSize
+
+  const total = 10_000
+
+  for (let index = 0; index < total; index++) {
+    route = { name: 'session', params: { sessionID: `churn-${index}` } }
+    const current = controller.target()
+
+    await controller.activate(current)
+
+    if (index % 25 === 0) await controller.applyPreset('Work', { 'server-0': 'enabled' }, current)
+
+    controller.deactivate(current)
+  }
+
+  Bun.gc(true)
+  const heapDelta = heapStats().heapSize - heapBefore
+
+  expect(heapDelta).toBeLessThan(8 * 1024 * 1024)
+
+  let retained = 0
+
+  for (let index = 0; index < total; index++) {
+    const key = locationTargetKey(`/repo/churn-${index}`, `ws-churn-${index}`)
+    const sample = { key, scope: `/repo/churn-${index}`, routing: { directory: `/repo/churn-${index}` } }
+
+    if (controller.state(sample).status === 'ready') retained++
+  }
+
+  expect(retained).toBe(100)
+
+  // Protected targets survived 10,000-target churn intact.
+  expect(controller.serverState('server-1', rowTarget).status).toBe('error')
+  expect(controller.bulkState(bulkTarget)).toMatchObject({ status: 'error', failed: ['server-1'] })
+  expect(controller.mutating(inflightTarget)).toBe(true)
+
+  failRow = false
+  await controller.retryServer('server-1', rowTarget)
+  expect(controller.serverState('server-1', rowTarget).status).toBe('ready')
+
+  failBulk = false
+  route = { name: 'session', params: { sessionID: 'retry-bulk' } }
+  await controller.retryBulk(bulkTarget)
+  expect(controller.bulkState(bulkTarget)).toMatchObject({ status: 'ready', failed: [] })
+
+  pendingMutation.resolve({ data: true })
+  await inflightCall
+  expect(controller.mutating(inflightTarget)).toBe(false)
+
+  // Session removal releases an unprotected inactive target and ignores active/protected ones.
+  const recentKey = locationTargetKey(`/repo/churn-${total - 1}`, `ws-churn-${total - 1}`)
+  const recentTarget = {
+    key: recentKey,
+    scope: `/repo/churn-${total - 1}`,
+    routing: { directory: `/repo/churn-${total - 1}` },
+  }
+
+  expect(controller.state(recentTarget).status).toBe('ready')
+  expect(controller.releaseTarget(bulkTarget.key)).toBe(false)
+  expect(controller.releaseTarget(recentKey)).toBe(true)
+  expect(controller.state(recentTarget)).toEqual({ status: 'idle' })
+
+  controller.dispose()
+  expect(controller.state(bulkTarget)).toEqual({ status: 'idle' })
+  expect(getEventListeners(lifecycle.signal, 'abort')).toHaveLength(0)
+}, 15_000)
+
+test('returning to a target while activation and bulk promises are pending isolates stale completions', async () => {
+  type StatusResult = { data: Record<string, { status: 'connected' | 'disabled' }> }
+  const hydration = deferred<void>()
+  const statusCalls: ReturnType<typeof deferred<StatusResult>>[] = []
+  const connectCalls: ReturnType<typeof deferred<{ data: true }>>[] = []
+  let customStatus: (() => Promise<StatusResult>) | undefined
+  let autoConnect = false
+  const toasts: string[] = []
+  let route = { name: 'session', params: { sessionID: 'target-a' } }
+  const api = {
+    route: {
+      get current() {
+        return route
+      },
+    },
+    state: {
+      path: { worktree: '/repo', directory: '/repo' },
+      session: {
+        get: (sessionID: string) => ({ directory: `/repo/${sessionID}`, workspaceID: `ws-${sessionID}` }),
+      },
+      mcp: () => [],
+    },
+    client: {
+      mcp: {
+        status: () => {
+          if (customStatus) return customStatus()
+
+          const call = deferred<StatusResult>()
+
+          statusCalls.push(call)
+
+          return call.promise
+        },
+        connect: () => {
+          if (autoConnect) return Promise.resolve({ data: true })
+
+          const call = deferred<{ data: true }>()
+
+          connectCalls.push(call)
+
+          return call.promise
+        },
+        disconnect: () => Promise.resolve({ data: true }),
+      },
+    },
+    ui: { toast: (toast: { message: string }) => toasts.push(toast.message) },
+    lifecycle: { signal: new AbortController().signal },
+  } as unknown as TuiPluginApi
+  const access = {
+    load: () => hydration.promise,
+    desiredMcpState: (_scope: string, name: string) => (name === 'wiki' ? ('enabled' as const) : undefined),
+    setDesiredMcpState: () => {},
+  }
+  const controller = createMcpController(api, () => true, access)
+  const targetA = controller.target()
+
+  // Start first activation on A while hydration is pending, switch to B, then return to A.
+  const firstActivation = controller.activate(targetA)
+
+  route = { name: 'session', params: { sessionID: 'target-b' } }
+  controller.deactivate(targetA)
+  route = { name: 'session', params: { sessionID: 'target-a' } }
+  const secondActivation = controller.activate(targetA)
+
+  hydration.resolve()
+  await Bun.sleep(0)
+
+  // Superseded firstActivation must not start a duplicate refresh.
+  expect(statusCalls).toHaveLength(1)
+  statusCalls[0].resolve({ data: { wiki: { status: 'disabled' } } })
+  await Bun.sleep(0)
+  expect(connectCalls).toHaveLength(1)
+
+  // Leave and return to A while restore connect is still pending (stubborn server ignoring abort).
+  controller.deactivate(targetA)
+  const thirdActivation = controller.activate(targetA)
+
+  await Bun.sleep(0)
+  expect(statusCalls).toHaveLength(2)
+  statusCalls[1].resolve({ data: { wiki: { status: 'connected' } } })
+  await Bun.sleep(0)
+  expect(statusCalls).toHaveLength(3)
+  statusCalls[2].resolve({ data: { wiki: { status: 'connected' } } })
+  await thirdActivation
+
+  // Late failure from superseded restore connect must not toast or poison A.
+  connectCalls[0].reject(new Error('late stubborn error'))
+  await Promise.allSettled([firstActivation, secondActivation])
+  expect(toasts).toEqual([])
+  expect(controller.list(targetA).map((item) => item.status)).toEqual(['connected'])
+
+  // Monotonic bulk generation prevents ABA corruption when returning while a bulk refresh is pending.
+  autoConnect = true
+  customStatus = () => Promise.resolve({ data: { wiki: { status: 'disabled' } } })
+  await controller.refresh(targetA, true)
+
+  const bulkRefresh1 = deferred<StatusResult>()
+  const bulkRefresh2 = deferred<StatusResult>()
+  let bulkRefreshIndex = 0
+
+  customStatus = () => (bulkRefreshIndex++ === 0 ? bulkRefresh1.promise : bulkRefresh2.promise)
+
+  const bulk1 = controller.connectAll(targetA)
+
+  await Bun.sleep(0)
+  // bulk1 is now awaiting post-bulk refresh; deactivate and immediately start a new bulk on A.
+  controller.deactivate(targetA)
+  expect(controller.bulkState(targetA).status).toBe('idle')
+
+  const bulk2 = controller.connectAll(targetA)
+
+  await Bun.sleep(0)
+  // Settle bulk1's stale refresh first; it must not complete bulk2 prematurely.
+  bulkRefresh1.resolve({ data: { wiki: { status: 'disabled' } } })
+  await bulk1
+  expect(controller.bulkState(targetA).status).toBe('running')
+
+  bulkRefresh2.resolve({ data: { wiki: { status: 'connected' } } })
+  await bulk2
+  expect(controller.bulkState(targetA)).toMatchObject({ action: 'connect', status: 'ready', completed: 1, failed: [] })
+})
+
+test('terminal teardown blocks post-dispose operations, late completions, reconnect retries and already-aborted signals', async () => {
+  let reads = 0
+  let writes = 0
+  let prefWrites = 0
+  let loads = 0
+  const toasts: string[] = []
+  const stubbornRefresh = deferred<{ data: Record<string, { status: 'connected' | 'disabled' }> }>()
+  const stubbornConnect = deferred<{ data: true }>()
+  let mode: 'seed' | 'stubborn' | 'fail-reconnect' = 'seed'
+  const lifecycle = new AbortController()
+  const api = {
+    route: { current: { name: 'session', params: { sessionID: 'ses-1' } } },
+    state: {
+      path: { worktree: '/repo', directory: '/repo' },
+      session: { get: () => ({ directory: '/repo/ses-1', workspaceID: 'ws-1' }) },
+      mcp: () => [{ name: 'wiki', status: 'disabled' }],
+    },
+    client: {
+      mcp: {
+        status: () => {
+          reads++
+
+          if (mode === 'stubborn') return stubbornRefresh.promise
+
+          if (mode === 'fail-reconnect') return Promise.reject(new TypeError('offline'))
+
+          return Promise.resolve({ data: { wiki: { status: 'disabled' } } })
+        },
+        connect: () => {
+          writes++
+
+          if (mode === 'stubborn') return stubbornConnect.promise
+
+          return Promise.resolve({ data: true })
+        },
+        disconnect: () => {
+          writes++
+
+          return Promise.resolve({ data: true })
+        },
+      },
+    },
+    ui: { toast: (toast: { message: string }) => toasts.push(toast.message) },
+    lifecycle: { signal: lifecycle.signal },
+  } as unknown as TuiPluginApi
+  const access = {
+    load: async () => {
+      loads++
+    },
+    desiredMcpState: () => 'enabled' as const,
+    setDesiredMcpState: () => {
+      prefWrites++
+    },
+  }
+  const controller = createMcpController(api, () => true, access)
+  const current = controller.target()
+
+  await controller.refresh(current)
+  expect(controller.list(current)).toHaveLength(1)
+
+  // Start stubborn refresh and mutation, plus a reconnect waiting in retry backoff.
+  mode = 'stubborn'
+  const pendingRefresh = controller.refresh(current, true).catch(() => [])
+  const pendingToggle = controller.toggle('wiki').catch(() => {})
+
+  mode = 'fail-reconnect'
+  const pendingReconnect = controller.reconnect(current).catch((error) => error)
+
+  await Bun.sleep(10)
+
+  const readsBeforeDispose = reads
+  const writesBeforeDispose = writes
+  const prefsBeforeDispose = prefWrites
+  const loadsBeforeDispose = loads
+
+  controller.dispose()
+
+  const reconnectOutcome = await pendingReconnect
+
+  expect(reconnectOutcome).toMatchObject({ name: 'AbortError' })
+
+  // Late settlements of stubborn in-flight calls must not resurrect state or trigger side effects.
+  stubbornRefresh.resolve({ data: { wiki: { status: 'connected' } } })
+  stubbornConnect.resolve({ data: true })
+  await Promise.all([pendingRefresh, pendingToggle])
+
+  // Post-dispose calls across every entry point must be terminal no-ops.
+  expect(await controller.refresh(current)).toEqual([])
+  expect(await controller.retry(current)).toEqual([])
+  await controller.activate(current)
+  await controller.reconnect(current)
+  await controller.toggle('wiki')
+  await controller.applyPreset('Work', { wiki: 'enabled' }, current)
+  await controller.connectAll(current)
+  await controller.disconnectAll(current)
+  await controller.toggleGroup('Docs', ['wiki'], current)
+  await controller.retryServer('wiki', current)
+  await controller.retryBulk(current)
+  controller.updateSelectedPreset('Work', current)
+  controller.renameSelectedPreset('Work', current)
+  controller.clearSelectedPreset('Work', current)
+  controller.deactivate(current)
+  expect(controller.releaseTarget(current.key)).toBe(false)
+
+  expect(reads).toBe(readsBeforeDispose)
+  expect(writes).toBe(writesBeforeDispose)
+  expect(prefWrites).toBe(prefsBeforeDispose)
+  expect(loads).toBe(loadsBeforeDispose)
+  expect(toasts).toEqual([])
+  expect(controller.list(current)).toEqual([])
+  expect(controller.state(current)).toEqual({ status: 'idle' })
+  expect(controller.serverState('wiki', current)).toEqual({ status: 'idle' })
+  expect(controller.bulkState(current)).toMatchObject({ status: 'idle', total: 0, failed: [] })
+  expect(controller.selectedPreset(current)).toBeUndefined()
+  expect(controller.mutating(current)).toBe(false)
+  expect(controller.capturePreset(current)).toEqual({})
+
+  // Constructing a controller with an already-aborted signal starts terminally disposed.
+  const preAborted = new AbortController()
+
+  preAborted.abort(new DOMException('Aborted before setup', 'AbortError'))
+  const deadApi = { ...api, lifecycle: { signal: preAborted.signal } } as unknown as TuiPluginApi
+  const deadController = createMcpController(deadApi, () => true, access)
+
+  expect(getEventListeners(preAborted.signal, 'abort')).toHaveLength(0)
+  expect(await deadController.refresh()).toEqual([])
+  await deadController.activate()
+  await deadController.reconnect()
+  await deadController.applyPreset('Work', { wiki: 'enabled' })
+  await deadController.toggle('wiki')
+  expect(reads).toBe(readsBeforeDispose)
+  expect(writes).toBe(writesBeforeDispose)
+  expect(prefWrites).toBe(prefsBeforeDispose)
+  expect(loads).toBe(loadsBeforeDispose)
+  expect(deadController.list()).toEqual([])
+})
+
+test('direct refresh without activate still caps inactive targets at 100', async () => {
+  const api = {
+    route: { current: { name: 'home' } },
+    state: { path: { worktree: '/repo', directory: '/repo' }, mcp: () => [] },
+    client: {
+      mcp: {
+        status: async () => ({ data: { wiki: { status: 'connected' } } }),
+      },
+    },
+    ui: { toast: () => {} },
+    lifecycle: { signal: new AbortController().signal },
+  } as unknown as TuiPluginApi
+  const controller = createMcpController(api, () => false, preferences().access)
+  const targets = Array.from({ length: 150 }, (_, index) => ({
+    key: locationTargetKey(`/repo/direct-${index}`),
+    scope: `/repo/direct-${index}`,
+    routing: { directory: `/repo/direct-${index}` },
+  }))
+
+  for (const current of targets) await controller.refresh(current)
+
+  const ready = targets.filter((current) => controller.state(current).status === 'ready')
+
+  expect(ready).toHaveLength(100)
+  expect(controller.state(targets[0])).toEqual({ status: 'idle' })
+  expect(controller.state(targets[49])).toEqual({ status: 'idle' })
+  expect(controller.state(targets[50]).status).toBe('ready')
+  expect(controller.state(targets[149]).status).toBe('ready')
 })

@@ -51,9 +51,26 @@ export function createRequestState(lifecycleSignal?: AbortSignal) {
   const [states, setStates] = createSignal<Record<string, TargetRequestState>>({})
   const active = new Map<string, { id: number; controller: AbortController }>()
   let sequence = 0
+  let isClosed = Boolean(lifecycleSignal?.aborted)
 
   function state(target: string) {
     return states()[target] ?? idle
+  }
+
+  function clearKey(values: Record<string, TargetRequestState>, target: string) {
+    if (!Object.hasOwn(values, target)) return values
+
+    const copy = { ...values }
+
+    delete copy[target]
+
+    return copy
+  }
+
+  function settleAborted(target: string, lastSuccessfulAt: number | undefined) {
+    setStates((values) =>
+      lastSuccessfulAt ? { ...values, [target]: { status: 'ready', lastSuccessfulAt } } : clearKey(values, target),
+    )
   }
 
   function abort(target: string) {
@@ -63,21 +80,65 @@ export function createRequestState(lifecycleSignal?: AbortSignal) {
 
     request.controller.abort()
     active.delete(target)
-    const current = state(target)
 
-    setStates((values) => ({
-      ...values,
-      [target]: current.lastSuccessfulAt ? { status: 'ready', lastSuccessfulAt: current.lastSuccessfulAt } : idle,
-    }))
+    if (!isClosed) settleAborted(target, state(target).lastSuccessfulAt)
   }
 
   function abortAll() {
     for (const target of active.keys()) abort(target)
   }
 
-  lifecycleSignal?.addEventListener('abort', abortAll, { once: true })
+  function isActive(target: string) {
+    return active.has(target)
+  }
+
+  function remove(target: string) {
+    if (active.has(target)) return false
+
+    setStates((values) => clearKey(values, target))
+
+    return true
+  }
+
+  function removeMany(targets: Iterable<string>) {
+    const removable: string[] = []
+
+    for (const target of targets) if (!active.has(target)) removable.push(target)
+
+    if (removable.length === 0) return
+
+    setStates((values) => {
+      let changed = false
+
+      for (const target of removable) {
+        if (Object.hasOwn(values, target)) {
+          changed = true
+          break
+        }
+      }
+
+      if (!changed) return values
+
+      const copy = { ...values }
+
+      for (const target of removable) delete copy[target]
+
+      return copy
+    })
+  }
+
+  function clear() {
+    isClosed = true
+    lifecycleSignal?.removeEventListener('abort', clear)
+    abortAll()
+    setStates({})
+  }
+
+  if (!isClosed) lifecycleSignal?.addEventListener('abort', clear, { once: true })
 
   function start(target: string, operation: string, hasData: boolean, force = false) {
+    if (isClosed || lifecycleSignal?.aborted) return
+
     const previous = active.get(target)
 
     if (previous && !force) return
@@ -86,9 +147,6 @@ export function createRequestState(lifecycleSignal?: AbortSignal) {
 
     const id = ++sequence
     const controller = new AbortController()
-
-    if (lifecycleSignal?.aborted) controller.abort(lifecycleSignal.reason)
-
     const current = state(target)
 
     active.set(target, { id, controller })
@@ -101,7 +159,7 @@ export function createRequestState(lifecycleSignal?: AbortSignal) {
     }))
 
     function isCurrent() {
-      return active.get(target)?.id === id
+      return !isClosed && active.get(target)?.id === id
     }
 
     function finish() {
@@ -123,10 +181,7 @@ export function createRequestState(lifecycleSignal?: AbortSignal) {
         if (!isCurrent()) return
 
         if (controller.signal.aborted || isAbortError(cause)) {
-          setStates((values) => ({
-            ...values,
-            [target]: current.lastSuccessfulAt ? { status: 'ready', lastSuccessfulAt: current.lastSuccessfulAt } : idle,
-          }))
+          settleAborted(target, current.lastSuccessfulAt)
 
           return
         }
@@ -144,7 +199,7 @@ export function createRequestState(lifecycleSignal?: AbortSignal) {
     }
   }
 
-  return { state, start, abort, abortAll }
+  return { state, start, abort, abortAll, isActive, remove, removeMany, clear }
 }
 
 function wait(delay: number, signal?: AbortSignal) {

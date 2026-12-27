@@ -1,5 +1,9 @@
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
+export function locationTargetKey(directory: string | undefined, workspace?: string) {
+  return JSON.stringify([directory, workspace ?? null])
+}
+
 export function currentLocation(api: TuiPluginApi) {
   const route = api.route.current
   const params = 'params' in route ? route.params : undefined
@@ -9,7 +13,7 @@ export function currentLocation(api: TuiPluginApi) {
   const workspace = session?.workspaceID
 
   return {
-    key: JSON.stringify([directory, workspace ?? null]),
+    key: locationTargetKey(directory, workspace),
     routing: { directory, ...(workspace && { workspace }) },
   }
 }

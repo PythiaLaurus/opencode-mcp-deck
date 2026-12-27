@@ -12,6 +12,7 @@ import {
   createSidebarInteraction,
 } from '../pages/session-sidebar'
 import { PLUGIN_ID, pluginConfig } from '../shared/config'
+import { locationTargetKey } from '../shared/lib/location'
 import { IconProvider } from '../shared/ui'
 
 import { loadConfiguredDefaults, readProjectSettings } from './configured-defaults'
@@ -57,7 +58,39 @@ async function setupMcp(
   )
 
   api.lifecycle.onDispose(() => preferences.flush())
+  api.lifecycle.onDispose(() => mcp.dispose())
   api.lifecycle.onDispose(() => interaction.dispose())
+
+  if (host) {
+    api.lifecycle.onDispose(
+      host.data.on('session.deleted', (event) => {
+        const directory = event.location?.directory
+
+        if (!directory) return
+
+        const workspace =
+          host.location?.directory === directory ? host.location.workspaceID : event.location?.workspaceID
+        const key = locationTargetKey(directory, workspace)
+
+        if (
+          host.data.session
+            .list()
+            .some(
+              (session) =>
+                session.id !== event.durable.aggregateID &&
+                locationTargetKey(
+                  session.location.directory,
+                  host.location?.directory === session.location.directory ? host.location.workspaceID : undefined,
+                ) === key,
+            )
+        )
+          return
+
+        mcp.releaseTarget(key)
+      }),
+    )
+  }
+
   api.lifecycle.onDispose(
     api.event.on('mcp.tools.changed', () => {
       if (!host) void mcp.refresh().catch(() => {})

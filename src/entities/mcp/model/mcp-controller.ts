@@ -41,6 +41,38 @@ type McpChange = { name: string; action: McpAction }
 type McpBulkOperation = { action: McpAction | 'preset'; preset?: string; group?: string }
 type McpMutationRecord = { action: McpAction; promise: Promise<void>; cancel(): void }
 
+const MAX_INACTIVE_TARGETS = 100
+const MAX_INACTIVE_BYTES = 4 * 1024 * 1024
+
+function omitKeys<Value>(values: Record<string, Value>, keys: ReadonlySet<string>) {
+  let changed = false
+
+  for (const key of keys) {
+    if (Object.hasOwn(values, key)) {
+      changed = true
+      break
+    }
+  }
+
+  if (!changed) return values
+
+  const next = { ...values }
+
+  for (const key of keys) delete next[key]
+
+  return next
+}
+
+function estimateSnapshotBytes(items: readonly TuiSidebarMcpItem[]) {
+  let bytes = 64
+
+  for (const item of items) {
+    bytes += 96 + (item.name.length + item.status.length + (item.title?.length ?? 0) + (item.error?.length ?? 0)) * 2
+  }
+
+  return bytes
+}
+
 function bulkDescription(operation: McpBulkOperation, action: McpAction) {
   if (operation.action === 'preset') return `apply ${operation.preset} MCP preset`
 
@@ -90,11 +122,15 @@ export function createMcpModel(
     supportsChange?(current: McpTarget, action: McpAction): boolean
     signal?: AbortSignal
     notifications: Notifications
+    maxInactiveTargets?: number
+    maxInactiveBytes?: number
   },
   persist: () => boolean,
   preferences: McpPreferencesAccess,
 ) {
   const { source } = options
+  const maxInactiveTargets = options.maxInactiveTargets ?? MAX_INACTIVE_TARGETS
+  const maxInactiveBytes = options.maxInactiveBytes ?? MAX_INACTIVE_BYTES
   const [snapshots, setSnapshots] = createSignal<Record<string, readonly TuiSidebarMcpItem[]>>({})
   const [mutationCounts, setMutationCounts] = createSignal<Record<string, number>>({})
   const [bulkStates, setBulkStates] = createSignal<Record<string, McpBulkState>>({})
@@ -102,19 +138,192 @@ export function createMcpModel(
   const refreshing = new Map<string, Promise<readonly TuiSidebarMcpItem[]>>()
   const mutations = new Map<string, McpMutationRecord>()
   const mutationRetries = new Map<string, () => Promise<void>>()
-  const bulkGenerations = new Map<string, number>()
+  const activeBulk = new Map<string, number>()
   const bulkRetries = new Map<string, McpChange[]>()
   const selectedPresetStates = new Map<string, DesiredMcpStates>()
-  const requests = createRequestState(options.signal)
-  const serverRequests = createRequestState(options.signal)
+  const targetServerKeys = new Map<string, Set<string>>()
+  const recentTargets = new Set<string>()
+  const snapshotBytes = new Map<string, number>()
+  const lifecycle = new AbortController()
+  let isDisposed = Boolean(options.signal?.aborted)
+
+  if (isDisposed) lifecycle.abort(options.signal?.reason)
+
+  const requests = createRequestState(lifecycle.signal)
+  const serverRequests = createRequestState(lifecycle.signal)
   let activation = 0
+  let bulkSequence = 0
   let activeTarget: string | undefined
   const canChange = (action: McpAction, current = target()) => options.supportsChange?.(current, action) !== false
   const requireChange = (action: McpAction, current: McpTarget) => {
     if (!canChange(action, current)) throw unsupportedChange(action)
   }
 
+  function touchTarget(key: string) {
+    if (isDisposed) return
+
+    recentTargets.delete(key)
+    recentTargets.add(key)
+  }
+
+  function trackServerKey(targetKey: string, key: string) {
+    if (isDisposed) return
+
+    let keys = targetServerKeys.get(targetKey)
+
+    if (!keys) {
+      keys = new Set()
+      targetServerKeys.set(targetKey, keys)
+    }
+
+    keys.add(key)
+  }
+
+  function hasMutationRetry(targetKey: string) {
+    if (mutationRetries.size === 0) return false
+
+    const keys = targetServerKeys.get(targetKey)
+
+    if (!keys) return false
+
+    for (const key of keys) if (mutationRetries.has(key)) return true
+
+    return false
+  }
+
+  function hasActiveServerRequest(targetKey: string) {
+    const keys = targetServerKeys.get(targetKey)
+
+    if (!keys) return false
+
+    for (const key of keys) if (serverRequests.isActive(key)) return true
+
+    return false
+  }
+
+  function isProtectedTarget(targetKey: string) {
+    if (targetKey === activeTarget) return true
+
+    if (refreshing.has(targetKey) || requests.isActive(targetKey)) return true
+
+    if ((mutationCounts()[targetKey] ?? 0) > 0 || hasActiveServerRequest(targetKey)) return true
+
+    if (activeBulk.has(targetKey)) return true
+
+    const bulk = bulkStates()[targetKey]
+
+    if (bulk?.status === 'running' || bulk?.status === 'error') return true
+
+    if ((bulkRetries.get(targetKey)?.length ?? 0) > 0) return true
+
+    return hasMutationRetry(targetKey)
+  }
+
+  function dropTargets(keys: readonly string[]) {
+    if (keys.length === 0) return
+
+    const removeSet = new Set(keys)
+    const serverKeys: string[] = []
+
+    for (const key of keys) {
+      recentTargets.delete(key)
+      snapshotBytes.delete(key)
+      selectedPresetStates.delete(key)
+      bulkRetries.delete(key)
+
+      const servers = targetServerKeys.get(key)
+
+      if (servers) {
+        for (const server of servers) {
+          serverKeys.push(server)
+          mutationRetries.delete(server)
+        }
+
+        targetServerKeys.delete(key)
+      }
+    }
+
+    requests.removeMany(keys)
+
+    if (serverKeys.length > 0) serverRequests.removeMany(serverKeys)
+
+    setSnapshots((values) => omitKeys(values, removeSet))
+    setBulkStates((values) => omitKeys(values, removeSet))
+    setSelectedPresets((values) => omitKeys(values, removeSet))
+  }
+
+  function pruneInactive() {
+    if (isDisposed) return
+
+    let inactiveCount = 0
+    let inactiveBytes = 0
+    const candidates: string[] = []
+
+    for (const key of recentTargets) {
+      if (isProtectedTarget(key)) continue
+
+      inactiveCount += 1
+      inactiveBytes += snapshotBytes.get(key) ?? 0
+      candidates.push(key)
+    }
+
+    if (inactiveCount <= maxInactiveTargets && inactiveBytes <= maxInactiveBytes) return
+
+    const evict: string[] = []
+
+    for (const key of candidates) {
+      if (inactiveCount <= maxInactiveTargets && inactiveBytes <= maxInactiveBytes) break
+
+      evict.push(key)
+      inactiveCount -= 1
+      inactiveBytes -= snapshotBytes.get(key) ?? 0
+    }
+
+    dropTargets(evict)
+  }
+
+  function releaseTarget(targetKey: string) {
+    if (isDisposed || isProtectedTarget(targetKey)) return false
+
+    dropTargets([targetKey])
+
+    return true
+  }
+
+  function dispose() {
+    if (isDisposed) return
+
+    isDisposed = true
+    options.signal?.removeEventListener('abort', dispose)
+    activeTarget = undefined
+    activation += 1
+    activeBulk.clear()
+    refreshing.clear()
+    for (const pending of mutations.values()) pending.cancel()
+    mutations.clear()
+    mutationRetries.clear()
+    bulkRetries.clear()
+    selectedPresetStates.clear()
+    targetServerKeys.clear()
+    recentTargets.clear()
+    snapshotBytes.clear()
+
+    if (!lifecycle.signal.aborted)
+      lifecycle.abort(options.signal?.aborted ? options.signal.reason : new DOMException('Disposed', 'AbortError'))
+
+    requests.clear()
+    serverRequests.clear()
+    setSnapshots({})
+    setMutationCounts({})
+    setBulkStates({})
+    setSelectedPresets({})
+  }
+
+  if (!isDisposed) options.signal?.addEventListener('abort', dispose, { once: true })
+
   function changeMutationCount(current: McpTarget, offset: number) {
+    if (isDisposed) return
+
     setMutationCounts((values) => {
       const next = Math.max(0, (values[current.key] ?? 0) + offset)
 
@@ -131,16 +340,18 @@ export function createMcpModel(
   }
 
   function setActive(current: McpTarget) {
-    if (activeTarget === current.key) return
+    if (isDisposed || activeTarget === current.key) return
 
-    if (activeTarget) {
-      bulkGenerations.set(activeTarget, (bulkGenerations.get(activeTarget) ?? 0) + 1)
+    const previous = activeTarget
+
+    if (previous) {
+      activeBulk.delete(previous)
       setBulkStates((values) => {
-        const state = values[activeTarget!]
+        const state = values[previous]
 
         if (!state || state.status !== 'running') return values
 
-        return { ...values, [activeTarget!]: { ...state, status: 'idle' } }
+        return { ...values, [previous]: { ...state, status: 'idle' } }
       })
     }
 
@@ -149,17 +360,28 @@ export function createMcpModel(
     serverRequests.abortAll()
     refreshing.clear()
     activeTarget = current.key
+
+    if (previous) touchTarget(previous)
+
+    touchTarget(current.key)
+    pruneInactive()
   }
 
   function target(): McpTarget {
     return options.target()
   }
 
-  function mutating(current = target()) {
-    return (mutationCounts()[current.key] ?? 0) > 0
+  function mutating(current?: McpTarget) {
+    if (isDisposed) return false
+
+    const resolved = current ?? target()
+
+    return (mutationCounts()[resolved.key] ?? 0) > 0
   }
 
   function resetSelectedPreset(current: McpTarget) {
+    if (isDisposed) return
+
     selectedPresetStates.delete(current.key)
     setSelectedPresets((values) => {
       const next = { ...values }
@@ -171,18 +393,24 @@ export function createMcpModel(
   }
 
   function invalidatePresetOperation(current: McpTarget, name: string) {
+    if (isDisposed) return
+
     const state = bulkStates()[current.key]
 
     if (state?.action !== 'preset' || state.preset !== name) return
 
+    activeBulk.delete(current.key)
     bulkRetries.delete(current.key)
     setBulkStates((values) => ({
       ...values,
       [current.key]: { ...state, status: 'idle', completed: 0, total: 0, failed: [] },
     }))
+    pruneInactive()
   }
 
   function reconcileSelectedPreset(current: McpTarget, items: readonly TuiSidebarMcpItem[]) {
+    if (isDisposed) return
+
     const states = selectedPresetStates.get(current.key)
     const bulk = bulkStates()[current.key]
 
@@ -200,17 +428,18 @@ export function createMcpModel(
   }
 
   function clearBulkFailure(current: McpTarget, name: string) {
+    if (isDisposed) return
+
     setBulkStates((values) => {
       const state = values[current.key]
 
       if (!state || state.status !== 'error' || !state.failed.includes(name)) return values
 
       const failed = state.failed.filter((candidate) => candidate !== name)
+      const remaining = (bulkRetries.get(current.key) ?? []).filter((candidate) => candidate.name !== name)
 
-      bulkRetries.set(
-        current.key,
-        (bulkRetries.get(current.key) ?? []).filter((candidate) => candidate.name !== name),
-      )
+      if (remaining.length > 0) bulkRetries.set(current.key, remaining)
+      else bulkRetries.delete(current.key)
 
       return {
         ...values,
@@ -219,42 +448,62 @@ export function createMcpModel(
     })
   }
 
-  function list(current = target()) {
-    return options.cache === 'source' ? source.list(current) : (snapshots()[current.key] ?? source.list(current))
+  function list(current?: McpTarget) {
+    if (isDisposed) return []
+
+    const resolved = current ?? target()
+
+    return options.cache === 'source' ? source.list(resolved) : (snapshots()[resolved.key] ?? source.list(resolved))
   }
 
-  async function refresh(current = target(), force = false): Promise<readonly TuiSidebarMcpItem[]> {
-    const pending = refreshing.get(current.key)
+  async function refresh(current?: McpTarget, force = false): Promise<readonly TuiSidebarMcpItem[]> {
+    if (isDisposed) return []
+
+    const resolved = current ?? target()
+    const pending = refreshing.get(resolved.key)
 
     if (pending && !force) return pending
 
-    const requestState = requests.start(current.key, 'refresh MCP servers', current.key in snapshots(), force)
+    const requestState = requests.start(
+      resolved.key,
+      'refresh MCP servers',
+      Object.hasOwn(snapshots(), resolved.key),
+      force,
+    )
 
-    if (!requestState) return pending!
+    if (!requestState) return pending ?? []
 
+    touchTarget(resolved.key)
     const request = source
-      .refresh(current, force, requestState.signal)
+      .refresh(resolved, force, requestState.signal)
       .then((items) => {
-        if (options.cache === 'model' && requestState.isCurrent())
-          setSnapshots((value) => ({ ...value, [current.key]: items }))
+        if (isDisposed || !requestState.isCurrent()) return items
 
-        if (requestState.isCurrent()) reconcileSelectedPreset(current, items)
+        if (options.cache === 'model') {
+          snapshotBytes.set(resolved.key, estimateSnapshotBytes(items))
+          setSnapshots((value) => ({ ...value, [resolved.key]: items }))
+        }
 
+        reconcileSelectedPreset(resolved, items)
+        touchTarget(resolved.key)
         requestState.succeed()
 
         return items
       })
       .catch((error) => {
-        requestState.fail(error)
+        if (!isDisposed) requestState.fail(error)
+
         throw error
       })
       .finally(() => {
         requestState.finish()
 
-        if (refreshing.get(current.key) === request) refreshing.delete(current.key)
+        if (refreshing.get(resolved.key) === request) refreshing.delete(resolved.key)
+
+        pruneInactive()
       })
 
-    refreshing.set(current.key, request)
+    refreshing.set(resolved.key, request)
 
     return request
   }
@@ -266,6 +515,8 @@ export function createMcpModel(
     operation = `${action} MCP server`,
     refreshAfter = true,
   ) {
+    if (isDisposed) return
+
     requireChange(action, current)
     const key = serverKey(current, name)
     const pending = mutations.get(key)
@@ -280,6 +531,8 @@ export function createMcpModel(
 
     if (!requestState) return mutations.get(key)?.promise
 
+    touchTarget(current.key)
+    trackServerKey(current.key, key)
     changeMutationCount(current, 1)
     let released = false
     const releaseMutation = () => {
@@ -291,14 +544,14 @@ export function createMcpModel(
     const request = options
       .change(current, name, action, requestState.signal)
       .then(() => {
-        if (mutations.get(key)?.promise !== request) return
+        if (isDisposed || mutations.get(key)?.promise !== request) return
 
         requestState.succeed()
         mutationRetries.delete(key)
         clearBulkFailure(current, name)
       })
       .catch((error) => {
-        if (mutations.get(key)?.promise === request) {
+        if (!isDisposed && mutations.get(key)?.promise === request) {
           requestState.fail(error)
 
           if (!requestState.signal.aborted && !isAbortError(error)) {
@@ -313,6 +566,8 @@ export function createMcpModel(
         releaseMutation()
 
         if (mutations.get(key)?.promise === request) mutations.delete(key)
+
+        pruneInactive()
       })
     const cancel = () => {
       const active = mutations.get(key)
@@ -327,16 +582,24 @@ export function createMcpModel(
     mutations.set(key, { action, promise: request, cancel })
     await request
 
-    if (refreshAfter) await refresh(current, true)
+    if (
+      refreshAfter &&
+      !isDisposed &&
+      !requestState.signal.aborted &&
+      (activeTarget === undefined || activeTarget === current.key)
+    )
+      await refresh(current, true)
   }
 
   function save(current: McpTarget, name: string, disabled: boolean) {
-    if (!persist()) return
+    if (isDisposed || !persist()) return
 
     preferences.setDesiredMcpState(current.scope, name, disabled ? 'disabled' : 'enabled')
   }
 
   async function toggle(name: string) {
+    if (isDisposed) return
+
     const current = target()
     const item = list(current).find((candidate) => candidate.name === name)
     const action = item && mcpToggleAction(item.status)
@@ -351,37 +614,45 @@ export function createMcpModel(
     await changeServer(current, name, action)
   }
 
-  async function activate(current = target()) {
-    setActive(current)
+  async function activate(current?: McpTarget) {
+    if (isDisposed) return
+
+    const resolved = current ?? target()
+
+    setActive(resolved)
     const generation = ++activation
     const hydration = preferences.load()
 
     if (!hydration) return
 
     await hydration
-    const items = await refresh(current, true)
 
-    if (!persist() || generation !== activation || target().key !== current.key) return
+    if (isDisposed || generation !== activation || target().key !== resolved.key) return
+
+    const items = await refresh(resolved, true)
+
+    if (isDisposed || !persist() || generation !== activation || target().key !== resolved.key) return
 
     const results = await Promise.allSettled(
       items.map(async (item) => {
-        if (!persist() || generation !== activation || target().key !== current.key) return
+        if (isDisposed || !persist() || generation !== activation || target().key !== resolved.key) return
 
-        const desired = preferences.desiredMcpState(current.scope, item.name)
+        const desired = preferences.desiredMcpState(resolved.scope, item.name)
         const action = mcpRestoreAction(item.status, desired)
 
-        if (!action || !canChange(action, current)) return
+        if (!action || !canChange(action, resolved)) return
 
-        await changeServer(current, item.name, action, 'restore MCP preference', false)
+        await changeServer(resolved, item.name, action, 'restore MCP preference', false)
       }),
     )
-    const failed = options.signal?.aborted
-      ? []
-      : results.flatMap((result, index) =>
-          result.status === 'rejected' && !isAbortError(result.reason) ? [items[index].name] : [],
-        )
+    const failed =
+      isDisposed || lifecycle.signal.aborted
+        ? []
+        : results.flatMap((result, index) =>
+            result.status === 'rejected' && !isAbortError(result.reason) ? [items[index].name] : [],
+          )
 
-    if (failed.length > 0) {
+    if (!isDisposed && failed.length > 0 && generation === activation && target().key === resolved.key) {
       options.notifications.show({
         variant: 'warning',
         title: 'MCP preferences',
@@ -389,16 +660,32 @@ export function createMcpModel(
       })
     }
 
-    if (generation === activation && target().key === current.key) await refresh(current, true)
+    if (!isDisposed && generation === activation && target().key === resolved.key) await refresh(resolved, true)
   }
 
-  function reconnect(current = target()) {
-    return retryBackgroundRefresh(() => activate(current), { signal: options.signal })
+  function reconnect(current?: McpTarget) {
+    if (isDisposed) return Promise.resolve()
+
+    const resolved = current ?? target()
+
+    return retryBackgroundRefresh(() => activate(resolved), { signal: lifecycle.signal })
   }
 
-  function bulkState(current = target()): McpBulkState {
+  function bulkState(current?: McpTarget): McpBulkState {
+    if (isDisposed) {
+      return {
+        action: 'connect',
+        status: 'idle',
+        completed: 0,
+        total: 0,
+        failed: [],
+      }
+    }
+
+    const resolved = current ?? target()
+
     return (
-      bulkStates()[current.key] ?? {
+      bulkStates()[resolved.key] ?? {
         action: 'connect',
         status: 'idle',
         completed: 0,
@@ -408,22 +695,29 @@ export function createMcpModel(
     )
   }
 
-  async function changeMany(operation: McpBulkOperation, changes: McpChange[], current = target()) {
-    if (mutating(current)) return
+  async function changeMany(operation: McpBulkOperation, changes: McpChange[], current?: McpTarget) {
+    if (isDisposed) return
 
-    setActive(current)
-    const generation = (bulkGenerations.get(current.key) ?? 0) + 1
+    const resolved = current ?? target()
 
-    bulkGenerations.set(current.key, generation)
+    if (mutating(resolved)) return
+
+    setActive(resolved)
+    const generation = ++bulkSequence
+
+    activeBulk.set(resolved.key, generation)
+    touchTarget(resolved.key)
     setBulkStates((values) => ({
       ...values,
-      [current.key]: { ...operation, status: 'running', completed: 0, total: changes.length, failed: [] },
+      [resolved.key]: { ...operation, status: 'running', completed: 0, total: changes.length, failed: [] },
     }))
 
     if (changes.length === 0) {
+      activeBulk.delete(resolved.key)
+      bulkRetries.delete(resolved.key)
       setBulkStates((values) => ({
         ...values,
-        [current.key]: { ...operation, status: 'ready', completed: 0, total: 0, failed: [] },
+        [resolved.key]: { ...operation, status: 'ready', completed: 0, total: 0, failed: [] },
       }))
 
       return
@@ -432,61 +726,72 @@ export function createMcpModel(
     const failed: string[] = []
     const retry: McpChange[] = []
 
-    await Promise.all(
-      changes.map(async ({ name, action }) => {
-        try {
-          requireChange(action, current)
+    try {
+      await Promise.all(
+        changes.map(async ({ name, action }) => {
+          try {
+            if (isDisposed || activeBulk.get(resolved.key) !== generation) return
 
-          if (operation.action !== 'preset') save(current, name, action === 'disconnect')
+            requireChange(action, resolved)
 
-          await changeServer(current, name, action, bulkDescription(operation, action), false)
-        } catch (error) {
-          if (!isAbortError(error)) {
-            failed.push(name)
-            retry.push({ name, action })
+            if (operation.action !== 'preset') save(resolved, name, action === 'disconnect')
+
+            await changeServer(resolved, name, action, bulkDescription(operation, action), false)
+          } catch (error) {
+            if (!isDisposed && !isAbortError(error)) {
+              failed.push(name)
+              retry.push({ name, action })
+            }
+          } finally {
+            setBulkStates((values) => {
+              if (isDisposed || activeBulk.get(resolved.key) !== generation) return values
+
+              const state = values[resolved.key]
+
+              if (!state || state.action !== operation.action) return values
+
+              return { ...values, [resolved.key]: { ...state, completed: state.completed + 1 } }
+            })
           }
-        } finally {
-          setBulkStates((values) => {
-            if (bulkGenerations.get(current.key) !== generation) return values
+        }),
+      )
 
-            const state = values[current.key]
+      if (isDisposed || activeBulk.get(resolved.key) !== generation) return
 
-            if (!state || state.action !== operation.action) return values
+      if (retry.length > 0) bulkRetries.set(resolved.key, retry)
+      else bulkRetries.delete(resolved.key)
 
-            return { ...values, [current.key]: { ...state, completed: state.completed + 1 } }
-          })
-        }
-      }),
-    )
+      if (activeTarget === resolved.key) await refresh(resolved, true).catch(() => {})
 
-    if (bulkGenerations.get(current.key) !== generation) return
+      if (isDisposed || activeBulk.get(resolved.key) !== generation) return
 
-    bulkRetries.set(current.key, retry)
+      failed.sort((left, right) => left.localeCompare(right))
+      setBulkStates((values) => ({
+        ...values,
+        [resolved.key]: {
+          ...operation,
+          status: failed.length > 0 ? 'error' : 'ready',
+          completed: changes.length,
+          total: changes.length,
+          failed,
+        },
+      }))
 
-    if (activeTarget === current.key) await refresh(current, true).catch(() => {})
+      if (!isDisposed && failed.length > 0 && activeTarget === resolved.key) {
+        let action = operation.action === 'preset' ? `apply ${operation.preset}` : operation.action
 
-    failed.sort((left, right) => left.localeCompare(right))
-    setBulkStates((values) => ({
-      ...values,
-      [current.key]: {
-        ...operation,
-        status: failed.length > 0 ? 'error' : 'ready',
-        completed: changes.length,
-        total: changes.length,
-        failed,
-      },
-    }))
+        if (operation.group) action += ` ${operation.group}`
 
-    if (failed.length > 0 && activeTarget === current.key) {
-      let action = operation.action === 'preset' ? `apply ${operation.preset}` : operation.action
+        options.notifications.show({
+          variant: 'warning',
+          title: 'MCP servers',
+          message: `Could not ${action}: ${failed.join(', ')}`,
+        })
+      }
+    } finally {
+      if (activeBulk.get(resolved.key) === generation) activeBulk.delete(resolved.key)
 
-      if (operation.group) action += ` ${operation.group}`
-
-      options.notifications.show({
-        variant: 'warning',
-        title: 'MCP servers',
-        message: `Could not ${action}: ${failed.join(', ')}`,
-      })
+      pruneInactive()
     }
   }
 
@@ -496,11 +801,11 @@ export function createMcpModel(
     reconnect,
     activate,
     deactivate(current: McpTarget) {
-      if (activeTarget !== current.key) return
+      if (isDisposed || activeTarget !== current.key) return
 
       activeTarget = undefined
       activation += 1
-      bulkGenerations.set(current.key, (bulkGenerations.get(current.key) ?? 0) + 1)
+      activeBulk.delete(current.key)
       setBulkStates((values) => {
         const state = values[current.key]
 
@@ -511,127 +816,174 @@ export function createMcpModel(
       requests.abortAll()
       serverRequests.abortAll()
       refreshing.clear()
+      touchTarget(current.key)
+      pruneInactive()
     },
+    releaseTarget,
+    dispose,
     target,
     toggle,
     canChange,
     persist,
-    state(current = target()) {
-      return requests.state(current.key)
+    state(current?: McpTarget) {
+      if (isDisposed) return requests.state('')
+
+      return requests.state((current ?? target()).key)
     },
-    retry(current = target()) {
-      return refresh(current, true)
+    retry(current?: McpTarget) {
+      if (isDisposed) return Promise.resolve([])
+
+      return refresh(current ?? target(), true)
     },
-    serverState(name: string, current = target()) {
-      return serverRequests.state(serverKey(current, name))
+    serverState(name: string, current?: McpTarget) {
+      if (isDisposed) return serverRequests.state('')
+
+      return serverRequests.state(serverKey(current ?? target(), name))
     },
-    retryServer(name: string, current = target()) {
-      return mutationRetries.get(serverKey(current, name))?.()
+    retryServer(name: string, current?: McpTarget) {
+      if (isDisposed) return
+
+      return mutationRetries.get(serverKey(current ?? target(), name))?.()
     },
     mutating,
     bulkState,
-    selectedPreset(current = target()) {
-      return selectedPresets()[current.key]
+    selectedPreset(current?: McpTarget) {
+      if (isDisposed) return
+
+      return selectedPresets()[(current ?? target()).key]
     },
-    capturePreset(current = target()): DesiredMcpStates {
+    capturePreset(current?: McpTarget): DesiredMcpStates {
+      if (isDisposed) return {}
+
       return Object.fromEntries(
-        list(current).map((item) => [item.name, item.status === 'connected' ? 'enabled' : 'disabled']),
+        list(current ?? target()).map((item) => [item.name, item.status === 'connected' ? 'enabled' : 'disabled']),
       ) as DesiredMcpStates
     },
-    applyPreset(name: string, states: Record<string, 'enabled' | 'disabled'>, current = target()) {
-      if (mutating(current)) return
+    applyPreset(name: string, states: Record<string, 'enabled' | 'disabled'>, current?: McpTarget) {
+      if (isDisposed) return
+
+      const resolved = current ?? target()
+
+      if (mutating(resolved)) return
 
       if (source.internal)
-        states = Object.fromEntries(Object.entries(states).filter(([key]) => !source.internal?.(current, key)))
+        states = Object.fromEntries(Object.entries(states).filter(([key]) => !source.internal?.(resolved, key)))
 
-      const { changes } = mcpPresetPreview(list(current), states)
+      const { changes } = mcpPresetPreview(list(resolved), states)
 
-      const unsupported = changes.find(({ action }) => !canChange(action, current))
+      const unsupported = changes.find(({ action }) => !canChange(action, resolved))
 
       if (unsupported) return Promise.reject(unsupportedChange(unsupported.action))
 
       if (persist()) {
-        if (preferences.setDesiredMcpStates) preferences.setDesiredMcpStates(current.scope, states)
+        if (preferences.setDesiredMcpStates) preferences.setDesiredMcpStates(resolved.scope, states)
         else {
           for (const [server, state] of Object.entries(states)) {
-            preferences.setDesiredMcpState(current.scope, server, state)
+            preferences.setDesiredMcpState(resolved.scope, server, state)
           }
         }
       }
 
-      setSelectedPresets((values) => ({ ...values, [current.key]: name }))
-      selectedPresetStates.set(current.key, { ...states })
+      setSelectedPresets((values) => ({ ...values, [resolved.key]: name }))
+      selectedPresetStates.set(resolved.key, { ...states })
 
-      return changeMany({ action: 'preset', preset: name }, changes, current)
+      return changeMany({ action: 'preset', preset: name }, changes, resolved)
     },
-    updateSelectedPreset(name: string, current = target()) {
-      invalidatePresetOperation(current, name)
+    updateSelectedPreset(name: string, current?: McpTarget) {
+      if (isDisposed) return
 
-      if (selectedPresets()[current.key] === name) resetSelectedPreset(current)
+      const resolved = current ?? target()
+
+      invalidatePresetOperation(resolved, name)
+
+      if (selectedPresets()[resolved.key] === name) resetSelectedPreset(resolved)
     },
-    renameSelectedPreset(previous: string, current = target()) {
-      invalidatePresetOperation(current, previous)
+    renameSelectedPreset(previous: string, current?: McpTarget) {
+      if (isDisposed) return
 
-      if (selectedPresets()[current.key] === previous) resetSelectedPreset(current)
+      const resolved = current ?? target()
+
+      invalidatePresetOperation(resolved, previous)
+
+      if (selectedPresets()[resolved.key] === previous) resetSelectedPreset(resolved)
     },
-    clearSelectedPreset(name: string, current = target()) {
-      invalidatePresetOperation(current, name)
+    clearSelectedPreset(name: string, current?: McpTarget) {
+      if (isDisposed) return
 
-      if (selectedPresets()[current.key] === name) resetSelectedPreset(current)
+      const resolved = current ?? target()
+
+      invalidatePresetOperation(resolved, name)
+
+      if (selectedPresets()[resolved.key] === name) resetSelectedPreset(resolved)
     },
-    connectAll(current = target()) {
-      if (mutating(current) || !canChange('connect', current)) return
+    connectAll(current?: McpTarget) {
+      if (isDisposed) return
 
-      resetSelectedPreset(current)
+      const resolved = current ?? target()
+
+      if (mutating(resolved) || !canChange('connect', resolved)) return
+
+      resetSelectedPreset(resolved)
 
       return changeMany(
         { action: 'connect' },
-        list(current)
+        list(resolved)
           .filter((item) => mcpToggleAction(item.status) === 'connect')
           .map((item) => ({ name: item.name, action: 'connect' })),
-        current,
+        resolved,
       )
     },
-    disconnectAll(current = target()) {
-      if (mutating(current) || !canChange('disconnect', current)) return
+    disconnectAll(current?: McpTarget) {
+      if (isDisposed) return
 
-      resetSelectedPreset(current)
+      const resolved = current ?? target()
+
+      if (mutating(resolved) || !canChange('disconnect', resolved)) return
+
+      resetSelectedPreset(resolved)
 
       return changeMany(
         { action: 'disconnect' },
-        list(current)
+        list(resolved)
           .filter((item) => mcpToggleAction(item.status) === 'disconnect')
           .map((item) => ({ name: item.name, action: 'disconnect' })),
-        current,
+        resolved,
       )
     },
-    toggleGroup(group: string, names: readonly string[], current = target()) {
-      if (target().key !== current.key || mutating(current) || bulkState(current).status === 'running') return
+    toggleGroup(group: string, names: readonly string[], current?: McpTarget) {
+      if (isDisposed) return
+
+      const resolved = current ?? target()
+
+      if (target().key !== resolved.key || mutating(resolved) || bulkState(resolved).status === 'running') return
 
       const selected = new Set(names)
-      const items = list(current).filter((item) => selected.has(item.name))
+      const items = list(resolved).filter((item) => selected.has(item.name))
       const action = mcpGroupToggleAction(items)
 
-      if (!action || !canChange(action, current)) return
+      if (!action || !canChange(action, resolved)) return
 
-      resetSelectedPreset(current)
+      resetSelectedPreset(resolved)
 
       if (action === 'connect') {
-        for (const item of items) if (mcpToggleAction(item.status) === 'disconnect') save(current, item.name, false)
+        for (const item of items) if (mcpToggleAction(item.status) === 'disconnect') save(resolved, item.name, false)
       }
 
       return changeMany(
         { action, group },
         items.filter((item) => mcpToggleAction(item.status) === action).map((item) => ({ name: item.name, action })),
-        current,
+        resolved,
       )
     },
-    retryBulk(current = target()) {
-      const state = bulkState(current)
+    retryBulk(current?: McpTarget) {
+      if (isDisposed) return
+
+      const resolved = current ?? target()
+      const state = bulkState(resolved)
 
       if (state.status !== 'error' || state.failed.length === 0) return
 
-      const changes = bulkRetries.get(current.key) ?? []
+      const changes = bulkRetries.get(resolved.key) ?? []
 
       return changeMany(
         {
@@ -640,7 +992,7 @@ export function createMcpModel(
           ...(state.group && { group: state.group }),
         },
         changes,
-        current,
+        resolved,
       )
     },
   }

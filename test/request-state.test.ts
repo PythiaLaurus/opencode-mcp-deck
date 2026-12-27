@@ -97,3 +97,40 @@ test('background refresh retries are bounded and can use a zero-delay waiter', a
   expect(attempts).toBe(3)
   expect(delays).toEqual([10, 20])
 })
+
+test('removeMany protects in-flight requests and clear releases retained states and abort listeners', () => {
+  const lifecycle = new AbortController()
+  const requests = createRequestState(lifecycle.signal)
+  const settled = requests.start('settled', 'load settled', false)!
+  const running = requests.start('running', 'load running', false)!
+
+  settled.succeed()
+  settled.finish()
+  expect(requests.isActive('settled')).toBe(false)
+  expect(requests.isActive('running')).toBe(true)
+  expect(requests.remove('running')).toBe(false)
+
+  requests.removeMany(['settled', 'running'])
+  expect(requests.state('settled')).toEqual({ status: 'idle' })
+  expect(requests.state('running').status).toBe('loading')
+  expect(getEventListeners(lifecycle.signal, 'abort')).toHaveLength(1)
+
+  requests.clear()
+  expect(running.signal.aborted).toBe(true)
+  expect(requests.isActive('running')).toBe(false)
+  expect(requests.state('running')).toEqual({ status: 'idle' })
+  expect(getEventListeners(lifecycle.signal, 'abort')).toHaveLength(0)
+  expect(requests.start('after-clear', 'load after clear', false)).toBeUndefined()
+  expect(requests.state('after-clear')).toEqual({ status: 'idle' })
+})
+
+test('an already-aborted lifecycle signal starts request state terminally closed', () => {
+  const lifecycle = new AbortController()
+
+  lifecycle.abort(new DOMException('Already aborted', 'AbortError'))
+  const requests = createRequestState(lifecycle.signal)
+
+  expect(getEventListeners(lifecycle.signal, 'abort')).toHaveLength(0)
+  expect(requests.start('target', 'load target', false)).toBeUndefined()
+  expect(requests.state('target')).toEqual({ status: 'idle' })
+})
