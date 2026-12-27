@@ -4,6 +4,8 @@
 
 Start with `specs/README.md`. Treat `specs/` as the architectural and feature source of truth. Use the root `package.json` scripts for validation.
 
+Read `DEVELOPMENT.md` after `specs/README.md` for binding engineering workflow requirements.
+
 Follow “User approval for product changes” in `specs/README.md` before adding, removing or restoring a feature or changing an interaction. If the user has not explicitly approved the change, stop and ask.
 
 Keep shared specifications at the workspace root. Member documentation should reference shared contracts rather than duplicate them.
