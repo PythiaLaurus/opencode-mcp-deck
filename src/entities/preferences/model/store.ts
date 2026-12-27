@@ -35,6 +35,7 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
   const file = join(directory, 'preferences.json')
   const lock = join(directory, 'preferences.lock')
   let writes = Promise.resolve()
+  let pendingWrites = 0
 
   async function readLockOwner(): Promise<LockOwner | undefined> {
     const source = await readFile(lock, 'utf8').catch((error) => {
@@ -249,6 +250,18 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     return parseSource(source, file)
   }
 
+  async function readSnapshot(): Promise<PreferencesDocument | undefined> {
+    const source = await readSource(file)
+
+    if (source === undefined) return
+
+    try {
+      return parseSource(source, file)
+    } catch {
+      return
+    }
+  }
+
   async function write(value: PreferencesDocument) {
     const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
 
@@ -263,23 +276,35 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
   }
 
   function enqueue(operation: () => Promise<void>) {
-    const result = writes.then(operation)
+    pendingWrites += 1
+    const result = writes.then(operation).finally(() => {
+      pendingWrites -= 1
+    })
 
     writes = result.catch(() => {})
 
     return result
   }
 
-  function load() {
+  function lockedLoad() {
     return withLock(async () => (await read()) ?? emptyPreferencesDocument())
   }
 
+  // Preference writes publish complete files via temp-file atomic rename.
+  // Reading an existing valid snapshot avoids lock contention across readers,
+  // while missing or incomplete/malformed files fall back to the lock path.
+  async function snapshot() {
+    return (await readSnapshot()) ?? lockedLoad()
+  }
+
+  async function load() {
+    if (pendingWrites > 0) await writes
+
+    return (await readSnapshot()) ?? lockedLoad()
+  }
+
   return {
-    // Preference writes use atomic rename. Background sync checks can read an
-    // existing snapshot without creating a lock file on every idle tick.
-    async snapshot() {
-      return (await read()) ?? load()
-    },
+    snapshot,
     transform(change) {
       return withLock(async () => {
         const current = (await read()) ?? emptyPreferencesDocument()

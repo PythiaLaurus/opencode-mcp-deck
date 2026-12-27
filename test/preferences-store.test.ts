@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -283,5 +283,107 @@ test('editing MCP state keeps existing layouts, icon style, groups, presets and 
     expect(await readFile(join(other, 'preferences.json'), 'utf8')).toBe('unrelated state')
   } finally {
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('concurrent reads of an existing preferences snapshot avoid lock contention and lock files', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+  const folder = join(directory, 'opencode-mcp-deck')
+
+  try {
+    await createPreferencesStore(directory).transform((current) => ({
+      ...current,
+      global: { ...current.global, behavior: { focusKey: 'alt+r' } },
+    }))
+
+    const loaded = await Promise.all(Array.from({ length: 10 }, () => createPreferencesStore(directory).load()))
+    const snapshots = await Promise.all(Array.from({ length: 10 }, () => createPreferencesStore(directory).snapshot()))
+
+    for (const document of [...loaded, ...snapshots]) expect(document.global.behavior?.focusKey).toBe('alt+r')
+
+    const entries = await readdir(folder)
+
+    expect(entries).toEqual(['preferences.json'])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('reads an existing atomic snapshot even while a foreign write lock is held', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+  const folder = join(directory, 'opencode-mcp-deck')
+  const lock = join(folder, 'preferences.lock')
+  const foreign = JSON.stringify({ token: 'active-writer', pid: process.pid })
+
+  try {
+    await createPreferencesStore(directory).transform((current) => ({
+      ...current,
+      global: { ...current.global, behavior: { focusKey: 'alt+a' } },
+    }))
+    await writeFile(lock, foreign)
+
+    const loaded = await createPreferencesStore(directory).load()
+    const snap = await createPreferencesStore(directory).snapshot()
+
+    expect(loaded.global.behavior?.focusKey).toBe('alt+a')
+    expect(snap.global.behavior?.focusKey).toBe('alt+a')
+    expect(await readFile(lock, 'utf8')).toBe(foreign)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('falls back to the lock path when an existing file is incomplete or malformed', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+  const folder = join(directory, 'opencode-mcp-deck')
+  const file = join(folder, 'preferences.json')
+  const lock = join(folder, 'preferences.lock')
+
+  try {
+    await mkdir(folder, { recursive: true })
+    await writeFile(lock, JSON.stringify({ token: 'writer', pid: process.pid }))
+    await writeFile(file, '{"global":')
+
+    const pending = createPreferencesStore(directory).load()
+
+    await Bun.sleep(30)
+    const temporary = `${file}.atomic.tmp`
+
+    await writeFile(
+      temporary,
+      `${JSON.stringify({ global: { behavior: { focusKey: 'alt+k' } }, worktrees: {}, user: {} })}\n`,
+    )
+    await rename(temporary, file)
+    await rm(lock)
+
+    expect((await pending).global.behavior?.focusKey).toBe('alt+k')
+
+    await writeFile(file, '{"global":')
+    await Promise.resolve(
+      expect(createPreferencesStore(directory).snapshot()).rejects.toThrow('Malformed preferences JSON'),
+    )
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('same-instance load observes an unawaited update enqueued before it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-'))
+
+  try {
+    const store = createPreferencesStore(directory)
+
+    await store.transform((current) => ({
+      ...current,
+      global: { ...current.global, behavior: { focusKey: 'alt+1' } },
+    }))
+
+    const write = store.update({ behavior: { focusKey: 'alt+2' } })
+    const loaded = await store.load()
+
+    await write
+    expect(loaded.global.behavior?.focusKey).toBe('alt+2')
+  } finally {
+    await rm(directory, { recursive: true, force: true })
   }
 })
