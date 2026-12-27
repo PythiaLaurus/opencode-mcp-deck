@@ -2,14 +2,18 @@
 
 Use this checklist for every MCP Deck release. It governs the decision to publish both variants. Keep release requirements here, test procedures in `specs/verification.md` and the packaging contract in `specs/host.md`.
 
+## During development
+
+`CHANGELOG.md` records formal releases only. Never add draft entries, pending changes, placeholders or an `Unreleased` heading, even temporarily. Keep development notes in commits or private review records. Leave previous release entries intact.
+
 ## 1. Prepare the candidate
 
 - [ ] Choose a new `X.Y.Z` in `package.json` above the last dated release. Check that `vX.Y.Z` and both npm versions are unused. Keep `0.0.1` reserved for no-GUI updates.
-- [ ] **Review `CHANGELOG.md` manually.** During development, `## Unreleased` may hold pending changes. Move the changes shipping in this release under `## [X.Y.Z] - YYYY-MM-DD` using the product version and actual release date. Make this the first section after `# Changelog`. Remove the `Unreleased` heading even if empty. Resolve deferred items before proceeding; never silently drop them or label them as shipped.
+- [ ] Once the release scope, version and date are confirmed, write the final entry directly under `# Changelog` as `## [X.Y.Z] - YYYY-MM-DD`. Include only changes shipping in this release. Use the commits since the previous tag to account for every user-visible change.
 - [ ] Compare the entry with the changes since the previous tag. Include approved removals, upgrade instructions and known limitations. Check the public documentation for prerequisites, permissions and supported hosts for each variant.
 - [ ] Commit the final files and record the full candidate SHA. Review and publish that exact commit on `main`. Any change to the candidate, including the changelog, requires a new review.
 
-The changelog check is mandatory before dispatch. `scripts/release/versions.ts` checks version ordering for pending changes. `scripts/release/publish.ts` extracts the dated section for GitHub. Neither check rejects an empty `Unreleased` heading.
+The package checks in `bun run check` require dated version headings even during development. Before dispatch, manually verify the first entry against the release scope, version and date. `scripts/release/publish.ts` extracts the matching section for GitHub.
 
 ## 2. Verify both packages
 

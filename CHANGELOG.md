@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Remove the optional Desktop session picker dialog, preset-mapping UI, Settings provider rows and `mcp-picker-v1` contract. Replace them with the read-only, data-only `mcp-organization-v1` window contract (still disabled when `sessionPicker: false`).
-
 ## [2.1.0] - 2026-12-27
 
 ### OpenCode Mobile

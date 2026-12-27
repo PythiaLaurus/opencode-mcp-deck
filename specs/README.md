@@ -17,7 +17,7 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 2. Compatibility work, usability improvements and regression fixes all require the same approval when they change the product design.
 3. Never rewrite specifications or tests to justify an unapproved change. If a check fails or a specification conflicts with the user's decision, investigate the discrepancy and follow the user's confirmed decision.
 
-For an approved feature change, update the relevant contract and regression tests together. Record any deliberate removals in the changelog.
+For an approved feature change, update the relevant contract and regression tests together. Record deliberate removals in the commit and include them in the formal release entry. Keep pending changes out of `CHANGELOG.md` throughout development.
 
 ## Product scope and proposals
 

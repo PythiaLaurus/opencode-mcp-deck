@@ -7,13 +7,19 @@ import { join } from 'node:path'
 import metadata from '../package.json'
 import { checkCandidateVersion, packageVersionFor } from '../scripts/release/versions'
 
-test('unreleased builds cannot reuse the previous release number', () => {
-  const log = '## Unreleased\n\n- New feature\n\n## [2.0.1] - 2026-12-25\n'
+test('development builds and release rebuilds use only dated changelog entries', () => {
+  const release = '## [2.0.1] - 2026-12-25\n\n- Shipped feature\n'
+  const log = `# Changelog\n\n${release}`
 
-  expect(() => checkCandidateVersion('2.0.1', log)).toThrow('newer')
   expect(() => checkCandidateVersion('2.0.0', log)).toThrow('newer')
+  expect(() => checkCandidateVersion('2.0.1', log)).not.toThrow()
   expect(() => checkCandidateVersion('2.1.0', log)).not.toThrow()
-  expect(() => checkCandidateVersion('2.0.1', log.replace('- New feature', ''))).not.toThrow()
+
+  for (const draft of ['## Unreleased', '## Unreleased\n\n- New feature', '## [UNRELEASED]', '## 未发布', '## Next']) {
+    expect(() => checkCandidateVersion('2.1.0', `# Changelog\n\n${draft}\n\n${release}`)).toThrow()
+    expect(() => checkCandidateVersion('2.1.0', `${log}\n${draft}\n`)).toThrow()
+  }
+  expect(() => checkCandidateVersion('2.1.0', `# Changelog\n\n- Draft\n\n${release}`)).toThrow()
 })
 
 test('the no-GUI update range never receives a stable 0.0.1 or changes its prefix', () => {
