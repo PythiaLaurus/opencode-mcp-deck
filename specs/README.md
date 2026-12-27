@@ -8,6 +8,7 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 | Where does a drop land? What survives a rename, deletion or sync? | `groups.md` | `test/gui/rune-logic.test.ts`, `test/gui/rune-group-sync.test.ts`, `test/gui/rune-preferences-rpc.test.ts` |
 | Which server handles each request? | `host.md` | `test/gui/rune-runtime.test.ts`, `test/gui/rune-preferences-rpc.test.ts`, `scripts/smoke-opencode-gui.mjs` |
 | How do we verify a change? | `verification.md` | `bun run check` and live Desktop checks |
+| How do we prepare, review, publish and verify a release? | `release.md` | Manual release checklist and GitHub Actions Release and Publish workflows |
 | How does `/deck` open the MCP App on OpenCode Mobile? | `mobile.md` | `test/mobile-launch.test.ts`, `test/mobile-command.test.ts`, `test/mobile-app.test.ts`, sandbox and device checks |
 
 ## User approval for product changes
@@ -26,4 +27,4 @@ MCP Deck manages MCP service organization, configuration and connection choices 
 
 MCP Deck is an independently installable public product. A new user must be able to install a published variant and use its documented features without a maintainer's checkout, private server names, local paths or optional integrations. Document prerequisites, permissions, supported host versions and limitations for each variant.
 
-Before release, verify clean installation, upgrade with existing preferences, and removal without damage to unrelated OpenCode configuration. Inspect both archives for machine-specific data and credentials. Use synthetic examples and redact diagnostics. Follow `verification.md` for package and release checks.
+Use synthetic examples and redact diagnostics. Follow `specs/release.md` for every release, including both npm variants.

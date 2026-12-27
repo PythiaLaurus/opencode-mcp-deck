@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       review:
-        description: 'After live review per specs/verification.md: <full commit SHA> features:pass en:pass zh:pass (include every locale)'
+        description: 'After review per specs/release.md: <full commit SHA> features:pass en:pass zh:pass (include every locale)'
         type: string
         required: true
 
