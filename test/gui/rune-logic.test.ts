@@ -3,20 +3,45 @@ import { createRequire } from 'node:module'
 
 // oxlint-disable-next-line typescript/no-require-imports
 const require = createRequire(import.meta.url)
+
+type PanelTreeNode = {
+  name: string
+  path: string
+  parentPath: string
+  kind: string
+  special?: string
+  notice?: string
+  count: number
+  members: { name: string }[]
+  children: PanelTreeNode[]
+}
+
 // oxlint-disable-next-line typescript/no-var-requires
 const logic = require('../../gui/mcp-logic.js') as {
   buildPanelView: (options: {
-    items?: { name: string; status: string; title?: string }[]
+    items?: { name: string; status: string; title?: string; group?: string }[]
+    itemGroups?: boolean
     serverKey?: string
+    defaultGroup?: string
     groups?: Record<string, string>
+    groupOrder?: Record<string, string[]>
+    rowOrder?: string[]
+    hiddenGroup?: { path: string; name: string; query: string }
     query?: string
   }) => {
-    groupTree: { name: string; count: number; members: { name: string }[] }[]
-    all: { name: string; bucket: string }[]
+    groupTree: PanelTreeNode[]
+    all: { name: string; bucket: string; bucketPath: string }[]
     filtered: { name: string }[]
     visible: { name: string }[]
-    buckets: { name: string; allItems: { name: string }[]; visibleItems: { name: string }[] }[]
+    buckets: {
+      name: string
+      path: string
+      kind: string
+      allItems: { name: string }[]
+      visibleItems: { name: string }[]
+    }[]
   }
+  sortedChildSegments: (paths: Set<string>, parentPath: string, orderMap?: Record<string, string[]>) => string[]
   captureMcpPreset: (items: { name: string; status: string }[]) => Record<string, string>
   matchesFilter: (query: string, ...values: unknown[]) => boolean
   matchingMcpPreset: (
@@ -201,4 +226,105 @@ test('a filtered parent controls all descendants including every assigned row', 
 
   expect(tree[0].count).toBe(4)
   expect(tree[0].members.map((item) => item.name).sort()).toEqual(['a', 'hidden', 'match', 'star'])
+})
+
+test('panel group tree preserves hierarchy, special names, sibling order, row order and hidden placeholder', () => {
+  const view = logic.buildPanelView({
+    items: [
+      { name: 'srv-root', status: 'connected' },
+      { name: 'srv-deep', status: 'disabled' },
+      { name: 'srv-lower', status: 'connected' },
+      { name: 'same-name', status: 'connected' },
+      { name: 'proto-row', status: 'connected' },
+      { name: 'work-b', status: 'connected' },
+      { name: 'work-a', status: 'connected' },
+      { name: 'work-sub', status: 'disabled' },
+    ],
+    serverKey: 'local',
+    defaultGroup: 'local',
+    groups: {
+      '["local","srv-deep"]': '@server/local/Tools/Deep',
+      '["local","srv-lower"]': '@server/local/tools',
+      '["local","same-name"]': 'local',
+      '["local","proto-row"]': 'constructor/toString/__proto__',
+      '["local","work-b"]': 'Work',
+      '["local","work-a"]': 'Work',
+      '["local","work-sub"]': 'Work/Core',
+    },
+    groupOrder: {
+      '': ['Work', '@server/local', 'Work', 'local'],
+      '@server/local': ['tools', 'Tools'],
+    },
+    rowOrder: ['["local","work-b"]', '["local","work-a"]'],
+    hiddenGroup: { path: 'Empty/Child', name: 'Child', query: '' },
+    query: '',
+  })
+
+  expect(view.groupTree.map((node) => `${node.kind}:${node.path}:${node.name}`)).toEqual([
+    'custom:Work:Work',
+    'server:@server/local:local',
+    'custom:local:local',
+    'custom:constructor:constructor',
+    'custom:Empty:Empty',
+  ])
+
+  const work = view.groupTree[0]
+
+  expect(work.members.map((item) => item.name)).toEqual(['work-b', 'work-a', 'work-sub'])
+  expect(work.children.map((node) => node.path)).toEqual(['Work/Core'])
+
+  const server = view.groupTree[1]
+  const [, tools] = server.children
+
+  expect(server.special).toBe('default')
+  expect(server.count).toBe(3)
+  expect(server.children.map((node) => node.path)).toEqual(['@server/local/tools', '@server/local/Tools'])
+  expect(tools.children.map((node) => node.path)).toEqual(['@server/local/Tools/Deep'])
+
+  const proto = view.groupTree[3]
+  const [protoChild] = proto.children
+  const [protoGrandchild] = protoChild.children
+
+  expect(protoChild.path).toBe('constructor/toString')
+  expect(protoGrandchild.path).toBe('constructor/toString/__proto__')
+
+  const placeholder = view.groupTree[4]
+  const [emptyChild] = placeholder.children
+
+  expect(placeholder.count).toBe(0)
+  expect(placeholder.notice).toBe('Child')
+  expect(emptyChild.notice).toBe('Child')
+  expect(view.buckets.some((bucket) => bucket.path === 'Empty/Child')).toBe(false)
+
+  expect(
+    logic.sortedChildSegments(new Set(['@server/local', 'beta', 'alpha']), '', {
+      '': ['beta', 'beta'],
+    }),
+  ).toEqual(['beta', 'alpha', '@server/local'])
+})
+
+test('panel bucket and group tree construction handles 2,500 distinct groups with exact ordering', () => {
+  const count = 2500
+  const largeItems = Array.from({ length: count }, (_, index) => ({
+    name: `service-${index}`,
+    status: 'connected',
+    group: `group-${index}`,
+  }))
+  const order = Array.from({ length: count }, (_, index) => `group-${count - 1 - index}`)
+  const view = logic.buildPanelView({
+    items: largeItems,
+    itemGroups: true,
+    serverKey: 'picker',
+    defaultGroup: 'None',
+    groupOrder: { '': order },
+    query: '',
+  })
+
+  expect(view.buckets).toHaveLength(count)
+  expect(view.groupTree).toHaveLength(count)
+  expect(view.groupTree[0].path).toBe(`group-${count - 1}`)
+  expect(view.groupTree[count - 1].path).toBe('group-0')
+  expect(view.groupTree[0].members.map((item) => item.name)).toEqual([`service-${count - 1}`])
+  expect(view.buckets[0].allItems).toHaveLength(1)
+  expect(view.buckets[0].visibleItems).toHaveLength(1)
 })
