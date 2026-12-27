@@ -1,7 +1,7 @@
 const { preferencesCall } = require('./rpc')
 
 // Only send each server its own label. Keep this independent of group sync:
-// a rename must work even if the user never enabled sharing group layouts.
+// a rename must work even if the user disabled sharing group layouts.
 function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
   const servers = ctx.GetService('Servers')
   const server = ctx.GetService('Server')

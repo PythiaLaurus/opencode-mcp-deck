@@ -921,7 +921,7 @@ function renderGroupSync(view, ui, runtime, cjk) {
     'Group sync',
     peers.map((group) => {
       const name = serverOptionLabel(group, '', counts, t)
-      const enabled = sync.peers.Get().includes(group.key)
+      const enabled = sync.enabled(group.key)
       const synced = sync.ready.Get().includes(group.key)
       const last = sync.times?.Get()[group.key]
       const reason = sync.reasons?.Get()[group.key]

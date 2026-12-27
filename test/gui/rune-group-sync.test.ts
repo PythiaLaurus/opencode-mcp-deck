@@ -13,7 +13,11 @@ import { emptyPreferencesDocument, parsePreferencesDocument } from '../../src/en
 
 const require = createRequire(import.meta.url)
 // oxlint-disable-next-line typescript/no-require-imports
-const { startGroupSync } = require('../../gui/group-sync.js') as {
+const { groupSyncControls, startGroupSync } = require('../../gui/group-sync.js') as {
+  groupSyncControls: (store: unknown) => {
+    enabled: (key: string) => boolean
+    setEnabled: (key: string, enabled: boolean) => void
+  }
   startGroupSync: (ctx: unknown, scheduler: unknown, repeat: unknown) => void
 }
 
@@ -163,6 +167,52 @@ test('returning a row to its server does not recreate a name-only assignment', (
   expect(groupLayout(reset, server)).toEqual({ ...empty, paths: ['Work'] })
 })
 
+function syncStore() {
+  const values = new Map<string, unknown>()
+  const listeners = new Map<string, Set<() => void>>()
+  const value = (name: string, fallback: unknown) => ({
+    Get: () => values.get(name) ?? fallback,
+    Set(next: unknown) {
+      values.set(name, next)
+      const callbacks = listeners.get(name) ?? []
+
+      for (const notify of callbacks) notify()
+    },
+    Changed: {
+      Connect(notify: () => void) {
+        if (!listeners.has(name)) listeners.set(name, new Set())
+
+        listeners.get(name)!.add(notify)
+      },
+    },
+  })
+
+  return { values, store: { Value: value, Memory: value } }
+}
+
+test('sync defaults on and preserves disabled peers across upgrades and new windows', () => {
+  const { values, store } = syncStore()
+
+  values.set('groupSyncPeers', ['active'])
+  values.set('groupSyncTimes', { active: 123, paused: 456 })
+  const controls = groupSyncControls(store)
+
+  expect(controls.enabled('active')).toBe(true)
+  expect(controls.enabled('paused')).toBe(false)
+  expect(controls.enabled('new')).toBe(true)
+  controls.setEnabled('new', false)
+  controls.setEnabled('paused', true)
+  controls.setEnabled('active', false)
+  values.set('groupSyncTimes', { active: 123, paused: 789, later: 900 })
+  const reopened = groupSyncControls(store)
+
+  expect(reopened.enabled('active')).toBe(false)
+  expect(reopened.enabled('paused')).toBe(true)
+  expect(reopened.enabled('new')).toBe(false)
+  expect(reopened.enabled('later')).toBe(true)
+  expect(values.get('groupSyncPeers')).toEqual(['active'])
+})
+
 test('the Desktop coordinator only advances the baseline after acknowledgement and retries stale writes on reconnect', async () => {
   const listeners: (() => void)[] = []
   const tasks: (() => Promise<void>)[] = []
@@ -171,28 +221,24 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   async function drain() {
     while (tasks.length > 0) await tasks.shift()?.()
   }
-  const values = new Map<string, unknown>()
+  const { values, store } = syncStore()
   const old = JSON.stringify({ groups: { [a]: 'Work' }, paths: ['Work'], order: {}, rows: [] })
 
   values.set('groupSyncBase:wsl', old)
   expect(() => parseGroupLayout(old, server)).toThrow()
 
-  const value = (name: string, fallback: unknown) => ({
-    Get: () => values.get(name) ?? fallback,
-    Set: (next: unknown) => values.set(name, next),
-    Changed: { Connect: () => {} },
-  })
   const list = [
     { key: 'local', isLocal: true, state: 'ready' },
     { key: server, isLocal: false, state: 'failed' },
   ]
   const calls: string[] = []
   const layout = JSON.stringify({ ...empty, paths: ['Work'] })
+  let remote = JSON.stringify(empty)
   let reject = true
   const subscriptions = new Set<string>()
   const services = {
     Servers: { List: () => list, Changed: { Connect: (f: () => void) => listeners.push(f) } },
-    Store: { Value: value, Memory: value },
+    Store: store,
     System: { Now: () => 123_456 },
     Server: {
       OnEvent: (_name: string, { server: key }: { server: string }) => {
@@ -215,7 +261,7 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
           local.user = { mcpServerGroupPaths: ['Work'], mcpServerGroups: { [other]: 'Work' } }
           const merged = mergeGroupLayouts(
             groupLayout(local, server),
-            empty,
+            JSON.parse(input.layout),
             input.base && JSON.parse(input.base),
             server,
           )
@@ -223,11 +269,13 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
           return { ok: true, json: JSON.stringify({ layout: JSON.stringify(merged), changed: false }) }
         }
 
-        if (!input.layout) return { ok: true, json: JSON.stringify(empty) }
+        if (!input.layout) return { ok: true, json: remote }
 
         if (reject) return { ok: false, status: 409 }
 
-        return { ok: true, json: input.layout }
+        remote = input.layout
+
+        return { ok: true, json: remote }
       },
     },
   }
@@ -236,10 +284,7 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   startGroupSync(ctx, { spawn: enqueue, defer: enqueue }, () => {})
   await drain()
   expect(calls).toEqual([])
-  values.set('groupSyncPeers', [server])
-  listeners[0]()
-  await drain()
-  expect(calls).toEqual([])
+  expect(values.has('groupSyncPeers')).toBe(false)
   expect(values.get('groupSyncReasons')).toEqual({ wsl: 'Server offline' })
   list[1].state = 'ready'
   listeners[0]()
@@ -254,8 +299,9 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   expect(values.get('groupSyncBase:wsl')).toBe(old)
   expect(values.get('groupSyncReady')).toEqual([server])
   expect(values.get('groupSyncTimes')).toEqual({ wsl: 123_456 })
-  values.set('groupSyncPeers', [])
-  listeners[0]()
+  const controls = groupSyncControls(store)
+
+  controls.setEnabled(server, false)
   await drain()
   expect(values.get('groupSyncReady')).toEqual([])
   expect(calls).toHaveLength(6)
@@ -263,6 +309,15 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   list.pop()
   for (const notify of listeners) notify()
   expect([...subscriptions]).toEqual(['local'])
+  list.push({ key: server, isLocal: false, state: 'ready' })
+  for (const notify of listeners) notify()
+  await drain()
+  expect(calls).toHaveLength(6)
+  controls.setEnabled(server, true)
+  await drain()
+  expect(calls.slice(6)).toEqual(['wsl:groupLayout', 'local:mergeGroups'])
+  expect(values.get('scopedGroupSyncBase:wsl')).toBe(layout)
+  expect(values.get('groupSyncReady')).toEqual([server])
 })
 
 test('moves preserve descendants, empty siblings, case, and ordering across peers', () => {

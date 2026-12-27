@@ -2925,7 +2925,7 @@ function createRuntime(ctx) {
         if (!focused) flushNativeTimeoutApply()
       })
     }
-    groupSync?.peers.Changed.Connect(notify)
+    groupSync?.disabled.Changed.Connect(notify)
     groupSync?.ready.Changed.Connect(notify)
     groupSync?.times.Changed.Connect(notify)
     groupSync?.reasons.Changed.Connect(notify)

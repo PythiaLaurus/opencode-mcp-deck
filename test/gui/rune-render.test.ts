@@ -1308,7 +1308,7 @@ test('MCP groups filter by server with current-session annotation and search row
     {
       ...home,
       groupSync: {
-        peers: { Get: () => ['ssh-ubuntu'] },
+        enabled: (key: string) => key === 'ssh-ubuntu',
         ready: { Get: () => ['ssh-ubuntu'] },
         setEnabled: (...args: unknown[]) => selections.push(args),
       },

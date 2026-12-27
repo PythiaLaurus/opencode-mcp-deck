@@ -42,12 +42,20 @@ function syncError(error, stage) {
 }
 
 function groupSyncControls(store) {
-  const peers = store.Value('groupSyncPeers', [])
+  const disabled = store.Value('groupSyncDisabledPeers', null)
   const ready = store.Memory('groupSyncReady', [])
   const request = store.Memory('groupSyncRequest', 0)
   const revision = store.Memory('groupSyncRevision', 0)
   const reasons = store.Memory('groupSyncReasons', {})
   const times = store.Value('groupSyncTimes', {})
+
+  // Older versions saved only the enabled list. A confirmed peer missing
+  // from that list was turned off. Snapshot this before recording new syncs.
+  if (disabled.Get() === null) {
+    const previous = new Set(store.Value('groupSyncPeers', []).Get())
+
+    disabled.Set(Object.keys(times.Get()).filter((key) => !previous.has(key)))
+  }
 
   function mark(key, synced, reason = '') {
     const current = ready.Get()
@@ -58,7 +66,8 @@ function groupSyncControls(store) {
   }
 
   return {
-    peers,
+    disabled,
+    enabled: (key) => !disabled.Get().includes(key),
     ready,
     request,
     revision,
@@ -66,14 +75,14 @@ function groupSyncControls(store) {
     times,
     mark,
     changed() {
-      for (const key of peers.Get()) mark(key, false)
+      for (const key of ready.Get()) mark(key, false)
       request.Set(request.Get() + 1)
     },
     setEnabled(key, enabled) {
-      const others = peers.Get().filter((value) => value !== key)
+      const others = disabled.Get().filter((value) => value !== key)
 
       mark(key, false)
-      peers.Set(enabled ? [...others, key] : others)
+      disabled.Set(enabled ? others : [...others, key])
     },
   }
 }
@@ -84,15 +93,23 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   const servers = ctx.GetService('Servers')
   const server = ctx.GetService('Server')
   const store = ctx.GetService('Store')
-  const { peers, ready, request, revision, times, mark } = groupSyncControls(store)
+  const { disabled, enabled, ready, request, revision, times, mark } = groupSyncControls(store)
   const running = new Set()
   const pending = new Set()
+
+  function peers() {
+    const list = servers.List()
+
+    if (list.every((info) => !info.isLocal || info.key !== 'local')) return []
+
+    return list.filter((info) => !info.isLocal && enabled(info.key)).map((info) => info.key)
+  }
 
   function connected(key) {
     const list = servers.List()
 
     return (
-      peers.Get().includes(key) &&
+      enabled(key) &&
       list.some((info) => info.isLocal && info.key === 'local' && info.state === 'ready') &&
       list.some((info) => !info.isLocal && info.key === key && info.state === 'ready')
     )
@@ -105,7 +122,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       return
     }
 
-    if (!connected(key)) return mark(key, false, peers.Get().includes(key) ? 'Server offline' : '')
+    if (!connected(key)) return mark(key, false, enabled(key) ? 'Server offline' : '')
 
     let stage = 'read'
     const generation = request.Get()
@@ -133,7 +150,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       if (changed) {
         revision.Set(revision.Get() + 1)
-        for (const other of peers.Get()) if (other !== key) scheduler.defer(() => sync(other))
+        for (const other of peers()) if (other !== key) scheduler.defer(() => sync(other))
       }
 
       if (layout !== expected) {
@@ -158,7 +175,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       mark(key, true)
     } catch (error) {
-      if (peers.Get().includes(key)) mark(key, false, syncError(error, stage))
+      if (enabled(key)) mark(key, false, syncError(error, stage))
     } finally {
       running.delete(key)
 
@@ -167,16 +184,16 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   }
 
   function refresh() {
-    const keys = new Set([...peers.Get(), ...ready.Get()])
+    const keys = new Set([...peers(), ...ready.Get()])
 
     for (const key of keys) scheduler.spawn(() => sync(key))
   }
 
   request.Changed.Connect(refresh)
-  peers.Changed.Connect(refresh)
+  disabled.Changed.Connect(refresh)
   servers.Changed.Connect(refresh)
   watchGroupEvents(servers, server, (event) => {
-    if (event.serverId === 'local' || peers.Get().includes(event.serverId)) refresh()
+    if (event.serverId === 'local' || enabled(event.serverId)) refresh()
   })
   // Recover missed events, including edits made with Desktop closed.
   repeat(refresh, 5000)
