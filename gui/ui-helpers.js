@@ -7,6 +7,32 @@ function pathParts(path) {
   return path.match(/[^/\\]{0,18}[/\\]|[^/\\]{1,18}/gu) ?? [path]
 }
 
+// Native settings titles wrap at word boundaries. Only the rendered title
+// gets break opportunities; actions and filtering use the original name.
+function presetTitle(name) {
+  return name.replaceAll(/(\S{15}[^\s\u{200D}])(?=[^\s\p{Mark}\p{Emoji_Modifier}\u{200D}])/gu, '$1\u{200B}')
+}
+
+// Rune exposes pane width but no text measurement. Reserve the side padding,
+// search icon and localized prompt, then estimate the scaled field's glyphs.
+function folderHint(folder, width) {
+  const available = width - 124
+  let used = 0
+  let prefix = ''
+
+  for (const char of folder) {
+    if (/[iljtfr .-]/u.test(char)) used += 5
+    else if (/[a-z0-9_]/u.test(char) && char !== 'm' && char !== 'w') used += 8
+    else used += 14
+
+    if (used > available) return `${prefix}…`
+
+    if (used <= available - 14) prefix += char
+  }
+
+  return folder
+}
+
 function sourceText(ui, path, props) {
   if (path.length <= 32) return ui.text(path, props)
 
@@ -54,10 +80,12 @@ function iconAction(view, ui, props) {
 
 // Desktop's smallest native field has a fixed text size. Scale the editor
 // and compensate its width so the text, caret and clear control stay aligned.
-function searchField(ui, runtime, key, editor, folder = '') {
+function searchField(ui, runtime, key, editor, folder = '', width = 340) {
   const t = runtime.t
   const scale = 0.9
-  const placeholder = folder ? t('Search in {{folder}}', { folder }) : t('Search MCP servers or groups')
+  const placeholder = folder
+    ? t('Search in {{folder}}', { folder: folderHint(folder, width) })
+    : t('Search MCP servers or groups')
 
   return ui.col({ key: `${key}-slot`, grow: 1, minW: 0, ...(key === 'filter' && { w: 'full', grow: 0 }) }, [
     ui.col({ key: 'scaled', w: `${100 / scale}%`, scale, origin: { x: 0, y: 0.5 } }, [
@@ -78,6 +106,7 @@ function searchField(ui, runtime, key, editor, folder = '') {
 
 module.exports = {
   pathParts,
+  presetTitle,
   sourceText,
   searchField,
   iconAction,

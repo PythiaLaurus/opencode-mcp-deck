@@ -272,7 +272,7 @@ function errorNotice(view, ui, key, message, label, onAction) {
   )
 }
 
-function renderBody(view, ui, runtime) {
+function renderBody(view, ui, runtime, width) {
   const at = runtime.state
   const t = runtime.t
   const mcp = at.mcp
@@ -302,7 +302,7 @@ function renderBody(view, ui, runtime) {
           color: 'text-weak',
           size: 12,
         }),
-    searchField(ui, runtime, 'filter', runtime.editors.filter, runtime.folderName()),
+    searchField(ui, runtime, 'filter', runtime.editors.filter, runtime.folderName(), width),
     mcp.error ? errorNotice(view, ui, 'error', mcp.error, t('Retry'), () => void runtime.refreshAll()) : null,
     mcp.bulk?.status === 'error'
       ? errorNotice(
@@ -336,7 +336,7 @@ function renderBody(view, ui, runtime) {
 
 // Drop zones must be rebuilt on every surface render: Rune prunes registrations that sit behind
 // a cached view.Memo subtree, which would silently disable live drag-and-drop.
-function renderPanel(view, runtime, ui) {
+function renderPanel(view, runtime, ui, width) {
   return (() => {
     const at = runtime.state
     const t = runtime.t
@@ -352,7 +352,7 @@ function renderPanel(view, runtime, ui) {
         ui.loader({ key: 'loader', size: 14 }),
         ui.text(t('Loading MCP…'), { role: 'status', color: 'text-weak' }),
       ])
-    else body = renderBody(view, ui, runtime)
+    else body = renderBody(view, ui, runtime, width)
 
     return ui.col({ key: 'panel', w: 'full', h: 'full', fill: 'bg-base' }, [
       ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: runtime.isCjk?.() ? 6 : 4, w: 'full' }, [

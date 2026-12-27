@@ -40,7 +40,7 @@ module.exports = plugin.defineWindow((ctx) => {
     icon: 'mcp',
     width: 340,
     mobile: { title: t('MCP Deck'), order: 50, kind: 'drawer', icon: 'mcp' },
-    render: (view) => renderPanel(view, runtime, ui),
+    render: (view, props) => renderPanel(view, runtime, ui, props?.width),
   })
 
   ctx.AddSettingsPage({

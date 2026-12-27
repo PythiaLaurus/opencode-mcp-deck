@@ -11,7 +11,7 @@ const { createTranslator, formatMessage } = require('../../gui/i18n.js') as {
 }
 const zh = require('../../gui/locales/zh.json') as Record<string, string>
 const { renderPanel } = require('../../gui/panel.js') as {
-  renderPanel: (view: unknown, runtime: unknown, ui: unknown) => Node
+  renderPanel: (view: unknown, runtime: unknown, ui: unknown, width?: number) => Node
 }
 const { renderPresetDialog, renderInfoDialog, renderNativeConfigDialog } = require('../../gui/dialogs.js') as {
   renderPresetDialog: (view: unknown, runtime: unknown, ui: unknown) => Node
@@ -1686,6 +1686,26 @@ for (const locale of desktopLocales()) {
     return result
   }
 
+  test(`${locale}: the sidebar shortens only the folder in the visible search prompt`, () => {
+    const runtime = baseRuntime({ t, isCjk: () => locale === 'zh' })
+    const folder = `工程-${'LongName'.repeat(6)}`
+
+    runtime.state.target.directory = `/work/${folder}`
+    const field = (width: number) =>
+      find(
+        renderPanel(view, runtime, createUi(), width),
+        (node) => node.type === 'field' && node.props.key === 'filter',
+      )!.props
+    const narrow = field(280)
+
+    expect(narrow.help).toBe(runtime.state.target.directory)
+    expect(narrow.placeholder).toContain('工程-')
+    expect(narrow.placeholder).toContain('…')
+    expect(narrow.placeholder).not.toContain(folder)
+    expect(String(narrow.placeholder).endsWith(locale === 'zh' ? '… 中搜索' : '…')).toBe(true)
+    expect(field(980).placeholder).toBe(t('Search in {{folder}}', { folder }))
+  })
+
   test(`${locale}: connection rows share the host typography, spacing and controls in both scopes`, () => {
     const runtime = baseRuntime({ t, isCjk: () => locale === 'zh' })
     const ui = createUi()
@@ -1900,6 +1920,32 @@ test('translator falls back to English when the host catalog lacks a key', () =>
   expect(t('All folders')).toBe('All folders')
   expect(t('Applied {{name}}', { name: 'Daily' })).toBe('Applied Daily')
   expect(t('Untranslated key')).toBe('Untranslated key')
+})
+
+test('long preset titles wrap without altering the name used for filtering or preview', () => {
+  const name = `Daily 团队-演示-${'LongName'.repeat(6)}`
+  const seen: string[] = []
+  const runtime = baseRuntime({ previewPreset: (value: string) => seen.push(value) })
+  const ui = createUi()
+
+  Object.assign(runtime.state.prefs.mcpPresets, { [name]: { alpha: 'enabled' } })
+  runtime.editors.presetFilter.Text = () => name
+  const menu = renderPresetDialog(view, runtime, ui)
+  const settings = renderSettingsPage(view, runtime, ui)
+
+  for (const [tree, prefix] of [
+    [menu, 'mcp-deck-preset-option-'],
+    [settings, 'mcp-deck-preset-'],
+  ] as const) {
+    const row = find(tree, (node) => node.props.id === prefix + name)!
+
+    expect(row.props.title).toContain('\u{200B}')
+    expect(String(row.props.title).replaceAll('\u{200B}', '')).toBe(name)
+  }
+  const preview = find(menu, (node) => node.props.label === `Preview ${name}`)!.props.onPress as () => void
+
+  preview()
+  expect(seen).toEqual([name])
 })
 
 test('info and preset dialogs present full errors, changes, skipped rows and explicit apply controls', () => {

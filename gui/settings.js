@@ -11,7 +11,7 @@ const {
   serverBadge,
 } = require('./group-controls')
 const version = require('./version')
-const { pathParts, searchField, sourceText } = require('./ui-helpers')
+const { pathParts, presetTitle, searchField, sourceText } = require('./ui-helpers')
 const {
   collectMcpGroupPaths,
   compareGroupChildren,
@@ -1228,7 +1228,7 @@ function renderPresets(view, ui, runtime, prefs) {
         {
           key: `preset-${preset}`,
           id: `mcp-deck-preset-${preset}`,
-          title: preset,
+          title: presetTitle(preset),
           ...(total > 0 && {
             description: t('{{enabled}} of {{total}} servers enabled', { enabled, total }),
           }),

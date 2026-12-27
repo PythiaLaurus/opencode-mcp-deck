@@ -1,6 +1,6 @@
 const { mcpStatusHint, mcpStatusLabel } = require('./mcp-logic')
 const { nativeErrorMessage, nativeFieldExplicit, nativeFieldHasValue } = require('./native-config')
-const { iconAction, sourceText } = require('./ui-helpers')
+const { iconAction, presetTitle, sourceText } = require('./ui-helpers')
 
 const changeLabels = {
   connect: 'Connect',
@@ -167,7 +167,7 @@ function renderPresetMenu(view, runtime, ui) {
                 { key: 'list', w: 'full' },
                 names.map((name) =>
                   ui.settingsRow(
-                    { key: name, id: `mcp-deck-preset-option-${name}`, title: name },
+                    { key: name, id: `mcp-deck-preset-option-${name}`, title: presetTitle(name) },
                     ui.button({
                       key: 'preview',
                       size: 'small',
