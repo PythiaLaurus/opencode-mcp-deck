@@ -73,7 +73,18 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     }
   }
   function normalizeMcpGroupPath(value) {
-    return String(value ?? "").split("/").map((segment) => segment.trim()).filter(Boolean).join("/");
+    const raw = String(value ?? "");
+    if (!raw)
+      return "";
+    if (!raw.includes("/"))
+      return raw.trim();
+    let result = "";
+    for (const segment of raw.split("/")) {
+      const trimmed = segment.trim();
+      if (trimmed)
+        result = result ? `${result}/${trimmed}` : trimmed;
+    }
+    return result;
   }
   var SERVER_GROUP_PREFIX = "@server/";
   function serverGroupScopeKey(serverKey) {
@@ -81,7 +92,9 @@ var require_mcp_logic = __commonJS(function(exports, module) {
   }
   function parseServerGroupIdentity(value) {
     const normalized = normalizeMcpGroupPath(value);
-    const segments = normalized.split("/").filter(Boolean);
+    if (!normalized || normalized[0] !== "@")
+      return;
+    const segments = normalized.split("/");
     if (segments.length < 2 || segments[0].toLocaleLowerCase() !== "@server" || !segments[1])
       return;
     let serverKey;
@@ -180,6 +193,35 @@ var require_mcp_logic = __commonJS(function(exports, module) {
       add(path);
     return paths;
   }
+  function groupChildComparator(parentPath, orderMap = {}) {
+    const order = Array.isArray(orderMap?.[parentPath]) ? orderMap[parentPath] : [];
+    const ranks = order.length > 0 ? new Map : undefined;
+    if (ranks) {
+      for (const [index, name] of order.entries()) {
+        if (!ranks.has(name))
+          ranks.set(name, index);
+      }
+    }
+    return (left, right) => {
+      if (ranks) {
+        const leftIndex = ranks.get(left);
+        const rightIndex = ranks.get(right);
+        if (leftIndex !== undefined || rightIndex !== undefined) {
+          if (leftIndex === undefined)
+            return 1;
+          if (rightIndex === undefined)
+            return -1;
+          return leftIndex - rightIndex;
+        }
+      }
+      if (!parentPath) {
+        const rank = Number(left.startsWith(SERVER_GROUP_PREFIX)) - Number(right.startsWith(SERVER_GROUP_PREFIX));
+        if (rank)
+          return rank;
+      }
+      return left.localeCompare(right);
+    };
+  }
   function compareGroupChildren(left, right, parentPath, orderMap = {}) {
     const order = Array.isArray(orderMap?.[parentPath]) ? orderMap[parentPath] : [];
     const leftIndex = order.indexOf(left);
@@ -199,6 +241,9 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     return left.localeCompare(right);
   }
   function rowComparator(order = [], serverKey = "") {
+    if (!order || order.length === 0) {
+      return (a, b) => String(a.serverTitle || "").localeCompare(b.serverTitle || "") || a.name.localeCompare(b.name);
+    }
     const ranks = new Map(order.map((key, index) => [key, index]));
     const rank = (row) => ranks.get(mcpGroupPreferenceKey(row.serverKey || serverKey, row.name)) ?? ranks.size;
     return (a, b) => rank(a) - rank(b) || String(a.serverTitle || "").localeCompare(b.serverTitle || "") || a.name.localeCompare(b.name);
@@ -218,7 +263,7 @@ var require_mcp_logic = __commonJS(function(exports, module) {
       if (mcpGroupParent(path) === parentPath)
         children.add(mcpGroupSegment(path));
     }
-    return [...children].sort((left, right) => compareGroupChildren(left, right, parentPath, orderMap));
+    return [...children].sort(groupChildComparator(parentPath, orderMap));
   }
   var STATUS_LABELS = {
     connected: "Connected",
@@ -315,9 +360,12 @@ var require_mcp_logic = __commonJS(function(exports, module) {
       };
     });
   }
+  function matchesNeedle(needle, value) {
+    return value != null && String(value).toLocaleLowerCase().includes(needle);
+  }
   function matchesFilter(query, ...values) {
     const needle = String(query ?? "").trim().toLocaleLowerCase();
-    return !needle || values.some((value) => String(value ?? "").toLocaleLowerCase().includes(needle));
+    return !needle || values.some((value) => matchesNeedle(needle, value));
   }
   function mcpBucketRank(bucketPath, defaultPath) {
     return bucketPath === defaultPath ? 2 : 1;
@@ -339,25 +387,38 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     const defaultGroup = options.defaultGroup || "Ungrouped";
     const serverKey = options.serverKey || "";
     const defaultPath = options.defaultPath || (serverKey ? serverGroupScopeKey(serverKey) : defaultGroup);
-    const compare = rowComparator(options.rowOrder, serverKey);
-    return items.map((item) => {
+    const order = Array.isArray(options.rowOrder) ? options.rowOrder : [];
+    const rowRanks = order.length > 0 ? new Map(order.map((key, index) => [key, index])) : undefined;
+    const itemRanks = rowRanks ? new Map : undefined;
+    const labelCache = new Map;
+    const view = items.map((item) => {
       const assigned = options.itemGroups ? normalizeMcpGroupPath(item.group) || undefined : resolveMcpGroup(assignments, serverKey, item.name) || undefined;
       const bucketPath = assigned ?? defaultPath;
-      const bucket = panelBucketLabel(bucketPath, defaultPath, defaultGroup);
-      return {
+      let bucket = labelCache.get(bucketPath);
+      if (bucket === undefined) {
+        bucket = panelBucketLabel(bucketPath, defaultPath, defaultGroup);
+        labelCache.set(bucketPath, bucket);
+      }
+      const entry = {
         ...item,
         assignedGroup: assigned,
         bucket,
         bucketPath
       };
-    }).sort((left, right) => {
+      if (itemRanks && rowRanks) {
+        itemRanks.set(entry, rowRanks.get(mcpGroupPreferenceKey(entry.serverKey || serverKey, entry.name)) ?? rowRanks.size);
+      }
+      return entry;
+    });
+    return view.sort((left, right) => {
       const leftRank = mcpBucketRank(left.bucketPath, defaultPath);
       const rightRank = mcpBucketRank(right.bucketPath, defaultPath);
-      return leftRank - rightRank || left.bucket.localeCompare(right.bucket) || left.bucketPath.localeCompare(right.bucketPath) || compare(left, right);
+      return leftRank - rightRank || left.bucket.localeCompare(right.bucket) || left.bucketPath.localeCompare(right.bucketPath) || (itemRanks ? itemRanks.get(left) - itemRanks.get(right) : 0) || String(left.serverTitle || "").localeCompare(right.serverTitle || "") || left.name.localeCompare(right.name);
     });
   }
   function panelTreeNodes(node, parentPath, orderMap) {
-    const children = [...node.children.values()].sort((left, right) => compareGroupChildren(left.kind === "server" ? left.path : left.name, right.kind === "server" ? right.path : right.name, parentPath, orderMap));
+    const compare = groupChildComparator(parentPath, orderMap);
+    const children = [...node.children.values()].sort((left, right) => compare(left.kind === "server" ? left.path : left.name, right.kind === "server" ? right.path : right.name));
     return children.map((child) => {
       const nested = panelTreeNodes(child, child.path, orderMap);
       const count = (child.bucket?.allItems?.length ?? 0) + nested.reduce((sum, item) => sum + item.count, 0);
@@ -433,7 +494,10 @@ var require_mcp_logic = __commonJS(function(exports, module) {
         leaf.bucket = bucket;
         continue;
       }
-      const segments = normalizeMcpGroupPath(bucketPath).split("/").filter(Boolean);
+      const normalized = normalizeMcpGroupPath(bucketPath);
+      let segments = [];
+      if (normalized)
+        segments = normalized.includes("/") ? normalized.split("/") : [normalized];
       const leaf = ensurePath(root, "", segments, true);
       leaf.bucket = bucket;
     }
@@ -457,24 +521,54 @@ var require_mcp_logic = __commonJS(function(exports, module) {
       rowOrder,
       itemGroups: options.itemGroups
     });
-    const filtered = all.filter((item) => matchesFilter(query, item.name, item.title, item.assignedGroup, item.bucket, item.bucketPath));
-    const bucketPaths = new Set(filtered.map((item) => item.bucketPath));
-    const buckets = [...bucketPaths].map((path) => ({
-      name: panelBucketLabel(path, defaultPath, defaultGroup),
-      path,
-      kind: panelBucketKind(path, defaultPath),
-      allItems: all.filter((item) => item.bucketPath === path),
-      visibleItems: filtered.filter((item) => item.bucketPath === path)
-    }));
+    const needle = String(query ?? "").trim().toLocaleLowerCase();
+    const filtered = needle ? all.filter((item) => matchesNeedle(needle, item.name) || matchesNeedle(needle, item.title) || matchesNeedle(needle, item.assignedGroup) || matchesNeedle(needle, item.bucket) || matchesNeedle(needle, item.bucketPath)) : [...all];
+    const allByPath = new Map;
     const members = new Map;
+    const parentCache = new Map;
     for (const item of all) {
-      let path = item.bucketPath;
-      while (path) {
-        if (!members.has(path))
-          members.set(path, []);
-        members.get(path).push(item);
-        path = mcpGroupParent(path);
+      const bucketPath = item.bucketPath;
+      let bucketItems = allByPath.get(bucketPath);
+      if (!bucketItems) {
+        bucketItems = [];
+        allByPath.set(bucketPath, bucketItems);
       }
+      bucketItems.push(item);
+      let path = bucketPath;
+      while (path) {
+        let groupMembers = members.get(path);
+        if (!groupMembers) {
+          groupMembers = [];
+          members.set(path, groupMembers);
+        }
+        groupMembers.push(item);
+        let parent = parentCache.get(path);
+        if (parent === undefined) {
+          parent = mcpGroupParent(path);
+          parentCache.set(path, parent);
+        }
+        path = parent;
+      }
+    }
+    const visibleByPath = new Map;
+    for (const item of filtered) {
+      const bucketPath = item.bucketPath;
+      let bucketItems = visibleByPath.get(bucketPath);
+      if (!bucketItems) {
+        bucketItems = [];
+        visibleByPath.set(bucketPath, bucketItems);
+      }
+      bucketItems.push(item);
+    }
+    const buckets = [];
+    for (const [path, visibleItems] of visibleByPath) {
+      buckets.push({
+        name: visibleItems[0].bucket,
+        path,
+        kind: panelBucketKind(path, defaultPath),
+        allItems: allByPath.get(path) ?? [],
+        visibleItems
+      });
     }
     const hidden = options.hiddenGroup;
     const showHidden = hidden && hidden.query === query && !members.has(hidden.path);
@@ -2408,6 +2502,7 @@ function createPreferencesStore(stateDirectory) {
   const file = join(directory, "preferences.json");
   const lock = join(directory, "preferences.lock");
   let writes = Promise.resolve();
+  let pendingWrites = 0;
   async function readLockOwner() {
     const source = await readFile(lock, "utf8").catch((error) => {
       if (errno(error, "ENOENT"))
@@ -2584,6 +2679,16 @@ function createPreferencesStore(stateDirectory) {
       return;
     return parseSource(source, file);
   }
+  async function readSnapshot() {
+    const source = await readSource(file);
+    if (source === undefined)
+      return;
+    try {
+      return parseSource(source, file);
+    } catch {
+      return;
+    }
+  }
   async function write(value) {
     const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
     try {
@@ -2598,17 +2703,26 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   function enqueue(operation) {
-    const result = writes.then(operation);
+    pendingWrites += 1;
+    const result = writes.then(operation).finally(() => {
+      pendingWrites -= 1;
+    });
     writes = result.catch(() => {});
     return result;
   }
-  function load() {
+  function lockedLoad() {
     return withLock(async () => await read() ?? emptyPreferencesDocument());
   }
+  async function snapshot() {
+    return await readSnapshot() ?? lockedLoad();
+  }
+  async function load() {
+    if (pendingWrites > 0)
+      await writes;
+    return await readSnapshot() ?? lockedLoad();
+  }
   return {
-    async snapshot() {
-      return await read() ?? load();
-    },
+    snapshot,
     transform(change) {
       return withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();

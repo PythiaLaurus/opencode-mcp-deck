@@ -2988,6 +2988,7 @@ function createPreferencesStore(stateDirectory) {
   const file = join(directory, "preferences.json");
   const lock = join(directory, "preferences.lock");
   let writes = Promise.resolve();
+  let pendingWrites = 0;
   async function readLockOwner() {
     const source = await readFile(lock, "utf8").catch((error) => {
       if (errno(error, "ENOENT"))
@@ -3164,6 +3165,16 @@ function createPreferencesStore(stateDirectory) {
       return;
     return parseSource(source, file);
   }
+  async function readSnapshot() {
+    const source = await readSource(file);
+    if (source === undefined)
+      return;
+    try {
+      return parseSource(source, file);
+    } catch {
+      return;
+    }
+  }
   async function write(value) {
     const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
     try {
@@ -3178,17 +3189,26 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   function enqueue(operation) {
-    const result = writes.then(operation);
+    pendingWrites += 1;
+    const result = writes.then(operation).finally(() => {
+      pendingWrites -= 1;
+    });
     writes = result.catch(() => {});
     return result;
   }
-  function load() {
+  function lockedLoad() {
     return withLock(async () => await read() ?? emptyPreferencesDocument());
   }
+  async function snapshot() {
+    return await readSnapshot() ?? lockedLoad();
+  }
+  async function load() {
+    if (pendingWrites > 0)
+      await writes;
+    return await readSnapshot() ?? lockedLoad();
+  }
   return {
-    async snapshot() {
-      return await read() ?? load();
-    },
+    snapshot,
     transform(change) {
       return withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();
