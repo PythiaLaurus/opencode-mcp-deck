@@ -27,6 +27,7 @@ type Runtime = {
       desiredMcpStates: Record<string, string>
     }
     prefsError: string
+    prefsLoading: boolean
     mcp: {
       items: { name: string; status: string; title?: string; error?: string }[]
       loading: boolean
@@ -46,6 +47,26 @@ type Runtime = {
       loading: boolean
       loadedKey: string
       error: string
+      groups: {
+        key: string
+        name: string
+        label: string
+        isLocal: boolean
+        mcpApps?: boolean
+        error: string
+        servers: {
+          name: string
+          type: string
+          source?: string
+          scope?: string
+          editable: boolean
+          reason?: string
+          fields: Record<string, unknown>
+          explicitFields?: Record<string, unknown>
+          runtime?: { name: string; status: string }
+        }[]
+        warnings: string[]
+      }[]
       servers: {
         name: string
         type: string
@@ -90,8 +111,9 @@ type Runtime = {
   folderName: () => string
   scopeLabel: (scope?: string) => string
   start: () => void
-  refreshAll: () => Promise<void>
+  refreshAll: (restore?: boolean) => Promise<void>
   reloadFromFile: () => Promise<boolean>
+  reloadPreferences: () => Promise<boolean>
   toggleServer: (item: { name: string; status: string }) => Promise<void>
   retryServer: (target: Runtime['state']['target'], name: string, result: string) => Promise<void>
   hoverRetry: (name: string, entered: boolean) => void
@@ -557,6 +579,13 @@ function createFixture(
     localLayout?: { mcpGroupPaths: string[]; mcpServerGroups: Record<string, string> }
     preferencesFailures?: number
     onList?: () => void
+    onRequest?: (method: string, path: string, body: unknown, requestOptions: unknown) => Promise<unknown> | unknown
+    onRpc?: (
+      id: string,
+      method: string,
+      input: Record<string, unknown>,
+      requestOptions: unknown,
+    ) => Promise<unknown> | unknown
     preferenceError?: string
     nativeEntries?: unknown[]
     nativeServers?: FixtureNativeServer[]
@@ -683,6 +712,10 @@ function createFixture(
     async RpcAsync(id: string, method: string, input: Record<string, unknown>, requestOptions: unknown) {
       calls.rpc.push({ id, method, input, options: requestOptions })
 
+      const intercepted = await options.onRpc?.(id, method, input, requestOptions)
+
+      if (intercepted !== undefined) return intercepted
+
       if (id === 'opencode-mcp-deck.native-config') {
         const serverKey = (requestOptions as { server?: string } | undefined)?.server ?? state.defaultServerKey
 
@@ -807,6 +840,11 @@ function createFixture(
     },
     async RequestAsync(method: string, path: string, body: unknown, requestOptions: unknown) {
       calls.requests.push({ method, path, body, options: requestOptions })
+
+      const intercepted = await options.onRequest?.(method, path, body, requestOptions)
+
+      if (intercepted !== undefined) return intercepted
+
       const apps = mobileRequest(method, path, body, requestOptions)
 
       if (apps) return apps
@@ -1003,6 +1041,9 @@ function createFixture(
     },
     setCanWrite(value: boolean) {
       state.canWrite = value
+    },
+    fireConnected(value: boolean) {
+      runtimeSignals.server.Fire(value)
     },
     queuePrompt(value: string | null | (() => Promise<string | null>)) {
       prompts.push(typeof value === 'function' ? value : () => Promise.resolve(value))
@@ -2719,4 +2760,506 @@ test('preview is read-only and only Deck-owned transports are excluded from rest
   native.runtime.start()
   await native.drain()
   expect(native.runtime.state.mcp.items.some((row) => row.name === 'deck')).toBe(true)
+})
+
+test('same-source mcp.status.changed bursts coalesce without scanning unrelated servers or config', async () => {
+  const fixture = createFixture({
+    persistMcp: false,
+    servers: Array.from({ length: 4 }, (_, index) => ({
+      key: index ? `p${index}` : 'local',
+      name: `host${index}`,
+      isLocal: index === 0,
+      current: index === 0,
+    })),
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+  fixture.calls.requests.length = 0
+  fixture.calls.rpc.length = 0
+
+  for (let index = 0; index < 5; index++)
+    fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+
+  await fixture.drain()
+
+  const requestPaths = fixture.calls.requests.map((call) => call.path)
+
+  expect(requestPaths.filter((path) => path === '/api/config')).toHaveLength(0)
+  expect(requestPaths.filter((path) => path === '/api/experimental/flag')).toHaveLength(0)
+  expect(requestPaths.filter((path) => path === '/api/mcp')).toHaveLength(2)
+  expect(fixture.calls.requests.every((call) => (call.options as { server?: string })?.server === 'local')).toBe(true)
+  expect(fixture.calls.rpc).toHaveLength(1)
+  expect(fixture.calls.rpc[0]).toMatchObject({ id: 'opencode-mcp-deck.preferences', method: 'state' })
+})
+
+test('in-flight event burst runs strictly one active flight plus one trailing read', async () => {
+  let gate: ReturnType<typeof deferred> | undefined
+  let blocked = false
+  const fixture = createFixture({
+    persistMcp: false,
+    servers: [
+      { key: 'local', name: 'Local', isLocal: true, current: true },
+      { key: 'p1', name: 'Peer 1', isLocal: false },
+      { key: 'p2', name: 'Peer 2', isLocal: false },
+      { key: 'p3', name: 'Peer 3', isLocal: false },
+    ],
+    onRequest: async (method, path, _body, requestOptions) => {
+      const opts = requestOptions as { server?: string; directory?: string } | undefined
+
+      if (method === 'GET' && path === '/api/mcp' && opts?.directory && gate) {
+        const current = gate
+
+        gate = undefined
+        blocked = true
+        const snapshot = structuredClone(fixture.state.items)
+
+        await current.promise
+
+        return { ok: true, status: 200, json: { data: snapshot } }
+      }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+  fixture.calls.requests.length = 0
+  fixture.calls.rpc.length = 0
+
+  const firstGate = deferred()
+
+  gate = firstGate
+  fixture.state.items = [{ name: 'alpha', status: 'disabled' }]
+  fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  await fixture.waitFor(() => blocked, 'first event flight active')
+
+  fixture.state.items = [{ name: 'alpha', status: 'connected' }]
+  for (let index = 0; index < 4; index++)
+    fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  const sessionReads = () =>
+    fixture.calls.requests.filter(
+      (call) => call.path === '/api/mcp' && Boolean((call.options as { directory?: string })?.directory),
+    )
+
+  expect(sessionReads()).toHaveLength(1)
+
+  firstGate.resolve()
+  await fixture.drain()
+
+  expect(sessionReads()).toHaveLength(2)
+  expect(fixture.calls.requests.filter((call) => call.path === '/api/config')).toHaveLength(0)
+  expect(fixture.calls.requests.filter((call) => call.path === '/api/experimental/flag')).toHaveLength(0)
+  expect(fixture.calls.requests.every((call) => (call.options as { server?: string })?.server === 'local')).toBe(true)
+  expect(fixture.runtime.state.mcp.items).toEqual([{ name: 'alpha', status: 'connected' }])
+})
+
+test('older async MCP success, failure and loading cannot overwrite newer state', async () => {
+  const gates: { gate: ReturnType<typeof deferred>; response: unknown }[] = []
+  const fixture = createFixture({
+    persistMcp: false,
+    onRequest: async (method, path, _body, requestOptions) => {
+      const opts = requestOptions as { directory?: string } | undefined
+
+      if (method === 'GET' && path === '/api/mcp' && opts?.directory && gates.length > 0) {
+        const entry = gates.shift()!
+
+        await entry.gate.promise
+
+        return entry.response
+      }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+
+  // 1) Older slow success cannot overwrite newer fast success.
+  const staleSuccess = deferred()
+
+  gates.push({
+    gate: staleSuccess,
+    response: { ok: true, status: 200, json: { data: [{ name: 'alpha', status: 'disabled' }] } },
+  })
+  fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  await fixture.waitFor(() => gates.length === 0, 'stale success in flight')
+
+  fixture.state.items = [{ name: 'alpha', status: 'connected' }]
+  await fixture.runtime.refreshAll(false)
+  expect(fixture.runtime.state.mcp.items[0]?.status).toBe('connected')
+  expect(fixture.runtime.state.mcp.loading).toBe(false)
+
+  staleSuccess.resolve()
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.items[0]?.status).toBe('connected')
+  expect(fixture.runtime.state.mcp.error).toBe('')
+  expect(fixture.runtime.state.mcp.loading).toBe(false)
+
+  // 2) Older slow failure cannot overwrite newer fast success.
+  const staleFailure = deferred()
+
+  gates.push({
+    gate: staleFailure,
+    response: { ok: false, status: 503, json: { message: 'stale mcp failure' } },
+  })
+  fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  await fixture.waitFor(() => gates.length === 0, 'stale failure in flight')
+
+  fixture.state.items = [{ name: 'alpha', status: 'connected' }]
+  await fixture.runtime.refreshAll(false)
+  expect(fixture.runtime.state.mcp.error).toBe('')
+
+  staleFailure.resolve()
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.items[0]?.status).toBe('connected')
+  expect(fixture.runtime.state.mcp.error).toBe('')
+  expect(fixture.runtime.state.mcp.loading).toBe(false)
+
+  // 3) Older fast completion cannot clear loading of a newer in-flight read.
+  const olderFast = deferred()
+  const newerSlow = deferred()
+
+  gates.push(
+    { gate: olderFast, response: { ok: true, status: 200, json: { data: [{ name: 'alpha', status: 'disabled' }] } } },
+    { gate: newerSlow, response: { ok: true, status: 200, json: { data: [{ name: 'alpha', status: 'connected' }] } } },
+  )
+  fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  await fixture.waitFor(() => gates.length === 1, 'older MCP read in flight')
+
+  const refreshPromise = fixture.runtime.refreshAll(false)
+
+  await fixture.waitFor(() => gates.length === 0, 'newer refresh read in flight')
+  expect(fixture.runtime.state.mcp.loading).toBe(true)
+
+  olderFast.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(fixture.runtime.state.mcp.loading).toBe(true)
+
+  newerSlow.resolve()
+  await refreshPromise
+  expect(fixture.runtime.state.mcp.loading).toBe(false)
+  expect(fixture.runtime.state.mcp.items[0]?.status).toBe('connected')
+})
+
+test('navigation A -> B -> A and Home server switches suppress stale completions from prior selections', async () => {
+  let staleVisitGate: ReturnType<typeof deferred> | undefined
+  let homePrefsGate: ReturnType<typeof deferred> | undefined
+  const fixture = createFixture({
+    persistMcp: false,
+    servers: [
+      { key: 'local', name: 'Local', isLocal: true, current: true },
+      { key: 'p1', name: 'Peer 1', isLocal: false },
+    ],
+    onRequest: async (method, path, _body, requestOptions) => {
+      const opts = requestOptions as { server?: string; directory?: string } | undefined
+
+      if (method === 'GET' && path === '/api/mcp' && opts?.directory === '/synthetic/work' && staleVisitGate) {
+        const gate = staleVisitGate
+
+        staleVisitGate = undefined
+        await gate.promise
+
+        return { ok: true, status: 200, json: { data: [{ name: 'alpha', status: 'disabled' }] } }
+      }
+    },
+    onRpc: async (id, method, _input, requestOptions) => {
+      const opts = requestOptions as { server?: string } | undefined
+
+      if (
+        id === 'opencode-mcp-deck.preferences' &&
+        method === 'state' &&
+        (!opts?.server || opts.server === 'local') &&
+        homePrefsGate
+      ) {
+        const gate = homePrefsGate
+
+        homePrefsGate = undefined
+        await gate.promise
+
+        return {
+          ok: true,
+          json: {
+            output: JSON.stringify({
+              ...structuredClone(fixture.backend),
+              mcpGroupPaths: ['StaleHome'],
+            }),
+          },
+        }
+      }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+
+  const visitGate = deferred()
+
+  staleVisitGate = visitGate
+  fixture.signals.mcpEvent.Fire({ serverId: 'local', directory: '/synthetic/work' })
+  await fixture.waitFor(() => staleVisitGate === undefined, 'visit A1 read in flight')
+
+  // Navigate A -> B -> A while A1 is still in flight.
+  fixture.setSession({ id: 'ses_b', serverId: 'p1', directory: '/srv/b' })
+  await fixture.waitFor(() => fixture.runtime.state.target?.sessionID === 'ses_b', 'target B active')
+  fixture.state.items = [{ name: 'alpha', status: 'connected' }]
+  fixture.setSession({ id: 'ses_demo', serverId: 'local', directory: '/synthetic/work' })
+  await fixture.waitFor(
+    () =>
+      fixture.runtime.state.target?.sessionID === 'ses_demo' &&
+      !fixture.runtime.state.mcp.loading &&
+      fixture.runtime.state.mcp.items[0]?.status === 'connected',
+    'visit A2 loaded',
+  )
+
+  visitGate.resolve()
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.items[0]?.status).toBe('connected')
+
+  // Switch Home servers while a prior Home preferences read is in flight.
+  fixture.setSession(undefined)
+  await fixture.drain()
+  const staleHomeGate = deferred()
+
+  homePrefsGate = staleHomeGate
+  const staleHomeReload = fixture.runtime.reloadPreferences()
+
+  await fixture.waitFor(() => homePrefsGate === undefined, 'stale Home prefs in flight')
+  fixture.state.servers[0].current = false
+  fixture.state.servers[1].current = true
+  fixture.backend.mcpGroupPaths = ['PeerHome']
+  fixture.runtime.checkSettingsServer()
+  await fixture.waitFor(
+    () => fixture.runtime.state.prefs?.mcpGroupPaths?.includes('PeerHome') ?? false,
+    'PeerHome prefs loaded',
+  )
+
+  staleHomeGate.resolve()
+  await staleHomeReload
+  await fixture.drain()
+  expect(fixture.runtime.state.prefs?.mcpGroupPaths).toEqual(['PeerHome'])
+})
+
+test('older preference reads and failures cannot overwrite scope switches or newer preference edits', async () => {
+  let prefsGate: ReturnType<typeof deferred> | undefined
+  let prefsGateResponse: unknown
+  const fixture = createFixture({
+    persistMcp: true,
+    onRpc: async (id, method) => {
+      if (id !== 'opencode-mcp-deck.preferences' || method !== 'state' || !prefsGate) return
+
+      const gate = prefsGate
+
+      prefsGate = undefined
+      await gate.promise
+
+      return prefsGateResponse
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+
+  // Stale global prefs failure must not overwrite a newer worktree scope load.
+  const scopeGate = deferred()
+
+  prefsGate = scopeGate
+  prefsGateResponse = { ok: false, status: 500, json: { message: 'stale global error' } }
+  const olderReload = fixture.runtime.reloadPreferences()
+
+  await fixture.waitFor(() => prefsGate === undefined, 'older global reload in flight')
+  fixture.runtime.setPreferenceScope('worktree')
+  await fixture.drain()
+  expect(fixture.runtime.state.prefs?.preferenceScope).toBe('worktree')
+  expect(fixture.runtime.state.prefsError).toBe('')
+  expect(fixture.runtime.state.prefsLoading).toBe(false)
+
+  scopeGate.resolve()
+  await olderReload
+  expect(fixture.runtime.state.prefs?.preferenceScope).toBe('worktree')
+  expect(fixture.runtime.state.prefsError).toBe('')
+  expect(fixture.runtime.state.prefsLoading).toBe(false)
+
+  // Stale prefs read returning persistMcp=true must not overwrite a newer setPersistMcp(false) edit.
+  const editGate = deferred()
+
+  prefsGate = editGate
+  prefsGateResponse = {
+    ok: true,
+    json: {
+      output: JSON.stringify({ ...structuredClone(fixture.backend), persistMcp: true, selectedPersistMcp: true }),
+    },
+  }
+  const staleBeforeEdit = fixture.runtime.reloadPreferences()
+
+  await fixture.waitFor(() => prefsGate === undefined, 'stale reload before edit in flight')
+  await fixture.runtime.setPersistMcp(false)
+  expect(fixture.runtime.state.prefs?.persistMcp).toBe(false)
+
+  editGate.resolve()
+  await staleBeforeEdit
+  expect(fixture.runtime.state.prefs?.persistMcp).toBe(false)
+})
+
+test('scoped and unscoped config/status events, native generation suppression, edits and reconciliation', async () => {
+  const nativeConfigGates = new Map<string, { gate: ReturnType<typeof deferred>; fail?: string; pool?: boolean }>()
+  let failP2Config = true
+  const makeServer = (pool: boolean) => [
+    {
+      name: 'alpha',
+      type: 'local',
+      source: '/synthetic/opencode.jsonc',
+      editable: true,
+      fields: { pool },
+    },
+  ]
+  const fixture = createFixture({
+    persistMcp: false,
+    servers: [
+      { key: 'local', name: 'Local', isLocal: true, current: true },
+      { key: 'p1', name: 'Peer 1', isLocal: false },
+      { key: 'p2', name: 'Peer 2', isLocal: false },
+      { key: 'p3', name: 'Peer 3', isLocal: false },
+    ],
+    nativeByServer: {
+      local: { entries: [], servers: makeServer(true) },
+      p1: { entries: [], servers: makeServer(true) },
+      p2: { entries: [], servers: makeServer(true) },
+      p3: { entries: [], servers: makeServer(true) },
+    },
+    onRequest: async (method, path, _body, requestOptions) => {
+      const serverKey = (requestOptions as { server?: string } | undefined)?.server ?? 'local'
+
+      if (method === 'GET' && path === '/api/config') {
+        if (serverKey === 'p2' && failP2Config)
+          return { ok: false, status: 503, json: { message: 'p2 config offline' } }
+
+        const gated = nativeConfigGates.get(serverKey)
+
+        if (gated) {
+          nativeConfigGates.delete(serverKey)
+          await gated.gate.promise
+
+          if (gated.fail) return { ok: false, status: 503, json: { message: gated.fail } }
+
+          if (gated.pool !== undefined && fixture.state.nativeByServer[serverKey]?.servers?.[0])
+            fixture.state.nativeByServer[serverKey].servers[0].fields = { pool: gated.pool }
+        }
+      }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(fixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'p2')?.error).toBe('p2 config offline')
+
+  // 1) Scoped config.updated burst refreshes ONLY the targeted server and coalesces to 1 load.
+  fixture.calls.requests.length = 0
+  fixture.calls.rpc.length = 0
+  fixture.state.nativeByServer.p1.servers![0].fields = { pool: false }
+  for (let index = 0; index < 5; index++) fixture.signals.configEvent.Fire({ serverId: 'p1' })
+
+  await fixture.drain()
+  expect(fixture.calls.requests.every((call) => (call.options as { server?: string })?.server === 'p1')).toBe(true)
+  expect(fixture.calls.requests.filter((call) => call.path === '/api/config')).toHaveLength(1)
+  expect(fixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'p1')?.servers[0]?.fields).toEqual({
+    pool: false,
+  })
+
+  // 2) Fallback reconciliation: errored server recovers via scoped mcp.status.changed once healthy.
+  failP2Config = false
+  fixture.calls.requests.length = 0
+  fixture.signals.mcpEvent.Fire({ serverId: 'p2' })
+  await fixture.drain()
+  expect(fixture.calls.requests.every((call) => (call.options as { server?: string })?.server === 'p2')).toBe(true)
+  expect(fixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'p2')?.error).toBe('')
+
+  // 3) Unscoped mcp.status.changed refreshes runtime on all servers + active target without scanning /api/config.
+  fixture.calls.requests.length = 0
+  fixture.state.items = [{ name: 'alpha', status: 'disabled' }]
+  fixture.signals.mcpEvent.Fire({})
+  await fixture.drain()
+  expect(fixture.calls.requests.filter((call) => call.path === '/api/config')).toHaveLength(0)
+  expect(fixture.calls.requests.filter((call) => call.path === '/api/mcp')).toHaveLength(5)
+  expect(fixture.runtime.state.mcp.items[0]?.status).toBe('disabled')
+
+  // 4) Unscoped config.updated burst refreshes all servers once.
+  fixture.calls.requests.length = 0
+  for (let index = 0; index < 4; index++) fixture.signals.configEvent.Fire({})
+
+  await fixture.drain()
+  expect(fixture.calls.requests.filter((call) => call.path === '/api/config')).toHaveLength(4)
+
+  // 5) Native config edit on p1 verifies and saves without scanning unrelated servers.
+  fixture.calls.requests.length = 0
+  fixture.runtime.openNativeConfig('p1', 'alpha')
+  fixture.runtime.updateNativeDraft('pool', 'on')
+  await fixture.drain()
+  expect(fixture.calls.requests.every((call) => (call.options as { server?: string })?.server === 'p1')).toBe(true)
+  expect(fixture.state.nativeByServer.p1.servers![0].fields.pool).toBe(true)
+
+  // 6) Stale native config failure/completion cannot overwrite newer explicit refresh, and removed servers cannot reappear.
+  const staleLocalGate = deferred()
+  const staleP3Gate = deferred()
+
+  nativeConfigGates.set('local', { gate: staleLocalGate, fail: 'stale local error' })
+  fixture.signals.configEvent.Fire({ serverId: 'local' })
+  await fixture.waitFor(() => !nativeConfigGates.has('local'), 'stale local native load in flight')
+
+  fixture.state.nativeByServer.local.servers![0].fields = { pool: false }
+  await fixture.runtime.refreshNativeConfig()
+  expect(fixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'local')?.error).toBe('')
+  expect(fixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'local')?.servers[0]?.fields).toEqual({
+    pool: false,
+  })
+
+  staleLocalGate.resolve()
+  await fixture.drain()
+  expect(fixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'local')?.error).toBe('')
+  expect(fixture.runtime.state.nativeConfig.loading).toBe(false)
+
+  // Older fast native load cannot clear loading of a newer in-flight explicit refresh.
+  const olderNativeGate = deferred()
+  const newerNativeGate = deferred()
+
+  nativeConfigGates.set('local', { gate: olderNativeGate })
+  fixture.signals.configEvent.Fire({ serverId: 'local' })
+  await fixture.waitFor(() => !nativeConfigGates.has('local'), 'older native config load in flight')
+  nativeConfigGates.set('local', { gate: newerNativeGate })
+  const explicitNative = fixture.runtime.refreshNativeConfig()
+
+  await fixture.waitFor(() => !nativeConfigGates.has('local'), 'newer explicit native refresh in flight')
+  expect(fixture.runtime.state.nativeConfig.loading).toBe(true)
+  olderNativeGate.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(fixture.runtime.state.nativeConfig.loading).toBe(true)
+  newerNativeGate.resolve()
+  await explicitNative
+  expect(fixture.runtime.state.nativeConfig.loading).toBe(false)
+
+  nativeConfigGates.set('p3', { gate: staleP3Gate })
+  fixture.signals.configEvent.Fire({ serverId: 'p3' })
+  await fixture.waitFor(() => !nativeConfigGates.has('p3'), 'stale p3 load in flight')
+  fixture.state.servers = fixture.state.servers.filter((server) => server.key !== 'p3')
+  fixture.signals.serversChanged.Fire()
+  await fixture.waitFor(
+    () => fixture.runtime.state.nativeConfig.groups.every((group) => group.key !== 'p3'),
+    'p3 removed from native config',
+  )
+  staleP3Gate.resolve()
+  await fixture.drain()
+  expect(fixture.runtime.state.nativeConfig.groups.some((group) => group.key === 'p3')).toBe(false)
+
+  // 7) Group sync / watchGroupEvents bursts coalesce to 1 preferences RPC, and reconnect reconciles cleanly.
+  fixture.calls.rpc.length = 0
+  for (let index = 0; index < 5; index++) fixture.signals.groupEvent.Fire({ serverId: 'local' })
+
+  await fixture.drain()
+  expect(fixture.calls.rpc.filter((call) => call.method === 'state')).toHaveLength(1)
+
+  fixture.calls.requests.length = 0
+  fixture.fireConnected(true)
+  fixture.fireConnected(true)
+  await fixture.drain()
+  expect(fixture.calls.requests.filter((call) => call.path === '/api/config')).toHaveLength(3)
 })
