@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.2.0] - 2026-12-28
+
+### Desktop
+
+- Group sync is now on by default for remote servers. To exclude a server, turn it off in **Home → Settings → MCP Deck → Group sync**. This choice survives restarts and reconnections. Upgrades preserve previous opt-outs when a successful sync was recorded. If you turned sync off before the first successful sync, check that server again after upgrading.
+- Use the system hand pointer over group and MCP drag handles in the sidebar and Settings.
+- Remove the external session picker and its preset mapping controls. Trusted integrations can read the current server’s groups and presets through a read-only window interface. Set `sessionPicker` to `false` to disable this interface. Native MCP Deck presets are unchanged.
+- Reduce repeated work when listing large groups or processing bursts of server events. Ignore stale refresh results after changing targets.
+
+### Both packages
+
+- Add a read-only `organization` RPC for integrations. It returns ordered groups and presets for requested MCPs on one server. Folder requests can include remembered connection choices when persistence is enabled. Session requests omit those choices.
+- Keep the current `/deck` panel usable when other sessions open. Verify each group switch change once and report partial progress if a change fails.
+- Read saved preferences without waiting for a writer. Release inactive terminal state and stop background work when the TUI closes.
+
 ## [2.1.0] - 2026-12-27
 
 ### OpenCode Mobile
