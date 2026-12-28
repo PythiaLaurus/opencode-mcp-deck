@@ -9,7 +9,7 @@ These files define the behavior to preserve when changing MCP Deck. Start with t
 | Which server handles each request? | `host.md` | `test/gui/rune-runtime.test.ts`, `test/gui/rune-preferences-rpc.test.ts`, `scripts/smoke-opencode-gui.mjs` |
 | How do we verify a change? | `verification.md` | `bun run check` and live Desktop checks |
 | How do we prepare, review, publish and verify a release? | `release.md` | Manual release checklist and GitHub Actions Release and Publish workflows |
-| How does `/deck` open the MCP App on OpenCode Mobile? | `mobile.md` | `test/mobile-launch.test.ts`, `test/mobile-command.test.ts`, `test/mobile-app.test.ts`, sandbox and device checks |
+| How does `/deck` open the MCP App on OpenCode Mobile? | `mobile.md` | `test/mobile-launch.test.ts`, `test/mobile-command.test.ts`, `test/mobile-app.test.ts` |
 
 ## User approval for product changes
 

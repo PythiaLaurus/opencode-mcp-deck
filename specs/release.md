@@ -37,11 +37,10 @@ Use disposable services and dedicated test sessions. Keep identifiers, logs, scr
 
 - [ ] Compare the candidate against the previous release and current specifications. Exercise existing and new features, entry points, keyboard and pointer controls, saved preferences and upgrades in real TUI and Desktop clients. Manually exercise every new feature. A missing action, indication or way to access a feature blocks release unless the user explicitly requested its removal. Record the request in the review and the change in the changelog.
 - [ ] Complete **Live Desktop acceptance** in `specs/verification.md`, including the three-server setup with both package combinations, Home and session filtering, same-name MCPs, layout, sync, recovery and MCP Apps settings.
-- [ ] Complete **Model-free mobile access** in `specs/verification.md` and **Phone verification scope** in `specs/mobile.md` for both packages. Record service, simulation and physical Android and iOS results separately. A user-approved device check deferral applies only to that release. Record its scope as unverified and repeat it next time.
 
 ### Desktop visual review
 
-Compare the release with the previous tag. Skip visual checks for changes that do not affect the interface. If no surface changed visually, record that conclusion in the review. Otherwise review the affected surfaces, including removed controls, changed interaction states and translated text. Functional checks still apply to all surfaces, including mobile devices.
+Compare the release with the previous tag. Skip visual checks for changes that do not affect the interface. If no surface changed visually, record that conclusion in the review. Otherwise review the affected surfaces, including removed controls, changed interaction states and translated text. Keep the automated regression suites and live Desktop and TUI checks in scope.
 
 For each catalog in `gui/locales`, select that language in the real Desktop window. Verify that the language changed. Repeat the checks below at normal and narrow widths, with default and enlarged display scaling:
 

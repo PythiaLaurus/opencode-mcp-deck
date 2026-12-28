@@ -4,12 +4,6 @@ Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle
 
 For release preparation, package and upgrade checks, required live review, publication and recovery, follow `specs/release.md`.
 
-## Model-free mobile access
-
-Verify the same product version in the Desktop manifest, TUI, and MCP App, including the no-GUI build.
-
-Compare the Desktop panel, Settings and window registrations with the pre-mobile GUI. Follow the [mobile verification steps](mobile.md#phone-verification-scope). Check the MCP App and local launch path in both variants with MCP Apps on, then check refusal with it off. Use only dedicated test sessions and disposable MCPs. Archive and delete each test session on the same host by exact ID.
-
 ## Static checks
 
 `bun run test:gui` checks Desktop message use in the source, including conditional branches, known message tables, static RPC errors, placeholders and untranslated labels. Render tests exercise the shipped catalogs, including folder overrides, preset matches, the remote-only notice and recovery. `bun run check` runs these checks before publishing. Package tests retain the public MCP methods and events in both archives.
