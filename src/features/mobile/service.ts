@@ -1,10 +1,9 @@
-import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { SERVER_PLUGIN_ID } from '../../shared/config/plugin-identity'
-import { stateRoot } from '../sidebar-settings/server/mcp-deck-preferences'
+import { readRegisteredService } from '../sidebar-settings/server/registered-service'
 
 import { localApi, locationQuery } from './backend'
 
@@ -13,15 +12,10 @@ import type { Context } from '@opencode/plugin/promise/plugin'
 import type { Session } from '@opencode/schema/session'
 
 export async function registeredService(makeApi = localApi) {
-  const source = await readFile(join(stateRoot(), 'service.json'), 'utf8')
-  const service = JSON.parse(source)
+  const { source, url, password } = await readRegisteredService()
+  const api = makeApi({ origin: url, password })
 
-  if (service.pid !== process.pid || typeof service.password !== 'string' || !service.password)
-    throw new Error('Not the registered OpenCode service')
-
-  const api = makeApi({ origin: service.url, password: service.password })
-
-  return { source, api, registered: String(service.url) }
+  return { source, api, registered: url }
 }
 
 function installed(entry: unknown) {

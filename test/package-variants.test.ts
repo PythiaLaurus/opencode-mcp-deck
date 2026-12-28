@@ -83,6 +83,7 @@ test('both install commands resolve to one package with matching builds and dist
           'clearMcpStates',
           'setDesiredMcpState',
           'setDesiredMcpStates',
+          'organization',
         ]),
       )
       expect(rpc.McpDeckPreferencesRpc.events.groupsChanged).toBeDefined()

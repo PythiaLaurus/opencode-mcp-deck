@@ -1,6 +1,6 @@
 # Optional organization metadata
 
-The optional Desktop surface exposes a strictly data-only, read-only window contract (`opencode-mcp-deck.mcp-organization-v1`). MCP Deck does not render external pickers, dialogs, settings rows or mapping UI for other runtimes. The OpenCode inventory, session panel, settings, group sync, presets, mobile, TUI, storage and package exports retain their existing contracts.
+MCP Deck exposes strictly data-only, read-only organization metadata through two optional surfaces: the Desktop window contract (`opencode-mcp-deck.mcp-organization-v1`) and the `organization` method on the existing `opencode-mcp-deck.preferences` server RPC. MCP Deck does not render external pickers, dialogs, settings rows or mapping UI for other runtimes. The OpenCode inventory, session panel, settings, group sync, presets, mobile, TUI, storage and package exports retain their existing contracts.
 
 ## Window contract `mcp-organization-v1`
 
@@ -58,11 +58,69 @@ No other methods or fields are returned. Mutating any returned object or array c
 - While a background preference reload is in progress for the same target and scope, `sources()` reports `'loading'` and `read()` returns `null`. If the reload completes with identical extracted groups, presets and label for the same target and scope, `sources()` returns `'ready'` with the same `revision`.
 - Any change to target, server, scope, extracted content, authority revocation or an `A → B → A` switch invalidates the previous revision and produces a fresh `revision` when ready.
 
+## Server preferences RPC `organization`
+
+When the plugin option `sessionPicker` is not `false`, the server plugin registers one additional read-only method `organization` on the existing `opencode-mcp-deck.preferences` RPC in both package variants. Setting `sessionPicker: false` omits `organization` from the registered RPC methods (and rejects direct invocations) while keeping all native preference methods and events unchanged. No additional RPC definition, package export, manifest capability, UI surface, background process or long-lived cache is added.
+
+### Input
+
+```json
+{
+  "directory": "/workspace/project",
+  "names": ["calendar", "notes"]
+}
+```
+
+- `directory`: required absolute POSIX workspace path (`/`-rooted, at most 4096 characters, without control characters or `.`/`..` path segments). Used strictly as a preference scope key; the handler performs no filesystem access, configuration discovery, or mutation against the caller-supplied path.
+- `names`: required array of exact eligible public MCP server names (non-empty strings without control or format characters; duplicates are deduplicated). The handler never performs live MCP discovery or queries remote hosts.
+
+### Output
+
+Returns a JSON string encoding:
+
+```json
+{
+  "version": 1,
+  "rows": [
+    { "path": "Work" },
+    { "path": "Work/Docs" },
+    { "path": "Work/Docs", "name": "calendar" },
+    { "path": "", "name": "notes" }
+  ],
+  "presets": [
+    {
+      "name": "Minimal",
+      "members": [
+        { "name": "calendar", "enabled": true },
+        { "name": "notes", "enabled": false }
+      ]
+    }
+  ],
+  "defaults": [
+    { "name": "calendar", "enabled": true }
+  ]
+}
+```
+
+- **`rows`**: flattened depth-first native order combining group rows (`{ path, collapsed? }`) and service rows (`{ path, name, title? }`).
+  - Group rows emit full slash-separated group paths for populated groups only (empty groups are omitted).
+  - Service rows emit each requested name once with `path` set to its parent group path, or `""` when ungrouped at the server root. No heading row is emitted for the automatic server root.
+  - Ordering reuses Deck's native group and row ordering (`mcpServerGroupOrder`, `mcpRowOrder`, and `mcpGroupAfterRow`, including subgroups anchored at `@start` or immediately after specific direct services; subgroups whose anchor row is absent fall back to sibling order).
+  - Server-scoped subtrees (`@server/<key>/...`) belonging to this server are emitted under their relative paths without exposing `@server` or raw server keys; root-name collisions with populated shared groups are disambiguated using a generic `Server` qualifier (and numeric suffix on further collision) while preserving descendants and row anchors.
+- **`presets`**: merged user configured defaults and saved presets, filtered strictly to caller-requested `names`, preserving both enabled (`true`) and disabled (`false`) member states. Presets with no matching requested members are omitted.
+- **`defaults`**: effective remembered MCP choices for this server and `directory` scope, filtered strictly to caller-requested `names` and emitted **only** when effective `persistMcp` is `true` (`[]` when persistence is inactive globally, via plugin option, or via folder override). Resolved from built-ins, plugin options, user defaults, global preferences, and the server-scoped worktree entry (`directory` for `'local'`, `JSON.stringify([server, directory])` for non-local servers), with no cross-server binding or OpenCode session overrides.
+
+### Server identity, isolation and resource budgets
+
+- **Verified server identity.** Derives this server's own identity using the same verified mechanism as mobile inventory: cached Desktop presentation if saved, otherwise this process's verified loopback `service.json` URL (requiring matching `process.pid`, valid loopback origin, non-empty password, no remote `workspaceID`, and matching scoped assignments without `'local'` assignments), otherwise `'local'`.
+- **Strict isolation and privacy.** Includes only server-qualified `[server, name]` assignments for this verified server and only caller-requested `names`. Excludes peer server assignments and worktrees, TUI name-only assignments, empty groups, unrequested MCP names and unrelated presets. Never exposes credentials, raw server keys, `@server` keys, server display labels, hostnames, URLs, local filesystem paths, preference warnings or session overrides in responses or error messages. Reading preferences on a fresh state directory creates no files or lock directories.
+- **Stateless and linear budgets.** Allocates no new long-lived cache, timer or background process. Uses linear memory in the number of requested names and populated groups, targeting under 200 ms cold and under 100 ms warm for 1,000 rows.
+
 ## Product boundary
 
 | Responsibility | Owner |
 | --- | --- |
-| Native OpenCode MCP inventory, grouping, presets, sync, settings and read-only organization snapshot | MCP Deck |
+| Native OpenCode MCP inventory, grouping, presets, sync, settings and read-only organization metadata | MCP Deck |
 | External session UI, target discovery, mapping, preview, confirmation, execution and recovery | Consuming runtime |
 | Authentication, credentials, tool permissions and process isolation | Target runtime and host policy |
 

@@ -11,6 +11,7 @@ export { applyPreferencesUpdate } from './model/reducer'
 export { builtInPreferences } from './model/built-ins'
 export { groupLayout, parseGroupLayout, applyGroupLayout, mergeGroupLayouts } from './model/group-sync'
 export {
+  GROUP_START,
   SERVER_GROUP_PREFIX,
   canonicalGroupStoragePath,
   groupPathKey,

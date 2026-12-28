@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 
 import {
   type GroupTransition,
@@ -32,12 +30,16 @@ import {
   validGroupOrderName,
 } from '../../../entities/preferences/server'
 import { pluginConfig } from '../../../shared/config'
-import { McpDeckPreferencesRpc } from '../rpc'
+import { McpDeckBasePreferencesRpc, McpDeckPreferencesRpc } from '../rpc'
 
 import { readServerConfiguredDefaults } from './configured-defaults'
 import { panelOwners, saveDesktop } from './desktop'
+import { type OrganizationInput, organizationRequest } from './organization'
+import { stateRoot } from './registered-service'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
+
+export { stateRoot } from './registered-service'
 
 type PreferenceInput = {
   sessionID?: string
@@ -49,10 +51,6 @@ type ScopedValues = {
   behavior?: PreferencesDocument['global']['behavior']
   layout?: PreferencesDocument['global']['layout']
   desiredMcpStates?: PreferencesDocument['global']['mcp']
-}
-
-export function stateRoot() {
-  return join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'opencode')
 }
 
 function scopedValues(value: PreferencesDocument['global'] | undefined): ScopedValues {
@@ -693,39 +691,50 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
     return output
   }
 
-  const rpc = await host.rpc.register(McpDeckPreferencesRpc, {
-    desktopPresentation: (input) => saveDesktop(host, input),
-    groupLayout: (input) => {
+  const baseHandlers = {
+    desktopPresentation: (input: unknown) => saveDesktop(host, input),
+    groupLayout: (input: unknown) => {
       const request = input as GroupSyncInput
 
       return request.layout === undefined ? groupLayoutRequest(request) : changed(groupLayoutRequest(request))
     },
-    mergeGroups: (input) =>
+    mergeGroups: (input: unknown) =>
       changed(mergeGroupsRequest(input as GroupSyncInput), (output) => JSON.parse(output).changed),
-    state: (input) => stateRequest(host, input as PreferenceInput),
-    moveGroup: (input) => changed(moveGroupRequest(host, input as PreferenceInput)),
-    undoGroup: (input) => changed(undoGroupRequest(host, input as PreferenceInput)),
-    setGroup: (input) =>
+    state: (input: unknown) => stateRequest(host, input as PreferenceInput),
+    moveGroup: (input: unknown) => changed(moveGroupRequest(host, input as PreferenceInput)),
+    undoGroup: (input: unknown) => changed(undoGroupRequest(host, input as PreferenceInput)),
+    setGroup: (input: unknown) =>
       changed(setGroupRequest(host, input as PreferenceInput & { server?: string; group?: string; order?: string })),
-    createGroup: (input) =>
+    createGroup: (input: unknown) =>
       changed(createGroupRequest(host, input as PreferenceInput & { parent?: string; name?: string })),
-    deleteGroup: (input) => changed(deleteGroupRequest(host, input as PreferenceInput & { group?: string })),
-    setGroupOrder: (input) =>
+    deleteGroup: (input: unknown) => changed(deleteGroupRequest(host, input as PreferenceInput & { group?: string })),
+    setGroupOrder: (input: unknown) =>
       changed(setGroupOrderRequest(host, input as PreferenceInput & { parent?: string; order?: string })),
-    setPersistMcp: (input) => setPersistMcpRequest(host, input as PreferenceInput & { value?: boolean }),
-    savePreset: (input) => savePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
-    updatePreset: (input) => updatePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
-    renamePreset: (input) => renamePresetRequest(host, input as PreferenceInput & { name?: string; next?: string }),
-    deletePreset: (input) => deletePresetRequest(host, input as PreferenceInput & { name?: string }),
-    clearMcpStates: (input) => clearMcpStatesRequest(host, input as PreferenceInput),
-    setDesiredMcpState: (input) =>
+    setPersistMcp: (input: unknown) => setPersistMcpRequest(host, input as PreferenceInput & { value?: boolean }),
+    savePreset: (input: unknown) =>
+      savePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
+    updatePreset: (input: unknown) =>
+      updatePresetRequest(host, input as PreferenceInput & { name?: string; states?: string }),
+    renamePreset: (input: unknown) =>
+      renamePresetRequest(host, input as PreferenceInput & { name?: string; next?: string }),
+    deletePreset: (input: unknown) => deletePresetRequest(host, input as PreferenceInput & { name?: string }),
+    clearMcpStates: (input: unknown) => clearMcpStatesRequest(host, input as PreferenceInput),
+    setDesiredMcpState: (input: unknown) =>
       setDesiredMcpStateRequest(
         host,
         input as PreferenceInput & { scope?: string; server?: string; state?: 'enabled' | 'disabled' },
       ),
-    setDesiredMcpStates: (input) =>
+    setDesiredMcpStates: (input: unknown) =>
       setDesiredMcpStatesRequest(host, input as PreferenceInput & { scope?: string; states?: string }),
-  })
+  }
+
+  const rpc =
+    host.options?.sessionPicker === false
+      ? await host.rpc.register(McpDeckBasePreferencesRpc, baseHandlers)
+      : await host.rpc.register(McpDeckPreferencesRpc, {
+          ...baseHandlers,
+          organization: (input, context) => organizationRequest(host, input as OrganizationInput, context?.signal),
+        })
 
   return () => rpc.dispose()
 }

@@ -1389,8 +1389,6 @@ import { isAbsolute as isAbsolute2 } from "path";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
-import { homedir as homedir2 } from "os";
-import { join as join3 } from "path";
 
 // src/entities/preferences/model/group-assignments.ts
 function normalizeMcpGroupPath(value) {
@@ -2717,6 +2715,16 @@ function createPreferencesStore(stateDirectory) {
   async function snapshot() {
     return await readSnapshot() ?? lockedLoad();
   }
+  async function readOnlySnapshot() {
+    const source = await readSource(file);
+    if (source === undefined)
+      return emptyPreferencesDocument();
+    try {
+      return parseSource(source, file);
+    } catch {
+      return lockedLoad();
+    }
+  }
   async function load() {
     if (pendingWrites > 0)
       await writes;
@@ -2724,6 +2732,7 @@ function createPreferencesStore(stateDirectory) {
   }
   return {
     snapshot,
+    readOnlySnapshot,
     transform(change) {
       return withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();
@@ -2769,83 +2778,106 @@ var preferencesInput = (properties = {}) => ({
   additionalProperties: false
 });
 var preferencesOutput = { type: "string", maxLength: 1e6 };
+var basePreferencesMethods = {
+  desktopPresentation: {
+    input: {
+      type: "object",
+      properties: {
+        server: { type: "string", minLength: 1, maxLength: 1e6 },
+        name: { type: "string", minLength: 1, maxLength: 1e6 },
+        language: { type: "string", enum: ["en", "zh"] }
+      },
+      required: ["server", "name", "language"],
+      additionalProperties: false
+    },
+    output: preferencesOutput
+  },
+  state: { input: preferencesInput(), output: preferencesOutput },
+  groupLayout: {
+    input: preferencesInput({ server: text2, expected: text2, layout: text2 }),
+    output: preferencesOutput
+  },
+  mergeGroups: {
+    input: preferencesInput({ server: text2, base: text2, layout: text2 }),
+    output: preferencesOutput
+  },
+  moveGroup: {
+    input: preferencesInput({
+      group: text2,
+      destination: text2,
+      anchor: text2,
+      afterRow: text2,
+      after: { type: "boolean" }
+    }),
+    output: preferencesOutput
+  },
+  undoGroup: { input: preferencesInput({ token: text2 }), output: preferencesOutput },
+  setGroup: {
+    input: preferencesInput({
+      server: text2,
+      order: text2,
+      afterRow: text2,
+      group: { type: "string", minLength: 1, maxLength: 1e6 }
+    }),
+    output: preferencesOutput
+  },
+  createGroup: {
+    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text2 }),
+    output: preferencesOutput
+  },
+  deleteGroup: {
+    input: preferencesInput({ group: text2 }),
+    output: preferencesOutput
+  },
+  setGroupOrder: {
+    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text2 }),
+    output: preferencesOutput
+  },
+  setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
+  savePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
+  updatePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
+  renamePreset: { input: preferencesInput({ name: text2, next: text2 }), output: preferencesOutput },
+  deletePreset: { input: preferencesInput({ name: text2 }), output: preferencesOutput },
+  clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
+  setDesiredMcpState: {
+    input: preferencesInput({
+      scope: text2,
+      server: text2,
+      state: { type: "string", enum: ["enabled", "disabled"] }
+    }),
+    output: preferencesOutput
+  },
+  setDesiredMcpStates: {
+    input: preferencesInput({ scope: text2, states: text2 }),
+    output: preferencesOutput
+  }
+};
+var preferencesEvents = {
+  groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } }
+};
+var McpDeckBasePreferencesRpc = {
+  id: "opencode-mcp-deck.preferences",
+  methods: basePreferencesMethods,
+  events: preferencesEvents
+};
 var McpDeckPreferencesRpc = {
   id: "opencode-mcp-deck.preferences",
   methods: {
-    desktopPresentation: {
+    ...basePreferencesMethods,
+    organization: {
       input: {
         type: "object",
         properties: {
-          server: { type: "string", minLength: 1, maxLength: 1e6 },
-          name: { type: "string", minLength: 1, maxLength: 1e6 },
-          language: { type: "string", enum: ["en", "zh"] }
+          directory: { type: "string", minLength: 1, maxLength: 4096 },
+          names: { type: "array", items: text2 }
         },
-        required: ["server", "name", "language"],
+        required: ["directory", "names"],
         additionalProperties: false
       },
       output: preferencesOutput
-    },
-    state: { input: preferencesInput(), output: preferencesOutput },
-    groupLayout: {
-      input: preferencesInput({ server: text2, expected: text2, layout: text2 }),
-      output: preferencesOutput
-    },
-    mergeGroups: {
-      input: preferencesInput({ server: text2, base: text2, layout: text2 }),
-      output: preferencesOutput
-    },
-    moveGroup: {
-      input: preferencesInput({
-        group: text2,
-        destination: text2,
-        anchor: text2,
-        afterRow: text2,
-        after: { type: "boolean" }
-      }),
-      output: preferencesOutput
-    },
-    undoGroup: { input: preferencesInput({ token: text2 }), output: preferencesOutput },
-    setGroup: {
-      input: preferencesInput({
-        server: text2,
-        order: text2,
-        afterRow: text2,
-        group: { type: "string", minLength: 1, maxLength: 1e6 }
-      }),
-      output: preferencesOutput
-    },
-    createGroup: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text2 }),
-      output: preferencesOutput
-    },
-    deleteGroup: {
-      input: preferencesInput({ group: text2 }),
-      output: preferencesOutput
-    },
-    setGroupOrder: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text2 }),
-      output: preferencesOutput
-    },
-    setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
-    savePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
-    updatePreset: { input: preferencesInput({ name: text2, states: text2 }), output: preferencesOutput },
-    renamePreset: { input: preferencesInput({ name: text2, next: text2 }), output: preferencesOutput },
-    deletePreset: { input: preferencesInput({ name: text2 }), output: preferencesOutput },
-    clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
-    setDesiredMcpState: {
-      input: preferencesInput({
-        scope: text2,
-        server: text2,
-        state: { type: "string", enum: ["enabled", "disabled"] }
-      }),
-      output: preferencesOutput
-    },
-    setDesiredMcpStates: {
-      input: preferencesInput({ scope: text2, states: text2 }),
-      output: preferencesOutput
     }
   },
-  events: { groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } } }
+  events: preferencesEvents
 };
 
 // src/features/sidebar-settings/server/configured-defaults.ts
@@ -2938,11 +2970,237 @@ async function configuredDefaultsRequest(host, input, signal) {
   return JSON.stringify(result);
 }
 
-// src/features/sidebar-settings/server/mcp-deck-preferences.ts
+// src/features/sidebar-settings/server/organization.ts
+var import_mcp_logic = __toESM(require_mcp_logic(), 1);
+
+// src/features/sidebar-settings/server/registered-service.ts
+import { readFile as readFile3 } from "fs/promises";
+import { homedir as homedir2 } from "os";
+import { join as join3 } from "path";
 function stateRoot() {
   return join3(process.env.XDG_STATE_HOME ?? join3(homedir2(), ".local", "state"), "opencode");
 }
+async function readRegisteredService(root = stateRoot()) {
+  const source = await readFile3(join3(root, "service.json"), "utf8");
+  const service = JSON.parse(source);
+  if (service.pid !== process.pid || typeof service.password !== "string" || !service.password || typeof service.url !== "string" || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(service.url))
+    throw new Error("Not the registered OpenCode service");
+  const port = Number(new URL(service.url).port || 80);
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535)
+    throw new Error("Not the registered OpenCode service");
+  return { source, url: service.url, password: service.password };
+}
+
+// src/features/sidebar-settings/server/organization.ts
+var MAX_DIRECTORY_LENGTH = 4096;
+function parseOrganizationInput(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Organization request is invalid.");
+  const { directory, names } = raw;
+  if (typeof directory !== "string" || !directory.startsWith("/") || directory.length > MAX_DIRECTORY_LENGTH || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(directory) || directory.split("/").some((segment) => segment === "." || segment === ".."))
+    throw new Error("Workspace directory must be an absolute path.");
+  if (!Array.isArray(names))
+    throw new Error("MCP server names must be an array.");
+  const requested = new Set;
+  const uniqueNames = [];
+  for (const entry of names) {
+    if (typeof entry !== "string" || !entry.trim() || /[\p{Cc}\p{Cf}]/u.test(entry))
+      throw new Error("MCP server names must be non-empty strings.");
+    if (requested.has(entry))
+      continue;
+    requested.add(entry);
+    uniqueNames.push(entry);
+  }
+  return { directory, requested, uniqueNames };
+}
+function disambiguateServerRoots(groupTree) {
+  const sharedRoots = new Set;
+  for (const node of groupTree) {
+    if (node.kind !== "server")
+      sharedRoots.add(node.name);
+  }
+  const serverRootDisplayNames = new Map;
+  for (const node of groupTree) {
+    if (node.kind !== "server")
+      continue;
+    const usedRoots = new Set(sharedRoots);
+    for (const child of node.children) {
+      let displayRoot = child.name;
+      if (usedRoots.has(displayRoot)) {
+        let candidate = `${child.name} (Server)`;
+        let suffix = 2;
+        while (usedRoots.has(candidate)) {
+          candidate = `${child.name} (Server ${suffix})`;
+          suffix += 1;
+        }
+        displayRoot = candidate;
+      }
+      usedRoots.add(displayRoot);
+      serverRootDisplayNames.set(child.path, displayRoot);
+    }
+  }
+  return serverRootDisplayNames;
+}
+function childDisplayPath(parent, parentDisplayPath, child, serverRootDisplayNames) {
+  if (parent.kind === "server")
+    return serverRootDisplayNames.get(child.path) ?? child.name;
+  return parentDisplayPath ? `${parentDisplayPath}/${child.name}` : child.name;
+}
+function appendOrganizationGroup(rows, node, displayPath, server, anchors, serverRootDisplayNames) {
+  if (displayPath)
+    rows.push({ path: displayPath });
+  const items = node.bucket?.visibleItems ?? [];
+  const byRow = new Map;
+  const trailing = [];
+  for (const child of node.children) {
+    const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined;
+    if (anchor === GROUP_START) {
+      appendOrganizationGroup(rows, child, childDisplayPath(node, displayPath, child, serverRootDisplayNames), server, anchors, serverRootDisplayNames);
+      continue;
+    }
+    if (anchor) {
+      const anchored = byRow.get(anchor);
+      if (anchored)
+        anchored.push(child);
+      else
+        byRow.set(anchor, [child]);
+    }
+    trailing.push(child);
+  }
+  const placed = byRow.size > 0 ? new Set : undefined;
+  for (const item of items) {
+    rows.push({ path: displayPath, name: item.name });
+    if (byRow.size === 0)
+      continue;
+    const key = JSON.stringify([server, item.name]);
+    const anchored = byRow.get(key);
+    if (!anchored)
+      continue;
+    for (const child of anchored) {
+      placed?.add(child);
+      appendOrganizationGroup(rows, child, childDisplayPath(node, displayPath, child, serverRootDisplayNames), server, anchors, serverRootDisplayNames);
+    }
+    byRow.delete(key);
+  }
+  for (const child of trailing) {
+    if (placed?.has(child))
+      continue;
+    appendOrganizationGroup(rows, child, childDisplayPath(node, displayPath, child, serverRootDisplayNames), server, anchors, serverRootDisplayNames);
+  }
+}
+function flattenOrganizationRows(uniqueNames, server, mcpServerGroups, document) {
+  if (uniqueNames.length === 0)
+    return [];
+  const { groupTree } = import_mcp_logic.buildPanelView({
+    items: uniqueNames.map((name) => ({ name })),
+    serverKey: server,
+    defaultGroup: "Server",
+    groups: mcpServerGroups,
+    groupOrder: document.user.mcpServerGroupOrder,
+    rowOrder: document.user.mcpRowOrder
+  });
+  const serverRootDisplayNames = disambiguateServerRoots(groupTree);
+  const anchors = document.user.mcpGroupAfterRow ?? {};
+  const rows = [];
+  for (const node of groupTree) {
+    appendOrganizationGroup(rows, node, node.kind === "server" ? "" : node.name, server, anchors, serverRootDisplayNames);
+  }
+  return rows;
+}
+function extractPresetMembers(states, requested) {
+  const members = [];
+  for (const [memberName, state] of Object.entries(states)) {
+    if (!requested.has(memberName))
+      continue;
+    if (state !== "enabled" && state !== "disabled")
+      continue;
+    members.push({ name: memberName, enabled: state === "enabled" });
+  }
+  return members;
+}
+function extractOrganizationPresets(mcpPresets, requested) {
+  if (requested.size === 0)
+    return [];
+  const presets = [];
+  for (const [name, states] of Object.entries(mcpPresets)) {
+    const members = extractPresetMembers(states, requested);
+    if (members.length > 0)
+      presets.push({ name, members });
+  }
+  return presets;
+}
 function scopedValues(value) {
+  return {
+    behavior: value?.behavior,
+    layout: value?.layout,
+    desiredMcpStates: value?.mcp
+  };
+}
+function extractOrganizationDefaults(host, configuredDefaults, document, server, directory, requested) {
+  if (requested.size === 0)
+    return [];
+  const scopeKey = server === "local" ? directory : JSON.stringify([server, directory]);
+  const worktreeDocument = Object.hasOwn(document.worktrees, scopeKey) ? document.worktrees[scopeKey] : undefined;
+  const active = resolvePreferences({
+    builtIns: builtInPreferences(pluginConfig(host.options)),
+    pluginOptions: configuredDefaults,
+    global: scopedValues(document.global),
+    worktree: scopedValues(worktreeDocument)
+  });
+  if (!active.behavior.persistMcp)
+    return [];
+  const defaults = [];
+  const desiredEntries = Object.entries(parseDesiredMcpStates(active.desiredMcpStates));
+  for (const [name, state] of desiredEntries) {
+    if (!requested.has(name))
+      continue;
+    defaults.push({ name, enabled: state === "enabled" });
+  }
+  return defaults;
+}
+async function readSnapshotSafe() {
+  try {
+    return await createPreferencesStore(stateRoot()).readOnlySnapshot();
+  } catch {
+    throw new Error("MCP Deck preferences are unavailable.");
+  }
+}
+async function verifiedRegisteredUrl(host) {
+  if (host.location?.workspaceID)
+    return;
+  try {
+    const { url } = await readRegisteredService(stateRoot());
+    return url;
+  } catch {
+    return;
+  }
+}
+async function organizationRequest(host, input, signal) {
+  signal?.throwIfAborted();
+  if (host.options?.sessionPicker === false)
+    throw new Error("MCP organization metadata is disabled.");
+  const { directory, requested, uniqueNames } = parseOrganizationInput(input);
+  const [document, { defaults: configuredDefaults }, registered] = await Promise.all([
+    readSnapshotSafe(),
+    readServerConfiguredDefaults(host, false),
+    verifiedRegisteredUrl(host)
+  ]);
+  signal?.throwIfAborted();
+  const mcpServerGroups = { ...configuredDefaults.mcpServerGroups, ...document.user.mcpServerGroups };
+  const mcpPresets = { ...configuredDefaults.mcpPresets, ...document.user.mcpPresets };
+  const { server } = await desktopPresentation(host, registered, mcpServerGroups);
+  signal?.throwIfAborted();
+  const result = {
+    version: 1,
+    rows: flattenOrganizationRows(uniqueNames, server, mcpServerGroups, document),
+    presets: extractOrganizationPresets(mcpPresets, requested),
+    defaults: extractOrganizationDefaults(host, configuredDefaults, document, server, directory, requested)
+  };
+  return JSON.stringify(result);
+}
+
+// src/features/sidebar-settings/server/mcp-deck-preferences.ts
+function scopedValues2(value) {
   return {
     behavior: value?.behavior,
     layout: value?.layout,
@@ -2992,8 +3250,8 @@ function effectivePreferences(host, defaults, document, scopeKey) {
   return resolvePreferences({
     builtIns: builtInPreferences(pluginConfig(host.options)),
     pluginOptions: defaults,
-    global: scopedValues(document.global),
-    worktree: scopedValues(scopeKey ? document.worktrees[scopeKey] : undefined)
+    global: scopedValues2(document.global),
+    worktree: scopedValues2(scopeKey ? document.worktrees[scopeKey] : undefined)
   });
 }
 async function readSessionPreferences(host, sessionID) {
@@ -3399,7 +3657,7 @@ async function setupMcpDeckPreferencesServer(host) {
       await rpc.events?.emit("groupsChanged", {}).catch(() => {});
     return output;
   }
-  const rpc = await host.rpc.register(McpDeckPreferencesRpc, {
+  const baseHandlers = {
     desktopPresentation: (input) => saveDesktop(host, input),
     groupLayout: (input) => {
       const request = input;
@@ -3421,21 +3679,25 @@ async function setupMcpDeckPreferencesServer(host) {
     clearMcpStates: (input) => clearMcpStatesRequest(host, input),
     setDesiredMcpState: (input) => setDesiredMcpStateRequest(host, input),
     setDesiredMcpStates: (input) => setDesiredMcpStatesRequest(host, input)
+  };
+  const rpc = host.options?.sessionPicker === false ? await host.rpc.register(McpDeckBasePreferencesRpc, baseHandlers) : await host.rpc.register(McpDeckPreferencesRpc, {
+    ...baseHandlers,
+    organization: (input, context) => organizationRequest(host, input, context?.signal)
   });
   return () => rpc.dispose();
 }
 
 // src/features/mobile/backend.ts
-var import_mcp_logic2 = __toESM(require_mcp_logic(), 1);
+var import_mcp_logic3 = __toESM(require_mcp_logic(), 1);
 import { createHash, randomUUID as randomUUID3 } from "crypto";
 import { request } from "http";
 
 // src/features/mobile/groups.ts
-var import_mcp_logic = __toESM(require_mcp_logic(), 1);
+var import_mcp_logic2 = __toESM(require_mcp_logic(), 1);
 function targets(rows, layout, server, serverName, desired = {}) {
-  const { groupTree } = import_mcp_logic.buildPanelView({
+  const { groupTree } = import_mcp_logic2.buildPanelView({
     items: rows.filter((row) => row.name !== "deck").map((row) => {
-      const { checked, action, result } = import_mcp_logic.mcpSwitchState(row.status, desired[row.name]);
+      const { checked, action, result } = import_mcp_logic2.mcpSwitchState(row.status, desired[row.name]);
       return { ...row, checked, result, action: row.action && action };
     }),
     serverKey: server,
@@ -3652,7 +3914,7 @@ function sanitize(input, allowed) {
     if (!name.trim() || /[\p{Cc}\p{Cf}]/u.test(name) || names.has(name) || typeof status !== "string")
       throw new Error("Ambiguous list");
     names.add(name);
-    const action = import_mcp_logic2.mcpToggleAction(status);
+    const action = import_mcp_logic3.mcpToggleAction(status);
     const visible = action ? status : "unknown";
     const title = typeof item.title === "string" && item.title !== name && !/[\p{Cc}\p{Cf}]/u.test(item.title) ? item.title : undefined;
     return { name, title, status: visible, ...action && status !== "pending" && allowed.has(name) && { action } };
@@ -3721,7 +3983,7 @@ function deriveTransient(state, previous) {
     return transient;
   for (const row of state.rows) {
     const intent = previous.choices[row.name];
-    if (intent && import_mcp_logic2.mcpSwitchState(row.status, intent).result)
+    if (intent && import_mcp_logic3.mcpSwitchState(row.status, intent).result)
       setChoice(transient, row.name, intent);
   }
   return transient;
@@ -4007,17 +4269,13 @@ function reviews(directory, inspect, options = {}) {
 }
 
 // src/features/mobile/service.ts
-import { readFile as readFile3 } from "fs/promises";
 import { homedir as homedir3 } from "os";
 import { isAbsolute, join as join4, resolve } from "path";
 import { setTimeout as delay2 } from "timers/promises";
 async function registeredService(makeApi = localApi) {
-  const source = await readFile3(join4(stateRoot(), "service.json"), "utf8");
-  const service = JSON.parse(source);
-  if (service.pid !== process.pid || typeof service.password !== "string" || !service.password)
-    throw new Error("Not the registered OpenCode service");
-  const api = makeApi({ origin: service.url, password: service.password });
-  return { source, api, registered: String(service.url) };
+  const { source, url, password } = await readRegisteredService();
+  const api = makeApi({ origin: url, password });
+  return { source, api, registered: url };
 }
 function installed(entry) {
   const spec = entry && typeof entry === "object" && "package" in entry ? entry.package : entry;

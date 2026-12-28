@@ -80,6 +80,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
       'groupLayout',
       'mergeGroups',
       'moveGroup',
+      'organization',
       'renamePreset',
       'savePreset',
       'setDesiredMcpState',

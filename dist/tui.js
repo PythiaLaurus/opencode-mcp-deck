@@ -3542,6 +3542,16 @@ function createPreferencesStore(stateDirectory) {
   async function snapshot() {
     return await readSnapshot() ?? lockedLoad();
   }
+  async function readOnlySnapshot() {
+    const source = await readSource(file);
+    if (source === undefined)
+      return emptyPreferencesDocument();
+    try {
+      return parseSource(source, file);
+    } catch {
+      return lockedLoad();
+    }
+  }
   async function load() {
     if (pendingWrites > 0)
       await writes;
@@ -3549,6 +3559,7 @@ function createPreferencesStore(stateDirectory) {
   }
   return {
     snapshot,
+    readOnlySnapshot,
     transform(change) {
       return withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();
@@ -6799,83 +6810,106 @@ var preferencesInput = (properties = {}) => ({
   additionalProperties: false
 });
 var preferencesOutput = { type: "string", maxLength: 1e6 };
+var basePreferencesMethods = {
+  desktopPresentation: {
+    input: {
+      type: "object",
+      properties: {
+        server: { type: "string", minLength: 1, maxLength: 1e6 },
+        name: { type: "string", minLength: 1, maxLength: 1e6 },
+        language: { type: "string", enum: ["en", "zh"] }
+      },
+      required: ["server", "name", "language"],
+      additionalProperties: false
+    },
+    output: preferencesOutput
+  },
+  state: { input: preferencesInput(), output: preferencesOutput },
+  groupLayout: {
+    input: preferencesInput({ server: text, expected: text, layout: text }),
+    output: preferencesOutput
+  },
+  mergeGroups: {
+    input: preferencesInput({ server: text, base: text, layout: text }),
+    output: preferencesOutput
+  },
+  moveGroup: {
+    input: preferencesInput({
+      group: text,
+      destination: text,
+      anchor: text,
+      afterRow: text,
+      after: { type: "boolean" }
+    }),
+    output: preferencesOutput
+  },
+  undoGroup: { input: preferencesInput({ token: text }), output: preferencesOutput },
+  setGroup: {
+    input: preferencesInput({
+      server: text,
+      order: text,
+      afterRow: text,
+      group: { type: "string", minLength: 1, maxLength: 1e6 }
+    }),
+    output: preferencesOutput
+  },
+  createGroup: {
+    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text }),
+    output: preferencesOutput
+  },
+  deleteGroup: {
+    input: preferencesInput({ group: text }),
+    output: preferencesOutput
+  },
+  setGroupOrder: {
+    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text }),
+    output: preferencesOutput
+  },
+  setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
+  savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+  updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
+  renamePreset: { input: preferencesInput({ name: text, next: text }), output: preferencesOutput },
+  deletePreset: { input: preferencesInput({ name: text }), output: preferencesOutput },
+  clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
+  setDesiredMcpState: {
+    input: preferencesInput({
+      scope: text,
+      server: text,
+      state: { type: "string", enum: ["enabled", "disabled"] }
+    }),
+    output: preferencesOutput
+  },
+  setDesiredMcpStates: {
+    input: preferencesInput({ scope: text, states: text }),
+    output: preferencesOutput
+  }
+};
+var preferencesEvents = {
+  groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } }
+};
+var McpDeckBasePreferencesRpc = {
+  id: "opencode-mcp-deck.preferences",
+  methods: basePreferencesMethods,
+  events: preferencesEvents
+};
 var McpDeckPreferencesRpc = {
   id: "opencode-mcp-deck.preferences",
   methods: {
-    desktopPresentation: {
+    ...basePreferencesMethods,
+    organization: {
       input: {
         type: "object",
         properties: {
-          server: { type: "string", minLength: 1, maxLength: 1e6 },
-          name: { type: "string", minLength: 1, maxLength: 1e6 },
-          language: { type: "string", enum: ["en", "zh"] }
+          directory: { type: "string", minLength: 1, maxLength: 4096 },
+          names: { type: "array", items: text }
         },
-        required: ["server", "name", "language"],
+        required: ["directory", "names"],
         additionalProperties: false
       },
       output: preferencesOutput
-    },
-    state: { input: preferencesInput(), output: preferencesOutput },
-    groupLayout: {
-      input: preferencesInput({ server: text, expected: text, layout: text }),
-      output: preferencesOutput
-    },
-    mergeGroups: {
-      input: preferencesInput({ server: text, base: text, layout: text }),
-      output: preferencesOutput
-    },
-    moveGroup: {
-      input: preferencesInput({
-        group: text,
-        destination: text,
-        anchor: text,
-        afterRow: text,
-        after: { type: "boolean" }
-      }),
-      output: preferencesOutput
-    },
-    undoGroup: { input: preferencesInput({ token: text }), output: preferencesOutput },
-    setGroup: {
-      input: preferencesInput({
-        server: text,
-        order: text,
-        afterRow: text,
-        group: { type: "string", minLength: 1, maxLength: 1e6 }
-      }),
-      output: preferencesOutput
-    },
-    createGroup: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text }),
-      output: preferencesOutput
-    },
-    deleteGroup: {
-      input: preferencesInput({ group: text }),
-      output: preferencesOutput
-    },
-    setGroupOrder: {
-      input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text }),
-      output: preferencesOutput
-    },
-    setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
-    savePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
-    updatePreset: { input: preferencesInput({ name: text, states: text }), output: preferencesOutput },
-    renamePreset: { input: preferencesInput({ name: text, next: text }), output: preferencesOutput },
-    deletePreset: { input: preferencesInput({ name: text }), output: preferencesOutput },
-    clearMcpStates: { input: preferencesInput(), output: preferencesOutput },
-    setDesiredMcpState: {
-      input: preferencesInput({
-        scope: text,
-        server: text,
-        state: { type: "string", enum: ["enabled", "disabled"] }
-      }),
-      output: preferencesOutput
-    },
-    setDesiredMcpStates: {
-      input: preferencesInput({ scope: text, states: text }),
-      output: preferencesOutput
     }
   },
-  events: { groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } } }
+  events: preferencesEvents
 };
 
 // src/app/native/host-collection.ts

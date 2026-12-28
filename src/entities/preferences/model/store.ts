@@ -29,6 +29,7 @@ function delay(milliseconds: number) {
 
 export function createPreferencesStore(stateDirectory: string): PreferencesStore & {
   snapshot(): Promise<PreferencesDocument>
+  readOnlySnapshot(): Promise<PreferencesDocument>
   transform(change: (current: PreferencesDocument) => PreferencesDocument): Promise<PreferencesDocument>
 } {
   const directory = join(stateDirectory, PLUGIN_ID)
@@ -297,6 +298,20 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     return (await readSnapshot()) ?? lockedLoad()
   }
 
+  // Strictly read-only path: missing preferences return an empty document without
+  // creating directories or lock files, while malformed files still verify via lock.
+  async function readOnlySnapshot() {
+    const source = await readSource(file)
+
+    if (source === undefined) return emptyPreferencesDocument()
+
+    try {
+      return parseSource(source, file)
+    } catch {
+      return lockedLoad()
+    }
+  }
+
   async function load() {
     if (pendingWrites > 0) await writes
 
@@ -305,6 +320,7 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
 
   return {
     snapshot,
+    readOnlySnapshot,
     transform(change) {
       return withLock(async () => {
         const current = (await read()) ?? emptyPreferencesDocument()
