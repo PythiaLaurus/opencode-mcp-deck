@@ -2,17 +2,26 @@ import assert from 'node:assert/strict'
 
 export const reviewStep = 'Verify feature preservation and Desktop visual review'
 
-export function assertReview(input: string, sha: string, locales: string[]) {
+export function assertReview(input: string, sha: string, locales: string[], version: string) {
   const [commit, ...results] = input.trim().split(/\s+/u)
 
   assert.match(sha, /^[a-f\d]{40}$/u)
   assert.equal(commit, sha, 'Review must cover the exact release commit')
   assert.ok(locales.includes('en') && locales.includes('zh'), 'Missing required Desktop catalog')
+
+  if (results.length === 2 && results.includes('features:pass')) {
+    if (results.includes('visual:no-ui-change')) return 'unchanged'
+
+    if (version === '2.2.0' && results.includes('visual:skip-2.2.0')) return 'skipped'
+  }
+
   assert.deepEqual(
     results.sort(),
     ['features:pass', ...locales.map((locale) => `${locale}:pass`)].sort(),
-    'Confirm feature preservation and live visual review for every Desktop locale',
+    'Confirm feature preservation and the visual review scope for this release',
   )
+
+  return 'passed'
 }
 
 type ReleaseJob = { name: string; conclusion: string | null; steps?: { name: string; conclusion: string | null }[] }

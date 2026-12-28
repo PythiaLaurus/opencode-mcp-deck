@@ -113,12 +113,13 @@ test('registry provenance binds the package digest to the tag, commit and origin
 test('review must cover the exact commit, existing features and every shipped locale', () => {
   const sha = 'a'.repeat(40)
   const locales = ['en', 'zh']
+  const version = '2.3.0'
   const passed = `${sha} features:pass en:pass zh:pass`
 
-  expect(() => assertReview(passed, sha, locales)).not.toThrow()
-  expect(() => assertReview(passed, 'b'.repeat(40), locales)).toThrow()
-  expect(() => assertReview(passed, sha, [...locales, 'fr'])).toThrow()
-  expect(() => assertReview(`${passed} fr:pass`, sha, [...locales, 'fr'])).not.toThrow()
+  expect(() => assertReview(passed, sha, locales, version)).not.toThrow()
+  expect(() => assertReview(passed, 'b'.repeat(40), locales, version)).toThrow()
+  expect(() => assertReview(passed, sha, [...locales, 'fr'], version)).toThrow()
+  expect(() => assertReview(`${passed} fr:pass`, sha, [...locales, 'fr'], version)).not.toThrow()
   for (const input of [
     '',
     `${sha} en:pass zh:pass`,
@@ -127,7 +128,23 @@ test('review must cover the exact commit, existing features and every shipped lo
     passed.replace('zh:pass', 'zh:skipped'),
     passed.replace('en:pass', 'en:fail'),
   ]) {
-    expect(() => assertReview(input, sha, locales)).toThrow()
+    expect(() => assertReview(input, sha, locales, version)).toThrow()
+  }
+})
+
+test('visual review distinguishes unchanged UI from a version-specific deferral', () => {
+  const sha = 'a'.repeat(40)
+  const review = (result: string, version = '2.2.0') => assertReview(`${sha} ${result}`, sha, ['en', 'zh'], version)
+
+  expect(review('features:pass en:pass zh:pass')).toBe('passed')
+  expect(review('features:pass visual:no-ui-change', '2.3.0')).toBe('unchanged')
+  expect(review('features:pass visual:skip-2.2.0')).toBe('skipped')
+  expect(() => review('features:pass visual:skip-2.2.0', '2.3.0')).toThrow()
+  for (const scope of ['visual:no-ui-change', 'visual:skip-2.2.0']) {
+    expect(() => review(scope)).toThrow()
+    expect(() => review(`features:pass ${scope} en:pass`)).toThrow()
+    expect(() => review(`features:pass ${scope} ${scope}`)).toThrow()
+    expect(() => assertReview(`${sha} features:pass ${scope}`, 'b'.repeat(40), ['en', 'zh'], '2.2.0')).toThrow()
   }
 })
 

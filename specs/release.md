@@ -41,6 +41,8 @@ Use disposable services and dedicated test sessions. Keep identifiers, logs, scr
 
 ### Desktop visual review
 
+Compare the release with the previous tag. Skip visual checks for changes that do not affect the interface. If no surface changed visually, record that conclusion in the review. Otherwise review the affected surfaces, including removed controls, changed interaction states and translated text. Functional checks still apply to all surfaces, including mobile devices.
+
 For each catalog in `gui/locales`, select that language in the real Desktop window. Verify that the language changed. Repeat the checks below at normal and narrow widths, with default and enlarged display scaling:
 
 1. Inspect Home and session settings, sidebar, search and filters, group tree and drag feedback, sync status, connection settings in both scopes, presets and previews, native configuration, dialogs, menus, tooltips, toasts and every new or changed feature.
@@ -52,7 +54,7 @@ Record the candidate SHA, Desktop version, platforms, widths, scaling, themes, p
 ## 4. Authorize and publish through GitHub Actions
 
 - [ ] Stop for any missing, incomplete or failed required check. Fix defects and repeat the review on the new commit. Confirm the reviewed SHA is still the tip of `main`.
-- [ ] Launch **Release** (`.github/workflows/release.yml`) on `main`. In `review`, manually enter the full reviewed SHA, `features:pass` and exactly one `<locale>:pass` per catalog. Example: `<full SHA> features:pass en:pass zh:pass`. Never generate this declaration from automated results. Preflight validates the declaration, records the reviewer and results in the job summary, and checks the target branch, commit and version.
+- [ ] Launch **Release** (`.github/workflows/release.yml`) on `main`. In `review`, manually enter the full reviewed SHA, `features:pass` and exactly one `<locale>:pass` per catalog for the visual review. Example: `<full SHA> features:pass en:pass zh:pass`. When the comparison confirms no UI changes, replace all locale results with `visual:no-ui-change`. Never generate this declaration from automated results. Preflight validates the declaration, records the reviewer and results in the job summary, and checks the target branch, commit and version.
 - [ ] Require all seven source CI checks on that SHA: `check`, both OpenCode generations, headless boundaries and lifecycle contracts, corner font and both packaged variants. See `requiredContexts()` in `scripts/release/guards.ts`. Keep the same pinned npm CLI for the main CI check, publishing and signature verification.
 - [ ] Release creates the `vX.Y.Z` tag and final GitHub Release from the checked commit, then dispatches **Publish** (`.github/workflows/publish.yml`) at that tag. Both Publish triggers require successful review and source CI from one Release run for the same commit. Publish checks the build and tag, packs both archives and publishes `no-gui` followed by `latest` with provenance. Never bypass a failed step or publish locally.
 

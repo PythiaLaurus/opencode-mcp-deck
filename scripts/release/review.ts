@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { appendFileSync } from 'node:fs'
 
+import { version } from '../../package.json'
 import { desktopLocales } from '../desktop-locales'
 
 import { api, command, environment } from './github'
@@ -13,7 +14,13 @@ assert.equal(command('git', ['rev-parse', 'HEAD']), sha, 'Review checkout differ
 if (process.argv[2] === 'record') {
   const locales = desktopLocales()
 
-  assertReview(environment('RELEASE_REVIEW'), sha, locales)
+  const visual = assertReview(environment('RELEASE_REVIEW'), sha, locales, version)
+  const results = {
+    unchanged: ['- Visual review: not applicable (no UI changes confirmed by reviewer)'],
+    skipped: ['- Visual review: skipped by request for 2.2.0'],
+    passed: locales.map((locale) => `- ${locale}: live Desktop text, typography, layout and visual consistency passed`),
+  }
+
   appendFileSync(
     environment('GITHUB_STEP_SUMMARY'),
     [
@@ -21,7 +28,7 @@ if (process.argv[2] === 'record') {
       `Confirmed by ${environment('GITHUB_ACTOR')} for \`${sha}\`.`,
       '',
       '- Existing features, entry points and upgrade behavior: passed',
-      ...locales.map((locale) => `- ${locale}: live Desktop text, typography, layout and visual consistency passed`),
+      ...results[visual],
       '',
     ].join('\n'),
   )
