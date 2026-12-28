@@ -10,7 +10,7 @@ Preserve complete names, paths and row positions across reads, writes and sync. 
 
 Both Desktop views share sibling order, MCP order, subgroup positions and collapse state in one plugin instance. Filtering or moving visible items must preserve hidden siblings. Put child headings closer to their parent than top-level sections and indent each child subtree as a unit.
 
-In Settings, use the row grip to move an MCP. Keep **Edit** as the only button on each MCP row.
+In the sidebar and Settings, show the native hand pointer over the entire drag area of each six-dot group and MCP grip. In Settings, use the row grip to move an MCP. Keep **Edit** as the only button on each MCP row.
 
 ## Drop targets
 

@@ -606,7 +606,8 @@ test('panel wraps custom group headings with drag and drop handlers', async () =
   const drag = find(tree, (node) => node.type === 'dragItem' && node.props.data === 'Work')!
   const drop = find(tree, (node) => node.type === 'dropZone' && node.props.key === 'drop-group-Work')!
 
-  expect(drag.props).toMatchObject({ group: 'mcp-groups', data: 'Work', w: 14, ml: -8 })
+  expect(drag.props).toMatchObject({ group: 'mcp-groups', data: 'Work', cursor: 'pointer', w: 14, ml: -8 })
+  expect(find(drag, (node) => node.props.key === 'handle')?.props.cursor).toBe('pointer')
   drop.props.onDrop({ data: 'Work/Core', placement: 'before' })
   expect(calls).toEqual([['Work/Core', 'Work', 'before']])
 })
@@ -1117,6 +1118,7 @@ test('MCP settings rows keep the hover grip and show only Edit', () => {
     group: 'mcp-rows',
     data: JSON.stringify(['local', 'alpha']),
     label: 'alpha',
+    cursor: 'pointer',
     w: 14,
     ml: -8,
     h: 24,
@@ -1124,7 +1126,7 @@ test('MCP settings rows keep the hover grip and show only Edit', () => {
 
   const handle = find(drag, (node) => node.props.key === 'handle')!
 
-  expect(handle.props.revealOnHover).toBe(true)
+  expect(handle.props).toMatchObject({ revealOnHover: true, cursor: 'pointer' })
   expect(find(handle, (node) => node.props.key === 'grip')).toBeDefined()
   expect(findAll(handle, (node) => node.type === 'box' && node.props.radius === 1)).toHaveLength(6)
 })
