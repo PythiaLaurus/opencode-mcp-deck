@@ -2869,9 +2869,10 @@ var McpDeckPreferencesRpc = {
         type: "object",
         properties: {
           directory: { type: "string", minLength: 1, maxLength: 4096 },
+          scope: { type: "string", enum: ["session"] },
           names: { type: "array", items: text2 }
         },
-        required: ["directory", "names"],
+        required: ["names"],
         additionalProperties: false
       },
       output: preferencesOutput
@@ -2996,8 +2997,11 @@ var MAX_DIRECTORY_LENGTH = 4096;
 function parseOrganizationInput(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw new Error("Organization request is invalid.");
-  const { directory, names } = raw;
-  if (typeof directory !== "string" || !directory.startsWith("/") || directory.length > MAX_DIRECTORY_LENGTH || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(directory) || directory.split("/").some((segment) => segment === "." || segment === ".."))
+  const { directory, names, scope } = raw;
+  if (scope === "session") {
+    if (directory !== undefined)
+      throw new Error("Session organization does not accept a directory.");
+  } else if (scope !== undefined || typeof directory !== "string" || !directory.startsWith("/") || directory.length > MAX_DIRECTORY_LENGTH || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(directory) || directory.split("/").some((segment) => segment === "." || segment === ".."))
     throw new Error("Workspace directory must be an absolute path.");
   if (!Array.isArray(names))
     throw new Error("MCP server names must be an array.");
@@ -3011,7 +3015,7 @@ function parseOrganizationInput(raw) {
     requested.add(entry);
     uniqueNames.push(entry);
   }
-  return { directory, requested, uniqueNames };
+  return { directory: typeof directory === "string" ? directory : undefined, requested, uniqueNames };
 }
 function disambiguateServerRoots(groupTree) {
   const sharedRoots = new Set;
@@ -3194,7 +3198,7 @@ async function organizationRequest(host, input, signal) {
     version: 1,
     rows: flattenOrganizationRows(uniqueNames, server, mcpServerGroups, document),
     presets: extractOrganizationPresets(mcpPresets, requested),
-    defaults: extractOrganizationDefaults(host, configuredDefaults, document, server, directory, requested)
+    defaults: directory === undefined ? [] : extractOrganizationDefaults(host, configuredDefaults, document, server, directory, requested)
   };
   return JSON.stringify(result);
 }

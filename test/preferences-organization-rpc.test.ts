@@ -438,6 +438,13 @@ test('organization resolves effective defaults gated by persistMcp and filters p
       },
     ])
 
+    const session = await f.call('organization', { scope: 'session', names: requested })
+
+    expect(session).toEqual({ ...active, defaults: [] })
+    for (const input of [{}, { scope: 'folder' }, { directory: '/workspace/active', scope: 'session' }]) {
+      await Promise.resolve(expect(f.call('organization', { ...input, names: requested })).rejects.toThrow())
+    }
+
     // Folder override persistMcp:false clears defaults while preserving presets and rows.
     const folderOff = await f.organization('/workspace/persist-off', requested)
 

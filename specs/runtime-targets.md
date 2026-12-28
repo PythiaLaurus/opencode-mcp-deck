@@ -71,7 +71,8 @@ When the plugin option `sessionPicker` is not `false`, the server plugin registe
 }
 ```
 
-- `directory`: required absolute POSIX workspace path (`/`-rooted, at most 4096 characters, without control characters or `.`/`..` path segments). Used strictly as a preference scope key; the handler performs no filesystem access, configuration discovery, or mutation against the caller-supplied path.
+- For session-scoped consumers, send `{"scope":"session","names":["calendar","notes"]}`. This form takes no directory or session identifier. Return the same rows and presets with `defaults: []`. The caller owns session choices. Reject requests that mix the two scopes.
+- `directory`: required for directory-scoped requests. An absolute POSIX workspace path (`/`-rooted, at most 4096 characters, without control characters or `.`/`..` path segments). Used strictly as a preference scope key; the handler performs no filesystem access, configuration discovery, or mutation against the caller-supplied path.
 - `names`: required array of exact eligible public MCP server names (non-empty strings without control or format characters; duplicates are deduplicated). The handler never performs live MCP discovery or queries remote hosts.
 
 ### Output
@@ -108,7 +109,7 @@ Returns a JSON string encoding:
   - Ordering reuses Deck's native group and row ordering (`mcpServerGroupOrder`, `mcpRowOrder`, and `mcpGroupAfterRow`, including subgroups anchored at `@start` or immediately after specific direct services; subgroups whose anchor row is absent fall back to sibling order).
   - Server-scoped subtrees (`@server/<key>/...`) belonging to this server are emitted under their relative paths without exposing `@server` or raw server keys; root-name collisions with populated shared groups are disambiguated using a generic `Server` qualifier (and numeric suffix on further collision) while preserving descendants and row anchors.
 - **`presets`**: merged user configured defaults and saved presets, filtered strictly to caller-requested `names`, preserving both enabled (`true`) and disabled (`false`) member states. Presets with no matching requested members are omitted.
-- **`defaults`**: effective remembered MCP choices for this server and `directory` scope, filtered strictly to caller-requested `names` and emitted **only** when effective `persistMcp` is `true` (`[]` when persistence is inactive globally, via plugin option, or via folder override). Resolved from built-ins, plugin options, user defaults, global preferences, and the server-scoped worktree entry (`directory` for `'local'`, `JSON.stringify([server, directory])` for non-local servers), with no cross-server binding or OpenCode session overrides.
+- **`defaults`**: always empty for session scope. For directory scope, effective remembered MCP choices for this server and `directory` scope, filtered strictly to caller-requested `names` and emitted **only** when effective `persistMcp` is `true` (`[]` when persistence is inactive globally, via plugin option, or via folder override). Resolved from built-ins, plugin options, user defaults, global preferences, and the server-scoped worktree entry (`directory` for `'local'`, `JSON.stringify([server, directory])` for non-local servers), with no cross-server binding or OpenCode session overrides.
 
 ### Server identity, isolation and resource budgets
 

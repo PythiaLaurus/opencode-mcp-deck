@@ -114,9 +114,10 @@ var McpDeckPreferencesRpc = {
         type: "object",
         properties: {
           directory: { type: "string", minLength: 1, maxLength: 4096 },
+          scope: { type: "string", enum: ["session"] },
           names: { type: "array", items: text }
         },
-        required: ["directory", "names"],
+        required: ["names"],
         additionalProperties: false
       },
       output: preferencesOutput

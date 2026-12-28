@@ -16,6 +16,7 @@ import { readRegisteredService, stateRoot } from './registered-service'
 import type { Context } from '@opencode/plugin/promise/plugin'
 
 export type OrganizationInput = {
+  scope?: unknown
   directory?: unknown
   names?: unknown
 }
@@ -55,9 +56,12 @@ const MAX_DIRECTORY_LENGTH = 4096
 function parseOrganizationInput(raw: unknown) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Organization request is invalid.')
 
-  const { directory, names } = raw as OrganizationInput
+  const { directory, names, scope } = raw as OrganizationInput
 
-  if (
+  if (scope === 'session') {
+    if (directory !== undefined) throw new Error('Session organization does not accept a directory.')
+  } else if (
+    scope !== undefined ||
     typeof directory !== 'string' ||
     !directory.startsWith('/') ||
     directory.length > MAX_DIRECTORY_LENGTH ||
@@ -81,7 +85,7 @@ function parseOrganizationInput(raw: unknown) {
     uniqueNames.push(entry)
   }
 
-  return { directory, requested, uniqueNames }
+  return { directory: typeof directory === 'string' ? directory : undefined, requested, uniqueNames }
 }
 
 function disambiguateServerRoots(groupTree: readonly PanelGroup<{ name: string }>[]) {
@@ -367,7 +371,10 @@ export async function organizationRequest(
     version: 1,
     rows: flattenOrganizationRows(uniqueNames, server, mcpServerGroups, document),
     presets: extractOrganizationPresets(mcpPresets, requested),
-    defaults: extractOrganizationDefaults(host, configuredDefaults, document, server, directory, requested),
+    defaults:
+      directory === undefined
+        ? []
+        : extractOrganizationDefaults(host, configuredDefaults, document, server, directory, requested),
   }
 
   return JSON.stringify(result)
