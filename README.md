@@ -23,7 +23,7 @@ See the [changelog](CHANGELOG.md) for release notes.
 
 ### OpenCode Mobile
 
-1. Install either 2.1.0 variant globally on the registered OpenCode service your phone connects to. On first activation, Deck enables **MCP Apps** by default for all apps on that server. An explicit `experimental.mcp_apps: false` or `OPENCODE_FLAGS` override is preserved.
+1. Install either MCP Deck variant globally on the registered OpenCode service your phone connects to. On first activation, Deck enables **MCP Apps** by default for all apps on that server. An explicit `experimental.mcp_apps: false` or `OPENCODE_FLAGS` override is preserved.
 2. In an idle [OpenCode Mobile](https://opencode.ai/mobile) session, select **/deck** from the command menu.
 
 To turn access off or back on, use **Settings → MCP Deck → MCP Apps (Experimental)** on Desktop. On OpenCode 2.6.7 you can also set `experimental.mcp_apps` in the server configuration. On first use, Deck automatically refreshes the current folder’s services if they still have the old setting. This works with existing sessions and can reconnect MCPs in that folder. If the folder is busy, wait for pending work to finish, close any open terminals when safe and select **/deck** again. If the panel still cannot open, check project overrides and `OPENCODE_FLAGS`.
@@ -76,7 +76,7 @@ opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"
 
 For example, if Windows runs Desktop and connects to WSL and Ubuntu, install the full package on Windows and the no-GUI variant inside WSL and on Ubuntu.
 
-Keep `^0.0.1-no-gui` unchanged. It selects the no-GUI updates, including future major releases. In `opencode plugin list`, `0.0.1-no-gui.2.1.0` means MCP Deck **2.1.0**. The prefix is reserved for this variant.
+Keep `^0.0.1-no-gui` unchanged. It selects the no-GUI updates, including future major releases. In `opencode plugin list`, `0.0.1-no-gui.2.2.0` means MCP Deck **2.2.0**. The prefix is reserved for this variant.
 
 OpenCode adds the package to the global configuration. If you manage `~/.config/opencode/opencode.json` or `opencode.jsonc` directly, add the chosen package specifier to the existing `plugins` array. Desktop 2.6.0 or newer loads the full package's GUI from this configuration. Approve its `server-write` capability when prompted.
 
@@ -134,14 +134,17 @@ Open **Open MCP Deck** from the command palette or the **+** menu in the session
 - **MCP Deck settings** opens the Desktop settings page. It is also available from OpenCode Settings → MCP Deck.
 - **MCP groups** lists the MCPs visible to the current Desktop plugin. Drag rows to arrange MCPs within a group or across groups. See **MCP groups and native configuration** below for storage, filtering, and deletion behavior.
 
-### Optional organization metadata (Desktop, full package)
+### Optional organization metadata
 
 In a compatible OpenCode Desktop window, the full package registers a read-only, data-only window contract (`opencode-mcp-deck.mcp-organization-v1`) so another trusted plugin in the same window can read MCP Deck’s already-loaded group hierarchy and saved presets for the current authorized server. MCP Deck does not render external pickers, dialogs or settings rows, and never modifies external sessions or native connections through this contract.
 
 - Only the already-loaded current server (the routed session server, or the current Home server when no session is active) is exposed, and only while host write access is granted.
 - Group assignments include only server-qualified entries for that exact server, with readable nested paths and no internal server keys. Presets preserve their saved order and include both enabled and disabled members.
 - No configuration paths, server addresses, credentials, session IDs or native connection states are exposed, and no extra RPC requests or background timers are created.
-- Set the plugin option `sessionPicker` to `false` to omit this contract entirely. See `specs/runtime-targets.md` for details and limits.
+
+Both packages also provide a read-only `organization` RPC. Integrations can request ordered groups and presets for selected MCPs on one server. Folder requests can include remembered choices when connection persistence is on. Session requests omit those choices.
+
+Set the plugin option `sessionPicker` to `false` to disable both interfaces. See [Optional organization metadata](specs/runtime-targets.md) for details.
 
 ### Remembered MCP states
 
