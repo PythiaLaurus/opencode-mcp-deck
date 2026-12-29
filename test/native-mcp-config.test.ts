@@ -109,3 +109,16 @@ test('native MCP edits refuse ambiguous, duplicate, invalid and no-op inputs', (
     timeout: { startup: 10 },
   })
 })
+
+test('native MCP edits handle a server literally named "servers" without touching the container', () => {
+  const withoutServer = '{"mcp":{"servers":{"alpha":{"type":"local"}}}}'
+
+  expect(() => patchNativeMcpConfig(withoutServer, 'servers', { disabled: true })).toThrow('not defined')
+
+  const withServer = '{"mcp":{"servers":{"servers":{"type":"local","disabled":false}}}}'
+  const patched = patchNativeMcpConfig(withServer, 'servers', { disabled: true })
+
+  expect(JSON.parse(patched)).toEqual({
+    mcp: { servers: { servers: { type: 'local', disabled: true } } },
+  })
+})

@@ -387,3 +387,25 @@ test('same-instance load observes an unawaited update enqueued before it', async
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('recovers corrupt, empty and invalid-PID lock files without deadlocking', async () => {
+  for (const content of [
+    '',
+    '{truncated',
+    JSON.stringify({ token: 'bad', pid: 0 }),
+    JSON.stringify({ token: 'bad', pid: -1 }),
+  ]) {
+    const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-corrupt-lock-'))
+    const folder = join(directory, 'opencode-mcp-deck')
+
+    try {
+      await mkdir(folder, { recursive: true })
+      await writeFile(join(folder, 'preferences.lock'), content)
+      const store = createPreferencesStore(directory)
+
+      expect(await store.load()).toEqual({ global: {}, worktrees: {}, user: {} })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  }
+})

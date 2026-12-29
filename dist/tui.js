@@ -2295,7 +2295,7 @@ function moveAnchors(user, source, destination, replace, placement, afterRow) {
     const identity = scopedMcpIdentity(row);
     if (!identity || !to || scope && identity[0] !== scope.serverKey)
       throw new Error("MCP order is invalid");
-    const assigned = user.mcpServerGroups?.[row];
+    const assigned = user.mcpServerGroups && Object.hasOwn(user.mcpServerGroups, row) ? user.mcpServerGroups[row] : "";
     if (assigned && assigned !== to)
       throw new Error("Group no longer exists. Refresh and try again.");
     anchors.set(destination, row);
@@ -2378,6 +2378,7 @@ function moveGroup(document, source, destination, placement, afterRow) {
 function sharedPath(name) {
   return typeof name === "string" && valid(name) && !parseServerGroupIdentity(name);
 }
+var MAX_GROUP_TRANSITIONS = 256;
 function transitions(raw) {
   if (!Array.isArray(raw))
     return [];
@@ -2396,7 +2397,7 @@ function transitions(raw) {
       ...item.undo && { undo: item.undo }
     });
   }
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-MAX_GROUP_TRANSITIONS);
 }
 function recordTransition(document, entry) {
   const edits = transitions([...document.user.mcpGroupEdits ?? [], entry]);
@@ -2437,7 +2438,7 @@ function parseMcpPresets(value) {
   const input = record(value);
   if (!input)
     return {};
-  const presets = {};
+  const presets = new Map;
   const names = new Set;
   const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right));
   for (const [candidate, preset] of entries) {
@@ -2446,10 +2447,10 @@ function parseMcpPresets(value) {
     const key = name.toLocaleLowerCase();
     if (name && !names.has(key) && Object.keys(states).length > 0) {
       names.add(key);
-      presets[name] = states;
+      presets.set(name, states);
     }
   }
-  return presets;
+  return Object.fromEntries(presets);
 }
 function parseStringList(value) {
   if (!Array.isArray(value))
@@ -2520,7 +2521,7 @@ function parseMcpGroupOrder(value) {
   const input = record(value);
   if (!input)
     return {};
-  const result = {};
+  const result = new Map;
   for (const [rawParent, rawOrder] of Object.entries(input)) {
     if (!Array.isArray(rawOrder))
       continue;
@@ -2529,9 +2530,9 @@ function parseMcpGroupOrder(value) {
       continue;
     const order = parseGroupOrderNames(rawOrder, parent);
     if (order.length > 0)
-      result[parent] = order;
+      result.set(parent, order);
   }
-  return result;
+  return Object.fromEntries(result);
 }
 function emptyPreferencesDocument() {
   return {
@@ -2542,7 +2543,7 @@ function emptyPreferencesDocument() {
 }
 function parseWorktrees(value) {
   const worktreesInput = record(value);
-  const worktrees = {};
+  const worktrees = new Map;
   const entries = Object.entries(worktreesInput ?? {}).sort(([left], [right]) => left.localeCompare(right));
   for (const [scope, candidate] of entries) {
     if (!scope)
@@ -2552,14 +2553,14 @@ function parseWorktrees(value) {
     const scopedLayout = parseSectionLayout(candidateInput?.layout);
     const mcp = parseDesiredMcpStates(candidateInput?.mcp);
     if (Object.keys(scopedBehavior).length > 0 || scopedLayout || Object.keys(mcp).length > 0) {
-      worktrees[scope] = {
+      worktrees.set(scope, {
         ...Object.keys(scopedBehavior).length > 0 && { behavior: scopedBehavior },
         ...scopedLayout && { layout: scopedLayout },
         ...Object.keys(mcp).length > 0 && { mcp }
-      };
+      });
     }
   }
-  return worktrees;
+  return Object.fromEntries(worktrees);
 }
 function parsePreferencesDocument(value) {
   const input = record(value);
@@ -2616,20 +2617,24 @@ function resolvePreferences(input) {
   ];
   const behavior = { ...input.builtIns.behavior };
   const expanded = { ...input.builtIns.layout.expanded };
-  const desiredMcpStates = { ...input.builtIns.desiredMcpStates };
+  const desiredMcpStates = new Map(Object.entries(input.builtIns.desiredMcpStates));
   for (const layer of layers) {
     const sectionItemLimits = { ...behavior.sectionItemLimits, ...layer.behavior?.sectionItemLimits };
     Object.assign(behavior, layer.behavior);
     behavior.sectionItemLimits = sectionItemLimits;
     Object.assign(expanded, layer.layout?.expanded);
-    Object.assign(desiredMcpStates, layer.desiredMcpStates);
+    const desiredEntries = Object.entries(layer.desiredMcpStates ?? {});
+    for (const [name, state] of desiredEntries)
+      desiredMcpStates.set(name, state);
   }
-  return { behavior, layout: { expanded }, desiredMcpStates };
+  return { behavior, layout: { expanded }, desiredMcpStates: Object.fromEntries(desiredMcpStates) };
 }
 
 // src/entities/preferences/model/reducer.ts
 function targetPreferences(document, target) {
-  return target.kind === "global" ? document.global : document.worktrees[target.key] ?? {};
+  if (target.kind === "global")
+    return document.global;
+  return Object.hasOwn(document.worktrees, target.key) ? document.worktrees[target.key] : {};
 }
 function isEmptyScope(value) {
   return !value.behavior && !value.layout && !value.mcp;
@@ -2742,7 +2747,7 @@ function rewriteDeletedGroupOrder(order, target, parentPath, segment) {
   for (const key of Object.keys(order))
     delete order[key];
   for (const entry of grouped.values())
-    order[entry.key] = entry.list;
+    Object.defineProperty(order, entry.key, { value: entry.list, enumerable: true, configurable: true, writable: true });
 }
 function removeDeletedGroup(groupPaths, assignments, order, path) {
   const target = canonicalGroupPath(path);
@@ -2803,23 +2808,23 @@ function updateScopes(current, update) {
     ...existing.layout && { layout: existing.layout },
     ...Object.keys(mcp).length > 0 && { mcp }
   };
-  const worktrees = { ...current.worktrees };
+  const worktrees = new Map(Object.entries(current.worktrees));
   if (target.kind === "worktree") {
     if (isEmptyScope(scope))
-      delete worktrees[target.key];
+      worktrees.delete(target.key);
     else
-      worktrees[target.key] = scope;
+      worktrees.set(target.key, scope);
   }
   if (update.clearAllMcp) {
-    for (const [key, value] of Object.entries(worktrees)) {
+    for (const [key, value] of worktrees) {
       if (!value.mcp)
         continue;
       const rest = { ...value };
       delete rest.mcp;
       if (isEmptyScope(rest))
-        delete worktrees[key];
+        worktrees.delete(key);
       else
-        worktrees[key] = rest;
+        worktrees.set(key, rest);
     }
   }
   let globalScope = target.kind === "global" ? scope : current.global;
@@ -2828,36 +2833,43 @@ function updateScopes(current, update) {
     delete rest.mcp;
     globalScope = rest;
   }
-  return { global: globalScope, worktrees };
+  return { global: globalScope, worktrees: Object.fromEntries(worktrees) };
+}
+function findKey(map, match) {
+  for (const key of map.keys()) {
+    if (match(key))
+      return key;
+  }
+  return;
 }
 function updatePresets(current, update) {
-  const mcpPresets = { ...update.user?.mcpPresets ?? current.user.mcpPresets };
+  const mcpPresets = new Map(Object.entries(update.user?.mcpPresets ?? current.user.mcpPresets ?? {}));
   const mcpPresetUpdate = update.user?.mcpPreset;
   if (mcpPresetUpdate) {
     const requested = mcpPresetUpdate.name.trim();
-    const existingName = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase());
+    const existingName = findKey(mcpPresets, (name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase());
     if (mcpPresetUpdate.operation === "save" && requested && !existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states);
       if (Object.keys(states).length > 0)
-        mcpPresets[requested] = states;
+        mcpPresets.set(requested, states);
     }
     if (mcpPresetUpdate.operation === "update" && existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states);
       if (Object.keys(states).length > 0)
-        mcpPresets[existingName] = states;
+        mcpPresets.set(existingName, states);
     }
     if (mcpPresetUpdate.operation === "rename" && requested) {
-      const previous = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === mcpPresetUpdate.previousName.toLocaleLowerCase());
+      const previous = findKey(mcpPresets, (name) => name.toLocaleLowerCase() === mcpPresetUpdate.previousName.toLocaleLowerCase());
       if (previous && (!existingName || existingName === previous)) {
-        const states = mcpPresets[previous];
-        delete mcpPresets[previous];
-        mcpPresets[requested] = states;
+        const states = mcpPresets.get(previous);
+        mcpPresets.delete(previous);
+        mcpPresets.set(requested, states);
       }
     }
     if (mcpPresetUpdate.operation === "delete" && existingName)
-      delete mcpPresets[existingName];
+      mcpPresets.delete(existingName);
   }
-  return parseMcpPresets(mcpPresets);
+  return parseMcpPresets(Object.fromEntries(mcpPresets));
 }
 function updateFavorites(current, update) {
   const favoriteMcpServers = new Set(current.user.favoriteMcpServers);
@@ -2886,7 +2898,7 @@ function updateGroups(current, update) {
       if (row === move.afterRow && parent === destination)
         anchors[path] = move.name;
     }
-    const from = current.user.mcpServerGroups?.[move.name];
+    const from = current.user.mcpServerGroups && Object.hasOwn(current.user.mcpServerGroups, move.name) ? current.user.mcpServerGroups[move.name] : undefined;
     if (identity && from)
       addMcpGroupPath(groupPaths, from);
   }
@@ -2922,24 +2934,22 @@ function createGroup(groupPaths, update) {
   }
 }
 function updateOrder(current, update) {
-  const mcpServerGroupOrder = {
-    ...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
-  };
+  const mcpServerGroupOrder = new Map(Object.entries(parseMcpGroupOrder(current.user.mcpServerGroupOrder)));
   const groupOrderUpdate = update.user?.mcpServerGroupOrder;
   if (groupOrderUpdate) {
     const rawParent = typeof groupOrderUpdate.parent === "string" ? groupOrderUpdate.parent : "";
     const parent = normalizeGroupStorageValue(rawParent, true);
     const order = parseGroupOrderNames(groupOrderUpdate.order, parent);
     if (!rawParent.trim() || parent) {
-      const existingKey = Object.keys(mcpServerGroupOrder).find((key) => groupPathKey(key) === groupPathKey(parent));
+      const existingKey = findKey(mcpServerGroupOrder, (key) => groupPathKey(key) === groupPathKey(parent));
       const key = existingKey ?? parent;
       if (order.length > 0)
-        mcpServerGroupOrder[key] = order;
+        mcpServerGroupOrder.set(key, order);
       else
-        delete mcpServerGroupOrder[key];
+        mcpServerGroupOrder.delete(key);
     }
   }
-  return mcpServerGroupOrder;
+  return Object.fromEntries(mcpServerGroupOrder);
 }
 function applyPreferencesUpdate(current, update) {
   const parsedMcpPresets = updatePresets(current, update);
@@ -3314,14 +3324,21 @@ function configuredDefaultsFromPluginOptions(options) {
 }
 // src/entities/preferences/model/store.ts
 import { randomUUID } from "crypto";
-import { link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "fs/promises";
-import { join } from "path";
+import { link, lstat, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "fs/promises";
+import { join, resolve } from "path";
 var LOCK_TIMEOUT_MS = 3000;
+var CORRUPT_LOCK_GRACE_MS = 250;
+var ORPHAN_CLEANUP_AGE_MS = 1e4;
+var BACKOFF_MS = [10, 15, 25, 40, 50];
+var sharedStores = new Map;
 function errno(error, code) {
   return error instanceof Error && "code" in error && error.code === code;
 }
 function delay(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
+}
+function isValidPid(pid) {
+  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0;
 }
 function createPreferencesStore(stateDirectory) {
   const directory = join(stateDirectory, PLUGIN_ID);
@@ -3329,24 +3346,43 @@ function createPreferencesStore(stateDirectory) {
   const lock = join(directory, "preferences.lock");
   let writes = Promise.resolve();
   let pendingWrites = 0;
-  async function readLockOwner() {
-    const source = await readFile(lock, "utf8").catch((error) => {
+  async function inspectLock() {
+    const info = await lstat(lock).catch((error) => {
       if (errno(error, "ENOENT"))
         return;
       throw error;
     });
+    if (!info)
+      return { kind: "missing" };
+    if (!info.isFile())
+      return { kind: "corrupt", mtimeMs: info.mtimeMs };
+    const source = await readFile(lock, "utf8").catch((error) => {
+      if (errno(error, "ENOENT"))
+        return;
+      if (errno(error, "EISDIR"))
+        return null;
+      throw error;
+    });
     if (source === undefined)
-      return;
+      return { kind: "missing" };
+    if (source === null)
+      return { kind: "corrupt", mtimeMs: info.mtimeMs };
     try {
       const value = JSON.parse(source);
-      if (typeof value.token !== "string" || typeof value.pid !== "number")
-        return;
-      return { token: value.token, pid: value.pid };
+      if (typeof value?.token !== "string" || !value.token || !isValidPid(value.pid))
+        return { kind: "corrupt", mtimeMs: info.mtimeMs };
+      return { kind: "valid", owner: { token: value.token, pid: value.pid } };
     } catch {
-      return;
+      return { kind: "corrupt", mtimeMs: info.mtimeMs };
     }
   }
+  async function readLockOwner() {
+    const inspected = await inspectLock();
+    return inspected.kind === "valid" ? inspected.owner : undefined;
+  }
   function processIsAlive(pid) {
+    if (!isValidPid(pid))
+      return false;
     try {
       process.kill(pid, 0);
       return true;
@@ -3369,12 +3405,20 @@ function createPreferencesStore(stateDirectory) {
   async function liveRecoveryMarkers(prefix = "preferences.lock.recover.") {
     const entries = await readdir(directory);
     const markers = [];
+    const now = Date.now();
     for (const entry of entries) {
+      if (entry.startsWith("preferences.lock.") && (entry.endsWith(".candidate") || entry.startsWith("preferences.lock.stale.") || entry.startsWith("preferences.lock.released.") || entry.startsWith("preferences.lock.corrupt."))) {
+        const path = join(directory, entry);
+        const info = await lstat(path).catch(() => {});
+        if (info && now - info.mtimeMs > ORPHAN_CLEANUP_AGE_MS)
+          await rm(path, { recursive: true, force: true }).catch(() => {});
+        continue;
+      }
       if (!entry.startsWith(prefix) || entry.endsWith(".candidate"))
         continue;
       const path = join(directory, entry);
       const markerOwner = await readFile(path, "utf8").then((source) => JSON.parse(source)).catch(() => {});
-      if (typeof markerOwner?.pid === "number" && processIsAlive(markerOwner.pid))
+      if (isValidPid(markerOwner?.pid) && processIsAlive(markerOwner.pid))
         markers.push(path);
       else
         await unlink(path).catch((error) => {
@@ -3414,12 +3458,40 @@ function createPreferencesStore(stateDirectory) {
       });
     }
   }
-  async function tryAcquireLock(deadline) {
-    const token = randomUUID();
-    const candidate = `${lock}.${token}.candidate`;
+  async function reapCorruptLock(mtimeMs) {
+    if (Date.now() - mtimeMs < CORRUPT_LOCK_GRACE_MS)
+      return false;
+    const prefix = "preferences.lock.recover.corrupt.";
+    const recovery = join(directory, `${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID()}`);
+    const markers = await liveRecoveryMarkers(prefix);
+    if (markers.length > 0)
+      return false;
+    const candidate = `${recovery}.candidate`;
+    await writeFile(candidate, JSON.stringify({ token: "corrupt", pid: process.pid }), { flag: "wx", mode: 384 });
+    try {
+      await rename(candidate, recovery);
+      await delay(10);
+      const liveMarkers = await liveRecoveryMarkers(prefix);
+      if (liveMarkers[0] !== recovery)
+        return false;
+      const current = await inspectLock();
+      if (current.kind !== "corrupt" || Date.now() - current.mtimeMs < CORRUPT_LOCK_GRACE_MS)
+        return false;
+      return moveLockToTombstone("corrupt");
+    } finally {
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+      await unlink(recovery).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+    }
+  }
+  async function tryAcquireLock(token, candidate, deadline) {
     let acquired = false;
     let handedOff = false;
-    await writeFile(candidate, JSON.stringify({ token, pid: process.pid }), { flag: "wx", mode: 384 });
     try {
       try {
         await link(candidate, lock);
@@ -3427,10 +3499,16 @@ function createPreferencesStore(stateDirectory) {
       } catch (error) {
         if (!errno(error, "EEXIST"))
           throw error;
-        const owner = await readLockOwner();
-        if (!owner || processIsAlive(owner.pid))
+        const inspected = await inspectLock();
+        if (inspected.kind === "missing")
           return;
-        await reapStaleLock(owner);
+        if (inspected.kind === "corrupt") {
+          await reapCorruptLock(inspected.mtimeMs);
+          return;
+        }
+        if (processIsAlive(inspected.owner.pid))
+          return;
+        await reapStaleLock(inspected.owner);
         return;
       }
       while (true) {
@@ -3457,22 +3535,33 @@ function createPreferencesStore(stateDirectory) {
         if (current?.token === token)
           await moveLockToTombstone("released");
       }
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
     }
   }
   async function acquireLock() {
     await mkdir(directory, { recursive: true, mode: 448 });
+    const token = randomUUID();
+    const candidate = `${lock}.${token}.candidate`;
     const deadline = Date.now() + LOCK_TIMEOUT_MS;
-    while (true) {
-      const release = await tryAcquireLock(deadline);
-      if (release)
-        return release;
-      if (Date.now() >= deadline)
-        throw new Error(`Timed out waiting for preferences lock: ${lock}`);
-      await delay(10);
+    await writeFile(candidate, JSON.stringify({ token, pid: process.pid }), { flag: "wx", mode: 384 });
+    try {
+      let attempt = 0;
+      while (true) {
+        const release = await tryAcquireLock(token, candidate, deadline);
+        if (release)
+          return release;
+        if (Date.now() >= deadline)
+          throw new Error(`Timed out waiting for preferences lock: ${lock}`);
+        const base = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
+        const jitter = Math.floor(Math.random() * 10);
+        const remaining = Math.max(1, deadline - Date.now());
+        attempt += 1;
+        await delay(Math.min(base + jitter, remaining));
+      }
+    } finally {
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
     }
   }
   async function withLock(operation) {
@@ -3533,8 +3622,12 @@ function createPreferencesStore(stateDirectory) {
     const result = writes.then(operation).finally(() => {
       pendingWrites -= 1;
     });
-    writes = result.catch(() => {});
+    writes = result.then(() => {}).catch(() => {});
     return result;
+  }
+  async function drainWrites() {
+    while (pendingWrites > 0)
+      await writes;
   }
   function lockedLoad() {
     return withLock(async () => await read() ?? emptyPreferencesDocument());
@@ -3553,21 +3646,20 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   async function load() {
-    if (pendingWrites > 0)
-      await writes;
+    await drainWrites();
     return await readSnapshot() ?? lockedLoad();
   }
   return {
     snapshot,
     readOnlySnapshot,
     transform(change) {
-      return withLock(async () => {
+      return enqueue(() => withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();
         const next = change(current);
         if (next !== current)
           await write(next);
         return next;
-      });
+      }));
     },
     load,
     update(update) {
@@ -3577,9 +3669,18 @@ function createPreferencesStore(stateDirectory) {
       }));
     },
     async flush() {
-      await writes;
+      await drainWrites();
     }
   };
+}
+function sharedPreferencesStore(stateDirectory) {
+  const key = resolve(stateDirectory);
+  let store = sharedStores.get(key);
+  if (!store) {
+    store = createPreferencesStore(key);
+    sharedStores.set(key, store);
+  }
+  return store;
 }
 // src/features/sidebar-settings/ui/mcp-preset-preview.tsx
 import { mergeProps as _$mergeProps4 } from "@opentui/solid";
@@ -6892,6 +6993,7 @@ var McpDeckBasePreferencesRpc = {
   methods: basePreferencesMethods,
   events: preferencesEvents
 };
+var organizationName = { type: "string", minLength: 1, maxLength: 4096 };
 var McpDeckPreferencesRpc = {
   id: "opencode-mcp-deck.preferences",
   methods: {
@@ -6902,7 +7004,7 @@ var McpDeckPreferencesRpc = {
         properties: {
           directory: { type: "string", minLength: 1, maxLength: 4096 },
           scope: { type: "string", enum: ["session"] },
-          names: { type: "array", items: text }
+          names: { type: "array", items: organizationName, maxItems: 5000 }
         },
         required: ["names"],
         additionalProperties: false

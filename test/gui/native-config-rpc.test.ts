@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -150,11 +150,30 @@ test('native MCP RPC lists safe fields, previews without writing and saves with 
       explicitFields: { codemode: true, timeout: { startup: 1500 } },
     })
 
-    await writeFile(legacyPath, `${legacy}\n`)
-    await expect(handlers.save({ sessionID: 'session', token: legacyPreview.token }, caller())).rejects.toThrow(
+    // Unrelated edits outside the target MCP server definition are preserved and re-patched safely.
+    const unrelatedUpdate =
+      '{ // legacy comment\n "theme": "dark",\n "mcp": { "beta": { "type": "remote", "url": "https://synthetic.invalid", "headers": { "Authorization": "secret-header" } } } }\n'
+
+    await writeFile(legacyPath, unrelatedUpdate)
+    await handlers.save({ sessionID: 'session', token: legacyPreview.token }, caller())
+    expect(Bun.JSONC.parse(await readFile(legacyPath, 'utf8'))).toMatchObject({
+      theme: 'dark',
+      mcp: { beta: { pool: false } },
+    })
+
+    // Conflicting edits to the target MCP server itself are rejected.
+    const conflictPreview = (await handlers.preview(
+      { sessionID: 'session', path: legacyPath, server: 'beta', changes: JSON.stringify({ codemode: true }) },
+      caller(),
+    )) as { token: string }
+    const modifiedTarget =
+      '{ // legacy comment\n "theme": "dark",\n "mcp": { "beta": { "type": "remote", "url": "https://other.invalid", "pool": false } } }\n'
+
+    await writeFile(legacyPath, modifiedTarget)
+    await expect(handlers.save({ sessionID: 'session', token: conflictPreview.token }, caller())).rejects.toThrow(
       'changed',
     )
-    expect(await readFile(legacyPath, 'utf8')).toBe(`${legacy}\n`)
+    expect(await readFile(legacyPath, 'utf8')).toBe(modifiedTarget)
 
     await Promise.resolve(
       expect(
@@ -280,5 +299,41 @@ test('native MCP RPC allows sessionless global reads and edits', async () => {
   } finally {
     await cleanup()
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('native MCP RPC rejects arbitrary external paths and cross-scope symlinks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mcp-deck-native-config-boundary-'))
+  const outside = await mkdtemp(join(tmpdir(), 'mcp-deck-native-config-outside-'))
+  const secretFile = join(outside, 'other.json')
+  const linkInProject = join(root, 'opencode.json')
+  let handlers!: Handlers
+  const context = {
+    location: { directory: root },
+    session: { get: async () => ({ location: { directory: root } }) },
+    rpc: {
+      register: async (_definition: unknown, value: Handlers) => {
+        handlers = value
+
+        return { dispose: async () => {} }
+      },
+    },
+  } as unknown as Context
+  const cleanup = await setupNativeMcpConfigServer(context)
+
+  await writeFile(secretFile, '{"mcp":{"servers":{"alpha":{"type":"local","disabled":true}}}}')
+  await symlink(secretFile, linkInProject)
+
+  try {
+    await expect(
+      handlers.preview({ path: secretFile, server: 'alpha', changes: '{"disabled":false}' }, caller()),
+    ).rejects.toThrow('outside the allowed')
+    await expect(
+      handlers.preview({ path: linkInProject, server: 'alpha', changes: '{"disabled":false}' }, caller()),
+    ).rejects.toThrow('cross-scope symlink')
+  } finally {
+    await cleanup()
+    await rm(root, { recursive: true, force: true })
+    await rm(outside, { recursive: true, force: true })
   }
 })

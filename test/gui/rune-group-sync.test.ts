@@ -422,3 +422,53 @@ test('large layouts preserve every path, anchor and distinct long preset name on
 
   expect(parsePreferencesDocument(structuredClone(parsed)).user).toMatchObject(user)
 })
+
+test('sync handles multi-level ancestor+descendant deletion, prototype group names, and bounds transitions at 256', () => {
+  // Multi-level ancestor+descendant deletion must not deadlock applyGroupLayout.
+  const local = emptyPreferencesDocument()
+
+  local.user = {
+    mcpServerGroupPaths: ['Parent', 'Parent/Child', 'Parent/Child/Leaf'],
+    mcpServerGroups: { [other]: 'Parent/Child/Leaf' },
+  }
+  const next = parseGroupLayout(
+    JSON.stringify({ scoped: true, groups: {}, paths: ['Parent'], order: {}, rows: [] }),
+    server,
+  )
+  const applied = applyGroupLayout(local, server, next)
+
+  expect(groupLayout(applied, server).paths).toEqual(['Parent'])
+  expect(applied.user.mcpServerGroups?.[other]).toBe('Parent')
+
+  // Prototype property names (toString, constructor) never throw during merge/apply.
+  const protoLocal = emptyPreferencesDocument()
+
+  protoLocal.user = {
+    mcpServerGroupPaths: ['toString', 'toString/Child'],
+    mcpServerGroupOrder: { toString: ['Child'] },
+    mcpServerGroups: { [a]: 'toString/Child' },
+  }
+  const protoRemote = emptyPreferencesDocument()
+  const merged = mergeGroupLayouts(groupLayout(protoLocal, server), groupLayout(protoRemote, server), undefined, server)
+
+  expect(merged.order.toString).toEqual(['Child'])
+  expect(applyGroupLayout(protoRemote, server, merged).user.mcpServerGroupOrder?.toString).toEqual(['Child'])
+
+  // Transition log stays bounded at 256 entries while preserving long offline history.
+  let doc = emptyPreferencesDocument()
+
+  for (let index = 0; index < 270; index += 1) {
+    doc = recordTransition(doc, {
+      id: `${String(1_700_000_000_000 + index)}-${crypto.randomUUID()}`,
+      from: `Group${index}`,
+    })
+  }
+
+  expect(doc.user.mcpGroupEdits).toHaveLength(256)
+  expect(doc.user.mcpGroupEdits?.[0].from).toBe('Group14')
+  expect(doc.user.mcpGroupEdits?.at(-1)?.from).toBe('Group269')
+
+  // Malformed JSON or null payload throws domain error instead of SyntaxError/TypeError.
+  expect(() => parseGroupLayout('{bad', server)).toThrow('Invalid or foreign')
+  expect(() => parseGroupLayout('null', server)).toThrow('Invalid or foreign')
+})

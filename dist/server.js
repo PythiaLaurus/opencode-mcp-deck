@@ -1392,7 +1392,7 @@ function protocol(html, backend, negotiation) {
 
 // src/features/mobile/inventory.ts
 import { createHash as createHash2 } from "crypto";
-import { isAbsolute as isAbsolute2 } from "path";
+import { isAbsolute as isAbsolute3 } from "path";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
@@ -1556,7 +1556,7 @@ function moveAnchors(user, source, destination, replace, placement, afterRow) {
     const identity = scopedMcpIdentity(row);
     if (!identity || !to || scope && identity[0] !== scope.serverKey)
       throw new Error("MCP order is invalid");
-    const assigned = user.mcpServerGroups?.[row];
+    const assigned = user.mcpServerGroups && Object.hasOwn(user.mcpServerGroups, row) ? user.mcpServerGroups[row] : "";
     if (assigned && assigned !== to)
       throw new Error("Group no longer exists. Refresh and try again.");
     anchors.set(destination, row);
@@ -1639,6 +1639,7 @@ function moveGroup(document, source, destination, placement, afterRow) {
 function sharedPath(name) {
   return typeof name === "string" && valid(name) && !parseServerGroupIdentity(name);
 }
+var MAX_GROUP_TRANSITIONS = 256;
 function transitions(raw) {
   if (!Array.isArray(raw))
     return [];
@@ -1657,7 +1658,7 @@ function transitions(raw) {
       ...item.undo && { undo: item.undo }
     });
   }
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-MAX_GROUP_TRANSITIONS);
 }
 function recordTransition(document, entry) {
   const edits = transitions([...document.user.mcpGroupEdits ?? [], entry]);
@@ -1739,7 +1740,7 @@ function parseMcpPresets(value) {
   const input = record(value);
   if (!input)
     return {};
-  const presets = {};
+  const presets = new Map;
   const names = new Set;
   const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right));
   for (const [candidate, preset] of entries) {
@@ -1748,10 +1749,10 @@ function parseMcpPresets(value) {
     const key = name.toLocaleLowerCase();
     if (name && !names.has(key) && Object.keys(states).length > 0) {
       names.add(key);
-      presets[name] = states;
+      presets.set(name, states);
     }
   }
-  return presets;
+  return Object.fromEntries(presets);
 }
 function parseStringList(value) {
   if (!Array.isArray(value))
@@ -1822,7 +1823,7 @@ function parseMcpGroupOrder(value) {
   const input = record(value);
   if (!input)
     return {};
-  const result = {};
+  const result = new Map;
   for (const [rawParent, rawOrder] of Object.entries(input)) {
     if (!Array.isArray(rawOrder))
       continue;
@@ -1831,9 +1832,9 @@ function parseMcpGroupOrder(value) {
       continue;
     const order = parseGroupOrderNames(rawOrder, parent);
     if (order.length > 0)
-      result[parent] = order;
+      result.set(parent, order);
   }
-  return result;
+  return Object.fromEntries(result);
 }
 function emptyPreferencesDocument() {
   return {
@@ -1844,7 +1845,7 @@ function emptyPreferencesDocument() {
 }
 function parseWorktrees(value) {
   const worktreesInput = record(value);
-  const worktrees = {};
+  const worktrees = new Map;
   const entries = Object.entries(worktreesInput ?? {}).sort(([left], [right]) => left.localeCompare(right));
   for (const [scope, candidate] of entries) {
     if (!scope)
@@ -1854,14 +1855,14 @@ function parseWorktrees(value) {
     const scopedLayout = parseSectionLayout(candidateInput?.layout);
     const mcp = parseDesiredMcpStates(candidateInput?.mcp);
     if (Object.keys(scopedBehavior).length > 0 || scopedLayout || Object.keys(mcp).length > 0) {
-      worktrees[scope] = {
+      worktrees.set(scope, {
         ...Object.keys(scopedBehavior).length > 0 && { behavior: scopedBehavior },
         ...scopedLayout && { layout: scopedLayout },
         ...Object.keys(mcp).length > 0 && { mcp }
-      };
+      });
     }
   }
-  return worktrees;
+  return Object.fromEntries(worktrees);
 }
 function parsePreferencesDocument(value) {
   const input = record(value);
@@ -1918,20 +1919,24 @@ function resolvePreferences(input) {
   ];
   const behavior = { ...input.builtIns.behavior };
   const expanded = { ...input.builtIns.layout.expanded };
-  const desiredMcpStates = { ...input.builtIns.desiredMcpStates };
+  const desiredMcpStates = new Map(Object.entries(input.builtIns.desiredMcpStates));
   for (const layer of layers) {
     const sectionItemLimits = { ...behavior.sectionItemLimits, ...layer.behavior?.sectionItemLimits };
     Object.assign(behavior, layer.behavior);
     behavior.sectionItemLimits = sectionItemLimits;
     Object.assign(expanded, layer.layout?.expanded);
-    Object.assign(desiredMcpStates, layer.desiredMcpStates);
+    const desiredEntries = Object.entries(layer.desiredMcpStates ?? {});
+    for (const [name, state] of desiredEntries)
+      desiredMcpStates.set(name, state);
   }
-  return { behavior, layout: { expanded }, desiredMcpStates };
+  return { behavior, layout: { expanded }, desiredMcpStates: Object.fromEntries(desiredMcpStates) };
 }
 
 // src/entities/preferences/model/reducer.ts
 function targetPreferences(document, target) {
-  return target.kind === "global" ? document.global : document.worktrees[target.key] ?? {};
+  if (target.kind === "global")
+    return document.global;
+  return Object.hasOwn(document.worktrees, target.key) ? document.worktrees[target.key] : {};
 }
 function isEmptyScope(value) {
   return !value.behavior && !value.layout && !value.mcp;
@@ -2044,7 +2049,7 @@ function rewriteDeletedGroupOrder(order, target, parentPath, segment) {
   for (const key of Object.keys(order))
     delete order[key];
   for (const entry of grouped.values())
-    order[entry.key] = entry.list;
+    Object.defineProperty(order, entry.key, { value: entry.list, enumerable: true, configurable: true, writable: true });
 }
 function removeDeletedGroup(groupPaths, assignments, order, path) {
   const target = canonicalGroupPath(path);
@@ -2105,23 +2110,23 @@ function updateScopes(current, update) {
     ...existing.layout && { layout: existing.layout },
     ...Object.keys(mcp).length > 0 && { mcp }
   };
-  const worktrees = { ...current.worktrees };
+  const worktrees = new Map(Object.entries(current.worktrees));
   if (target.kind === "worktree") {
     if (isEmptyScope(scope))
-      delete worktrees[target.key];
+      worktrees.delete(target.key);
     else
-      worktrees[target.key] = scope;
+      worktrees.set(target.key, scope);
   }
   if (update.clearAllMcp) {
-    for (const [key, value] of Object.entries(worktrees)) {
+    for (const [key, value] of worktrees) {
       if (!value.mcp)
         continue;
       const rest = { ...value };
       delete rest.mcp;
       if (isEmptyScope(rest))
-        delete worktrees[key];
+        worktrees.delete(key);
       else
-        worktrees[key] = rest;
+        worktrees.set(key, rest);
     }
   }
   let globalScope = target.kind === "global" ? scope : current.global;
@@ -2130,36 +2135,43 @@ function updateScopes(current, update) {
     delete rest.mcp;
     globalScope = rest;
   }
-  return { global: globalScope, worktrees };
+  return { global: globalScope, worktrees: Object.fromEntries(worktrees) };
+}
+function findKey(map, match) {
+  for (const key of map.keys()) {
+    if (match(key))
+      return key;
+  }
+  return;
 }
 function updatePresets(current, update) {
-  const mcpPresets = { ...update.user?.mcpPresets ?? current.user.mcpPresets };
+  const mcpPresets = new Map(Object.entries(update.user?.mcpPresets ?? current.user.mcpPresets ?? {}));
   const mcpPresetUpdate = update.user?.mcpPreset;
   if (mcpPresetUpdate) {
     const requested = mcpPresetUpdate.name.trim();
-    const existingName = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase());
+    const existingName = findKey(mcpPresets, (name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase());
     if (mcpPresetUpdate.operation === "save" && requested && !existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states);
       if (Object.keys(states).length > 0)
-        mcpPresets[requested] = states;
+        mcpPresets.set(requested, states);
     }
     if (mcpPresetUpdate.operation === "update" && existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states);
       if (Object.keys(states).length > 0)
-        mcpPresets[existingName] = states;
+        mcpPresets.set(existingName, states);
     }
     if (mcpPresetUpdate.operation === "rename" && requested) {
-      const previous = Object.keys(mcpPresets).find((name) => name.toLocaleLowerCase() === mcpPresetUpdate.previousName.toLocaleLowerCase());
+      const previous = findKey(mcpPresets, (name) => name.toLocaleLowerCase() === mcpPresetUpdate.previousName.toLocaleLowerCase());
       if (previous && (!existingName || existingName === previous)) {
-        const states = mcpPresets[previous];
-        delete mcpPresets[previous];
-        mcpPresets[requested] = states;
+        const states = mcpPresets.get(previous);
+        mcpPresets.delete(previous);
+        mcpPresets.set(requested, states);
       }
     }
     if (mcpPresetUpdate.operation === "delete" && existingName)
-      delete mcpPresets[existingName];
+      mcpPresets.delete(existingName);
   }
-  return parseMcpPresets(mcpPresets);
+  return parseMcpPresets(Object.fromEntries(mcpPresets));
 }
 function updateFavorites(current, update) {
   const favoriteMcpServers = new Set(current.user.favoriteMcpServers);
@@ -2188,7 +2200,7 @@ function updateGroups(current, update) {
       if (row === move.afterRow && parent === destination)
         anchors[path] = move.name;
     }
-    const from = current.user.mcpServerGroups?.[move.name];
+    const from = current.user.mcpServerGroups && Object.hasOwn(current.user.mcpServerGroups, move.name) ? current.user.mcpServerGroups[move.name] : undefined;
     if (identity && from)
       addMcpGroupPath(groupPaths, from);
   }
@@ -2224,24 +2236,22 @@ function createGroup(groupPaths, update) {
   }
 }
 function updateOrder(current, update) {
-  const mcpServerGroupOrder = {
-    ...parseMcpGroupOrder(current.user.mcpServerGroupOrder)
-  };
+  const mcpServerGroupOrder = new Map(Object.entries(parseMcpGroupOrder(current.user.mcpServerGroupOrder)));
   const groupOrderUpdate = update.user?.mcpServerGroupOrder;
   if (groupOrderUpdate) {
     const rawParent = typeof groupOrderUpdate.parent === "string" ? groupOrderUpdate.parent : "";
     const parent = normalizeGroupStorageValue(rawParent, true);
     const order = parseGroupOrderNames(groupOrderUpdate.order, parent);
     if (!rawParent.trim() || parent) {
-      const existingKey = Object.keys(mcpServerGroupOrder).find((key) => groupPathKey(key) === groupPathKey(parent));
+      const existingKey = findKey(mcpServerGroupOrder, (key) => groupPathKey(key) === groupPathKey(parent));
       const key = existingKey ?? parent;
       if (order.length > 0)
-        mcpServerGroupOrder[key] = order;
+        mcpServerGroupOrder.set(key, order);
       else
-        delete mcpServerGroupOrder[key];
+        mcpServerGroupOrder.delete(key);
     }
   }
-  return mcpServerGroupOrder;
+  return Object.fromEntries(mcpServerGroupOrder);
 }
 function applyPreferencesUpdate(current, update) {
   const parsedMcpPresets = updatePresets(current, update);
@@ -2275,6 +2285,9 @@ function builtInPreferences(defaults) {
   };
 }
 // src/entities/preferences/model/group-sync.ts
+function own(record, key) {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
 function same(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
@@ -2315,29 +2328,39 @@ function groupLayout({ user }, server) {
     return names.length > 0 ? [[parent, names]] : [];
   });
   const projectedPaths = [...knownPaths(user)].filter((path) => visible(path, server)).sort();
-  const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => projectedPaths.includes(path) && includesAnchor(row, server));
+  const projectedPathSet = new Set(projectedPaths);
+  const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => projectedPathSet.has(path) && includesAnchor(row, server));
   return {
     scoped: true,
     groups: sorted([...groups]),
     paths: projectedPaths,
     order: sorted(order),
-    ...user.mcpGroupEdits?.length && { edits: user.mcpGroupEdits },
+    ...user.mcpGroupEdits?.length && { edits: transitions(user.mcpGroupEdits) },
     rows: (user.mcpRowOrder ?? []).filter((key) => scopedMcpIdentity(key)?.[0] === server),
     ...anchors.length > 0 && { afterRow: sorted(anchors) }
   };
 }
 function parseGroupLayout(source, server) {
-  const value = JSON.parse(source);
+  let value;
+  try {
+    value = JSON.parse(source);
+  } catch (error) {
+    throw new Error("Invalid or foreign MCP group layout", { cause: error });
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid or foreign MCP group layout");
+  const raw = value;
   const layout = {
     scoped: true,
-    groups: parseMcpServerGroups(value.groups),
-    paths: parseMcpGroupPaths(value.paths),
-    order: parseMcpGroupOrder(value.order),
-    ...value.edits !== undefined && { edits: transitions(value.edits) },
-    rows: parseMcpRowOrder(value.rows),
-    ...value.afterRow !== undefined && { afterRow: parseGroupAfterRow(value.afterRow) }
+    groups: parseMcpServerGroups(raw.groups),
+    paths: parseMcpGroupPaths(raw.paths),
+    order: parseMcpGroupOrder(raw.order),
+    ...raw.edits !== undefined && { edits: transitions(raw.edits) },
+    rows: parseMcpRowOrder(raw.rows),
+    ...raw.afterRow !== undefined && { afterRow: parseGroupAfterRow(raw.afterRow) }
   };
-  if (!same(layout, value) || !same(ancestors([...layout.paths, ...Object.values(layout.groups)]), layout.paths) || Object.keys(layout.groups).some((key) => scopedMcpIdentity(key)?.[0] !== server) || layout.rows.some((key) => scopedMcpIdentity(key)?.[0] !== server) || Object.entries(layout.afterRow ?? {}).some(([path, row]) => !layout.paths.includes(path) || !includesAnchor(row, server)) || [
+  const layoutPathSet = new Set(layout.paths);
+  if (!same(layout, value) || !same(ancestors([...layout.paths, ...Object.values(layout.groups)]), layout.paths) || Object.keys(layout.groups).some((key) => scopedMcpIdentity(key)?.[0] !== server) || layout.rows.some((key) => scopedMcpIdentity(key)?.[0] !== server) || Object.entries(layout.afterRow ?? {}).some(([path, row]) => !layoutPathSet.has(path) || !includesAnchor(row, server)) || [
     ...layout.paths,
     ...Object.values(layout.groups),
     ...Object.keys(layout.order),
@@ -2365,9 +2388,9 @@ function mergeGroupLayouts(local, remote, base, server) {
   const groups = new Map;
   const identities = union(Object.keys(local.groups), Object.keys(remote.groups));
   for (const key of identities) {
-    const a = local.groups[key];
-    const b = remote.groups[key];
-    const unchanged = a === base?.groups[key];
+    const a = own(local.groups, key);
+    const b = own(remote.groups, key);
+    const unchanged = a === own(base?.groups, key);
     const chosen = unchanged ? b : a;
     if (chosen && (chosen === root || paths.has(chosen)))
       groups.set(key, chosen);
@@ -2379,14 +2402,14 @@ function mergeGroupLayouts(local, remote, base, server) {
   for (const parent of parents) {
     if (parent && parent !== root && !paths.has(parent))
       continue;
-    const list = mergeOrder(local.order[parent] ?? [], remote.order[parent] ?? [], base?.order[parent] ?? []).filter((name) => name === root || paths.has(parent ? `${parent}/${name}` : name));
+    const list = mergeOrder(own(local.order, parent) ?? [], own(remote.order, parent) ?? [], own(base?.order, parent) ?? []).filter((name) => name === root || paths.has(parent ? `${parent}/${name}` : name));
     if (list.length > 0)
       order.set(parent, list);
   }
   const anchors = new Map;
   for (const path of paths) {
-    const a = local.afterRow?.[path];
-    const row = a === base?.afterRow?.[path] ? remote.afterRow?.[path] : a;
+    const a = own(local.afterRow, path);
+    const row = a === own(base?.afterRow, path) ? own(remote.afterRow, path) : a;
     if (row && (row === GROUP_START || (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf("/"))))
       anchors.set(path, row);
   }
@@ -2413,19 +2436,37 @@ function spliceOrder(original, incoming, included) {
 var priorLayouts = new Map;
 function replaySharedChanges(document, current, next) {
   const seen = new Set(current.edits?.map((item) => item.id));
+  const nextPaths = new Set(next.paths);
   let result = document;
   const incoming = (next.edits ?? []).filter((item) => !seen.has(item.id));
   for (const edit of incoming) {
     const previous = edit.undo && priorLayouts.get(edit.undo);
-    if (previous && next.paths.includes(edit.from) && layoutKey(result) === previous.expected) {
+    if (previous && nextPaths.has(edit.from) && layoutKey(result) === previous.expected) {
       result = restoreGroups(result, previous.before);
       continue;
     }
-    if (edit.to && !edit.undo && knownPaths(result.user).has(edit.from) && !next.paths.includes(edit.from) && !knownPaths(result.user).has(edit.to)) {
+    if (edit.to && !edit.undo && knownPaths(result.user).has(edit.from) && !nextPaths.has(edit.from) && !knownPaths(result.user).has(edit.to)) {
       result = moveGroup(result, edit.from, edit.to);
     }
   }
   return result;
+}
+function deleteStalePathsPass(document, server, kept) {
+  const stale = groupLayout(document, server).paths.filter((path) => !kept.has(path));
+  if (stale.length === 0)
+    return { document, changed: false };
+  let result = document;
+  let changed = false;
+  for (const path of stale) {
+    if (!new Set(groupLayout(result, server).paths).has(path))
+      continue;
+    const nextDoc = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path } } });
+    if (layoutKey(nextDoc) !== layoutKey(result)) {
+      result = nextDoc;
+      changed = true;
+    }
+  }
+  return { document: result, changed };
 }
 function applyGroupLayout(document, server, next) {
   const current = groupLayout(document, server);
@@ -2433,47 +2474,45 @@ function applyGroupLayout(document, server, next) {
     return document;
   const kept = new Set(next.paths);
   let result = replaySharedChanges(document, current, next);
-  for (const path of current.paths) {
-    if (kept.has(path))
-      continue;
-    if (!groupLayout(result, server).paths.includes(path))
-      continue;
-    result = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path } } });
+  const maxPasses = current.paths.length + 8;
+  for (let pass = 0;pass < maxPasses; pass++) {
+    const step = deleteStalePathsPass(result, server, kept);
+    result = step.document;
+    if (!step.changed)
+      break;
   }
   const user = { ...result.user };
-  const assignments = { ...user.mcpServerGroups };
-  for (const key of Object.keys(assignments)) {
-    if (scopedMcpIdentity(key)?.[0] === server)
-      delete assignments[key];
-  }
-  const order = { ...user.mcpServerGroupOrder };
-  const parents = union(Object.keys(order), Object.keys(next.order));
+  const assignmentEntries = Object.entries(user.mcpServerGroups ?? {}).filter(([key]) => scopedMcpIdentity(key)?.[0] !== server);
+  for (const [key, group] of Object.entries(next.groups))
+    assignmentEntries.push([key, group]);
+  const orderMap = new Map(Object.entries(user.mcpServerGroupOrder ?? {}));
+  const parents = union([...orderMap.keys()], Object.keys(next.order));
   for (const parent of parents) {
     if (!visible(parent, server))
       continue;
-    const names = spliceOrder(order[parent] ?? [], next.order[parent] ?? [], (value) => visible(value, server));
+    const names = spliceOrder(orderMap.get(parent) ?? [], own(next.order, parent) ?? [], (value) => visible(value, server));
     if (names.length > 0)
-      order[parent] = names;
+      orderMap.set(parent, names);
     else
-      delete order[parent];
+      orderMap.delete(parent);
   }
   const paths = [...(user.mcpServerGroupPaths ?? []).filter((path) => !visible(path, server)), ...next.paths];
-  for (const [key, group] of Object.entries(next.groups))
-    assignments[key] = group;
   if (next.edits?.length)
-    user.mcpGroupEdits = next.edits;
+    user.mcpGroupEdits = transitions(next.edits);
   const others = Object.entries(user.mcpGroupAfterRow ?? {}).filter(([path, row]) => !visible(path, server) || !includesAnchor(row, server));
-  user.mcpGroupAfterRow = { ...Object.fromEntries(others), ...next.afterRow };
-  user.mcpServerGroups = assignments;
+  user.mcpGroupAfterRow = Object.fromEntries([...others, ...Object.entries(next.afterRow ?? {})]);
+  user.mcpServerGroups = Object.fromEntries(assignmentEntries);
   user.mcpServerGroupPaths = paths;
-  user.mcpServerGroupOrder = order;
+  user.mcpServerGroupOrder = Object.fromEntries(orderMap);
   user.mcpRowOrder = spliceOrder(user.mcpRowOrder ?? [], next.rows, (key) => scopedMcpIdentity(key)?.[0] === server);
   const updated = { ...result, user };
   if (!same(groupLayout(updated, server), next))
     throw new Error("MCP group layout changed during sync");
   const edits = next.edits ?? [];
+  const currentPaths = new Set(current.paths);
+  const nextPaths = new Set(next.paths);
   for (const edit of edits) {
-    if (edit.to || edit.undo || !current.paths.includes(edit.from) || next.paths.includes(edit.from) || current.edits?.some((item) => item.id === edit.id))
+    if (edit.to || edit.undo || !currentPaths.has(edit.from) || nextPaths.has(edit.from) || current.edits?.some((item) => item.id === edit.id))
       continue;
     priorLayouts.set(edit.id, {
       before: groupFields(document.user),
@@ -2494,14 +2533,21 @@ function normalizePresetName(value) {
 }
 // src/entities/preferences/model/store.ts
 import { randomUUID } from "crypto";
-import { link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "fs/promises";
-import { join } from "path";
+import { link, lstat, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "fs/promises";
+import { join, resolve } from "path";
 var LOCK_TIMEOUT_MS = 3000;
+var CORRUPT_LOCK_GRACE_MS = 250;
+var ORPHAN_CLEANUP_AGE_MS = 1e4;
+var BACKOFF_MS = [10, 15, 25, 40, 50];
+var sharedStores = new Map;
 function errno(error, code) {
   return error instanceof Error && "code" in error && error.code === code;
 }
 function delay(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
+}
+function isValidPid(pid) {
+  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0;
 }
 function createPreferencesStore(stateDirectory) {
   const directory = join(stateDirectory, PLUGIN_ID);
@@ -2509,24 +2555,43 @@ function createPreferencesStore(stateDirectory) {
   const lock = join(directory, "preferences.lock");
   let writes = Promise.resolve();
   let pendingWrites = 0;
-  async function readLockOwner() {
-    const source = await readFile(lock, "utf8").catch((error) => {
+  async function inspectLock() {
+    const info = await lstat(lock).catch((error) => {
       if (errno(error, "ENOENT"))
         return;
       throw error;
     });
+    if (!info)
+      return { kind: "missing" };
+    if (!info.isFile())
+      return { kind: "corrupt", mtimeMs: info.mtimeMs };
+    const source = await readFile(lock, "utf8").catch((error) => {
+      if (errno(error, "ENOENT"))
+        return;
+      if (errno(error, "EISDIR"))
+        return null;
+      throw error;
+    });
     if (source === undefined)
-      return;
+      return { kind: "missing" };
+    if (source === null)
+      return { kind: "corrupt", mtimeMs: info.mtimeMs };
     try {
       const value = JSON.parse(source);
-      if (typeof value.token !== "string" || typeof value.pid !== "number")
-        return;
-      return { token: value.token, pid: value.pid };
+      if (typeof value?.token !== "string" || !value.token || !isValidPid(value.pid))
+        return { kind: "corrupt", mtimeMs: info.mtimeMs };
+      return { kind: "valid", owner: { token: value.token, pid: value.pid } };
     } catch {
-      return;
+      return { kind: "corrupt", mtimeMs: info.mtimeMs };
     }
   }
+  async function readLockOwner() {
+    const inspected = await inspectLock();
+    return inspected.kind === "valid" ? inspected.owner : undefined;
+  }
   function processIsAlive(pid) {
+    if (!isValidPid(pid))
+      return false;
     try {
       process.kill(pid, 0);
       return true;
@@ -2549,12 +2614,20 @@ function createPreferencesStore(stateDirectory) {
   async function liveRecoveryMarkers(prefix = "preferences.lock.recover.") {
     const entries = await readdir(directory);
     const markers = [];
+    const now = Date.now();
     for (const entry of entries) {
+      if (entry.startsWith("preferences.lock.") && (entry.endsWith(".candidate") || entry.startsWith("preferences.lock.stale.") || entry.startsWith("preferences.lock.released.") || entry.startsWith("preferences.lock.corrupt."))) {
+        const path = join(directory, entry);
+        const info = await lstat(path).catch(() => {});
+        if (info && now - info.mtimeMs > ORPHAN_CLEANUP_AGE_MS)
+          await rm(path, { recursive: true, force: true }).catch(() => {});
+        continue;
+      }
       if (!entry.startsWith(prefix) || entry.endsWith(".candidate"))
         continue;
       const path = join(directory, entry);
       const markerOwner = await readFile(path, "utf8").then((source) => JSON.parse(source)).catch(() => {});
-      if (typeof markerOwner?.pid === "number" && processIsAlive(markerOwner.pid))
+      if (isValidPid(markerOwner?.pid) && processIsAlive(markerOwner.pid))
         markers.push(path);
       else
         await unlink(path).catch((error) => {
@@ -2594,12 +2667,40 @@ function createPreferencesStore(stateDirectory) {
       });
     }
   }
-  async function tryAcquireLock(deadline) {
-    const token = randomUUID();
-    const candidate = `${lock}.${token}.candidate`;
+  async function reapCorruptLock(mtimeMs) {
+    if (Date.now() - mtimeMs < CORRUPT_LOCK_GRACE_MS)
+      return false;
+    const prefix = "preferences.lock.recover.corrupt.";
+    const recovery = join(directory, `${prefix}${Date.now().toString().padStart(13, "0")}.${process.pid}.${randomUUID()}`);
+    const markers = await liveRecoveryMarkers(prefix);
+    if (markers.length > 0)
+      return false;
+    const candidate = `${recovery}.candidate`;
+    await writeFile(candidate, JSON.stringify({ token: "corrupt", pid: process.pid }), { flag: "wx", mode: 384 });
+    try {
+      await rename(candidate, recovery);
+      await delay(10);
+      const liveMarkers = await liveRecoveryMarkers(prefix);
+      if (liveMarkers[0] !== recovery)
+        return false;
+      const current = await inspectLock();
+      if (current.kind !== "corrupt" || Date.now() - current.mtimeMs < CORRUPT_LOCK_GRACE_MS)
+        return false;
+      return moveLockToTombstone("corrupt");
+    } finally {
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+      await unlink(recovery).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
+    }
+  }
+  async function tryAcquireLock(token, candidate, deadline) {
     let acquired = false;
     let handedOff = false;
-    await writeFile(candidate, JSON.stringify({ token, pid: process.pid }), { flag: "wx", mode: 384 });
     try {
       try {
         await link(candidate, lock);
@@ -2607,10 +2708,16 @@ function createPreferencesStore(stateDirectory) {
       } catch (error) {
         if (!errno(error, "EEXIST"))
           throw error;
-        const owner = await readLockOwner();
-        if (!owner || processIsAlive(owner.pid))
+        const inspected = await inspectLock();
+        if (inspected.kind === "missing")
           return;
-        await reapStaleLock(owner);
+        if (inspected.kind === "corrupt") {
+          await reapCorruptLock(inspected.mtimeMs);
+          return;
+        }
+        if (processIsAlive(inspected.owner.pid))
+          return;
+        await reapStaleLock(inspected.owner);
         return;
       }
       while (true) {
@@ -2637,22 +2744,33 @@ function createPreferencesStore(stateDirectory) {
         if (current?.token === token)
           await moveLockToTombstone("released");
       }
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
     }
   }
   async function acquireLock() {
     await mkdir(directory, { recursive: true, mode: 448 });
+    const token = randomUUID();
+    const candidate = `${lock}.${token}.candidate`;
     const deadline = Date.now() + LOCK_TIMEOUT_MS;
-    while (true) {
-      const release = await tryAcquireLock(deadline);
-      if (release)
-        return release;
-      if (Date.now() >= deadline)
-        throw new Error(`Timed out waiting for preferences lock: ${lock}`);
-      await delay(10);
+    await writeFile(candidate, JSON.stringify({ token, pid: process.pid }), { flag: "wx", mode: 384 });
+    try {
+      let attempt = 0;
+      while (true) {
+        const release = await tryAcquireLock(token, candidate, deadline);
+        if (release)
+          return release;
+        if (Date.now() >= deadline)
+          throw new Error(`Timed out waiting for preferences lock: ${lock}`);
+        const base = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
+        const jitter = Math.floor(Math.random() * 10);
+        const remaining = Math.max(1, deadline - Date.now());
+        attempt += 1;
+        await delay(Math.min(base + jitter, remaining));
+      }
+    } finally {
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, "ENOENT"))
+          throw error;
+      });
     }
   }
   async function withLock(operation) {
@@ -2713,8 +2831,12 @@ function createPreferencesStore(stateDirectory) {
     const result = writes.then(operation).finally(() => {
       pendingWrites -= 1;
     });
-    writes = result.catch(() => {});
+    writes = result.then(() => {}).catch(() => {});
     return result;
+  }
+  async function drainWrites() {
+    while (pendingWrites > 0)
+      await writes;
   }
   function lockedLoad() {
     return withLock(async () => await read() ?? emptyPreferencesDocument());
@@ -2733,21 +2855,20 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   async function load() {
-    if (pendingWrites > 0)
-      await writes;
+    await drainWrites();
     return await readSnapshot() ?? lockedLoad();
   }
   return {
     snapshot,
     readOnlySnapshot,
     transform(change) {
-      return withLock(async () => {
+      return enqueue(() => withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();
         const next = change(current);
         if (next !== current)
           await write(next);
         return next;
-      });
+      }));
     },
     load,
     update(update) {
@@ -2757,9 +2878,18 @@ function createPreferencesStore(stateDirectory) {
       }));
     },
     async flush() {
-      await writes;
+      await drainWrites();
     }
   };
+}
+function sharedPreferencesStore(stateDirectory) {
+  const key = resolve(stateDirectory);
+  let store = sharedStores.get(key);
+  if (!store) {
+    store = createPreferencesStore(key);
+    sharedStores.set(key, store);
+  }
+  return store;
 }
 // src/features/sidebar-settings/rpc.ts
 var text2 = { type: "string", minLength: 1, maxLength: 1e6 };
@@ -2867,6 +2997,7 @@ var McpDeckBasePreferencesRpc = {
   methods: basePreferencesMethods,
   events: preferencesEvents
 };
+var organizationName = { type: "string", minLength: 1, maxLength: 4096 };
 var McpDeckPreferencesRpc = {
   id: "opencode-mcp-deck.preferences",
   methods: {
@@ -2877,7 +3008,7 @@ var McpDeckPreferencesRpc = {
         properties: {
           directory: { type: "string", minLength: 1, maxLength: 4096 },
           scope: { type: "string", enum: ["session"] },
-          names: { type: "array", items: text2 }
+          names: { type: "array", items: organizationName, maxItems: 5000 }
         },
         required: ["names"],
         additionalProperties: false
@@ -2889,9 +3020,8 @@ var McpDeckPreferencesRpc = {
 };
 
 // src/features/sidebar-settings/server/configured-defaults.ts
-import { readFile as readFile2 } from "fs/promises";
-import { homedir } from "os";
-import { join as join2 } from "path";
+import { open as open2 } from "fs/promises";
+import { join as join3 } from "path";
 
 // src/entities/preferences/model/configured-defaults.ts
 function record2(value) {
@@ -2939,14 +3069,49 @@ function mergeConfiguredDefaults(...layers) {
 function configuredDefaultsFromPluginOptions(options) {
   return mergeConfiguredDefaults({ behavior: pluginConfig(options) }, parseConfiguredDefaults(options ?? {}));
 }
+// src/shared/lib/xdg.ts
+import { homedir } from "os";
+import { isAbsolute, join as join2 } from "path";
+function absoluteEnv(name) {
+  const value = process.env[name];
+  return typeof value === "string" && value.length > 0 && isAbsolute(value) ? value : undefined;
+}
+function xdgConfigHome() {
+  return absoluteEnv("XDG_CONFIG_HOME") ?? join2(homedir(), ".config");
+}
+function xdgStateHome() {
+  return absoluteEnv("XDG_STATE_HOME") ?? (process.platform === "win32" ? absoluteEnv("LOCALAPPDATA") : undefined) ?? join2(homedir(), ".local", "state");
+}
+function opencodeConfigRoot() {
+  return absoluteEnv("OPENCODE_CONFIG_DIR") ?? join2(xdgConfigHome(), "opencode");
+}
+function opencodeStateRoot() {
+  return join2(xdgStateHome(), "opencode");
+}
+
 // src/features/sidebar-settings/server/configured-defaults.ts
+var MAX_DEFAULTS_BYTES = 1e6;
+async function readBoundedFile(path) {
+  const handle = await open2(path, "r");
+  try {
+    const info = await handle.stat();
+    if (!info.isFile())
+      throw new Error("Configuration is not a regular file");
+    if (info.size > MAX_DEFAULTS_BYTES)
+      throw new Error("Configuration is too large");
+    const source = await handle.readFile({ encoding: "utf8" });
+    if (source.length > MAX_DEFAULTS_BYTES)
+      throw new Error("Configuration is too large");
+    return source;
+  } finally {
+    await handle.close();
+  }
+}
 async function readServerConfiguredDefaults(host, project) {
   const warnings = [];
   async function read(path, label) {
     try {
-      const source = await readFile2(path, "utf8");
-      if (source.length > 1e6)
-        throw new Error("Configuration is too large");
+      const source = await readBoundedFile(path);
       return parseConfiguredDefaults(JSON.parse(source));
     } catch (error) {
       if (!error || typeof error !== "object" || !("code" in error) || error.code !== "ENOENT")
@@ -2954,11 +3119,11 @@ async function readServerConfiguredDefaults(host, project) {
       return;
     }
   }
-  const configRoot = process.env.XDG_CONFIG_HOME ?? join2(homedir(), ".config");
+  const configRoot = xdgConfigHome();
   const projectRoot = project && !host.location.workspaceID ? host.location.directory : undefined;
   const [user, local] = await Promise.all([
-    read(join2(configRoot, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME), "User MCP Deck defaults"),
-    projectRoot ? read(join2(projectRoot, PROJECT_SETTINGS_FILE), "Project MCP Deck defaults") : undefined
+    read(join3(configRoot, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME), "User MCP Deck defaults"),
+    projectRoot ? read(join3(projectRoot, PROJECT_SETTINGS_FILE), "Project MCP Deck defaults") : undefined
   ]);
   return {
     defaults: mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(host.options), user, local),
@@ -2982,14 +3147,13 @@ async function configuredDefaultsRequest(host, input, signal) {
 var import_mcp_logic = __toESM(require_mcp_logic(), 1);
 
 // src/features/sidebar-settings/server/registered-service.ts
-import { readFile as readFile3 } from "fs/promises";
-import { homedir as homedir2 } from "os";
-import { join as join3 } from "path";
+import { readFile as readFile2 } from "fs/promises";
+import { join as join4 } from "path";
 function stateRoot() {
-  return join3(process.env.XDG_STATE_HOME ?? join3(homedir2(), ".local", "state"), "opencode");
+  return opencodeStateRoot();
 }
 async function readRegisteredService(root = stateRoot()) {
-  const source = await readFile3(join3(root, "service.json"), "utf8");
+  const source = await readFile2(join4(root, "service.json"), "utf8");
   const service = JSON.parse(source);
   if (service.pid !== process.pid || typeof service.password !== "string" || !service.password || typeof service.url !== "string" || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(service.url))
     throw new Error("Not the registered OpenCode service");
@@ -3001,6 +3165,8 @@ async function readRegisteredService(root = stateRoot()) {
 
 // src/features/sidebar-settings/server/organization.ts
 var MAX_DIRECTORY_LENGTH = 4096;
+var MAX_ORGANIZATION_NAMES = 5000;
+var MAX_ORGANIZATION_NAME_LENGTH = 4096;
 function parseOrganizationInput(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw new Error("Organization request is invalid.");
@@ -3010,12 +3176,12 @@ function parseOrganizationInput(raw) {
       throw new Error("Session organization does not accept a directory.");
   } else if (scope !== undefined || typeof directory !== "string" || !directory.startsWith("/") || directory.length > MAX_DIRECTORY_LENGTH || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(directory) || directory.split("/").some((segment) => segment === "." || segment === ".."))
     throw new Error("Workspace directory must be an absolute path.");
-  if (!Array.isArray(names))
+  if (!Array.isArray(names) || names.length > MAX_ORGANIZATION_NAMES)
     throw new Error("MCP server names must be an array.");
   const requested = new Set;
   const uniqueNames = [];
   for (const entry of names) {
-    if (typeof entry !== "string" || !entry.trim() || /[\p{Cc}\p{Cf}]/u.test(entry))
+    if (typeof entry !== "string" || !entry.trim() || entry.length > MAX_ORGANIZATION_NAME_LENGTH || /[\p{Cc}\p{Cf}]/u.test(entry))
       throw new Error("MCP server names must be non-empty strings.");
     if (requested.has(entry))
       continue;
@@ -3171,7 +3337,7 @@ function extractOrganizationDefaults(host, configuredDefaults, document, server,
 }
 async function readSnapshotSafe() {
   try {
-    return await createPreferencesStore(stateRoot()).readOnlySnapshot();
+    return await sharedPreferencesStore(stateRoot()).readOnlySnapshot();
   } catch {
     throw new Error("MCP Deck preferences are unavailable.");
   }
@@ -3239,12 +3405,22 @@ async function verifySession(host, input) {
   if (session.location.directory !== host.location.directory)
     throw new Error("Preferences session location changed. Reopen MCP Deck.");
 }
-async function readState(host, input, snapshotOnly = false) {
+function own2(record, key) {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+async function loadDocument(store, mode) {
+  if (mode === "readonly")
+    return store.readOnlySnapshot();
+  if (mode === "snapshot")
+    return store.snapshot();
+  return store.load();
+}
+async function readState(host, input, mode = "load") {
   await verifySession(host, input);
   const { scopeKey, activeTarget, preferenceScope } = scopeOf(input);
   const { defaults, warnings } = await readServerConfiguredDefaults(host, Boolean(input.sessionID));
-  const store = createPreferencesStore(stateRoot());
-  const document = await (snapshotOnly ? store.snapshot() : store.load());
+  const store = sharedPreferencesStore(stateRoot());
+  const document = await loadDocument(store, mode);
   return {
     store,
     document,
@@ -3262,11 +3438,11 @@ function effectivePreferences(host, defaults, document, scopeKey) {
     builtIns: builtInPreferences(pluginConfig(host.options)),
     pluginOptions: defaults,
     global: scopedValues2(document.global),
-    worktree: scopedValues2(scopeKey ? document.worktrees[scopeKey] : undefined)
+    worktree: scopedValues2(scopeKey ? own2(document.worktrees, scopeKey) : undefined)
   });
 }
 async function readSessionPreferences(host, sessionID) {
-  const { document, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, true);
+  const { document, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, "readonly");
   const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user;
   const directory = host.location.directory;
   const scope = (server) => server === "local" ? directory : JSON.stringify([server, directory]);
@@ -3294,12 +3470,13 @@ async function readSessionPreferences(host, sessionID) {
   }
   return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, choices, remember };
 }
-function serializeState(host, state, groupUndo) {
-  const worktreeDocument = state.scopeKey ? state.document.worktrees[state.scopeKey] : undefined;
+function serializeState(host, state, groupUndo, undoDepth) {
+  const worktreeDocument = state.scopeKey ? own2(state.document.worktrees, state.scopeKey) : undefined;
   const active = effectivePreferences(host, state.defaults, state.document, state.scopeKey);
   const selected = state.preferenceScope === "worktree" ? active : effectivePreferences(host, state.defaults, state.document);
   return JSON.stringify({
     groupUndo,
+    ...undoDepth && undoDepth > 0 && { undoDepth },
     ...panelOwners.has(host) && { ownsDeck: true },
     scopeKey: state.scopeKey ?? "global",
     preferenceScope: state.preferenceScope,
@@ -3319,17 +3496,72 @@ function serializeState(host, state, groupUndo) {
     warnings: state.warnings
   });
 }
-async function snapshot(host, input) {
-  return serializeState(host, await readState(host, input));
+function activeUndoFor(document, preferredToken) {
+  const currentKey = layoutKey(document);
+  let token;
+  if (preferredToken) {
+    const entry = undoEntries.get(preferredToken);
+    if (entry && entry.expected === currentKey)
+      token = preferredToken;
+  }
+  if (!token) {
+    for (const [candidate, entry] of undoEntries) {
+      if (entry.expected === currentKey)
+        token = candidate;
+    }
+  }
+  if (!token)
+    return { token: undefined, depth: 0 };
+  let depth = 0;
+  let cursor = token;
+  const seen = new Set;
+  while (cursor && !seen.has(cursor)) {
+    const entry = undoEntries.get(cursor);
+    if (!entry)
+      break;
+    seen.add(cursor);
+    depth += 1;
+    cursor = entry.previousToken;
+  }
+  return { token, depth };
+}
+async function snapshot(host, input, preferredUndo) {
+  const state = await readState(host, input, "readonly");
+  const { token, depth } = activeUndoFor(state.document, preferredUndo);
+  return serializeState(host, state, token, depth);
 }
 async function apply(host, input, build) {
-  const state = await readState(host, input);
-  const change = build(state, input);
-  if (change) {
-    await state.store.update(change);
-    await state.store.flush();
-  }
-  return snapshot(host, input);
+  await verifySession(host, input);
+  const { scopeKey, activeTarget, preferenceScope } = scopeOf(input);
+  const { defaults, warnings } = await readServerConfiguredDefaults(host, Boolean(input.sessionID));
+  const store = sharedPreferencesStore(stateRoot());
+  const saved = await store.transform((current) => {
+    const state = {
+      store,
+      document: current,
+      defaults,
+      warnings,
+      scopeKey,
+      activeTarget,
+      preferenceScope,
+      mcpPresets: { ...defaults.mcpPresets, ...current.user.mcpPresets },
+      mcpServerGroups: { ...defaults.mcpServerGroups, ...current.user.mcpServerGroups }
+    };
+    const change = build(state, input);
+    return change ? applyPreferencesUpdate(current, change) : current;
+  });
+  const { token, depth } = activeUndoFor(saved);
+  return serializeState(host, {
+    store,
+    document: saved,
+    defaults,
+    warnings,
+    scopeKey,
+    activeTarget,
+    preferenceScope,
+    mcpPresets: { ...defaults.mcpPresets, ...saved.user.mcpPresets },
+    mcpServerGroups: { ...defaults.mcpServerGroups, ...saved.user.mcpServerGroups }
+  }, token, depth);
 }
 function presetStates(source) {
   let value;
@@ -3350,9 +3582,9 @@ function requireText(value, label) {
 }
 async function groupLayoutRequest(input) {
   const server = requireText(input.server, "Server key");
-  const store = createPreferencesStore(stateRoot());
+  const store = sharedPreferencesStore(stateRoot());
   if (input.layout === undefined && input.expected === undefined)
-    return JSON.stringify(groupLayout(await store.snapshot(), server));
+    return JSON.stringify(groupLayout(await store.readOnlySnapshot(), server));
   const expected = parseGroupLayout(requireText(input.expected, "Previous layout"), server);
   const layout = parseGroupLayout(requireText(input.layout, "Group layout"), server);
   const saved = await store.transform((current) => {
@@ -3366,8 +3598,8 @@ async function mergeGroupsRequest(input) {
   const server = requireText(input.server, "Server key");
   const remote = parseGroupLayout(requireText(input.layout, "Group layout"), server);
   const base = input.base === undefined ? undefined : parseGroupLayout(input.base, server);
-  const store = createPreferencesStore(stateRoot());
-  const previous = JSON.stringify(groupLayout(await store.snapshot(), server));
+  const store = sharedPreferencesStore(stateRoot());
+  const previous = JSON.stringify(groupLayout(await store.readOnlySnapshot(), server));
   if (previous === input.layout && previous === input.base)
     return JSON.stringify({ changed: false, layout: previous });
   let changed = false;
@@ -3403,39 +3635,42 @@ function normalizeGroupInput(raw, allowScopeRoot) {
 }
 var undoEntries = new Map;
 async function editGroups(host, input, change) {
-  const state = await readState(host, input);
+  const state = await readState(host, input, "readonly");
   let undo;
   const saved = await state.store.transform((current) => {
     const command = input;
     const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : "";
     const defaults = Object.keys(state.defaults.mcpServerGroups ?? {});
-    const assignments = { ...current.user.mcpServerGroups };
+    const assignments = new Map(Object.entries(current.user.mcpServerGroups ?? {}));
     for (const key of defaults) {
-      const path = state.defaults.mcpServerGroups?.[key];
-      if (from && scopedMcpIdentity(key) && (path === from || path?.startsWith(`${from}/`)))
-        assignments[key] ??= path;
+      const path = own2(state.defaults.mcpServerGroups, key);
+      if (from && scopedMcpIdentity(key) && path && (path === from || path.startsWith(`${from}/`)) && !assignments.has(key))
+        assignments.set(key, path);
     }
+    const previousKey = layoutKey(current);
     let next = change({
       ...state,
-      document: { ...current, user: { ...current.user, mcpServerGroups: assignments } },
+      document: { ...current, user: { ...current.user, mcpServerGroups: Object.fromEntries(assignments) } },
       mcpServerGroups: { ...state.defaults.mcpServerGroups, ...current.user.mcpServerGroups }
     });
+    const nextAssignments = new Map(Object.entries(next.user.mcpServerGroups ?? {}));
     for (const key of defaults) {
       const identity = scopedMcpIdentity(key);
-      if (!identity || next.user.mcpServerGroups?.[key])
+      if (!identity || nextAssignments.has(key))
         continue;
-      if (command.server === key || assignments[key]) {
-        next.user.mcpServerGroups ??= {};
-        next.user.mcpServerGroups[key] = serverGroupScopeKey(identity[0]);
-      }
+      if (command.server === key || assignments.has(key))
+        nextAssignments.set(key, serverGroupScopeKey(identity[0]));
     }
+    if (nextAssignments.size > 0)
+      next = { ...next, user: { ...next.user, mcpServerGroups: Object.fromEntries(nextAssignments) } };
     const expected = layoutKey(next);
-    if (expected !== layoutKey(current)) {
+    if (expected !== previousKey) {
       const to = command.destination ? normalizeMcpGroupPath(command.destination) : undefined;
       const transition = from && from !== to && !parseServerGroupIdentity(from) && !parseServerGroupIdentity(to) ? { id: `${Date.now()}-${randomUUID2()}`, from, to } : undefined;
       if (transition)
         next = recordTransition(next, transition);
-      undo = { before: groupFields(current.user), expected, transition };
+      const prior = activeUndoFor(current);
+      undo = { before: groupFields(current.user), expected, transition, previousToken: prior.token };
     }
     return next;
   });
@@ -3446,19 +3681,20 @@ async function editGroups(host, input, change) {
     if (undoEntries.size > 32 && oldest)
       undoEntries.delete(oldest);
   }
+  const resolvedUndo = undo ? activeUndoFor(saved, token) : activeUndoFor(saved);
   return serializeState(host, {
     ...state,
     document: saved,
     mcpServerGroups: { ...state.defaults.mcpServerGroups, ...saved.user.mcpServerGroups }
-  }, undo ? token : undefined);
+  }, undo ? resolvedUndo.token : undefined, undo ? resolvedUndo.depth : undefined);
 }
 async function undoGroupRequest(host, input) {
   const token = requireText(input.token, "Undo token");
   const entry = undoEntries.get(token);
   if (!entry)
     throw new Error("Undo expired. Refresh the groups.");
-  const state = await readState(host, input);
-  await state.store.transform((current) => {
+  const state = await readState(host, input, "readonly");
+  const saved = await state.store.transform((current) => {
     if (layoutKey(current) !== entry.expected)
       throw new Error("Groups changed elsewhere. Undo cancelled.");
     const result = restoreGroups(current, entry.before);
@@ -3472,7 +3708,12 @@ async function undoGroupRequest(host, input) {
     });
   });
   undoEntries.delete(token);
-  return snapshot(host, input);
+  const nextUndo = activeUndoFor(saved, entry.previousToken);
+  return serializeState(host, {
+    ...state,
+    document: saved,
+    mcpServerGroups: { ...state.defaults.mcpServerGroups, ...saved.user.mcpServerGroups }
+  }, nextUndo.token, nextUndo.depth);
 }
 async function moveGroupRequest(host, input) {
   const group = normalizeGroupInput(requireText(input.group, "Group name"), false);
@@ -3489,11 +3730,16 @@ async function setGroupRequest(host, input) {
   const group = rawGroup === undefined ? undefined : normalizeGroupInput(rawGroup, false);
   const identity = scopedMcpIdentity(server);
   const scope = parseServerGroupIdentity(group);
-  if (scope && identity && scope.serverKey !== identity[0])
+  if (scope && (!identity || scope.serverKey !== identity[0]))
     throw new Error("MCP belongs to another server");
   let order;
   if (input.order !== undefined) {
-    const keys = JSON.parse(input.order);
+    let keys;
+    try {
+      keys = JSON.parse(input.order);
+    } catch {
+      throw new Error("MCP order is invalid");
+    }
     if (!Array.isArray(keys) || !keys.includes(server) || keys.some((key) => typeof key !== "string" || !scopedMcpIdentity(key)))
       throw new Error("MCP order is invalid");
     order = keys;
@@ -3612,7 +3858,7 @@ async function updatePresetRequest(host, input) {
   const name = requireText(input.name, "Preset name");
   const states = presetStates(requireText(input.states, "Preset states"));
   return apply(host, input, (state) => {
-    if (!state.mcpPresets[name])
+    if (!own2(state.mcpPresets, name))
       throw new Error("MCP preset no longer exists");
     return { user: { mcpPreset: { operation: "update", name, states } } };
   });
@@ -3621,7 +3867,7 @@ async function renamePresetRequest(host, input) {
   const current = requireText(input.name, "Preset name");
   const next = normalizePresetName(requireText(input.next, "New preset name"));
   return apply(host, input, (state) => {
-    if (!state.mcpPresets[current])
+    if (!own2(state.mcpPresets, current))
       throw new Error("MCP preset no longer exists");
     if (next.toLocaleLowerCase() !== current.toLocaleLowerCase() && Object.keys(state.mcpPresets).some((candidate) => candidate.toLocaleLowerCase() === next.toLocaleLowerCase()))
       throw new Error("A preset with this name already exists");
@@ -3631,7 +3877,7 @@ async function renamePresetRequest(host, input) {
 async function deletePresetRequest(host, input) {
   const name = requireText(input.name, "Preset name");
   return apply(host, input, (state) => {
-    if (!state.mcpPresets[name])
+    if (!own2(state.mcpPresets, name))
       throw new Error("MCP preset no longer exists");
     return { user: { mcpPreset: { operation: "delete", name } } };
   });
@@ -4280,8 +4526,8 @@ function reviews(directory, inspect, options = {}) {
 }
 
 // src/features/mobile/service.ts
-import { homedir as homedir3 } from "os";
-import { isAbsolute, join as join4, resolve } from "path";
+import { homedir as homedir2 } from "os";
+import { isAbsolute as isAbsolute2, join as join5, resolve as resolve2 } from "path";
 import { setTimeout as delay2 } from "timers/promises";
 async function registeredService(makeApi = localApi) {
   const { source, url, password } = await readRegisteredService();
@@ -4290,13 +4536,13 @@ async function registeredService(makeApi = localApi) {
 }
 function installed(entry) {
   const spec = entry && typeof entry === "object" && "package" in entry ? entry.package : entry;
-  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute(spec) && resolve(spec) === resolve(import.meta.dirname, ".."));
+  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute2(spec) && resolve2(spec) === resolve2(import.meta.dirname, ".."));
 }
 function globalInstall(entries) {
   if (!Array.isArray(entries))
     return false;
-  const root = join4(process.env.XDG_CONFIG_HOME ?? join4(homedir3(), ".config"), "opencode");
-  const paths = new Set([join4(root, "opencode.json"), join4(root, "opencode.jsonc")]);
+  const root = join5(process.env.XDG_CONFIG_HOME ?? join5(homedir2(), ".config"), "opencode");
+  const paths = new Set([join5(root, "opencode.json"), join5(root, "opencode.jsonc")]);
   let found = false;
   for (const entry of entries) {
     if (entry?.type === "directory")
@@ -4395,7 +4641,7 @@ async function replacement(api, folder, pending) {
 }
 async function refreshLauncher(host, session, makeApi = localApi) {
   const folder = host.location.directory;
-  if (host.location.workspaceID || !isAbsolute(folder))
+  if (host.location.workspaceID || !isAbsolute2(folder))
     return;
   if (waiting.has(folder))
     return "busy";
@@ -4421,7 +4667,7 @@ var setup = { initializing: false };
 async function enableDefaultApps(host, makeApi = localApi) {
   const overrides = process.env.OPENCODE_FLAGS ?? "";
   const folder = host.location.directory;
-  if (setup.initializing || host.location.workspaceID || !isAbsolute(folder) || overrides.split(",").some((value) => /^-?(?:mcp_apps|all)$/u.test(value.trim())))
+  if (setup.initializing || host.location.workspaceID || !isAbsolute2(folder) || overrides.split(",").some((value) => /^-?(?:mcp_apps|all)$/u.test(value.trim())))
     return;
   setup.initializing = true;
   try {
@@ -4473,7 +4719,7 @@ async function scope(host, makeApi) {
   if (host.location.workspaceID)
     return null;
   const folder = host.location.directory;
-  if (!isAbsolute2(folder))
+  if (!isAbsolute3(folder))
     return null;
   try {
     const { source, api, registered } = await registeredService(makeApi);
@@ -4944,9 +5190,8 @@ async function setupDeckCommand(ctx) {
 
 // src/features/native-mcp-config/server.ts
 import { randomUUID as randomUUID6 } from "crypto";
-import { readFile as readFile4, writeFile as writeFile2 } from "fs/promises";
-import { homedir as homedir4 } from "os";
-import { isAbsolute as isAbsolute3, join as join5, relative, resolve as resolve2, sep } from "path";
+import { lstat as lstat2, open as open3, realpath, rename as rename2, unlink as unlink2 } from "fs/promises";
+import { basename, dirname, isAbsolute as isAbsolute4, relative, resolve as resolve3, sep } from "path";
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
 function createScanner(text, ignoreTrivia = false) {
@@ -6374,7 +6619,7 @@ function assertUniqueServerFields(node) {
 function locateServer(root, server) {
   if (!server)
     throw new Error("An MCP server name is required.");
-  const paths = [
+  const paths = server === "servers" ? [["mcp", "servers", server]] : [
     ["mcp", "servers", server],
     ["mcp", server]
   ];
@@ -6409,6 +6654,7 @@ function inspectNativeMcpServer(source, server) {
   return {
     type: typeof match.value.type === "string" ? match.value.type : undefined,
     fields: sanitizeNativeMcpFields(match.value),
+    rawValue: match.value,
     timeoutNode: timeout
   };
 }
@@ -6545,21 +6791,36 @@ var NativeMcpConfigRpc = {
 var MAX_CONFIG_BYTES = 1e6;
 var PREVIEW_LIFETIME = 300000;
 var MAX_PREVIEWS = 20;
+var pathLocks = new Map;
 function isPlainObject2(value) {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 function isConfigPath(path) {
-  return isAbsolute3(path) && /\.jsonc?$/iu.test(path);
+  return isAbsolute4(path) && !path.includes("\x00") && /\.jsonc?$/iu.test(path);
 }
 function isInside(parent, child) {
-  const target = relative(resolve2(parent), resolve2(child));
-  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute3(target);
+  const target = relative(resolve3(parent), resolve3(child));
+  return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute4(target);
 }
-function configScope(path, directory) {
-  const configRoot = join5(process.env.XDG_CONFIG_HOME ?? join5(homedir4(), ".config"), "opencode");
-  if (isInside(configRoot, path))
+function isOpenCodeNamedConfig(path) {
+  const name = basename(path).toLowerCase();
+  if (name === "opencode.json" || name === "opencode.jsonc")
+    return true;
+  const parentName = basename(dirname(path)).toLowerCase();
+  return parentName === ".opencode" || parentName === "opencode";
+}
+function isAncestorConfig(candidate, hostDirectory) {
+  if (!isOpenCodeNamedConfig(candidate))
+    return false;
+  let dir = dirname(candidate);
+  if (basename(dir).toLowerCase() === ".opencode")
+    dir = dirname(dir);
+  return dir === hostDirectory || isInside(dir, hostDirectory);
+}
+function configScope(canonicalPath, canonicalHostDir, canonicalConfigRoot) {
+  if (isInside(canonicalConfigRoot, canonicalPath))
     return "global";
-  if (isInside(directory, path))
+  if (isInside(canonicalHostDir, canonicalPath))
     return "project";
   return "shared";
 }
@@ -6629,14 +6890,83 @@ function listServers(entries) {
   }
   return [...merged].map(([name, value]) => ({ name, ...value })).sort((left, right) => left.name.localeCompare(right.name));
 }
-async function readSource(path) {
-  const source = await readFile4(path, "utf8");
-  if (source.length > MAX_CONFIG_BYTES)
-    throw new Error("The configuration is too large to edit safely.");
-  return source;
+function errnoCode(error) {
+  return error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
+}
+async function resolveAllowedConfigPath(rawPath, hostDirectory, discoveredCanonical) {
+  if (!isConfigPath(rawPath))
+    throw new Error("The configuration path is not an editable JSON/JSONC file.");
+  const [canonicalHostDir, canonicalConfigRoot] = await Promise.all([
+    realpath(hostDirectory).catch(() => resolve3(hostDirectory)),
+    realpath(opencodeConfigRoot()).catch(() => resolve3(opencodeConfigRoot()))
+  ]);
+  const linkInfo = await lstat2(rawPath);
+  const canonical = await realpath(rawPath);
+  if (!isConfigPath(canonical))
+    throw new Error("The configuration path is not an editable JSON/JSONC file.");
+  if (linkInfo.isSymbolicLink() && (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !isInside(canonicalHostDir, canonical))
+    throw new Error("This configuration source cannot be edited through a cross-scope symlink.");
+  const allowed = isInside(canonicalHostDir, canonical) || isInside(canonicalConfigRoot, canonical) || isAncestorConfig(canonical, canonicalHostDir) || discoveredCanonical.has(canonical) && isOpenCodeNamedConfig(canonical);
+  if (!allowed)
+    throw new Error("This configuration file is outside the allowed OpenCode configuration locations.");
+  return {
+    canonical,
+    scope: configScope(canonical, canonicalHostDir, canonicalConfigRoot)
+  };
+}
+async function readSource(canonicalPath) {
+  const handle = await open3(canonicalPath, "r");
+  try {
+    const info = await handle.stat();
+    if (!info.isFile())
+      throw new Error("This configuration source is not a regular file.");
+    if (info.size > MAX_CONFIG_BYTES)
+      throw new Error("The configuration is too large to edit safely.");
+    const source = await handle.readFile({ encoding: "utf8" });
+    if (source.length > MAX_CONFIG_BYTES)
+      throw new Error("The configuration is too large to edit safely.");
+    return { source, mode: info.mode & 511 };
+  } finally {
+    await handle.close();
+  }
+}
+async function writeAtomic(canonicalPath, content, mode) {
+  const temporary = `${canonicalPath}.${process.pid}.${randomUUID6()}.tmp`;
+  const fileMode = mode > 0 ? mode : 384;
+  let handle;
+  try {
+    handle = await open3(temporary, "wx", fileMode);
+    await handle.writeFile(content, "utf8");
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await rename2(temporary, canonicalPath);
+  } finally {
+    if (handle)
+      await handle.close().catch(() => {});
+    await unlink2(temporary).catch((error) => {
+      if (errnoCode(error) !== "ENOENT")
+        throw error;
+    });
+  }
+}
+async function withPathLock(canonicalPath, operation) {
+  const previous = pathLocks.get(canonicalPath) ?? Promise.resolve();
+  const { promise: current, resolve: release } = Promise.withResolvers();
+  const tail = previous.then(() => current);
+  pathLocks.set(canonicalPath, tail);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (pathLocks.get(canonicalPath) === tail)
+      pathLocks.delete(canonicalPath);
+  }
 }
 async function setupNativeMcpConfigServer(host) {
   const previews = new Map;
+  const discoveredCanonical = new Set;
   async function verifySession(sessionID, signal) {
     signal.throwIfAborted();
     if (host.location.workspaceID)
@@ -6661,9 +6991,13 @@ async function setupNativeMcpConfigServer(host) {
         continue;
       }
       try {
-        sources.set(entry.path, { text: await readSource(entry.path) });
-      } catch {
-        sources.set(entry.path, { error: "This configuration file could not be read." });
+        const resolved = await resolveAllowedConfigPath(entry.path, host.location.directory, discoveredCanonical);
+        const { source } = await readSource(resolved.canonical);
+        discoveredCanonical.add(resolved.canonical);
+        sources.set(entry.path, { text: source, scope: resolved.scope });
+      } catch (error) {
+        const message = error instanceof Error && (error.message.includes("cross-scope symlink") || error.message.includes("allowed OpenCode configuration") || error.message.includes("too large") || error.message.includes("regular file")) ? error.message : "This configuration file could not be read.";
+        sources.set(entry.path, { error: message });
       }
     }
     const warnings = [];
@@ -6678,7 +7012,7 @@ async function setupNativeMcpConfigServer(host) {
       };
       if (server.source) {
         base.source = server.source;
-        base.scope = configScope(server.source, host.location.directory);
+        base.scope = sources.get(server.source)?.scope ?? "shared";
       }
       if (!server.source) {
         base.reason = "No editable configuration file defines this server.";
@@ -6724,20 +7058,37 @@ async function setupNativeMcpConfigServer(host) {
       throw new Error("The MCP configuration changes are invalid.", { cause: error });
     }
     const changes = parseNativeMcpPatch(rawChanges);
+    let canonical;
     let original;
     try {
-      original = await readSource(path);
+      const resolved = await resolveAllowedConfigPath(path, host.location.directory, discoveredCanonical);
+      canonical = resolved.canonical;
+      const loaded = await readSource(canonical);
+      original = loaded.source;
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+      if (errnoCode(error) === "ENOENT")
         throw new Error("The configuration file no longer exists. Refresh and try again.", { cause: error });
-      throw error;
+      if (error instanceof Error && (error.message.includes("not an editable") || error.message.includes("cross-scope symlink") || error.message.includes("allowed OpenCode configuration") || error.message.includes("too large") || error.message.includes("regular file")))
+        throw error;
+      throw new Error("This configuration file could not be read.", { cause: error });
     }
     signal.throwIfAborted();
+    const inspected = inspectNativeMcpServer(original, server);
     const updated = patchNativeMcpConfig(original, server, changes);
     if (updated === original)
       throw new Error("These settings already match the configuration file.");
     const token = randomUUID6();
-    previews.set(token, { sessionID, path, server, original, updated, created: Date.now() });
+    previews.set(token, {
+      sessionID,
+      path,
+      canonical,
+      server,
+      changes,
+      original,
+      originalServerJson: JSON.stringify(inspected.rawValue),
+      updated,
+      created: Date.now()
+    });
     if (previews.size > MAX_PREVIEWS)
       previews.delete(previews.keys().next().value);
     return { token, path };
@@ -6752,30 +7103,53 @@ async function setupNativeMcpConfigServer(host) {
     if (!preview || preview.sessionID !== sessionID || Date.now() - preview.created > PREVIEW_LIFETIME)
       throw new Error("Native MCP configuration preview expired. Try again.");
     previews.delete(token);
-    let current;
-    try {
-      current = await readSource(preview.path);
-    } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
-        throw new Error("The configuration file no longer exists. Try again.", { cause: error });
-      throw error;
-    }
-    signal.throwIfAborted();
-    if (current !== preview.original)
-      throw new Error("The configuration file changed. Try again.");
-    await writeFile2(preview.path, preview.updated, "utf8");
-    signal.throwIfAborted();
-    try {
-      if (await readSource(preview.path) !== preview.updated)
-        throw new Error("Could not verify the saved configuration. Inspect the file before trying again.");
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith("Could not verify"))
-        throw error;
-      throw new Error("Could not verify the saved configuration. Inspect the file before trying again.", {
-        cause: error
-      });
-    }
-    return { file: preview.path };
+    return withPathLock(preview.canonical, async () => {
+      signal.throwIfAborted();
+      let current;
+      let mode;
+      try {
+        const resolved = await resolveAllowedConfigPath(preview.path, host.location.directory, discoveredCanonical);
+        if (resolved.canonical !== preview.canonical)
+          throw new Error("The configuration file changed. Try again.");
+        const loaded = await readSource(preview.canonical);
+        current = loaded.source;
+        mode = loaded.mode;
+      } catch (error) {
+        if (errnoCode(error) === "ENOENT")
+          throw new Error("The configuration file no longer exists. Try again.", { cause: error });
+        if (error instanceof Error && error.message === "The configuration file changed. Try again.")
+          throw error;
+        throw new Error("This configuration file could not be read.", { cause: error });
+      }
+      signal.throwIfAborted();
+      let nextContent = preview.updated;
+      if (current !== preview.original) {
+        try {
+          const latest = inspectNativeMcpServer(current, preview.server);
+          if (JSON.stringify(latest.rawValue) !== preview.originalServerJson)
+            throw new Error("The configuration file changed. Try again.");
+          nextContent = patchNativeMcpConfig(current, preview.server, preview.changes);
+        } catch (error) {
+          if (error instanceof Error && error.message === "The configuration file changed. Try again.")
+            throw error;
+          throw new Error("The configuration file changed. Try again.", { cause: error });
+        }
+      }
+      await writeAtomic(preview.canonical, nextContent, mode);
+      signal.throwIfAborted();
+      try {
+        const verified = await readSource(preview.canonical);
+        if (verified.source !== nextContent)
+          throw new Error("Could not verify the saved configuration. Inspect the file before trying again.");
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Could not verify"))
+          throw error;
+        throw new Error("Could not verify the saved configuration. Inspect the file before trying again.", {
+          cause: error
+        });
+      }
+      return { file: preview.path };
+    });
   }
   const rpc = await host.rpc.register(NativeMcpConfigRpc, {
     state: (input, context) => stateRequest(input, context.signal),
@@ -6784,6 +7158,7 @@ async function setupNativeMcpConfigServer(host) {
   });
   return async () => {
     previews.clear();
+    discoveredCanonical.clear();
     await rpc.dispose();
   };
 }

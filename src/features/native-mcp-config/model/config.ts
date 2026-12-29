@@ -200,10 +200,13 @@ function assertUniqueServerFields(node: Node) {
 function locateServer(root: Node, server: string): LocatedServer {
   if (!server) throw new Error('An MCP server name is required.')
 
-  const paths = [
-    ['mcp', 'servers', server],
-    ['mcp', server],
-  ]
+  const paths =
+    server === 'servers'
+      ? [['mcp', 'servers', server]]
+      : [
+          ['mcp', 'servers', server],
+          ['mcp', server],
+        ]
   const matches: LocatedServer[] = []
 
   for (const path of paths) {
@@ -245,6 +248,7 @@ export function inspectNativeMcpServer(source: string, server: string) {
   return {
     type: typeof match.value.type === 'string' ? match.value.type : undefined,
     fields: sanitizeNativeMcpFields(match.value),
+    rawValue: match.value,
     timeoutNode: timeout,
   }
 }

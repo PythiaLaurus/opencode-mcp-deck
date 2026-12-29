@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import { opencodeStateRoot } from '../../../shared/lib/xdg'
+
 export function stateRoot() {
-  return join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'opencode')
+  return opencodeStateRoot()
 }
 
 export async function readRegisteredService(root = stateRoot()) {

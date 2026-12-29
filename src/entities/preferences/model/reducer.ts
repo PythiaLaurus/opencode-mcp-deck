@@ -24,7 +24,9 @@ import {
 import type { PreferenceTarget, PreferencesUpdate } from './updates'
 
 function targetPreferences(document: PreferencesDocument, target: PreferenceTarget) {
-  return target.kind === 'global' ? document.global : (document.worktrees[target.key] ?? {})
+  if (target.kind === 'global') return document.global
+
+  return Object.hasOwn(document.worktrees, target.key) ? document.worktrees[target.key] : {}
 }
 
 function isEmptyScope(value: PreferencesDocument['global']) {
@@ -176,7 +178,8 @@ function rewriteDeletedGroupOrder(
   else grouped.delete(parentKey)
 
   for (const key of Object.keys(order)) delete order[key]
-  for (const entry of grouped.values()) order[entry.key] = entry.list
+  for (const entry of grouped.values())
+    Object.defineProperty(order, entry.key, { value: entry.list, enumerable: true, configurable: true, writable: true })
 }
 
 function removeDeletedGroup(
@@ -252,23 +255,23 @@ function updateScopes(current: PreferencesDocument, update: PreferencesUpdate) {
     ...(existing.layout && { layout: existing.layout }),
     ...(Object.keys(mcp).length > 0 && { mcp }),
   }
-  const worktrees = { ...current.worktrees }
+  const worktrees = new Map(Object.entries(current.worktrees))
 
   if (target.kind === 'worktree') {
-    if (isEmptyScope(scope)) delete worktrees[target.key]
-    else worktrees[target.key] = scope
+    if (isEmptyScope(scope)) worktrees.delete(target.key)
+    else worktrees.set(target.key, scope)
   }
 
   if (update.clearAllMcp) {
-    for (const [key, value] of Object.entries(worktrees)) {
+    for (const [key, value] of worktrees) {
       if (!value.mcp) continue
 
       const rest = { ...value }
 
       delete rest.mcp
 
-      if (isEmptyScope(rest)) delete worktrees[key]
-      else worktrees[key] = rest
+      if (isEmptyScope(rest)) worktrees.delete(key)
+      else worktrees.set(key, rest)
     }
   }
 
@@ -281,48 +284,55 @@ function updateScopes(current: PreferencesDocument, update: PreferencesUpdate) {
     globalScope = rest
   }
 
-  return { global: globalScope, worktrees }
+  return { global: globalScope, worktrees: Object.fromEntries(worktrees) }
+}
+
+function findKey<Value>(map: Map<string, Value>, match: (key: string) => boolean): string | undefined {
+  for (const key of map.keys()) {
+    if (match(key)) return key
+  }
+
+  return undefined
 }
 
 function updatePresets(current: PreferencesDocument, update: PreferencesUpdate) {
-  const mcpPresets = { ...(update.user?.mcpPresets ?? current.user.mcpPresets) }
+  const mcpPresets = new Map(Object.entries(update.user?.mcpPresets ?? current.user.mcpPresets ?? {}))
   const mcpPresetUpdate = update.user?.mcpPreset
 
   if (mcpPresetUpdate) {
     const requested = mcpPresetUpdate.name.trim()
-    const existingName = Object.keys(mcpPresets).find(
-      (name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase(),
-    )
+    const existingName = findKey(mcpPresets, (name) => name.toLocaleLowerCase() === requested.toLocaleLowerCase())
 
     if (mcpPresetUpdate.operation === 'save' && requested && !existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states)
 
-      if (Object.keys(states).length > 0) mcpPresets[requested] = states
+      if (Object.keys(states).length > 0) mcpPresets.set(requested, states)
     }
 
     if (mcpPresetUpdate.operation === 'update' && existingName) {
       const states = parseDesiredMcpStates(mcpPresetUpdate.states)
 
-      if (Object.keys(states).length > 0) mcpPresets[existingName] = states
+      if (Object.keys(states).length > 0) mcpPresets.set(existingName, states)
     }
 
     if (mcpPresetUpdate.operation === 'rename' && requested) {
-      const previous = Object.keys(mcpPresets).find(
+      const previous = findKey(
+        mcpPresets,
         (name) => name.toLocaleLowerCase() === mcpPresetUpdate.previousName.toLocaleLowerCase(),
       )
 
       if (previous && (!existingName || existingName === previous)) {
-        const states = mcpPresets[previous]
+        const states = mcpPresets.get(previous)!
 
-        delete mcpPresets[previous]
-        mcpPresets[requested] = states
+        mcpPresets.delete(previous)
+        mcpPresets.set(requested, states)
       }
     }
 
-    if (mcpPresetUpdate.operation === 'delete' && existingName) delete mcpPresets[existingName]
+    if (mcpPresetUpdate.operation === 'delete' && existingName) mcpPresets.delete(existingName)
   }
 
-  return parseMcpPresets(mcpPresets)
+  return parseMcpPresets(Object.fromEntries(mcpPresets))
 }
 
 function updateFavorites(current: PreferencesDocument, update: PreferencesUpdate) {
@@ -361,7 +371,10 @@ function updateGroups(current: PreferencesDocument, update: PreferencesUpdate) {
     }
 
     // Keep emptied Desktop groups without promoting a TUI name into a shared path.
-    const from = current.user.mcpServerGroups?.[move.name]
+    const from =
+      current.user.mcpServerGroups && Object.hasOwn(current.user.mcpServerGroups, move.name)
+        ? current.user.mcpServerGroups[move.name]
+        : undefined
 
     if (identity && from) addMcpGroupPath(groupPaths, from)
   }
@@ -405,9 +418,7 @@ function createGroup(groupPaths: Set<string>, update: PreferencesUpdate) {
 }
 
 function updateOrder(current: PreferencesDocument, update: PreferencesUpdate) {
-  const mcpServerGroupOrder: Record<string, string[]> = {
-    ...parseMcpGroupOrder(current.user.mcpServerGroupOrder),
-  }
+  const mcpServerGroupOrder = new Map(Object.entries(parseMcpGroupOrder(current.user.mcpServerGroupOrder)))
   const groupOrderUpdate = update.user?.mcpServerGroupOrder
 
   if (groupOrderUpdate) {
@@ -416,15 +427,15 @@ function updateOrder(current: PreferencesDocument, update: PreferencesUpdate) {
     const order = parseGroupOrderNames(groupOrderUpdate.order, parent)
 
     if (!rawParent.trim() || parent) {
-      const existingKey = Object.keys(mcpServerGroupOrder).find((key) => groupPathKey(key) === groupPathKey(parent))
+      const existingKey = findKey(mcpServerGroupOrder, (key) => groupPathKey(key) === groupPathKey(parent))
       const key = existingKey ?? parent
 
-      if (order.length > 0) mcpServerGroupOrder[key] = order
-      else delete mcpServerGroupOrder[key]
+      if (order.length > 0) mcpServerGroupOrder.set(key, order)
+      else mcpServerGroupOrder.delete(key)
     }
   }
 
-  return mcpServerGroupOrder
+  return Object.fromEntries(mcpServerGroupOrder)
 }
 
 export function applyPreferencesUpdate(current: PreferencesDocument, update: PreferencesUpdate): PreferencesDocument {

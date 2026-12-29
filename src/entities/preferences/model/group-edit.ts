@@ -104,7 +104,7 @@ function moveAnchors(
 
     if (!identity || !to || (scope && identity[0] !== scope.serverKey)) throw new Error('MCP order is invalid')
 
-    const assigned = user.mcpServerGroups?.[row]
+    const assigned = user.mcpServerGroups && Object.hasOwn(user.mcpServerGroups, row) ? user.mcpServerGroups[row] : ''
 
     if (assigned && assigned !== to) throw new Error('Group no longer exists. Refresh and try again.')
 
@@ -228,6 +228,8 @@ function sharedPath(name: unknown) {
   return typeof name === 'string' && valid(name) && !parseServerGroupIdentity(name)
 }
 
+const MAX_GROUP_TRANSITIONS = 256
+
 export function transitions(raw: unknown) {
   if (!Array.isArray(raw)) return []
 
@@ -249,7 +251,7 @@ export function transitions(raw: unknown) {
     })
   }
 
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
+  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-MAX_GROUP_TRANSITIONS)
 }
 
 export function recordTransition(document: PreferencesDocument, entry: GroupTransition) {

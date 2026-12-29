@@ -25,4 +25,4 @@ export {
 export { normalizePresetName } from './model/preset-name'
 export { type PreferencesDocument, parseDesiredMcpStates, resolvePreferences } from './model/schema'
 export type { PreferenceTarget, PreferencesUpdate } from './model/updates'
-export { createPreferencesStore } from './model/store'
+export { createPreferencesStore, sharedPreferencesStore } from './model/store'

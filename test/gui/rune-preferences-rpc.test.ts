@@ -223,10 +223,17 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(sameAsServer.mcpGroupPaths).toContain('local')
 
     await Promise.resolve(expect(call('setGroup', { ...scoped, server: 'root', group: serverRoot })).rejects.toThrow())
-    const longNested = await call('setGroup', { ...scoped, server: 'root', group: `@server/local/${longName}` })
+    await Promise.resolve(
+      expect(call('setGroup', { ...scoped, server: 'root', group: `@server/local/${longName}` })).rejects.toThrow(
+        'another server',
+      ),
+    )
+    const scopedRoot = JSON.stringify(['local', 'root'])
+    const longNested = await call('setGroup', { ...scoped, server: scopedRoot, group: `@server/local/${longName}` })
 
-    expect(longNested.mcpServerGroups.root).toBe(`@server/local/${longName}`)
-    await call('setGroup', { ...scoped, server: 'root' })
+    expect(longNested.mcpServerGroups[scopedRoot]).toBe(`@server/local/${longName}`)
+    await call('setGroup', { ...scoped, server: scopedRoot })
+    await call('deleteGroup', { ...scoped, group: `@server/local/${longName}` })
     expect(
       (await call('setGroup', { ...scoped, server: extraA, group: '@server/local/Tools' })).mcpServerGroups,
     ).toMatchObject({
@@ -416,8 +423,27 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const removed = await call('deleteGroup', { group: 'ZZSync' })
 
     expect(removed.mcpGroupPaths).not.toContain('ZZSync')
-    await call('createGroup', { name: 'Later' })
+    const createdLater = await call('createGroup', { name: 'Later' })
+
+    expect(createdLater.undoDepth).toBeGreaterThanOrEqual(2)
     await Promise.resolve(expect(call('undoGroup', { token: removed.groupUndo })).rejects.toThrow('changed elsewhere'))
+
+    // Multi-step undo walks backwards through consecutive group edits.
+    const step1 = await call('undoGroup', { token: createdLater.groupUndo })
+
+    expect(step1.mcpGroupPaths).not.toContain('Later')
+    expect(step1.groupUndo).toBe(removed.groupUndo)
+    const step2 = await call('undoGroup', { token: step1.groupUndo })
+
+    expect(step2.mcpGroupPaths).toContain('ZZSync')
+    await Promise.resolve(
+      expect(
+        call('updatePreset', { ...scoped, name: 'toString', states: JSON.stringify({ alpha: 'enabled' }) }),
+      ).rejects.toThrow('no longer exists'),
+    )
+    await Promise.resolve(
+      expect(call('setGroup', { ...scoped, server: localAlpha, order: 'not-json' })).rejects.toThrow('invalid'),
+    )
     directory = '/synthetic/stale'
     await Promise.resolve(
       expect(

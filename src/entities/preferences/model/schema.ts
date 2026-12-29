@@ -119,7 +119,7 @@ export function parseMcpPresets(value: unknown): McpPresets {
 
   if (!input) return {}
 
-  const presets: McpPresets = {}
+  const presets = new Map<string, DesiredMcpStates>()
   const names = new Set<string>()
   const entries = Object.entries(input).sort(([left], [right]) => left.localeCompare(right))
 
@@ -130,11 +130,11 @@ export function parseMcpPresets(value: unknown): McpPresets {
 
     if (name && !names.has(key) && Object.keys(states).length > 0) {
       names.add(key)
-      presets[name] = states
+      presets.set(name, states)
     }
   }
 
-  return presets
+  return Object.fromEntries(presets)
 }
 
 function parseStringList(value: unknown) {
@@ -230,7 +230,7 @@ export function parseMcpGroupOrder(value: unknown): Record<string, string[]> {
 
   if (!input) return {}
 
-  const result: Record<string, string[]> = {}
+  const result = new Map<string, string[]>()
 
   for (const [rawParent, rawOrder] of Object.entries(input)) {
     if (!Array.isArray(rawOrder)) continue
@@ -241,10 +241,10 @@ export function parseMcpGroupOrder(value: unknown): Record<string, string[]> {
 
     const order = parseGroupOrderNames(rawOrder, parent)
 
-    if (order.length > 0) result[parent] = order
+    if (order.length > 0) result.set(parent, order)
   }
 
-  return result
+  return Object.fromEntries(result)
 }
 
 export function emptyPreferencesDocument(): PreferencesDocument {
@@ -257,7 +257,7 @@ export function emptyPreferencesDocument(): PreferencesDocument {
 
 function parseWorktrees(value: unknown) {
   const worktreesInput = record(value)
-  const worktrees: PreferencesDocument['worktrees'] = {}
+  const worktrees = new Map<string, ScopedPreferences>()
   const entries = Object.entries(worktreesInput ?? {}).sort(([left], [right]) => left.localeCompare(right))
 
   for (const [scope, candidate] of entries) {
@@ -269,15 +269,15 @@ function parseWorktrees(value: unknown) {
     const mcp = parseDesiredMcpStates(candidateInput?.mcp)
 
     if (Object.keys(scopedBehavior).length > 0 || scopedLayout || Object.keys(mcp).length > 0) {
-      worktrees[scope] = {
+      worktrees.set(scope, {
         ...(Object.keys(scopedBehavior).length > 0 && { behavior: scopedBehavior }),
         ...(scopedLayout && { layout: scopedLayout }),
         ...(Object.keys(mcp).length > 0 && { mcp }),
-      }
+      })
     }
   }
 
-  return worktrees
+  return Object.fromEntries(worktrees)
 }
 
 export function parsePreferencesDocument(value: unknown): PreferencesDocument {
@@ -345,7 +345,7 @@ export function resolvePreferences(input: {
   ]
   const behavior = { ...input.builtIns.behavior }
   const expanded = { ...input.builtIns.layout.expanded }
-  const desiredMcpStates = { ...input.builtIns.desiredMcpStates }
+  const desiredMcpStates = new Map<string, DesiredMcpState>(Object.entries(input.builtIns.desiredMcpStates))
 
   for (const layer of layers) {
     const sectionItemLimits = { ...behavior.sectionItemLimits, ...layer.behavior?.sectionItemLimits }
@@ -354,8 +354,10 @@ export function resolvePreferences(input: {
     behavior.sectionItemLimits = sectionItemLimits
     Object.assign(expanded, layer.layout?.expanded)
 
-    Object.assign(desiredMcpStates, layer.desiredMcpStates)
+    const desiredEntries = Object.entries(layer.desiredMcpStates ?? {})
+
+    for (const [name, state] of desiredEntries) desiredMcpStates.set(name, state)
   }
 
-  return { behavior, layout: { expanded }, desiredMcpStates }
+  return { behavior, layout: { expanded }, desiredMcpStates: Object.fromEntries(desiredMcpStates) }
 }

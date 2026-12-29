@@ -3,9 +3,9 @@ import {
   GROUP_START,
   type PreferencesDocument,
   builtInPreferences,
-  createPreferencesStore,
   parseDesiredMcpStates,
   resolvePreferences,
+  sharedPreferencesStore,
 } from '../../../entities/preferences/server'
 import { pluginConfig } from '../../../shared/config'
 
@@ -52,6 +52,8 @@ export type OrganizationSnapshot = {
 }
 
 const MAX_DIRECTORY_LENGTH = 4096
+const MAX_ORGANIZATION_NAMES = 5000
+const MAX_ORGANIZATION_NAME_LENGTH = 4096
 
 function parseOrganizationInput(raw: unknown) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Organization request is invalid.')
@@ -70,13 +72,19 @@ function parseOrganizationInput(raw: unknown) {
   )
     throw new Error('Workspace directory must be an absolute path.')
 
-  if (!Array.isArray(names)) throw new Error('MCP server names must be an array.')
+  if (!Array.isArray(names) || names.length > MAX_ORGANIZATION_NAMES)
+    throw new Error('MCP server names must be an array.')
 
   const requested = new Set<string>()
   const uniqueNames: string[] = []
 
   for (const entry of names) {
-    if (typeof entry !== 'string' || !entry.trim() || /[\p{Cc}\p{Cf}]/u.test(entry))
+    if (
+      typeof entry !== 'string' ||
+      !entry.trim() ||
+      entry.length > MAX_ORGANIZATION_NAME_LENGTH ||
+      /[\p{Cc}\p{Cf}]/u.test(entry)
+    )
       throw new Error('MCP server names must be non-empty strings.')
 
     if (requested.has(entry)) continue
@@ -324,7 +332,7 @@ function extractOrganizationDefaults(
 
 async function readSnapshotSafe() {
   try {
-    return await createPreferencesStore(stateRoot()).readOnlySnapshot()
+    return await sharedPreferencesStore(stateRoot()).readOnlySnapshot()
   } catch {
     throw new Error('MCP Deck preferences are unavailable.')
   }

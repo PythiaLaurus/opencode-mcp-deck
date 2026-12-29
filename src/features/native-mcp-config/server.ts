@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { lstat, open, realpath, rename, unlink } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+
+import { opencodeConfigRoot } from '../../shared/lib/xdg'
 
 import { inspectNativeMcpServer, parseNativeMcpPatch, patchNativeMcpConfig, sanitizeNativeMcpFields } from './model'
 import { NativeMcpConfigRpc } from './rpc'
 
-import type { NativeMcpFields, NativeMcpScope, NativeMcpStateServer } from './model'
+import type { NativeMcpFields, NativeMcpPatch, NativeMcpScope, NativeMcpStateServer } from './model'
 import type { Context } from '@opencode/plugin/promise/plugin'
 
 type ConfigEntry = {
@@ -17,8 +18,11 @@ type ConfigEntry = {
 type Preview = {
   sessionID: string
   path: string
+  canonical: string
   server: string
+  changes: NativeMcpPatch
   original: string
+  originalServerJson: string
   updated: string
   created: number
 }
@@ -26,13 +30,14 @@ type Preview = {
 const MAX_CONFIG_BYTES = 1_000_000
 const PREVIEW_LIFETIME = 300_000
 const MAX_PREVIEWS = 20
+const pathLocks = new Map<string, Promise<void>>()
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
 function isConfigPath(path: string) {
-  return isAbsolute(path) && /\.jsonc?$/iu.test(path)
+  return isAbsolute(path) && !path.includes('\0') && /\.jsonc?$/iu.test(path)
 }
 
 function isInside(parent: string, child: string) {
@@ -41,12 +46,30 @@ function isInside(parent: string, child: string) {
   return target.length > 0 && target !== '..' && !target.startsWith(`..${sep}`) && !isAbsolute(target)
 }
 
-function configScope(path: string, directory: string): NativeMcpScope {
-  const configRoot = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'opencode')
+function isOpenCodeNamedConfig(path: string) {
+  const name = basename(path).toLowerCase()
 
-  if (isInside(configRoot, path)) return 'global'
+  if (name === 'opencode.json' || name === 'opencode.jsonc') return true
 
-  if (isInside(directory, path)) return 'project'
+  const parentName = basename(dirname(path)).toLowerCase()
+
+  return parentName === '.opencode' || parentName === 'opencode'
+}
+
+function isAncestorConfig(candidate: string, hostDirectory: string) {
+  if (!isOpenCodeNamedConfig(candidate)) return false
+
+  let dir = dirname(candidate)
+
+  if (basename(dir).toLowerCase() === '.opencode') dir = dirname(dir)
+
+  return dir === hostDirectory || isInside(dir, hostDirectory)
+}
+
+function configScope(canonicalPath: string, canonicalHostDir: string, canonicalConfigRoot: string): NativeMcpScope {
+  if (isInside(canonicalConfigRoot, canonicalPath)) return 'global'
+
+  if (isInside(canonicalHostDir, canonicalPath)) return 'project'
 
   return 'shared'
 }
@@ -142,16 +165,106 @@ function listServers(entries: readonly ConfigEntry[]) {
     .sort((left, right) => left.name.localeCompare(right.name))
 }
 
-async function readSource(path: string) {
-  const source = await readFile(path, 'utf8')
+function errnoCode(error: unknown) {
+  return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined
+}
 
-  if (source.length > MAX_CONFIG_BYTES) throw new Error('The configuration is too large to edit safely.')
+async function resolveAllowedConfigPath(rawPath: string, hostDirectory: string, discoveredCanonical: Set<string>) {
+  if (!isConfigPath(rawPath)) throw new Error('The configuration path is not an editable JSON/JSONC file.')
 
-  return source
+  const [canonicalHostDir, canonicalConfigRoot] = await Promise.all([
+    realpath(hostDirectory).catch(() => resolve(hostDirectory)),
+    realpath(opencodeConfigRoot()).catch(() => resolve(opencodeConfigRoot())),
+  ])
+  const linkInfo = await lstat(rawPath)
+  const canonical = await realpath(rawPath)
+
+  if (!isConfigPath(canonical)) throw new Error('The configuration path is not an editable JSON/JSONC file.')
+
+  if (
+    linkInfo.isSymbolicLink() &&
+    (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) &&
+    !isInside(canonicalHostDir, canonical)
+  )
+    throw new Error('This configuration source cannot be edited through a cross-scope symlink.')
+
+  const allowed =
+    isInside(canonicalHostDir, canonical) ||
+    isInside(canonicalConfigRoot, canonical) ||
+    isAncestorConfig(canonical, canonicalHostDir) ||
+    (discoveredCanonical.has(canonical) && isOpenCodeNamedConfig(canonical))
+
+  if (!allowed) throw new Error('This configuration file is outside the allowed OpenCode configuration locations.')
+
+  return {
+    canonical,
+    scope: configScope(canonical, canonicalHostDir, canonicalConfigRoot),
+  }
+}
+
+async function readSource(canonicalPath: string) {
+  const handle = await open(canonicalPath, 'r')
+
+  try {
+    const info = await handle.stat()
+
+    if (!info.isFile()) throw new Error('This configuration source is not a regular file.')
+
+    if (info.size > MAX_CONFIG_BYTES) throw new Error('The configuration is too large to edit safely.')
+
+    const source = await handle.readFile({ encoding: 'utf8' })
+
+    if (source.length > MAX_CONFIG_BYTES) throw new Error('The configuration is too large to edit safely.')
+
+    return { source, mode: info.mode & 0o777 }
+  } finally {
+    await handle.close()
+  }
+}
+
+async function writeAtomic(canonicalPath: string, content: string, mode: number) {
+  const temporary = `${canonicalPath}.${process.pid}.${randomUUID()}.tmp`
+  const fileMode = mode > 0 ? mode : 0o600
+  let handle: Awaited<ReturnType<typeof open>> | undefined
+
+  try {
+    handle = await open(temporary, 'wx', fileMode)
+    await handle.writeFile(content, 'utf8')
+    await handle.sync()
+    await handle.close()
+    handle = undefined
+    await rename(temporary, canonicalPath)
+  } finally {
+    if (handle) await handle.close().catch(() => {})
+
+    await unlink(temporary).catch((error) => {
+      if (errnoCode(error) !== 'ENOENT') throw error
+    })
+  }
+}
+
+async function withPathLock<Value>(canonicalPath: string, operation: () => Promise<Value>): Promise<Value> {
+  const previous = pathLocks.get(canonicalPath) ?? Promise.resolve()
+  const { promise: current, resolve: release } = Promise.withResolvers<void>()
+  const tail = previous.then(() => current)
+
+  pathLocks.set(canonicalPath, tail)
+  await previous
+
+  try {
+    return await operation()
+  } finally {
+    release()
+
+    if (pathLocks.get(canonicalPath) === tail) pathLocks.delete(canonicalPath)
+  }
 }
 
 export async function setupNativeMcpConfigServer(host: Context) {
   const previews = new Map<string, Preview>()
+  const discoveredCanonical = new Set<string>()
 
   async function verifySession(sessionID: string, signal: AbortSignal) {
     signal.throwIfAborted()
@@ -176,7 +289,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
 
     await verifySession(sessionID, signal)
     const entries = parseEntries(input.entries ?? '[]')
-    const sources = new Map<string, { text?: string; error?: string }>()
+    const sources = new Map<string, { text?: string; scope?: NativeMcpScope; error?: string }>()
 
     for (const entry of entries) {
       if (!entry.path || sources.has(entry.path)) continue
@@ -187,9 +300,22 @@ export async function setupNativeMcpConfigServer(host: Context) {
       }
 
       try {
-        sources.set(entry.path, { text: await readSource(entry.path) })
-      } catch {
-        sources.set(entry.path, { error: 'This configuration file could not be read.' })
+        const resolved = await resolveAllowedConfigPath(entry.path, host.location.directory, discoveredCanonical)
+        const { source } = await readSource(resolved.canonical)
+
+        discoveredCanonical.add(resolved.canonical)
+        sources.set(entry.path, { text: source, scope: resolved.scope })
+      } catch (error) {
+        const message =
+          error instanceof Error &&
+          (error.message.includes('cross-scope symlink') ||
+            error.message.includes('allowed OpenCode configuration') ||
+            error.message.includes('too large') ||
+            error.message.includes('regular file'))
+            ? error.message
+            : 'This configuration file could not be read.'
+
+        sources.set(entry.path, { error: message })
       }
     }
 
@@ -207,7 +333,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
 
       if (server.source) {
         base.source = server.source
-        base.scope = configScope(server.source, host.location.directory)
+        base.scope = sources.get(server.source)?.scope ?? 'shared'
       }
 
       if (!server.source) {
@@ -272,25 +398,52 @@ export async function setupNativeMcpConfigServer(host: Context) {
     }
 
     const changes = parseNativeMcpPatch(rawChanges)
+    let canonical: string
     let original: string
 
     try {
-      original = await readSource(path)
+      const resolved = await resolveAllowedConfigPath(path, host.location.directory, discoveredCanonical)
+
+      canonical = resolved.canonical
+      const loaded = await readSource(canonical)
+
+      original = loaded.source
     } catch (error) {
-      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')
+      if (errnoCode(error) === 'ENOENT')
         throw new Error('The configuration file no longer exists. Refresh and try again.', { cause: error })
 
-      throw error
+      if (
+        error instanceof Error &&
+        (error.message.includes('not an editable') ||
+          error.message.includes('cross-scope symlink') ||
+          error.message.includes('allowed OpenCode configuration') ||
+          error.message.includes('too large') ||
+          error.message.includes('regular file'))
+      )
+        throw error
+
+      throw new Error('This configuration file could not be read.', { cause: error })
     }
 
     signal.throwIfAborted()
+    const inspected = inspectNativeMcpServer(original, server)
     const updated = patchNativeMcpConfig(original, server, changes)
 
     if (updated === original) throw new Error('These settings already match the configuration file.')
 
     const token = randomUUID()
 
-    previews.set(token, { sessionID, path, server, original, updated, created: Date.now() })
+    previews.set(token, {
+      sessionID,
+      path,
+      canonical,
+      server,
+      changes,
+      original,
+      originalServerJson: JSON.stringify(inspected.rawValue),
+      updated,
+      created: Date.now(),
+    })
 
     if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!)
 
@@ -311,36 +464,68 @@ export async function setupNativeMcpConfigServer(host: Context) {
       throw new Error('Native MCP configuration preview expired. Try again.')
 
     previews.delete(token)
-    let current: string
 
-    try {
-      current = await readSource(preview.path)
-    } catch (error) {
-      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')
-        throw new Error('The configuration file no longer exists. Try again.', { cause: error })
+    return withPathLock(preview.canonical, async () => {
+      signal.throwIfAborted()
+      let current: string
+      let mode: number
 
-      throw error
-    }
+      try {
+        const resolved = await resolveAllowedConfigPath(preview.path, host.location.directory, discoveredCanonical)
 
-    signal.throwIfAborted()
+        if (resolved.canonical !== preview.canonical) throw new Error('The configuration file changed. Try again.')
 
-    if (current !== preview.original) throw new Error('The configuration file changed. Try again.')
+        const loaded = await readSource(preview.canonical)
 
-    await writeFile(preview.path, preview.updated, 'utf8')
-    signal.throwIfAborted()
+        current = loaded.source
+        mode = loaded.mode
+      } catch (error) {
+        if (errnoCode(error) === 'ENOENT')
+          throw new Error('The configuration file no longer exists. Try again.', { cause: error })
 
-    try {
-      if ((await readSource(preview.path)) !== preview.updated)
-        throw new Error('Could not verify the saved configuration. Inspect the file before trying again.')
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith('Could not verify')) throw error
+        if (error instanceof Error && error.message === 'The configuration file changed. Try again.') throw error
 
-      throw new Error('Could not verify the saved configuration. Inspect the file before trying again.', {
-        cause: error,
-      })
-    }
+        throw new Error('This configuration file could not be read.', { cause: error })
+      }
 
-    return { file: preview.path }
+      signal.throwIfAborted()
+      let nextContent = preview.updated
+
+      if (current !== preview.original) {
+        // Allow concurrent edits to unrelated sections of opencode.json,
+        // while rejecting any change to the target MCP server's own definition.
+        try {
+          const latest = inspectNativeMcpServer(current, preview.server)
+
+          if (JSON.stringify(latest.rawValue) !== preview.originalServerJson)
+            throw new Error('The configuration file changed. Try again.')
+
+          nextContent = patchNativeMcpConfig(current, preview.server, preview.changes)
+        } catch (error) {
+          if (error instanceof Error && error.message === 'The configuration file changed. Try again.') throw error
+
+          throw new Error('The configuration file changed. Try again.', { cause: error })
+        }
+      }
+
+      await writeAtomic(preview.canonical, nextContent, mode)
+      signal.throwIfAborted()
+
+      try {
+        const verified = await readSource(preview.canonical)
+
+        if (verified.source !== nextContent)
+          throw new Error('Could not verify the saved configuration. Inspect the file before trying again.')
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Could not verify')) throw error
+
+        throw new Error('Could not verify the saved configuration. Inspect the file before trying again.', {
+          cause: error,
+        })
+      }
+
+      return { file: preview.path }
+    })
   }
 
   const rpc = await host.rpc.register(NativeMcpConfigRpc, {
@@ -352,6 +537,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
 
   return async () => {
     previews.clear()
+    discoveredCanonical.clear()
     await rpc.dispose()
   }
 }

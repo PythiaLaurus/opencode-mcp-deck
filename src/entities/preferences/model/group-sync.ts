@@ -28,6 +28,10 @@ type Layout = {
   edits?: GroupTransition[]
 }
 
+function own<T>(record: Record<string, T> | undefined, key: string): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined
+}
+
 function same(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right)
 }
@@ -82,8 +86,9 @@ export function groupLayout({ user }: PreferencesDocument, server: string): Layo
   })
 
   const projectedPaths = [...knownPaths(user)].filter((path) => visible(path, server)).sort()
+  const projectedPathSet = new Set(projectedPaths)
   const anchors = Object.entries(user.mcpGroupAfterRow ?? {}).filter(
-    ([path, row]) => projectedPaths.includes(path) && includesAnchor(row, server),
+    ([path, row]) => projectedPathSet.has(path) && includesAnchor(row, server),
   )
 
   return {
@@ -91,7 +96,7 @@ export function groupLayout({ user }: PreferencesDocument, server: string): Layo
     groups: sorted([...groups]),
     paths: projectedPaths,
     order: sorted(order),
-    ...(user.mcpGroupEdits?.length && { edits: user.mcpGroupEdits }),
+    ...(user.mcpGroupEdits?.length && { edits: transitions(user.mcpGroupEdits) }),
     rows: (user.mcpRowOrder ?? []).filter((key) => scopedMcpIdentity(key)?.[0] === server),
     ...(anchors.length > 0 && { afterRow: sorted(anchors) }),
   }
@@ -100,16 +105,28 @@ export function groupLayout({ user }: PreferencesDocument, server: string): Layo
 // Reject a malformed or foreign projection in full. Silently dropping fields here
 // would turn an invalid packet into deletions during three-way reconciliation.
 export function parseGroupLayout(source: string, server: string) {
-  const value = JSON.parse(source)
+  let value: unknown
+
+  try {
+    value = JSON.parse(source)
+  } catch (error) {
+    throw new Error('Invalid or foreign MCP group layout', { cause: error })
+  }
+
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Invalid or foreign MCP group layout')
+
+  const raw = value as Record<string, unknown>
   const layout: Layout = {
     scoped: true,
-    groups: parseMcpServerGroups(value.groups),
-    paths: parseMcpGroupPaths(value.paths),
-    order: parseMcpGroupOrder(value.order),
-    ...(value.edits !== undefined && { edits: transitions(value.edits) }),
-    rows: parseMcpRowOrder(value.rows),
-    ...(value.afterRow !== undefined && { afterRow: parseGroupAfterRow(value.afterRow) }),
+    groups: parseMcpServerGroups(raw.groups),
+    paths: parseMcpGroupPaths(raw.paths),
+    order: parseMcpGroupOrder(raw.order),
+    ...(raw.edits !== undefined && { edits: transitions(raw.edits) }),
+    rows: parseMcpRowOrder(raw.rows),
+    ...(raw.afterRow !== undefined && { afterRow: parseGroupAfterRow(raw.afterRow) }),
   }
+  const layoutPathSet = new Set(layout.paths)
 
   if (
     !same(layout, value) ||
@@ -117,7 +134,7 @@ export function parseGroupLayout(source: string, server: string) {
     Object.keys(layout.groups).some((key) => scopedMcpIdentity(key)?.[0] !== server) ||
     layout.rows.some((key) => scopedMcpIdentity(key)?.[0] !== server) ||
     Object.entries(layout.afterRow ?? {}).some(
-      ([path, row]) => !layout.paths.includes(path) || !includesAnchor(row, server),
+      ([path, row]) => !layoutPathSet.has(path) || !includesAnchor(row, server),
     ) ||
     [
       ...layout.paths,
@@ -157,10 +174,10 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
   const identities = union(Object.keys(local.groups), Object.keys(remote.groups))
 
   for (const key of identities) {
-    const a = local.groups[key]
-    const b = remote.groups[key]
+    const a = own(local.groups, key)
+    const b = own(remote.groups, key)
     // An explicit Desktop assignment wins a concurrent edit of that same MCP.
-    const unchanged = a === base?.groups[key]
+    const unchanged = a === own(base?.groups, key)
     const chosen = unchanged ? b : a
 
     if (chosen && (chosen === root || paths.has(chosen))) groups.set(key, chosen)
@@ -174,9 +191,11 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
   for (const parent of parents) {
     if (parent && parent !== root && !paths.has(parent)) continue
 
-    const list = mergeOrder(local.order[parent] ?? [], remote.order[parent] ?? [], base?.order[parent] ?? []).filter(
-      (name) => name === root || paths.has(parent ? `${parent}/${name}` : name),
-    )
+    const list = mergeOrder(
+      own(local.order, parent) ?? [],
+      own(remote.order, parent) ?? [],
+      own(base?.order, parent) ?? [],
+    ).filter((name) => name === root || paths.has(parent ? `${parent}/${name}` : name))
 
     if (list.length > 0) order.set(parent, list)
   }
@@ -184,8 +203,8 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
   const anchors = new Map<string, string>()
 
   for (const path of paths) {
-    const a = local.afterRow?.[path]
-    const row = a === base?.afterRow?.[path] ? remote.afterRow?.[path] : a
+    const a = own(local.afterRow, path)
+    const row = a === own(base?.afterRow, path) ? own(remote.afterRow, path) : a
 
     if (row && (row === GROUP_START || (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf('/'))))
       anchors.set(path, row)
@@ -223,13 +242,14 @@ const priorLayouts = new Map<string, { before: PreferencesDocument['user']; expe
 
 function replaySharedChanges(document: PreferencesDocument, current: Layout, next: Layout) {
   const seen = new Set(current.edits?.map((item) => item.id))
+  const nextPaths = new Set(next.paths)
   let result = document
   const incoming = (next.edits ?? []).filter((item) => !seen.has(item.id))
 
   for (const edit of incoming) {
     const previous = edit.undo && priorLayouts.get(edit.undo)
 
-    if (previous && next.paths.includes(edit.from) && layoutKey(result) === previous.expected) {
+    if (previous && nextPaths.has(edit.from) && layoutKey(result) === previous.expected) {
       result = restoreGroups(result, previous.before)
       continue
     }
@@ -238,7 +258,7 @@ function replaySharedChanges(document: PreferencesDocument, current: Layout, nex
       edit.to &&
       !edit.undo &&
       knownPaths(result.user).has(edit.from) &&
-      !next.paths.includes(edit.from) &&
+      !nextPaths.has(edit.from) &&
       !knownPaths(result.user).has(edit.to)
     ) {
       result = moveGroup(result, edit.from, edit.to)
@@ -246,6 +266,28 @@ function replaySharedChanges(document: PreferencesDocument, current: Layout, nex
   }
 
   return result
+}
+
+function deleteStalePathsPass(document: PreferencesDocument, server: string, kept: Set<string>) {
+  const stale = groupLayout(document, server).paths.filter((path) => !kept.has(path))
+
+  if (stale.length === 0) return { document, changed: false }
+
+  let result = document
+  let changed = false
+
+  for (const path of stale) {
+    if (!new Set(groupLayout(result, server).paths).has(path)) continue
+
+    const nextDoc = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path } } })
+
+    if (layoutKey(nextDoc) !== layoutKey(result)) {
+      result = nextDoc
+      changed = true
+    }
+  }
+
+  return { document: result, changed }
 }
 
 export function applyGroupLayout(document: PreferencesDocument, server: string, next: Layout) {
@@ -257,48 +299,51 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
   let result = replaySharedChanges(document, current, next)
 
   // Apply shared deletions to the other servers' scoped members too.
-  for (const path of current.paths) {
-    if (kept.has(path)) continue
+  // First pass deletes shallowest-first so lifted paths present in `kept` survive;
+  // follow-up passes remove any lifted descendants that were also deleted.
+  const maxPasses = current.paths.length + 8
 
-    if (!groupLayout(result, server).paths.includes(path)) continue
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const step = deleteStalePathsPass(result, server, kept)
 
-    result = applyPreferencesUpdate(result, { user: { mcpServerGroupDelete: { path } } })
+    result = step.document
+
+    if (!step.changed) break
   }
 
   const user = { ...result.user }
-  const assignments = { ...user.mcpServerGroups }
+  const assignmentEntries = Object.entries(user.mcpServerGroups ?? {}).filter(
+    ([key]) => scopedMcpIdentity(key)?.[0] !== server,
+  )
 
-  for (const key of Object.keys(assignments)) {
-    if (scopedMcpIdentity(key)?.[0] === server) delete assignments[key]
-  }
+  for (const [key, group] of Object.entries(next.groups)) assignmentEntries.push([key, group])
 
-  const order = { ...user.mcpServerGroupOrder }
-
-  const parents = union(Object.keys(order), Object.keys(next.order))
+  const orderMap = new Map<string, string[]>(Object.entries(user.mcpServerGroupOrder ?? {}))
+  const parents = union([...orderMap.keys()], Object.keys(next.order))
 
   for (const parent of parents) {
     if (!visible(parent, server)) continue
 
-    const names = spliceOrder(order[parent] ?? [], next.order[parent] ?? [], (value) => visible(value, server))
+    const names = spliceOrder(orderMap.get(parent) ?? [], own(next.order, parent) ?? [], (value) =>
+      visible(value, server),
+    )
 
-    if (names.length > 0) order[parent] = names
-    else delete order[parent]
+    if (names.length > 0) orderMap.set(parent, names)
+    else orderMap.delete(parent)
   }
 
   const paths = [...(user.mcpServerGroupPaths ?? []).filter((path) => !visible(path, server)), ...next.paths]
 
-  for (const [key, group] of Object.entries(next.groups)) assignments[key] = group
-
-  if (next.edits?.length) user.mcpGroupEdits = next.edits
+  if (next.edits?.length) user.mcpGroupEdits = transitions(next.edits)
 
   const others = Object.entries(user.mcpGroupAfterRow ?? {}).filter(
     ([path, row]) => !visible(path, server) || !includesAnchor(row, server),
   )
 
-  user.mcpGroupAfterRow = { ...Object.fromEntries(others), ...next.afterRow }
-  user.mcpServerGroups = assignments
+  user.mcpGroupAfterRow = Object.fromEntries([...others, ...Object.entries(next.afterRow ?? {})])
+  user.mcpServerGroups = Object.fromEntries(assignmentEntries)
   user.mcpServerGroupPaths = paths
-  user.mcpServerGroupOrder = order
+  user.mcpServerGroupOrder = Object.fromEntries(orderMap)
   user.mcpRowOrder = spliceOrder(user.mcpRowOrder ?? [], next.rows, (key) => scopedMcpIdentity(key)?.[0] === server)
 
   const updated = { ...result, user }
@@ -306,13 +351,15 @@ export function applyGroupLayout(document: PreferencesDocument, server: string, 
   if (!same(groupLayout(updated, server), next)) throw new Error('MCP group layout changed during sync')
 
   const edits = next.edits ?? []
+  const currentPaths = new Set(current.paths)
+  const nextPaths = new Set(next.paths)
 
   for (const edit of edits) {
     if (
       edit.to ||
       edit.undo ||
-      !current.paths.includes(edit.from) ||
-      next.paths.includes(edit.from) ||
+      !currentPaths.has(edit.from) ||
+      nextPaths.has(edit.from) ||
       current.edits?.some((item) => item.id === edit.id)
     )
       continue

@@ -112,6 +112,8 @@ export const McpDeckBasePreferencesRpc = {
   events: preferencesEvents,
 } as const satisfies Rpc.PortableDefinition
 
+const organizationName = { type: 'string', minLength: 1, maxLength: 4096 } as const
+
 export const McpDeckPreferencesRpc = {
   id: 'opencode-mcp-deck.preferences',
   methods: {
@@ -122,7 +124,7 @@ export const McpDeckPreferencesRpc = {
         properties: {
           directory: { type: 'string', minLength: 1, maxLength: 4096 },
           scope: { type: 'string', enum: ['session'] },
-          names: { type: 'array', items: text },
+          names: { type: 'array', items: organizationName, maxItems: 5000 },
         },
         required: ['names'],
         additionalProperties: false,

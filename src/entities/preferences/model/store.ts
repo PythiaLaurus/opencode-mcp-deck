@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { link, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { link, lstat, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 
 import { PLUGIN_ID } from '../../../shared/config'
 
@@ -17,48 +17,84 @@ type LockOwner = {
   pid: number
 }
 
+type LockReadResult = { kind: 'missing' } | { kind: 'valid'; owner: LockOwner } | { kind: 'corrupt'; mtimeMs: number }
+
 const LOCK_TIMEOUT_MS = 3000
+const CORRUPT_LOCK_GRACE_MS = 250
+const ORPHAN_CLEANUP_AGE_MS = 10_000
+const BACKOFF_MS = [10, 15, 25, 40, 50] as const
+
+export type ExtendedPreferencesStore = PreferencesStore & {
+  snapshot(): Promise<PreferencesDocument>
+  readOnlySnapshot(): Promise<PreferencesDocument>
+  transform(change: (current: PreferencesDocument) => PreferencesDocument): Promise<PreferencesDocument>
+}
+
+const sharedStores = new Map<string, ExtendedPreferencesStore>()
 
 function errno(error: unknown, code: string) {
   return error instanceof Error && 'code' in error && error.code === code
 }
 
 function delay(milliseconds: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
+  return new Promise<void>((resolveDelay) => setTimeout(resolveDelay, milliseconds))
 }
 
-export function createPreferencesStore(stateDirectory: string): PreferencesStore & {
-  snapshot(): Promise<PreferencesDocument>
-  readOnlySnapshot(): Promise<PreferencesDocument>
-  transform(change: (current: PreferencesDocument) => PreferencesDocument): Promise<PreferencesDocument>
-} {
+function isValidPid(pid: unknown): pid is number {
+  return typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0
+}
+
+export function createPreferencesStore(stateDirectory: string): ExtendedPreferencesStore {
   const directory = join(stateDirectory, PLUGIN_ID)
   const file = join(directory, 'preferences.json')
   const lock = join(directory, 'preferences.lock')
   let writes = Promise.resolve()
   let pendingWrites = 0
 
-  async function readLockOwner(): Promise<LockOwner | undefined> {
-    const source = await readFile(lock, 'utf8').catch((error) => {
+  async function inspectLock(): Promise<LockReadResult> {
+    const info = await lstat(lock).catch((error) => {
       if (errno(error, 'ENOENT')) return
 
       throw error
     })
 
-    if (source === undefined) return
+    if (!info) return { kind: 'missing' }
+
+    if (!info.isFile()) return { kind: 'corrupt', mtimeMs: info.mtimeMs }
+
+    const source = await readFile(lock, 'utf8').catch((error) => {
+      if (errno(error, 'ENOENT')) return
+
+      if (errno(error, 'EISDIR')) return null
+
+      throw error
+    })
+
+    if (source === undefined) return { kind: 'missing' }
+
+    if (source === null) return { kind: 'corrupt', mtimeMs: info.mtimeMs }
 
     try {
       const value = JSON.parse(source) as Record<string, unknown>
 
-      if (typeof value.token !== 'string' || typeof value.pid !== 'number') return
+      if (typeof value?.token !== 'string' || !value.token || !isValidPid(value.pid))
+        return { kind: 'corrupt', mtimeMs: info.mtimeMs }
 
-      return { token: value.token, pid: value.pid }
+      return { kind: 'valid', owner: { token: value.token, pid: value.pid } }
     } catch {
-      return
+      return { kind: 'corrupt', mtimeMs: info.mtimeMs }
     }
   }
 
+  async function readLockOwner(): Promise<LockOwner | undefined> {
+    const inspected = await inspectLock()
+
+    return inspected.kind === 'valid' ? inspected.owner : undefined
+  }
+
   function processIsAlive(pid: number) {
+    if (!isValidPid(pid)) return false
+
     try {
       process.kill(pid, 0)
 
@@ -86,8 +122,25 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
   async function liveRecoveryMarkers(prefix = 'preferences.lock.recover.') {
     const entries = await readdir(directory)
     const markers: string[] = []
+    const now = Date.now()
 
     for (const entry of entries) {
+      if (
+        entry.startsWith('preferences.lock.') &&
+        (entry.endsWith('.candidate') ||
+          entry.startsWith('preferences.lock.stale.') ||
+          entry.startsWith('preferences.lock.released.') ||
+          entry.startsWith('preferences.lock.corrupt.'))
+      ) {
+        const path = join(directory, entry)
+        const info = await lstat(path).catch(() => {})
+
+        if (info && now - info.mtimeMs > ORPHAN_CLEANUP_AGE_MS)
+          await rm(path, { recursive: true, force: true }).catch(() => {})
+
+        continue
+      }
+
       if (!entry.startsWith(prefix) || entry.endsWith('.candidate')) continue
 
       const path = join(directory, entry)
@@ -95,7 +148,7 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
         .then((source) => JSON.parse(source) as Partial<LockOwner>)
         .catch(() => {})
 
-      if (typeof markerOwner?.pid === 'number' && processIsAlive(markerOwner.pid)) markers.push(path)
+      if (isValidPid(markerOwner?.pid) && processIsAlive(markerOwner.pid)) markers.push(path)
       else
         await unlink(path).catch((error) => {
           if (!errno(error, 'ENOENT')) throw error
@@ -142,13 +195,48 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     }
   }
 
-  async function tryAcquireLock(deadline: number) {
-    const token = randomUUID()
-    const candidate = `${lock}.${token}.candidate`
+  async function reapCorruptLock(mtimeMs: number) {
+    if (Date.now() - mtimeMs < CORRUPT_LOCK_GRACE_MS) return false
+
+    const prefix = 'preferences.lock.recover.corrupt.'
+    const recovery = join(
+      directory,
+      `${prefix}${Date.now().toString().padStart(13, '0')}.${process.pid}.${randomUUID()}`,
+    )
+    const markers = await liveRecoveryMarkers(prefix)
+
+    if (markers.length > 0) return false
+
+    const candidate = `${recovery}.candidate`
+
+    await writeFile(candidate, JSON.stringify({ token: 'corrupt', pid: process.pid }), { flag: 'wx', mode: 0o600 })
+    try {
+      await rename(candidate, recovery)
+      await delay(10)
+
+      const liveMarkers = await liveRecoveryMarkers(prefix)
+
+      if (liveMarkers[0] !== recovery) return false
+
+      const current = await inspectLock()
+
+      if (current.kind !== 'corrupt' || Date.now() - current.mtimeMs < CORRUPT_LOCK_GRACE_MS) return false
+
+      return moveLockToTombstone('corrupt')
+    } finally {
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, 'ENOENT')) throw error
+      })
+      await unlink(recovery).catch((error) => {
+        if (!errno(error, 'ENOENT')) throw error
+      })
+    }
+  }
+
+  async function tryAcquireLock(token: string, candidate: string, deadline: number) {
     let acquired = false
     let handedOff = false
 
-    await writeFile(candidate, JSON.stringify({ token, pid: process.pid }), { flag: 'wx', mode: 0o600 })
     try {
       try {
         await link(candidate, lock)
@@ -156,11 +244,19 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
       } catch (error) {
         if (!errno(error, 'EEXIST')) throw error
 
-        const owner = await readLockOwner()
+        const inspected = await inspectLock()
 
-        if (!owner || processIsAlive(owner.pid)) return
+        if (inspected.kind === 'missing') return
 
-        await reapStaleLock(owner)
+        if (inspected.kind === 'corrupt') {
+          await reapCorruptLock(inspected.mtimeMs)
+
+          return
+        }
+
+        if (processIsAlive(inspected.owner.pid)) return
+
+        await reapStaleLock(inspected.owner)
 
         return
       }
@@ -193,25 +289,39 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
 
         if (current?.token === token) await moveLockToTombstone('released')
       }
-
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, 'ENOENT')) throw error
-      })
     }
   }
 
   async function acquireLock() {
     await mkdir(directory, { recursive: true, mode: 0o700 })
+    const token = randomUUID()
+    const candidate = `${lock}.${token}.candidate`
     const deadline = Date.now() + LOCK_TIMEOUT_MS
 
-    while (true) {
-      const release = await tryAcquireLock(deadline)
+    await writeFile(candidate, JSON.stringify({ token, pid: process.pid }), { flag: 'wx', mode: 0o600 })
 
-      if (release) return release
+    try {
+      let attempt = 0
 
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for preferences lock: ${lock}`)
+      while (true) {
+        const release = await tryAcquireLock(token, candidate, deadline)
 
-      await delay(10)
+        if (release) return release
+
+        if (Date.now() >= deadline) throw new Error(`Timed out waiting for preferences lock: ${lock}`)
+
+        const base = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]
+        // oxlint-disable-next-line sonarjs/pseudo-random -- bounded lock contention jitter only
+        const jitter = Math.floor(Math.random() * 10)
+        const remaining = Math.max(1, deadline - Date.now())
+
+        attempt += 1
+        await delay(Math.min(base + jitter, remaining))
+      }
+    } finally {
+      await unlink(candidate).catch((error) => {
+        if (!errno(error, 'ENOENT')) throw error
+      })
     }
   }
 
@@ -276,15 +386,19 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     }
   }
 
-  function enqueue(operation: () => Promise<void>) {
+  function enqueue<Value>(operation: () => Promise<Value>): Promise<Value> {
     pendingWrites += 1
     const result = writes.then(operation).finally(() => {
       pendingWrites -= 1
     })
 
-    writes = result.catch(() => {})
+    writes = result.then(() => {}).catch(() => {})
 
     return result
+  }
+
+  async function drainWrites() {
+    while (pendingWrites > 0) await writes
   }
 
   function lockedLoad() {
@@ -313,7 +427,7 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
   }
 
   async function load() {
-    if (pendingWrites > 0) await writes
+    await drainWrites()
 
     return (await readSnapshot()) ?? lockedLoad()
   }
@@ -322,14 +436,16 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
     snapshot,
     readOnlySnapshot,
     transform(change) {
-      return withLock(async () => {
-        const current = (await read()) ?? emptyPreferencesDocument()
-        const next = change(current)
+      return enqueue(() =>
+        withLock(async () => {
+          const current = (await read()) ?? emptyPreferencesDocument()
+          const next = change(current)
 
-        if (next !== current) await write(next)
+          if (next !== current) await write(next)
 
-        return next
-      })
+          return next
+        }),
+      )
     },
     load,
     update(update: PreferencesUpdate) {
@@ -342,9 +458,21 @@ export function createPreferencesStore(stateDirectory: string): PreferencesStore
       )
     },
     async flush() {
-      await writes
+      await drainWrites()
     },
   }
+}
+
+export function sharedPreferencesStore(stateDirectory: string): ExtendedPreferencesStore {
+  const key = resolve(stateDirectory)
+  let store = sharedStores.get(key)
+
+  if (!store) {
+    store = createPreferencesStore(key)
+    sharedStores.set(key, store)
+  }
+
+  return store
 }
 
 export type { PluginSettings, SectionLayoutDefault } from './schema'
