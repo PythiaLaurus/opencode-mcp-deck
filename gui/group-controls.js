@@ -6,7 +6,13 @@ const GROUP_START = '@start'
 function dragDisabled(runtime) {
   const at = runtime.state
 
-  return Boolean(at.settings?.busy || at.prefsLoading || at.mcp?.mutating || at.mcp?.bulk?.status === 'running')
+  return Boolean(
+    at.settings?.busy ||
+    at.groupMutating > 0 ||
+    at.prefsLoading ||
+    at.mcp?.mutating ||
+    at.mcp?.bulk?.status === 'running',
+  )
 }
 
 function serverBadge(ui, t, cjk) {
@@ -128,19 +134,27 @@ function dropWarning(ui, runtime, path) {
 }
 
 function undoButton(view, ui, runtime, compact = false) {
-  if (!runtime.state.groupUndo) return null
+  const token = compact ? runtime.state.groupUndo : runtime.state.settingsUndo || runtime.state.groupUndo
+
+  if (!token) return null
+
+  const depth = !compact && runtime.state.undoDepth > 1 ? runtime.state.undoDepth : 0
+  const fallbackLabel = compact ? 'Undo' : 'Undo group change'
+  const label = depth ? runtime.t('Undo group change ({{count}})', { count: depth }) : runtime.t(fallbackLabel)
+  const fadeOpacity = view.reducedMotion ? 1 : (runtime.state.undoOpacity ?? 1)
+  const opacity = compact ? fadeOpacity : 1
 
   return ui.button({
     key: 'undo-group',
     shrink: false,
-    opacity: view.reducedMotion ? 1 : (runtime.state.undoOpacity ?? 1),
-    text: runtime.t(compact ? 'Undo' : 'Undo group change'),
+    opacity,
+    text: label,
     label: runtime.t('Undo group change'),
     help: runtime.t('Undo group change'),
     size: 'small',
     variant: 'ghost-muted',
     disabled: dragDisabled(runtime),
-    onPress: view.Handler(() => void runtime.undoGroup()),
+    onPress: view.Handler(() => void runtime.undoGroup(compact ? undefined : token)),
   })
 }
 
@@ -206,12 +220,26 @@ function groupDrop(view, ui, runtime, block, heading) {
     [heading],
   )
 
+  const dragSource = runtime.state.dragSource
+  const draggingGroup = runtime.state.dragging === 'mcp-groups'
+  const targetParent = mcpGroupParent(path)
+  const sourceIsServerRoot = Boolean(dragSource && parseServerGroupIdentity(dragSource)?.root === dragSource)
+  const canReorderBefore =
+    !dragSource ||
+    (dragSource !== path &&
+      !path.startsWith(`${dragSource}/`) &&
+      (!sourceIsServerRoot || targetParent === '') &&
+      parseServerGroupIdentity(mcpGroupParent(dragSource))?.root === parseServerGroupIdentity(targetParent)?.root)
+  const groupDropDisabled =
+    dragDisabled(runtime) ||
+    (draggingGroup && Boolean(dragSource) && !canNestInGroup(dragSource, path) && !canReorderBefore)
+
   return ui.dropZone(
     {
       key: `drop-group-${key}`,
       group: 'mcp-groups',
       w: 'full',
-      disabled: dragDisabled(runtime),
+      disabled: groupDropDisabled,
       onDragOver: view.Handler((event) => {
         const placement = event?.placement
 
@@ -267,7 +295,7 @@ function groupContents(runtime, block, renderRows, renderChild) {
   const byRow = new Map()
 
   for (const child of children) {
-    const key = anchors[child.path]
+    const key = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined
 
     if (key === GROUP_START) {
       result.push(...renderChild(child))
@@ -280,7 +308,9 @@ function groupContents(runtime, block, renderRows, renderChild) {
 
     byRow.get(key).push(child)
   }
-  const pending = new Set(children.filter((child) => anchors[child.path] !== GROUP_START))
+  const pending = new Set(
+    children.filter((child) => (Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined) !== GROUP_START),
+  )
   let start = 0
 
   for (const [index, row] of rows.entries()) {
@@ -322,7 +352,9 @@ function canNestInGroup(source, parent) {
 function dropBeforeFirstRow(runtime, block, source) {
   // The line above the first MCP may already follow one or more subgroups.
   const anchors = runtime.state.prefs?.mcpGroupAfterRow
-  const previous = block.children?.findLast((child) => !child.notice && anchors?.[child.path] === GROUP_START)
+  const previous = block.children?.findLast(
+    (child) => !child.notice && anchors && Object.hasOwn(anchors, child.path) && anchors[child.path] === GROUP_START,
+  )
 
   if (previous) void runtime.reorderGroup(source, previous.path, 'after')
   else void runtime.reorderGroup(source, block.path, 'inside', GROUP_START)
@@ -416,12 +448,14 @@ function groupGap(view, ui, runtime, block, height, end = false) {
   const key = end ? 'drop-mcp-root' : gapKey(block)
   const target = movingGroup || end ? key : path
   const active = dropTarget === target
+  const sourceIsServerRoot = Boolean(dragSource && parseServerGroupIdentity(dragSource)?.root === dragSource)
   const disabled =
     dragDisabled(runtime) ||
     (movingGroup
       ? path === dragSource ||
         parent === dragSource ||
         parent.startsWith(`${dragSource}/`) ||
+        (sourceIsServerRoot && parent !== '') ||
         parseServerGroupIdentity(mcpGroupParent(dragSource))?.root !== parseServerGroupIdentity(parent)?.root
       : !end && (block.kind === 'server' || blocked(runtime, groupServer(block))))
 

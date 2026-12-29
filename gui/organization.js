@@ -243,7 +243,7 @@ function extractPresets(prefs) {
   return presets
 }
 
-function createOrganization(source, isAuthorized) {
+function createOrganization(source, isAuthorized = () => true) {
   const windowNonce = createWindowNonce()
   let nextSourceSeq = 0
   let nextRevisionSeq = 0
@@ -287,7 +287,13 @@ function createOrganization(source, isAuthorized) {
     }
 
     if (raw.status === 'loading') {
-      if (!raw.identityKey || current?.identityKey !== raw.identityKey) clearState()
+      if (raw.identityKey && current?.identityKey === raw.identityKey) {
+        // Stale-while-revalidate: keep serving the last committed snapshot for the
+        // same target and scope during background preference refreshes to prevent flicker.
+        return { status: 'ready', current }
+      }
+
+      clearState()
 
       return { status: 'loading' }
     }
@@ -410,7 +416,7 @@ function registerOrganization(ctx, runtime) {
 
     const organization = createOrganization(
       () => runtime.organizationSource(),
-      () => ctx.GetService?.('Server')?.CanWrite?.() === true,
+      () => Boolean(ctx.GetService?.('Server')),
     )
 
     contracts.Provide(`${ctx.id}.mcp-organization-v1`, {

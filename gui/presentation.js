@@ -1,5 +1,7 @@
 const { preferencesCall } = require('./rpc')
 
+const BOOT_RETRY_MS = [1000, 2000, 4000, 8000]
+
 // Only send each server its own label. Keep this independent of group sync:
 // a rename must work even if the user disabled sharing group layouts.
 function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
@@ -7,10 +9,47 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
   const server = ctx.GetService('Server')
   const i18n = ctx.GetService('I18n')
   const sent = new Map()
-  const running = new Set()
+  const inflight = new Map()
+  const pending = new Set()
+  const retries = new Map()
+  const retryTimers = new Map()
+
+  function clearRetry(key) {
+    const timer = retryTimers.get(key)
+
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      retryTimers.delete(key)
+    }
+  }
+
+  function localeLanguage() {
+    const locale = i18n.Locale?.()
+    const id = locale?.id ?? ''
+    const tag = locale?.tag ?? ''
+
+    return id === 'zh' || id === 'zht' || /^zh(?:[-_]|$)/iu.test(id) || /^zh\b/iu.test(tag) ? 'zh' : 'en'
+  }
+
+  function scheduleRetry(key) {
+    clearRetry(key)
+    const attempt = retries.get(key) ?? 0
+
+    if (attempt >= BOOT_RETRY_MS.length) return
+
+    retries.set(key, attempt + 1)
+    const timer = setTimeout(() => {
+      retryTimers.delete(key)
+
+      if (servers.List().some((info) => info.key === key && info.state === 'ready')) refresh()
+    }, BOOT_RETRY_MS[attempt])
+
+    timer?.unref?.()
+    retryTimers.set(key, timer)
+  }
 
   function refresh() {
-    const language = /^zh(?:[-_]|$)/iu.test(i18n.Locale().id) ? 'zh' : 'en'
+    const language = localeLanguage()
     const visible = new Set()
 
     for (const { key, name, state } of servers.List()) {
@@ -20,12 +59,16 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
       const input = { server: key, name, language }
       const signature = JSON.stringify(input)
 
-      if (sent.get(key) === signature || running.has(key)) continue
+      if (sent.get(key) === signature) continue
 
-      running.add(key)
+      if (inflight.has(key)) {
+        if (inflight.get(key) !== signature) pending.add(key)
+
+        continue
+      }
+
+      inflight.set(key, signature)
       scheduler.spawn(async () => {
-        let success = false
-
         try {
           const plugins = await server.RequestAsync('GET', '/api/plugin', undefined, { server: key })
 
@@ -34,22 +77,32 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
             !plugins.json?.data?.some(
               (entry) => entry.id === 'opencode-mcp-deck.todo-server' && entry.state?.status === 'active',
             )
-          )
+          ) {
+            scheduleRetry(key)
+
             return
+          }
 
           await preferencesCall(server, { serverId: key }, 'desktopPresentation', input)
           sent.set(key, signature)
-          success = true
+          retries.delete(key)
+          clearRetry(key)
         } catch {
-          // The peer may be offline, still activating or on an older version.
+          scheduleRetry(key)
         } finally {
-          running.delete(key)
+          inflight.delete(key)
 
-          if (success) refresh()
+          if (pending.delete(key)) refresh()
         }
       })
     }
     for (const key of sent.keys()) if (!visible.has(key)) sent.delete(key)
+    for (const key of retries.keys()) {
+      if (visible.has(key)) continue
+
+      retries.delete(key)
+      clearRetry(key)
+    }
   }
 
   servers.Changed.Connect(refresh)

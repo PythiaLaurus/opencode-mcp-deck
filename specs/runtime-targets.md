@@ -46,7 +46,7 @@ No other methods or fields are returned. Mutating any returned object or array c
 ## Authority, scope and data boundaries
 
 - **Current already-loaded server only.** Only the already-loaded server for the active context (routed session server, or current Home server when no session is active) is supported by design. Visibility is verified against `Servers.List()` and live target/Home state. Reading the contract never switches servers, queries remote hosts, enumerates other configurations or writes preferences.
-- **Policy check on every read.** Both `sources()` and `read(id, revision)` require `Server.CanWrite() === true`. Revoking write access immediately yields `status: 'denied'` / `null` and invalidates the prior revision so restoring access requires a fresh `sources()` read.
+- **Read-only access.** Because the contract exposes strictly data-only, non-sensitive organization metadata (no credentials, paths, endpoints or connection mutation), read access does not require `Server.CanWrite()` write permission; an explicit authorizer callback remains supported for restricted callers.
 - **Groups.** Include only server-qualified `[serverKey, mcpName]` assignments belonging to that exact server, ordered according to `mcpGroupOrder` and the global `mcpRowOrder` array. Exclude peer servers, TUI-only name-only assignments, invalid entries and empty groups. Include each nonempty subtree's heading with its direct assignments only (`members` is `[]` for ancestors that only have descendants; consumers derive subtree membership from paths). Keep shared groups and server-owned `@server/<key>/...` subtrees distinct without exposing `@server` keys: disambiguate a server-owned subtree root only on root collision using a readable localized qualifier (resolving qualifier collisions as well) while preserving descendants.
 - **Presets.** Read from the same loaded preferences, preserving preset and member order and including both enabled (`true`) and disabled (`false`) entries.
 - **Data safety.** Never expose configuration paths, server addresses, credentials, session IDs, connection states, persistence flags, folder overrides or raw host exceptions.
@@ -55,7 +55,7 @@ No other methods or fields are returned. Mutating any returned object or array c
 ## Cache and revision lifecycle
 
 - Cache at most one entry (the current active source), bounded to the window instance.
-- While a background preference reload is in progress for the same target and scope, `sources()` reports `'loading'` and `read()` returns `null`. If the reload completes with identical extracted groups, presets and label for the same target and scope, `sources()` returns `'ready'` with the same `revision`.
+- While a background preference reload is in progress for the same target and scope, if a committed snapshot already exists for that exact target and scope, continue serving that stable snapshot (stale-while-revalidate) until the reload commits; if no snapshot exists yet, report `'loading'` and return `null` from `read()`. When a reload completes with identical extracted groups, presets and label for the same target and scope, keep the same `revision`.
 - Any change to target, server, scope, extracted content, authority revocation or an `A → B → A` switch invalidates the previous revision and produces a fresh `revision` when ready.
 
 ## Server preferences RPC `organization`

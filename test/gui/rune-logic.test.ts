@@ -328,3 +328,38 @@ test('panel bucket and group tree construction handles 2,500 distinct groups wit
   expect(view.buckets[0].allItems).toHaveLength(1)
   expect(view.buckets[0].visibleItems).toHaveLength(1)
 })
+
+test('pending status stays pending when desired is disabled, disconnect_failed has a hint, and search matches display paths', () => {
+  const fullLogic = require('../../gui/mcp-logic.js') as {
+    mcpSwitchState: (status: string, desired?: string, pending?: boolean) => { checked: boolean; result: string }
+    mcpStatusHint: (status: string) => string
+    buildPanelView: typeof logic.buildPanelView
+  }
+
+  expect(fullLogic.mcpSwitchState('pending', 'disabled', false)).toEqual({
+    action: 'connect',
+    checked: false,
+    result: 'pending',
+  })
+  expect(fullLogic.mcpStatusHint('disconnect_failed')).toContain('disconnection attempt failed')
+
+  const rawSearch = fullLogic.buildPanelView({
+    items: [{ name: 'alpha', status: 'connected' }],
+    serverKey: 'ssh:prod',
+    defaultGroup: 'Production',
+    groups: { [JSON.stringify(['ssh:prod', 'alpha'])]: '@server/ssh%3Aprod/Tools' },
+    query: '@server',
+  })
+
+  expect(rawSearch.filtered).toEqual([])
+
+  const displaySearch = fullLogic.buildPanelView({
+    items: [{ name: 'alpha', status: 'connected' }],
+    serverKey: 'ssh:prod',
+    defaultGroup: 'Production',
+    groups: { [JSON.stringify(['ssh:prod', 'alpha'])]: '@server/ssh%3Aprod/Tools' },
+    query: 'Production/Tools',
+  })
+
+  expect(displaySearch.filtered.map((item) => item.name)).toEqual(['alpha'])
+})

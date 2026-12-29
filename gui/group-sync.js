@@ -1,10 +1,13 @@
 const { preferencesCall } = require('./rpc')
 
 const GROUP_EVENT = 'rpc.opencode-mcp-deck.preferences.groupsChanged'
+const CONFLICT_RETRY_MS = [300, 600, 1200, 2400]
+const IDLE_SYNC_INTERVAL_MS = 30_000
+const PERSISTENT_ERROR_STATUSES = new Set([401, 403, 404, 405])
 
 // Desktop rejects wildcard subscriptions during remote plugin setup. Keep one
 // connection per visible server and release it when the server disappears.
-function watchGroupEvents(servers, server, onChange) {
+function watchServerEvents(servers, server, eventName, onChange) {
   const connections = new Map()
 
   function reconcile() {
@@ -19,12 +22,19 @@ function watchGroupEvents(servers, server, onChange) {
     for (const key of visible) {
       if (connections.has(key)) continue
 
-      connections.set(key, server.OnEvent(GROUP_EVENT, { server: key }).Connect(onChange))
+      connections.set(
+        key,
+        server.OnEvent(eventName, { server: key }).Connect((event) => onChange(event, key)),
+      )
     }
   }
 
   servers.Changed.Connect(reconcile)
   reconcile()
+}
+
+function watchGroupEvents(servers, server, onChange) {
+  return watchServerEvents(servers, server, GROUP_EVENT, onChange)
 }
 
 function syncError(error, stage) {
@@ -96,6 +106,37 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   const { disabled, enabled, ready, request, revision, times, mark } = groupSyncControls(store)
   const running = new Set()
   const pending = new Set()
+  const paused = new Set()
+  const conflictAttempts = new Map()
+  const retryTimers = new Map()
+  const lastPollAt = new Map()
+  let mergingPeers = 0
+
+  function clearRetryTimer(key) {
+    const timer = retryTimers.get(key)
+
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      retryTimers.delete(key)
+    }
+  }
+
+  function scheduleConflictRetry(key) {
+    clearRetryTimer(key)
+    const attempt = conflictAttempts.get(key) ?? 0
+
+    if (attempt >= CONFLICT_RETRY_MS.length) return
+
+    conflictAttempts.set(key, attempt + 1)
+    const timer = setTimeout(() => {
+      retryTimers.delete(key)
+
+      if (connected(key)) scheduler.spawn(() => sync(key))
+    }, CONFLICT_RETRY_MS[attempt])
+
+    timer?.unref?.()
+    retryTimers.set(key, timer)
+  }
 
   function peers() {
     const list = servers.List()
@@ -122,8 +163,14 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       return
     }
 
-    if (!connected(key)) return mark(key, false, enabled(key) ? 'Server offline' : '')
+    if (!connected(key)) {
+      clearRetryTimer(key)
+      conflictAttempts.delete(key)
 
+      return mark(key, false, enabled(key) ? 'Server offline' : '')
+    }
+
+    clearRetryTimer(key)
     let stage = 'read'
     const generation = request.Get()
 
@@ -140,11 +187,20 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       if (!connected(key)) return
 
       stage = 'merge'
-      const { layout, changed } = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
-        server: key,
-        layout: expected,
-        ...(base && { base }),
-      })
+      mergingPeers += 1
+      let merged
+
+      try {
+        merged = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
+          server: key,
+          layout: expected,
+          ...(base && { base }),
+        })
+      } finally {
+        mergingPeers = Math.max(0, mergingPeers - 1)
+      }
+
+      const { layout, changed } = merged
 
       if (!connected(key)) return
 
@@ -162,42 +218,73 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       if (!connected(key)) return
 
-      if (layout !== base) baseline.Set(layout)
+      paused.delete(key)
+      conflictAttempts.delete(key)
+      baseline.Set(layout)
+      const now = ctx.GetService('System').Now()
 
-      if (generation !== request.Get()) {
-        pending.add(key)
+      lastPollAt.set(key, now)
+      times.Set({ ...times.Get(), [key]: now })
+      mark(key, request.Get() === generation)
 
-        return
-      }
-
-      if (layout !== base || layout !== expected || !ready.Get().includes(key) || !times.Get()[key])
-        times.Set({ ...times.Get(), [key]: ctx.GetService('System').Now() })
-
-      mark(key, true)
+      if (request.Get() !== generation) pending.add(key)
     } catch (error) {
-      if (enabled(key)) mark(key, false, syncError(error, stage))
+      if (connected(key)) {
+        mark(key, false, syncError(error, stage))
+
+        if (PERSISTENT_ERROR_STATUSES.has(error?.status)) {
+          paused.add(key)
+        } else if (error?.status === 409 || /changed during sync/iu.test(error?.message ?? '')) {
+          scheduleConflictRetry(key)
+        }
+      }
     } finally {
       running.delete(key)
 
-      if (pending.delete(key)) scheduler.defer(() => sync(key))
+      if (pending.delete(key) && connected(key)) scheduler.defer(() => sync(key))
     }
   }
 
-  function refresh() {
-    const keys = new Set([...peers(), ...ready.Get()])
+  function refresh(force = false) {
+    const active = new Set(peers())
+    const readyList = new Set(ready.Get())
+    const now = ctx.GetService('System')?.Now?.() ?? Date.now()
 
-    for (const key of keys) scheduler.spawn(() => sync(key))
+    for (const key of ready.Get()) if (!active.has(key)) mark(key, false)
+    for (const key of paused) if (!active.has(key)) paused.delete(key)
+    for (const key of retryTimers.keys()) if (!active.has(key)) clearRetryTimer(key)
+
+    for (const key of active) {
+      if (force) paused.delete(key)
+      else if (paused.has(key) || (readyList.has(key) && now - (lastPollAt.get(key) ?? 0) < IDLE_SYNC_INTERVAL_MS))
+        continue
+
+      scheduler.spawn(() => sync(key))
+    }
   }
 
-  request.Changed.Connect(refresh)
-  disabled.Changed.Connect(refresh)
-  servers.Changed.Connect(refresh)
-  watchGroupEvents(servers, server, (event) => {
-    if (event.serverId === 'local' || enabled(event.serverId)) refresh()
+  servers.Changed.Connect(() => refresh(true))
+  disabled.Changed.Connect(() => refresh(true))
+  request.Changed.Connect(() => refresh(true))
+  watchGroupEvents(servers, server, (event, subscribedServer) => {
+    const eventServer = typeof event?.serverId === 'string' ? event.serverId : ''
+
+    if (eventServer && eventServer !== subscribedServer) return
+
+    if (eventServer && eventServer !== 'local') {
+      paused.delete(eventServer)
+
+      if (peers().includes(eventServer)) scheduler.spawn(() => sync(eventServer))
+
+      return
+    }
+
+    if (mergingPeers > 0) return
+
+    refresh(true)
   })
-  // Recover missed events, including edits made with Desktop closed.
-  repeat(refresh, 5000)
-  refresh()
+  repeat(() => refresh(false), 5000)
+  refresh(true)
 }
 
-module.exports = { groupSyncControls, startGroupSync, watchGroupEvents }
+module.exports = { groupSyncControls, startGroupSync, watchGroupEvents, watchServerEvents }

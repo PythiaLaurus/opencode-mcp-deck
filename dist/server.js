@@ -278,6 +278,7 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     connected: "This MCP server is connected.",
     disabled: "This MCP server is turned off.",
     failed: "The last connection attempt failed. Check the server configuration and retry.",
+    disconnect_failed: "The last disconnection attempt failed. Check the server state and retry.",
     needs_auth: "Authenticate this MCP server in OpenCode before connecting.",
     needs_client_registration: "Finish OAuth setup for this MCP server before connecting.",
     pending: "A connection change is in progress."
@@ -305,7 +306,7 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     const checked = desired === "enabled" || desired !== "disabled" && available === "disconnect";
     const action = available && (checked ? "disconnect" : "connect");
     let result;
-    if (checked && (busy || status === "pending"))
+    if (checked && busy || status === "pending")
       result = "pending";
     else if (!busy && !checked && available === "disconnect")
       result = "disconnect_failed";
@@ -522,7 +523,13 @@ var require_mcp_logic = __commonJS(function(exports, module) {
       itemGroups: options.itemGroups
     });
     const needle = String(query ?? "").trim().toLocaleLowerCase();
-    const filtered = needle ? all.filter((item) => matchesNeedle(needle, item.name) || matchesNeedle(needle, item.title) || matchesNeedle(needle, item.assignedGroup) || matchesNeedle(needle, item.bucket) || matchesNeedle(needle, item.bucketPath)) : [...all];
+    const displayPathOf = (path) => {
+      const parsed = parseServerGroupIdentity(path);
+      if (!parsed)
+        return path;
+      return parsed.relative ? `${defaultGroup}/${parsed.relative}` : defaultGroup;
+    };
+    const filtered = needle ? all.filter((item) => matchesNeedle(needle, item.name) || matchesNeedle(needle, item.title) || matchesNeedle(needle, displayPathOf(item.assignedGroup)) || matchesNeedle(needle, item.bucket) || matchesNeedle(needle, displayPathOf(item.bucketPath))) : [...all];
     const allByPath = new Map;
     const members = new Map;
     const parentCache = new Map;

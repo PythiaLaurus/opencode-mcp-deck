@@ -15,7 +15,7 @@ const version = require('./version')
 const { pathParts, presetTitle, searchField, sourceText } = require('./ui-helpers')
 const {
   collectMcpGroupPaths,
-  compareGroupChildren,
+  groupChildComparator,
   matchingMcpPreset,
   matchesFilter,
   parseServerGroupIdentity,
@@ -24,6 +24,8 @@ const {
   serverGroupScopeKey,
 } = require('./mcp-logic')
 const { nativeErrorMessage } = require('./native-config')
+
+const NO_GUI_INSTALL_COMMAND = 'opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"'
 
 function section(ui, t, titleKey, rows, description, cjk = false) {
   return ui.col({ key: titleKey, gap: cjk ? 8 : 6, w: 'full' }, [
@@ -89,7 +91,8 @@ function nativeDisabledBadge(ui, t, cjk) {
 function renderGroupControl(view, ui, runtime, row, showServer) {
   const t = runtime.t
   const cjk = Boolean(runtime.isCjk?.())
-  const disabledEdit = !row.editable || !runtime.canWrite() || runtime.state.nativeConfig.loading
+  const serverLoading = typeof row.serverLoading === 'boolean' ? row.serverLoading : runtime.state.nativeConfig.loading
+  const disabledEdit = !row.editable || !runtime.canWrite() || serverLoading
   const path = row.editable && row.source
   const source = path || nativeErrorMessage(row.reason, t) || t('Read only')
   const description = showServer ? `${row.serverTitle} · ${source}` : source
@@ -140,11 +143,16 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
 }
 
 function createGroupRow(options) {
+  const override = resolveMcpGroup(options.assignments, options.serverKey, options.name)
+  const parsed = parseServerGroupIdentity(override)
+  const displayOverride = parsed ? [options.serverTitle, parsed.relative].filter(Boolean).join('/') : override
+
   return {
     kind: 'server',
     serverKey: options.serverKey,
     serverTitle: options.serverTitle,
     serverMeta: options.serverMeta,
+    serverLoading: options.serverLoading,
     name: options.name,
     editable: Boolean(options.editable),
     source: options.source || '',
@@ -152,7 +160,8 @@ function createGroupRow(options) {
     type: options.type || 'unknown',
     reason: options.reason || '',
     fields: options.fields ?? {},
-    override: resolveMcpGroup(options.assignments, options.serverKey, options.name),
+    override,
+    displayOverride,
   }
 }
 
@@ -187,6 +196,7 @@ function buildServerEntry(group, context) {
     serverKey,
     serverTitle: title,
     serverMeta: meta,
+    serverLoading: typeof group.loading === 'boolean' ? group.loading : undefined,
     assignments: context.assignments,
   }
   const configured = Array.isArray(group.servers) ? group.servers : []
@@ -272,9 +282,8 @@ function addCustomGroupRow(root, segments, row) {
 }
 
 function customGroupBlocks(node, depth, orderMap, query, context = {}) {
-  const children = [...node.children.values()].sort((left, right) =>
-    compareGroupChildren(left.name, right.name, node.path, orderMap),
-  )
+  const compareChildren = groupChildComparator(node.path, orderMap)
+  const children = [...node.children.values()].sort((left, right) => compareChildren(left.name, right.name))
 
   return children.flatMap((child) => {
     const nested = customGroupBlocks(child, depth + 1, orderMap, query, context)
@@ -282,8 +291,7 @@ function customGroupBlocks(node, depth, orderMap, query, context = {}) {
     const displayPath = context.serverTitle
       ? [context.serverTitle, child.relative].filter(Boolean).join('/')
       : child.path
-    const pathMatches =
-      !query || child.path.toLocaleLowerCase().includes(query) || displayPath.toLocaleLowerCase().includes(query)
+    const pathMatches = !query || displayPath.toLocaleLowerCase().includes(query)
 
     if (rows.length === 0 && nested.length === 0 && !(child.explicit && pathMatches)) return []
 
@@ -312,7 +320,7 @@ function customGroupBlocks(node, depth, orderMap, query, context = {}) {
 function rowMatchesQuery(row, query) {
   if (!query) return true
 
-  return matchesFilter(query, row.name, row.serverTitle, row.source, row.reason, row.override)
+  return matchesFilter(query, row.name, row.serverTitle, row.source, row.reason, row.displayOverride)
 }
 
 function filteredServerEntries(runtime, prefs, options, context) {
@@ -339,8 +347,6 @@ function filteredServerEntries(runtime, prefs, options, context) {
 
       continue
     }
-
-    if (query && entry.rows.length === 0 && !matchesFilter(query, entry.title, entry.meta)) continue
 
     const rows = entry.rows.filter((row) => rowMatchesQuery(row, query))
 
@@ -456,7 +462,7 @@ function serverGroupBlock(entry, state, defaults, orderMap, query, compare) {
     : []
   const count = rows.length + children.reduce((sum, item) => sum + item.count, 0)
 
-  if (count === 0) return
+  if (count === 0 && children.length === 0) return
 
   return {
     key: ['server-group-block', entry.serverKey].join('-'),
@@ -514,7 +520,8 @@ function buildMcpGroups(runtime, prefs, options = {}) {
     .map((entry) => serverGroupBlock(entry, serverStates.get(entry.serverKey), defaults, orderMap, query, compare))
     .filter(Boolean)
 
-  const blocks = [...customBlocks, ...serverBlocks].sort((a, b) => compareGroupChildren(a.path, b.path, '', orderMap))
+  const compareTopLevel = groupChildComparator('', orderMap)
+  const blocks = [...customBlocks, ...serverBlocks].sort((a, b) => compareTopLevel(a.path, b.path))
 
   return { blocks, warnings: [...warnings] }
 }
@@ -565,7 +572,12 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
           key: 'retry',
           size: 'small',
           text: t('Retry'),
-          onPress: view.Handler(() => void runtime.refreshNativeConfig()),
+          onPress: view.Handler(
+            () =>
+              void (runtime.retryNativeServer
+                ? runtime.retryNativeServer(block.serverKey)
+                : runtime.refreshNativeConfig()),
+          ),
         }),
       ),
     ]
@@ -659,7 +671,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
                 help: label,
                 size: 'small',
                 variant: 'ghost-muted',
-                disabled: !hoverVisible || busy(runtime),
+                disabled: busy(runtime),
                 onPress: view.Handler(() => void action(block.path)),
               }),
             ]),
@@ -674,7 +686,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
               help: t('New group in {{group}}', { group: displayPath }),
               size: 'small',
               variant: 'ghost-muted',
-              disabled: !hoverVisible || busy(runtime),
+              disabled: busy(runtime),
               onPress: view.Handler(() => void runtime.promptNewGroup(hoverPath)),
             }),
           ])
@@ -882,6 +894,30 @@ function renderGroups(view, ui, runtime, prefs) {
             { key: 'remote-inventory', size: cjk ? 11 : 12, color: 'text-weak', wrap: true },
           )
         : null,
+      remoteOnly
+        ? ui.row({ key: 'remote-no-gui', gap: 8, align: 'center', wrap: true, w: 'full' }, [
+            ui.text(
+              t('Or switch the remote server to the no-GUI plugin: {{command}}', { command: NO_GUI_INSTALL_COMMAND }),
+              {
+                key: 'command',
+                size: 11,
+                color: 'text-weak',
+                selectable: true,
+                wrap: true,
+                grow: 1,
+                minW: 0,
+              },
+            ),
+            ui.button({
+              key: 'copy-no-gui',
+              size: 'small',
+              variant: 'ghost-muted',
+              text: t('Copy command'),
+              label: t('Copy no-GUI install command'),
+              onPress: view.Handler(() => runtime.copyPath?.(NO_GUI_INSTALL_COMMAND)),
+            }),
+          ])
+        : null,
       ...content,
       warnings.length > 0
         ? ui.col({ key: 'configuration-warnings', gap: cjk ? 4 : 2, w: 'full' }, [
@@ -1053,7 +1089,8 @@ function renderMcpApps(view, ui, runtime, cjk) {
     groups.map((group) => {
       const name = serverOptionLabel(group, '', counts, t)
       const available = typeof group.mcpApps === 'boolean'
-      const disabled = busy(runtime) || runtime.state.nativeConfig.loading || !runtime.canWrite()
+      const serverLoading = typeof group.loading === 'boolean' ? group.loading : runtime.state.nativeConfig.loading
+      const disabled = busy(runtime) || serverLoading || !runtime.canWrite()
 
       return ui.settingsRow(
         {

@@ -300,7 +300,7 @@ test('panel renders guidance, grouped rows, stable info slots and the intended s
   const idle = baseRuntime()
   const tree = renderPanel(view, idle, ui)
 
-  expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Search MCP')
+  expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.label).toBe('Search in work')
   expect(find(tree, (node) => node.type === 'field' && node.props.key === 'filter')?.props.placeholder).toBe(
     'Search in work',
   )
@@ -1192,7 +1192,7 @@ test('MCP group plus buttons create groups at the section and hovered subgroup l
 
   const hiddenAdd = find(page, (node) => node.type === 'iconButton' && node.props.label === 'New group in Work')!
 
-  expect(hiddenAdd.props.disabled).toBe(true)
+  expect(hiddenAdd.props.disabled).toBe(false)
   expect(find(page, (node) => node.props.key === 'add-slot')?.props.opacity).toBe(0)
 
   runtime.state.hoveredGroup = 'Work/Core'
@@ -1809,7 +1809,10 @@ for (const locale of desktopLocales()) {
       })
     }
     expect(find(root, (node) => node.props.id === 'mcp-deck-browse-presets')?.props.description).toContain(match)
-    expect(JSON.stringify(renderPanel(view, runtime, ui))).not.toContain(match)
+    const panelPresetsButton = find(renderPanel(view, runtime, ui), (node) => node.props.key === 'presets')
+
+    expect(panelPresetsButton?.props.text).toBe(t('Presets'))
+    expect(panelPresetsButton?.props.help).toContain(match)
     runtime.state.mcp.loading = true
     expect(JSON.stringify(page())).not.toContain(match)
     runtime.state.mcp.loading = false
@@ -1897,11 +1900,10 @@ test('Chinese locale translates settings, panel scope hints and dialogs', () => 
 
   expect(panelJson).not.toContain('文件夹：work')
   expect(find(panel, (node) => node.props.key === 'scope-hint')).toBeUndefined()
-  expect(panelJson).toContain('搜索 MCP')
   expect(panelJson).toContain('在 work 中搜索')
   expect(panelJson).toContain('刷新 MCP')
   expect(find(panel, (node) => String(node.props.key).startsWith('gap-'))?.props.h).toBe(16)
-  expect(panelJson).not.toContain('预设')
+  expect(panelJson).toContain('预设')
   const page = renderSettingsPage(view, runtime, ui)
   const pageJson = JSON.stringify(page)
 
@@ -2483,3 +2485,126 @@ for (const locale of desktopLocales()) {
     expect(find(settingsTree, (n) => n.props.id === 'mcp-deck-browse-presets')).toBeDefined()
   })
 }
+
+test('Phase 3 Desktop UX: native Reload latest, remote no-gui command, empty server-scoped group, per-server loading and multi-step undo badge', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+  const copied: string[] = []
+  let reloadedNative = 0
+  let retriedServer = ''
+
+  Object.assign(runtime, {
+    copyPath: (value: string) => copied.push(value),
+    reloadNativeConfig: async () => {
+      reloadedNative += 1
+
+      return true
+    },
+    retryNativeServer: async (key: string) => {
+      retriedServer = key
+
+      return true
+    },
+  })
+
+  // 1) Native config dialog renders inline Reload latest action on conflict/error.
+  runtime.state.dialog.nativeConfig = {
+    mode: 'edit',
+    serverKey: 'local',
+    server: 'alpha',
+    serverName: 'WSL',
+    serverLabel: 'Local',
+    serverIsLocal: true,
+    source: '/synthetic/opencode.jsonc',
+    scope: 'global',
+    type: 'local',
+    original: {},
+    draft: { disabled: false, codemode: 'default', pool: 'default', protocol: 'default' },
+    error: 'Native MCP configuration changed. Reload latest values or reopen this editor.',
+    targetKey: 'local',
+  }
+  runtime.nativeConfigDialogState = () => ({
+    dialog: runtime.state.dialog.nativeConfig,
+    blocked: '',
+    validation: { patch: {}, changes: [], errors: [] },
+  })
+  const editDialog = renderNativeConfigDialog(view, runtime, ui)
+  const reloadBtn = find(editDialog, (node) => node.type === 'button' && node.props.key === 'reload-latest')!
+
+  expect(reloadBtn.props.text).toBe('Reload latest')
+  ;(reloadBtn.props.onPress as () => void)()
+  expect(reloadedNative).toBe(1)
+
+  // 2) Empty server-scoped custom subgroup stays visible and searchable even when server has 0 rows.
+  runtime.state.nativeConfig.groups = [
+    {
+      key: 'local',
+      name: 'WSL',
+      label: 'Local',
+      isLocal: true,
+      loading: false,
+      mcpApps: true,
+      error: '',
+      warnings: [],
+      servers: [],
+    },
+    {
+      key: 'peer',
+      name: 'Peer',
+      label: 'Remote',
+      isLocal: false,
+      loading: true,
+      mcpApps: false,
+      error: 'peer offline',
+      warnings: [],
+      servers: [],
+    },
+  ]
+  runtime.state.mcp.items = []
+  runtime.state.prefs.mcpServerGroups = {}
+  runtime.state.prefs.mcpGroupPaths = ['@server/local/EmptyTools']
+  runtime.state.groupFilter = 'all'
+  runtime.state.settingsUndo = 'tok-2'
+  runtime.state.undoDepth = 3
+  runtime.state.nativeConfig.loading = true
+
+  const settings = renderSettingsPage(view, runtime, ui)
+
+  expect(find(settings, (node) => node.props.key === 'group-block-@server/local/EmptyTools')).toBeDefined()
+  expect(find(settings, (node) => node.props.key === 'undo-group')?.props.text).toBe('Undo group change (3)')
+
+  // Per-server loading isolates local MCP Apps switch from peer loading.
+  const localAppsRow = find(settings, (node) => node.props.id === 'mcp-deck-apps-local')
+  const peerAppsRow = find(settings, (node) => node.props.id === 'mcp-deck-apps-peer')
+
+  expect(find(localAppsRow!, (node) => node.type === 'switch')?.props.disabled).toBe(false)
+  expect(find(peerAppsRow!, (node) => node.type === 'switch')?.props.disabled).toBe(true)
+
+  // Per-server error Retry calls retryNativeServer(serverKey).
+  const peerErrorRow = find(settings, (node) => node.props.id === 'mcp-deck-group-peer-error')
+  const peerRetryBtn = find(peerErrorRow!, (node) => node.type === 'button' && node.props.key === 'retry')!
+
+  ;(peerRetryBtn.props.onPress as () => void)()
+  expect(retriedServer).toBe('peer')
+
+  // 3) Remote-only single-server notice exposes a copyable no-gui install command.
+  runtime.state.target = undefined
+  runtime.state.nativeConfig.groups = [
+    {
+      key: 'ssh:remote',
+      name: 'Remote Box',
+      label: 'Remote',
+      isLocal: false,
+      loading: false,
+      error: '',
+      warnings: [],
+      servers: [],
+    },
+  ]
+  const remotePage = renderSettingsPage(view, runtime, ui)
+  const copyCmdBtn = find(remotePage, (node) => node.type === 'button' && node.props.key === 'copy-no-gui')!
+
+  expect(copyCmdBtn.props.text).toBe('Copy command')
+  ;(copyCmdBtn.props.onPress as () => void)()
+  expect(copied).toEqual(['opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"'])
+})

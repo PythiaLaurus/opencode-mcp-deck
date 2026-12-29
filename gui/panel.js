@@ -11,7 +11,7 @@ const {
   rowGrip,
   serverBadge,
 } = require('./group-controls')
-const { mcpBucketLabel, mcpStatusLabel, panelSwitch, panelGroupAction } = require('./mcp-logic')
+const { matchingMcpPreset, mcpBucketLabel, mcpStatusLabel, panelSwitch, panelGroupAction } = require('./mcp-logic')
 const { iconAction, pendingSwitch, searchField } = require('./ui-helpers')
 
 function rowStatus(view, ui, runtime, item, result, error, disabled) {
@@ -74,7 +74,8 @@ function renderRow(view, ui, runtime, item, node) {
   const at = runtime.state
   const t = runtime.t
   const pending = at.mcp.pending.has(item.name)
-  const error = item.error || at.mcp.actionErrors[item.name] || ''
+  const actionError = Object.hasOwn(at.mcp.actionErrors, item.name) ? at.mcp.actionErrors[item.name] : ''
+  const error = item.error || actionError || ''
   const { action, checked, result } = panelSwitch(at, item)
   const switchDisabled =
     !runtime.canWrite() || !at.prefs || at.prefsLoading || !action || at.mcp.saving || at.mcp.mutating > 0 || pending
@@ -217,7 +218,7 @@ function renderGroupNode(view, ui, runtime, node, depth) {
           checked,
           disabled: disabled || !action,
           t,
-          onChange: () => void runtime.toggleGroup(group, full),
+          onChange: () => void runtime.toggleGroup(group, full, title),
         }),
     ].filter(Boolean),
   )
@@ -247,7 +248,7 @@ function renderGroupNode(view, ui, runtime, node, depth) {
   )
 }
 
-function errorNotice(view, ui, key, message, label, onAction) {
+function errorNotice(view, ui, key, message, label, onAction, disabled = false) {
   return ui.col(
     {
       key,
@@ -267,6 +268,7 @@ function errorNotice(view, ui, key, message, label, onAction) {
           key: 'retry',
           size: 'small',
           text: label,
+          disabled,
           onPress: view.Handler(onAction),
         }),
       ]),
@@ -317,6 +319,7 @@ function renderBody(view, ui, runtime, width) {
           }),
           t('Retry failed servers'),
           () => void runtime.retryBulk(),
+          !runtime.canWrite() || !at.prefs || at.prefsLoading || mcp.saving || mcp.mutating > 0,
         )
       : null,
     groupNodes.length === 0
@@ -356,6 +359,18 @@ function renderPanel(view, runtime, ui, width) {
       ])
     else body = renderBody(view, ui, runtime, width)
 
+    const canMatchPreset = Boolean(
+      at.target &&
+      prefs &&
+      !at.prefsLoading &&
+      mcp.loadedKey &&
+      !mcp.loading &&
+      !mcp.error &&
+      mcp.mutating === 0 &&
+      mcp.bulk?.status !== 'running',
+    )
+    const matchedPreset = canMatchPreset ? matchingMcpPreset(mcp.items, prefs.mcpPresets) : undefined
+
     return ui.col({ key: 'panel', w: 'full', h: 'full', fill: 'bg-base' }, [
       ui.col({ key: 'header', px: 12, pt: 8, pb: 4, gap: runtime.isCjk?.() ? 6 : 4, w: 'full' }, [
         ui.row({ key: 'top', gap: 4, align: 'center', justify: 'between' }, [
@@ -366,21 +381,39 @@ function renderPanel(view, runtime, ui, width) {
               undoButton(view, ui, runtime, true),
             ].filter(Boolean),
           ),
-          ui.row({ key: 'actions', gap: 4, align: 'center', shrink: false }, [
-            iconAction(view, ui, {
-              key: 'refresh',
-              icon: 'refresh',
-              label: t('Refresh MCP'),
-              loading: mcp.loading,
-              onPress: () => void runtime.refreshAll(),
-            }),
-            iconAction(view, ui, {
-              key: 'settings',
-              icon: 'settings-gear',
-              label: t('MCP settings'),
-              onPress: () => runtime.openSettings(),
-            }),
-          ]),
+          ui.row(
+            { key: 'actions', gap: 4, align: 'center', shrink: false },
+            [
+              at.target && prefs
+                ? ui.button({
+                    key: 'presets',
+                    size: 'small',
+                    variant: 'ghost-muted',
+                    shrink: false,
+                    text: t('Presets'),
+                    label: t('Browse MCP presets'),
+                    help: matchedPreset
+                      ? t('Current connections match {{name}}.', { name: matchedPreset })
+                      : t('Browse MCP presets'),
+                    disabled: at.prefsLoading,
+                    onPress: view.Handler(() => runtime.openPresets()),
+                  })
+                : null,
+              iconAction(view, ui, {
+                key: 'refresh',
+                icon: 'refresh',
+                label: t('Refresh MCP'),
+                loading: mcp.loading,
+                onPress: () => void runtime.refreshAll(),
+              }),
+              iconAction(view, ui, {
+                key: 'settings',
+                icon: 'settings-gear',
+                label: t('MCP settings'),
+                onPress: () => runtime.openSettings(),
+              }),
+            ].filter(Boolean),
+          ),
         ]),
       ]),
       ui.col({ key: 'content', grow: 1, minH: 0, scrollY: true, px: 12, pb: 12 }, [body]),

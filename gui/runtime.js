@@ -27,7 +27,7 @@ const {
   nativeConfigValidation,
   nativeTimeoutText,
 } = require('./native-config')
-const { groupSyncControls, watchGroupEvents } = require('./group-sync')
+const { groupSyncControls, watchGroupEvents, watchServerEvents } = require('./group-sync')
 const { createTranslator } = require('./i18n')
 const {
   errorMessage,
@@ -40,6 +40,17 @@ const {
 
 const MAX_PREFERENCES_RETRIES = 4
 const PREFERENCES_RETRY_BASE_SECONDS = 0.08
+const MAX_QUIET_PREFS_RETRIES = 2
+const QUIET_PREFS_RETRY_STATUSES = new Set([0, 408, 429, 502, 503, 504])
+const MAX_NATIVE_RETRIES = 3
+const NATIVE_RETRY_BASE_SECONDS = 0.08
+const NATIVE_BOOT_RETRY_STATUSES = new Set([0, 404, 408, 429, 502, 504])
+const NATIVE_SAVE_POLL_ATTEMPTS = 15
+const NATIVE_SAVE_POLL_INTERVAL_MS = 200
+
+function ownValue(object, key) {
+  return object && Object.hasOwn(object, key) ? object[key] : undefined
+}
 
 function targetKey(target) {
   return target ? JSON.stringify([target.sessionID, target.serverId, target.directory, target.scopeKey]) : 'none'
@@ -122,7 +133,7 @@ function createKeyedThrottler(schedule = (fn) => task.spawn(fn)) {
 }
 
 function isUnsafeServerLabel(value, serverId, info) {
-  if (!value || /[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u.test(value)) return true
+  if (!value || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value)) return true
 
   if (value === serverId) return true
 
@@ -190,6 +201,7 @@ function buildNativeGroup(entry) {
     name: entry.info.name,
     label: entry.info.label,
     isLocal: entry.info.isLocal,
+    loading: Boolean(entry.configPending),
     mcpApps: entry.mcpApps,
     error: entry.error,
     servers: entry.error ? [] : composeNativeServers(entry.configured, entry.runtimeItems),
@@ -216,6 +228,7 @@ function withLayout(prefs, layout) {
     mcpGroupAfterRow: layout.mcpGroupAfterRow,
     mcpRowOrder: layout.mcpRowOrder,
     groupUndo: layout.groupUndo,
+    undoDepth: layout.undoDepth,
   }
 }
 
@@ -269,7 +282,9 @@ function createRuntime(ctx) {
   let bulkGeneration = 0
   let nativeFullGeneration = 0
   let nativeApplyRunning = false
-  let nativeApplyPending
+  const nativeApplyQueue = []
+  const nativeConfigVersions = new Map()
+  const nativeConfigWaiters = new Map()
   let nativeTimeoutTimer
   let nativeSettingEditors = false
   let scopeFolderKey = ''
@@ -284,6 +299,12 @@ function createRuntime(ctx) {
     prefs: undefined,
     prefsLoading: false,
     prefsError: '',
+    groupMutating: 0,
+    groupUndo: undefined,
+    settingsUndo: undefined,
+    undoDepth: 0,
+    undoOpacity: 1,
+    hiddenGroup: undefined,
     mcp: {
       items: [],
       loading: false,
@@ -339,6 +360,19 @@ function createRuntime(ctx) {
     loadedPrefsMeta = prefs
       ? { serverId: target?.serverId ?? homeServer ?? '', targetKey: targetKey(target), scope }
       : undefined
+
+    if (prefs) {
+      const undoToken = typeof prefs.groupUndo === 'string' && prefs.groupUndo ? prefs.groupUndo : undefined
+      const fallbackDepth = undoToken ? 1 : 0
+
+      state.settingsUndo = undoToken
+      state.undoDepth = typeof prefs.undoDepth === 'number' && prefs.undoDepth > 0 ? prefs.undoDepth : fallbackDepth
+
+      if ('groupUndo' in prefs && !undoToken) state.groupUndo = undefined
+    } else {
+      state.settingsUndo = undefined
+      state.undoDepth = 0
+    }
   }
 
   function commitPrefs(selGen, target, scope, prefs) {
@@ -522,7 +556,7 @@ function createRuntime(ctx) {
       if (generation !== loadGeneration || myPrefsGen !== prefsGeneration || !samePrefsSelection(selGen, target, scope))
         return
 
-      task.spawn(() => loadAll(target, { ...options, preferencesAttempt: attempt + 1 }))
+      task.spawn(() => loadAll(target, { ...options, preferencesAttempt: attempt + 1, preferencesOnly: true }))
     })
 
     return true
@@ -563,6 +597,11 @@ function createRuntime(ctx) {
     } catch (error) {
       state.settings.status = error instanceof Error ? error.message : t('Settings could not be saved. Try again.')
       state.settings.statusError = true
+      Toast.Show({
+        title: t('MCP settings'),
+        description: state.settings.status,
+        variant: 'error',
+      })
 
       return false
     } finally {
@@ -616,14 +655,18 @@ function createRuntime(ctx) {
 
   function setInventory(items, prefs = state.prefs) {
     state.mcp.items = items.filter((item) => item.name !== 'deck' || (prefs && !prefs.ownsDeck))
+    const visibleNames = new Set(state.mcp.items.map((item) => item.name))
+
+    if (state.mcp.hoveredRetry && !visibleNames.has(state.mcp.hoveredRetry)) state.mcp.hoveredRetry = undefined
+
     for (const item of state.mcp.items) {
       const desired = state.prefs?.persistMcp
-        ? state.prefs.desiredMcpStates?.[item.name]
+        ? ownValue(state.prefs.desiredMcpStates, item.name)
         : state.mcp.transient.get(item.name)
 
       if (item.status === (desired === 'enabled' ? 'connected' : 'disabled') && desired) {
         state.mcp.transient.delete(item.name)
-        delete state.mcp.actionErrors[item.name]
+        clearFailure(item.name)
       }
     }
   }
@@ -635,7 +678,10 @@ function createRuntime(ctx) {
   }
 
   function clearFailure(name) {
-    delete state.mcp.actionErrors[name]
+    if (Object.hasOwn(state.mcp.actionErrors, name)) delete state.mcp.actionErrors[name]
+
+    if (state.mcp.hoveredRetry === name) state.mcp.hoveredRetry = undefined
+
     state.mcp.retry = state.mcp.retry.filter((change) => change.name !== name)
 
     if (state.mcp.retry.length === 0 && state.mcp.bulk?.status === 'error') state.mcp.bulk = undefined
@@ -650,15 +696,19 @@ function createRuntime(ctx) {
     state.mcp.loading = true
 
     try {
-      const items = normalizeMcpItems(await mcpList(Server, target))
+      const items = normalizeMcpItems(await mcpList(Server, target, t))
 
       if (myMcpGen !== mcpGeneration || !sameSelection(selGen, target)) return false
 
-      if (refreshPreferences || items.some((item) => item.name === 'deck')) {
-        await reloadPreferences()
+      const needsDeckCheck = !state.prefs?.ownsDeck && items.some((item) => item.name === 'deck')
 
-        if (myMcpGen !== mcpGeneration || !sameSelection(selGen, target) || state.prefsLoading || state.prefsError)
-          return false
+      // Do not cancel an in-flight startup preferences retry loop.
+      if ((refreshPreferences || needsDeckCheck) && (state.prefs || !state.prefsLoading)) {
+        await reloadPreferences({ quiet: Boolean(state.prefs) })
+
+        if (myMcpGen !== mcpGeneration || !sameSelection(selGen, target)) return false
+
+        if (!state.prefs && (state.prefsLoading || state.prefsError)) return false
       }
 
       setInventory(items)
@@ -667,7 +717,7 @@ function createRuntime(ctx) {
 
       return true
     } catch (error) {
-      if (myMcpGen === mcpGeneration && sameSelection(selGen, target)) state.mcp.error = errorMessage(error)
+      if (myMcpGen === mcpGeneration && sameSelection(selGen, target)) state.mcp.error = errorMessage(error, t)
 
       return false
     } finally {
@@ -703,11 +753,12 @@ function createRuntime(ctx) {
       typeof group?.mcpApps !== 'boolean' ||
       typeof enabled !== 'boolean' ||
       group.mcpApps === enabled ||
-      state.nativeConfig.loading
+      entry.configPending
     )
       return false
 
     const startConfigGen = entry.configGen
+    const appsGen = ++entry.mcpAppsGen
     const initialMcpApps = group.mcpApps
 
     return settingsAction(async () => {
@@ -717,7 +768,8 @@ function createRuntime(ctx) {
         !canWrite() ||
         !sameNativeTarget(target) ||
         nativeServerState.get(server) !== entry ||
-        entry.configGen !== startConfigGen
+        entry.configGen !== startConfigGen ||
+        entry.mcpAppsGen !== appsGen
       )
         return false
 
@@ -741,11 +793,13 @@ function createRuntime(ctx) {
         if (!saved?.ok) throw new Error(t('Could not save MCP Apps on {{server}}.', { server: group.name }))
       }
 
-      if (!sameNativeTarget(target) || nativeServerState.get(server) !== entry) return false
+      if (!sameNativeTarget(target) || nativeServerState.get(server) !== entry || entry.mcpAppsGen !== appsGen)
+        return false
 
       const actual = await readMcpApps(server)
 
-      if (!sameNativeTarget(target) || nativeServerState.get(server) !== entry) return false
+      if (!sameNativeTarget(target) || nativeServerState.get(server) !== entry || entry.mcpAppsGen !== appsGen)
+        return false
 
       entry.mcpApps = actual
 
@@ -767,8 +821,10 @@ function createRuntime(ctx) {
     if (!entry) {
       entry = {
         info: normalized,
+        lastState: info.state,
         configGen: 0,
         runtimeGen: 0,
+        mcpAppsGen: 0,
         configPending: false,
         configured: [],
         runtimeItems: [],
@@ -789,6 +845,7 @@ function createRuntime(ctx) {
       entry.info.isLocal !== normalized.isLocal
 
     entry.info = normalized
+    entry.lastState = info.state
 
     if (changedInfo && entry.group) entry.group = buildNativeGroup(entry)
 
@@ -829,19 +886,65 @@ function createRuntime(ctx) {
     state.nativeConfig.groups = groups
   }
 
-  async function loadNativeServerEntry(info, entry) {
+  function bumpNativeConfigVersion(serverKey) {
+    const next = (nativeConfigVersions.get(serverKey) ?? 0) + 1
+
+    nativeConfigVersions.set(serverKey, next)
+    const waiters = nativeConfigWaiters.get(serverKey)
+
+    if (waiters) {
+      nativeConfigWaiters.delete(serverKey)
+      for (const resolve of waiters) resolve()
+    }
+  }
+
+  function waitNativeConfigBumpOrDelay(serverKey, ms) {
+    return new Promise((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+
+        done = true
+        clearTimeout(timer)
+        const waiters = nativeConfigWaiters.get(serverKey)
+
+        if (waiters) {
+          waiters.delete(finish)
+
+          if (waiters.size === 0) nativeConfigWaiters.delete(serverKey)
+        }
+
+        resolve()
+      }
+      const timer = setTimeout(finish, ms)
+      let waiters = nativeConfigWaiters.get(serverKey)
+
+      if (!waiters) {
+        waiters = new Set()
+        nativeConfigWaiters.set(serverKey, waiters)
+      }
+
+      waiters.add(finish)
+    })
+  }
+
+  async function loadNativeServerEntry(info, entry, attempt = 0) {
     const configGen = ++entry.configGen
     const runtimeGen = ++entry.runtimeGen
+    const startAppsGen = entry.mcpAppsGen
     const target = nativeServerTarget(info)
     let mcpApps
 
     entry.configPending = true
+
+    if (entry.group) entry.group = buildNativeGroup(entry)
+
     state.nativeConfig.loading = true
 
     try {
       const [entriesResult, itemsResult, flagResult] = await Promise.allSettled([
-        requestNativeConfigEntries(Server, target),
-        mcpList(Server, target),
+        requestNativeConfigEntries(Server, target, t),
+        mcpList(Server, target, t),
         readMcpApps(info.key),
       ])
 
@@ -858,6 +961,7 @@ function createRuntime(ctx) {
         'state',
         { sessionID: '', entries: JSON.stringify(documents) },
         true,
+        t,
       )
 
       if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
@@ -867,7 +971,9 @@ function createRuntime(ctx) {
 
       entry.configured = result.servers
       entry.warnings = Array.isArray(result.warnings) ? result.warnings.map(String) : []
-      entry.mcpApps = mcpApps
+
+      if (entry.mcpAppsGen === startAppsGen) entry.mcpApps = mcpApps
+
       entry.error = ''
       entry.loaded = true
 
@@ -875,23 +981,39 @@ function createRuntime(ctx) {
         entry.runtimeItems = itemsResult.status === 'fulfilled' ? normalizeMcpItems(itemsResult.value) : []
       }
 
+      entry.configPending = false
       entry.group = buildNativeGroup(entry)
 
       return true
     } catch (error) {
       if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
 
+      if (!entry.loaded && attempt < MAX_NATIVE_RETRIES && NATIVE_BOOT_RETRY_STATUSES.has(error?.status)) {
+        const delayMs = Math.round(NATIVE_RETRY_BASE_SECONDS * 2 ** attempt * 1000)
+
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+
+        if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
+
+        return loadNativeServerEntry(info, entry, attempt + 1)
+      }
+
       entry.configured = []
       entry.warnings = []
-      entry.mcpApps = mcpApps
-      entry.error = errorMessage(error)
+
+      if (entry.mcpAppsGen === startAppsGen) entry.mcpApps = mcpApps
+
+      entry.error = errorMessage(error, t)
       entry.loaded = true
+      entry.configPending = false
       entry.group = buildNativeGroup(entry)
 
       return true
     } finally {
       if (nativeServerState.get(info.key) === entry && configGen === entry.configGen) {
         entry.configPending = false
+
+        if (entry.group && entry.group.loading) entry.group = buildNativeGroup(entry)
       }
     }
   }
@@ -938,7 +1060,7 @@ function createRuntime(ctx) {
     const target = nativeServerTarget(info)
 
     try {
-      const items = normalizeMcpItems(await mcpList(Server, target))
+      const items = normalizeMcpItems(await mcpList(Server, target, t))
 
       if (nativeServerState.get(serverKey) !== entry || runtimeGen !== entry.runtimeGen) return false
 
@@ -1016,7 +1138,7 @@ function createRuntime(ctx) {
       return fullGen === nativeFullGeneration
     } catch (error) {
       if (fullGen === nativeFullGeneration) {
-        state.nativeConfig = { loading: hasPendingNativeConfig(), error: errorMessage(error), groups: [] }
+        state.nativeConfig = { loading: hasPendingNativeConfig(), error: errorMessage(error, t), groups: [] }
         notify()
       }
 
@@ -1028,6 +1150,12 @@ function createRuntime(ctx) {
     return loadNativeConfig(false)
   }
 
+  function retryNativeServer(serverKey) {
+    if (state.nativeConfig.error) return loadNativeConfig(false)
+
+    return loadNativeServer(serverKey, false)
+  }
+
   function currentNativeTimeoutText() {
     return {
       startup: nativeStartupEditor.Text(),
@@ -1036,15 +1164,10 @@ function createRuntime(ctx) {
     }
   }
 
-  function validateNativeDialog(dialog) {
-    if (!dialog.draft || !dialog.original) return { patch: {}, changes: [], errors: [] }
+  function validateNativeDialog(dialog, draft = dialog.draft, timeoutText = currentNativeTimeoutText()) {
+    if (!draft || !dialog.original) return { patch: {}, changes: [], errors: [] }
 
-    return nativeConfigValidation(
-      dialog.original,
-      dialog.draft,
-      currentNativeTimeoutText(),
-      dialog.explicit ?? dialog.original ?? {},
-    )
+    return nativeConfigValidation(dialog.original, draft, timeoutText, dialog.explicit ?? dialog.original ?? {})
   }
 
   function clearNativeTimeoutTimer() {
@@ -1070,18 +1193,26 @@ function createRuntime(ctx) {
   function queueNativeApply(dialog = state.dialog.nativeConfig, target = nativeTargetForServer(dialog.serverKey)) {
     if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
 
-    nativeApplyPending = { dialog, target }
+    const snapshot = {
+      dialog,
+      target,
+      draft: { ...dialog.draft },
+      timeoutText: currentNativeTimeoutText(),
+    }
+    const existing = nativeApplyQueue.findIndex((entry) => entry.dialog === dialog)
+
+    if (existing === -1) nativeApplyQueue.push(snapshot)
+    else nativeApplyQueue[existing] = snapshot
 
     if (nativeApplyRunning) return
 
     nativeApplyRunning = true
     task.spawn(async () => {
       try {
-        while (nativeApplyPending) {
-          const next = nativeApplyPending
+        while (nativeApplyQueue.length > 0) {
+          const next = nativeApplyQueue.shift()
 
-          nativeApplyPending = undefined
-          await applyNativeDialog(next.dialog, next.target)
+          await applyNativeDialog(next.dialog, next.target, next.draft, next.timeoutText)
         }
       } finally {
         nativeApplyRunning = false
@@ -1119,15 +1250,8 @@ function createRuntime(ctx) {
     if (validation.errors.length === 0 && validation.changes.length > 0) queueNativeApply(dialog, target)
   }
 
-  function openNativeConfig(serverKey, name) {
-    const group = state.nativeConfig.groups.find((candidate) => candidate.key === serverKey)
-    const server = group?.servers.find((candidate) => candidate.name === name)
-    const target = nativeTargetForServer(serverKey)
-
-    if (!group || !server?.editable || !canWrite() || !target) return
-
-    const timeout = nativeTimeoutText(server.fields)
-    const wasOpen = Dialog.IsOpen('mcp-deck-native-config')
+  function applyNativeEditors(fields) {
+    const timeout = nativeTimeoutText(fields)
 
     clearNativeTimeoutTimer()
     nativeSettingEditors = true
@@ -1139,6 +1263,20 @@ function createRuntime(ctx) {
       nativeSettingEditors = false
     }
     blurNativeTimeoutEditors()
+  }
+
+  function openNativeConfig(serverKey, name) {
+    const group = state.nativeConfig.groups.find((candidate) => candidate.key === serverKey)
+    const server = group?.servers.find((candidate) => candidate.name === name)
+    const target = nativeTargetForServer(serverKey)
+
+    if (!group || !server?.editable || !canWrite() || !target) return
+
+    const wasOpen = Dialog.IsOpen('mcp-deck-native-config')
+
+    if (state.dialog.nativeConfig.mode === 'edit') flushNativePendingEdits()
+
+    applyNativeEditors(server.fields)
     state.dialog.nativeConfig = {
       mode: 'edit',
       serverKey,
@@ -1164,6 +1302,49 @@ function createRuntime(ctx) {
         blurNativeTimeoutEditors()
       })
     }
+  }
+
+  async function reloadNativeConfig() {
+    const dialog = state.dialog.nativeConfig
+    const target = nativeTargetForServer(dialog.serverKey)
+
+    if (dialog.mode !== 'edit' || !target) return false
+
+    const loaded = state.nativeConfig.error
+      ? await loadNativeConfig(false)
+      : await loadNativeServer(dialog.serverKey, false)
+
+    if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return false
+
+    if (!loaded) {
+      dialog.error = state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.')
+      notify()
+
+      return false
+    }
+
+    const current = freshNativeServer(dialog)
+
+    if (!current || !current.fresh.editable) {
+      dialog.error = t('No editable configuration file defines this server.')
+      notify()
+
+      return false
+    }
+
+    const { fresh } = current
+
+    applyNativeEditors(fresh.fields)
+    dialog.source = fresh.source || dialog.source
+    dialog.scope = fresh.scope || dialog.scope
+    dialog.type = fresh.type || dialog.type
+    dialog.original = structuredClone(fresh.fields || {})
+    dialog.explicit = structuredClone(fresh.explicitFields || fresh.fields || {})
+    dialog.draft = buildNativeDraft(fresh.fields)
+    dialog.error = ''
+    notify()
+
+    return true
   }
 
   function resetNativeDialog() {
@@ -1225,7 +1406,17 @@ function createRuntime(ctx) {
   }
 
   function setNativeDialogError(dialog, target, error) {
-    if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return
+    if (state.dialog.nativeConfig !== dialog) {
+      Toast.Show({
+        title: t('Native MCP configuration'),
+        description: error,
+        variant: 'error',
+      })
+
+      return
+    }
+
+    if (!sameNativeTarget(target)) return
 
     dialog.error = error
     notify()
@@ -1266,7 +1457,11 @@ function createRuntime(ctx) {
       current.fresh.source !== dialog.source ||
       JSON.stringify(current.fresh.fields || {}) !== JSON.stringify(dialog.original || {})
     ) {
-      setNativeDialogError(dialog, target, t('Native MCP configuration changed. Close and reopen this editor.'))
+      setNativeDialogError(
+        dialog,
+        target,
+        t('Native MCP configuration changed. Reload latest values or reopen this editor.'),
+      )
 
       return
     }
@@ -1275,39 +1470,40 @@ function createRuntime(ctx) {
   }
 
   async function waitForSavedNativeServer(dialog, target, previousSignature) {
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < NATIVE_SAVE_POLL_ATTEMPTS; attempt++) {
       const refreshed = state.nativeConfig.error
         ? await loadNativeConfig(true)
         : await loadNativeServer(target.serverId, true)
 
-      if (!sameNativeTarget(target)) return
+      if (!sameNativeTarget(target)) return { fresh: undefined, confirmed: false }
 
       const current = freshNativeServer(dialog)
 
       if (refreshed && current && nativeConfigSignature(current.group.servers) !== previousSignature)
-        return current.fresh
+        return { fresh: current.fresh, confirmed: true }
 
-      if (attempt < 5) await new Promise((resolve) => setTimeout(resolve, 150))
+      if (attempt < NATIVE_SAVE_POLL_ATTEMPTS - 1)
+        await waitNativeConfigBumpOrDelay(target.serverId, NATIVE_SAVE_POLL_INTERVAL_MS)
     }
 
-    return freshNativeServer(dialog)?.fresh
+    return { fresh: freshNativeServer(dialog)?.fresh, confirmed: false }
   }
 
-  function applySavedNativeServer(dialog, target, fresh) {
+  function applySavedNativeServer(dialog, target, result) {
     if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return
 
-    if (fresh) {
-      dialog.original = structuredClone(fresh.fields || {})
-      dialog.explicit = structuredClone(fresh.explicitFields || fresh.fields || {})
-      dialog.type = fresh.type || dialog.type
+    if (result?.confirmed && result.fresh) {
+      dialog.original = structuredClone(result.fresh.fields || {})
+      dialog.explicit = structuredClone(result.fresh.explicitFields || result.fresh.fields || {})
+      dialog.type = result.fresh.type || dialog.type
     }
 
     dialog.error = ''
     notify()
   }
 
-  async function applyNativeDialog(dialog, target) {
-    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !sameNativeTarget(target)) return false
+  async function applyNativeDialog(dialog, target, draft = dialog.draft, timeoutText = currentNativeTimeoutText()) {
+    if (dialog.mode !== 'edit' || !draft || !dialog.original || !sameNativeTarget(target)) return false
 
     if (!canWrite()) {
       setNativeDialogError(dialog, target, t('This OpenCode server does not allow configuration changes.'))
@@ -1315,7 +1511,7 @@ function createRuntime(ctx) {
       return false
     }
 
-    const validation = validateNativeDialog(dialog)
+    const validation = validateNativeDialog(dialog, draft, timeoutText)
 
     if (validation.errors.length > 0) return false
 
@@ -1333,44 +1529,58 @@ function createRuntime(ctx) {
 
       if (!checked) return false
 
-      const preview = await nativeConfigCall(Server, target, 'preview', {
-        sessionID: '',
-        path: dialog.source,
-        server: dialog.server,
-        changes: JSON.stringify(validation.patch),
-      })
+      const preview = await nativeConfigCall(
+        Server,
+        target,
+        'preview',
+        {
+          sessionID: '',
+          path: dialog.source,
+          server: dialog.server,
+          changes: JSON.stringify(validation.patch),
+        },
+        false,
+        t,
+      )
 
       if (typeof preview?.token !== 'string' || !preview.token)
         throw new Error(t('Native MCP configuration response was invalid.'))
 
-      await nativeConfigCall(Server, target, 'save', {
-        sessionID: '',
-        token: preview.token,
-      })
+      await nativeConfigCall(
+        Server,
+        target,
+        'save',
+        {
+          sessionID: '',
+          token: preview.token,
+        },
+        false,
+        t,
+      )
 
-      const freshServer = await waitForSavedNativeServer(dialog, target, checked.signature)
+      const savedResult = await waitForSavedNativeServer(dialog, target, checked.signature)
 
       if (!sameNativeTarget(target)) return false
 
       if (state.target && state.target.serverId === target.serverId) await loadMcpOnly(state.target)
 
-      applySavedNativeServer(dialog, target, freshServer)
+      applySavedNativeServer(dialog, target, savedResult)
 
       return true
     } catch (error) {
-      setNativeDialogError(dialog, target, errorMessage(error))
+      setNativeDialogError(dialog, target, errorMessage(error, t))
 
       return false
     }
   }
 
   async function restoreDesired(generation, selGen, target, prefs, items, disabledOnly = false) {
-    if (!prefs.persistMcp || !sameSelection(selGen, target) || state.mcp.mutating > 0) return
+    if (!canWrite() || !prefs.persistMcp || !sameSelection(selGen, target) || state.mcp.mutating > 0) return
 
     const changes = []
 
     for (const item of items) {
-      const desired = prefs.desiredMcpStates?.[item.name]
+      const desired = ownValue(prefs.desiredMcpStates, item.name)
 
       if (disabledOnly && desired !== 'disabled') continue
 
@@ -1420,7 +1630,7 @@ function createRuntime(ctx) {
       return prefsResult.value
     }
 
-    if (!retryingPreferences) state.prefsError = errorMessage(prefsResult.reason)
+    if (!retryingPreferences) state.prefsError = errorMessage(prefsResult.reason, t)
 
     return null
   }
@@ -1440,30 +1650,41 @@ function createRuntime(ctx) {
       setInventory(normalizeMcpItems(mcpResult.value), effectivePrefs)
       state.mcp.loadedKey = targetKey(target)
       state.mcp.error = ''
-    } else state.mcp.error = errorMessage(mcpResult.reason)
+    } else state.mcp.error = errorMessage(mcpResult.reason, t)
   }
 
   async function loadAll(target, options = {}) {
     const selGen = selectionGeneration
     const generation = ++loadGeneration
-    const myMcpGen = ++mcpGeneration
+    const preferencesOnly = Boolean(options.preferencesOnly)
+    const myMcpGen = preferencesOnly ? mcpGeneration : ++mcpGeneration
     const myPrefsGen = ++prefsGeneration
     const scope = state.preferenceScope
     const attempt = options.preferencesAttempt ?? 0
 
-    throttler.cancelPendingPrefix('mcp:')
+    if (!preferencesOnly) throttler.cancelPendingPrefix('mcp:')
+
     throttler.cancelPendingPrefix('prefs:')
     state.prefsLoading = true
     state.prefsError = ''
-    state.mcp.loading = Boolean(target)
-    state.mcp.error = ''
+
+    if (!preferencesOnly) {
+      state.mcp.loading = Boolean(target)
+      state.mcp.error = ''
+    }
+
     notify()
 
-    // OpenCode can defer the transform that establishes ownership until the first MCP list.
-    const mcpPromise = target ? mcpList(Server, target) : Promise.resolve([])
-    const [mcpResult] = await Promise.allSettled([mcpPromise])
+    let mcpResult
 
-    if (generation !== loadGeneration || !sameSelection(selGen, target)) return
+    if (!preferencesOnly) {
+      // OpenCode can defer the transform that establishes ownership until the first MCP list.
+      const mcpPromise = target ? mcpList(Server, target, t) : Promise.resolve([])
+
+      ;[mcpResult] = await Promise.allSettled([mcpPromise])
+
+      if (generation !== loadGeneration || !sameSelection(selGen, target)) return
+    }
 
     let prefsResult
 
@@ -1477,7 +1698,7 @@ function createRuntime(ctx) {
 
     const prefsCurrent =
       Boolean(prefsResult) && myPrefsGen === prefsGeneration && samePrefsSelection(selGen, target, scope)
-    const mcpCurrent = myMcpGen === mcpGeneration && sameSelection(selGen, target)
+    const mcpCurrent = !preferencesOnly && myMcpGen === mcpGeneration && sameSelection(selGen, target)
 
     if (!prefsCurrent && !mcpCurrent) return
 
@@ -1486,17 +1707,21 @@ function createRuntime(ctx) {
       : state.prefs
 
     if (mcpCurrent) applyLoadAllMcp(target, mcpResult, effectivePrefs)
+    else if (
+      preferencesOnly &&
+      prefsCurrent &&
+      prefsResult.status === 'fulfilled' &&
+      state.mcp.loadedKey === targetKey(target)
+    )
+      setInventory(state.mcp.items, effectivePrefs)
 
     notify()
 
-    if (
-      options.restore !== false &&
-      target &&
-      prefsCurrent &&
-      mcpCurrent &&
-      prefsResult.status === 'fulfilled' &&
-      mcpResult.status === 'fulfilled'
-    )
+    const hasMcpInventory = mcpCurrent
+      ? mcpResult.status === 'fulfilled'
+      : preferencesOnly && Boolean(target) && state.mcp.loadedKey === targetKey(target) && !state.mcp.error
+
+    if (options.restore !== false && target && prefsCurrent && hasMcpInventory && prefsResult.status === 'fulfilled')
       await restoreDesired(generation, selGen, target, prefsResult.value, state.mcp.items)
   }
 
@@ -1514,38 +1739,70 @@ function createRuntime(ctx) {
     await Promise.all([loadAll(target, { restore }), loadNativeConfig(true)])
   }
 
+  function refreshPresetPreview() {
+    return loadAll(state.target, { restore: false })
+  }
+
   async function reloadFromFile() {
     throttler.cancelPendingPrefix('prefs:')
 
     return settingsAction(() => Promise.all([reloadPreferences(), loadNativeConfig(true)]))
   }
 
-  async function reloadPreferences() {
+  async function reloadPreferences(options = {}) {
     const target = state.target
     const selGen = selectionGeneration
     const scope = state.preferenceScope
     const generation = ++prefsGeneration
+    const quiet = Boolean(options.quiet && state.prefs)
+    const attempt = options.attempt ?? 0
 
-    state.prefsLoading = true
-    state.prefsError = ''
-    notify()
+    if (!quiet) {
+      state.prefsLoading = true
+      state.prefsError = ''
+      notify()
+    }
+
     try {
       const prefs = await preferenceRequest(target, 'state', contextFor(target, scope), false, selGen)
 
       if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
 
       recordLoadedPrefs(prefs, target, scope)
+      state.prefsError = ''
       showWarnings(prefs.warnings)
 
       return true
     } catch (error) {
-      if (generation === prefsGeneration && samePrefsSelection(selGen, target, scope))
-        state.prefsError = errorMessage(error)
+      if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
+
+      if (quiet) {
+        if (attempt < MAX_QUIET_PREFS_RETRIES && QUIET_PREFS_RETRY_STATUSES.has(error?.status)) {
+          const delayMs = Math.round(PREFERENCES_RETRY_BASE_SECONDS * 2 ** attempt * 1000)
+
+          await new Promise((resolve) => setTimeout(resolve, delayMs))
+
+          if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
+
+          return reloadPreferences({ quiet: true, attempt: attempt + 1 })
+        }
+
+        Toast.Show({
+          title: t('MCP preferences'),
+          description: errorMessage(error, t) || t('Could not reload MCP preferences in the background.'),
+          variant: 'error',
+        })
+
+        return false
+      }
+
+      state.prefsError = errorMessage(error, t)
 
       return false
     } finally {
       if (generation === prefsGeneration && samePrefsSelection(selGen, target, scope)) {
-        state.prefsLoading = false
+        if (!quiet) state.prefsLoading = false
+
         notify()
       }
     }
@@ -1561,7 +1818,7 @@ function createRuntime(ctx) {
     throttler.queue(key, async () => {
       if (!samePrefsSelection(selGen, target, scope)) return
 
-      await reloadPreferences()
+      await reloadPreferences({ quiet: Boolean(state.prefs) })
     })
   }
 
@@ -1599,6 +1856,8 @@ function createRuntime(ctx) {
       throttler.cancelPendingPrefix('mcp:')
       throttler.cancelPendingPrefix('prefs:')
       state.groupUndo = undefined
+      state.settingsUndo = undefined
+      state.undoDepth = 0
       state.hiddenGroup = undefined
       recordLoadedPrefs()
       state.prefsError = ''
@@ -1670,7 +1929,7 @@ function createRuntime(ctx) {
     state.mcp.actionErrors = Object.fromEntries(Object.entries(state.mcp.actionErrors).filter(([key]) => key !== name))
     notify()
     try {
-      await mcpChange(Server, target, action, name)
+      await mcpChange(Server, target, action, name, t)
 
       if (!sameSelection(selGen, target)) return
 
@@ -1798,7 +2057,7 @@ function createRuntime(ctx) {
       if (sameSelection(selGen, target)) await loadMcpOnly(target)
     } catch (error) {
       if (sameSelection(selGen, target))
-        Toast.Show({ title: t('MCP preferences'), description: errorMessage(error), variant: 'error' })
+        Toast.Show({ title: t('MCP preferences'), description: errorMessage(error, t), variant: 'error' })
     } finally {
       if (sameSelection(selGen, target)) {
         state.mcp.saving = false
@@ -1855,7 +2114,7 @@ function createRuntime(ctx) {
     state.mcp.bulk = {
       ...operation,
       status: failed.length > 0 ? 'error' : 'ready',
-      completed: changes.length,
+      completed: changes.length - failed.length,
       total: changes.length,
       failed,
     }
@@ -1863,11 +2122,13 @@ function createRuntime(ctx) {
 
     if (failed.length > 0) {
       let action
+      const groupName =
+        operation.groupLabel || (operation.group ? displayGroupPath(operation.group) || operation.group : '')
 
       if (operation.action === 'preset') action = t('apply {{preset}}', { preset: operation.preset })
-      else if (operation.group)
+      else if (groupName)
         action = t(operation.action === 'connect' ? 'connect {{group}}' : 'disconnect {{group}}', {
-          group: operation.group,
+          group: groupName,
         })
       else action = t(operation.action === 'connect' ? 'connect' : 'disconnect')
 
@@ -1881,7 +2142,7 @@ function createRuntime(ctx) {
     return true
   }
 
-  async function toggleGroup(group, bucket) {
+  async function toggleGroup(group, bucket, groupLabel) {
     const target = state.target
     const selGen = selectionGeneration
 
@@ -1910,22 +2171,28 @@ function createRuntime(ctx) {
       )
 
       state.mcp.saving = true
+      notify()
       try {
         await saveDesiredStates(target, desired, selGen)
       } finally {
-        if (sameSelection(selGen, target)) state.mcp.saving = false
+        if (sameSelection(selGen, target)) {
+          state.mcp.saving = false
+          notify()
+        }
       }
 
       if (!sameSelection(selGen, target)) return
 
-      for (const item of bucket) setIntent(item.name, desired[item.name])
       const changes = bucket
         .filter((item) => mcpRestoreAction(item.status, desired[item.name]) === action)
         .map((item) => ({ name: item.name, action }))
 
-      await runBulk(target, { action, group }, changes, selGen)
+      for (const change of changes) setIntent(change.name, desired[change.name])
+      const label = typeof groupLabel === 'string' && groupLabel ? groupLabel : displayGroupPath(group) || group
+
+      await runBulk(target, { action, group, groupLabel: label }, changes, selGen)
     } catch (error) {
-      Toast.Show({ title: t('MCP Deck'), description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP Deck'), description: errorMessage(error, t), variant: 'error' })
     }
   }
 
@@ -1933,20 +2200,71 @@ function createRuntime(ctx) {
     const target = state.target
     const bulk = state.mcp.bulk
 
-    if (!target || !bulk || bulk.status !== 'error' || state.mcp.retry.length === 0) return
-
-    await runBulk(
-      target,
-      { action: bulk.action, ...(bulk.preset && { preset: bulk.preset }), ...(bulk.group && { group: bulk.group }) },
-      [...state.mcp.retry],
+    if (
+      !target ||
+      !bulk ||
+      bulk.status !== 'error' ||
+      state.mcp.retry.length === 0 ||
+      !canWrite() ||
+      state.mcp.saving ||
+      state.mcp.mutating > 0 ||
+      state.prefsLoading ||
+      !state.prefs
     )
+      return
+
+    const selGen = selectionGeneration
+
+    const pendingRetry = [...state.mcp.retry]
+    const operation = {
+      action: bulk.action,
+      ...(bulk.preset && { preset: bulk.preset }),
+      ...(bulk.group && { group: bulk.group }),
+      ...(bulk.groupLabel && { groupLabel: bulk.groupLabel }),
+    }
+
+    state.mcp.saving = true
+    notify()
+    let refreshed = false
+
+    try {
+      refreshed = await loadMcpOnly(target, true)
+    } finally {
+      if (sameSelection(selGen, target)) {
+        state.mcp.saving = false
+        notify()
+      }
+    }
+
+    if (!refreshed || !sameSelection(selGen, target) || !canWrite()) return
+
+    const byName = new Map(state.mcp.items.map((item) => [item.name, item]))
+    const needed = pendingRetry.filter((change) => {
+      const current = byName.get(change.name)
+
+      if (!current) return false
+
+      const desired = change.action === 'connect' ? 'enabled' : 'disabled'
+
+      return mcpRestoreAction(current.status, desired) === change.action
+    })
+
+    if (needed.length === 0) {
+      state.mcp.retry = []
+      state.mcp.bulk = undefined
+      notify()
+
+      return
+    }
+
+    await runBulk(target, operation, needed, selGen)
   }
 
   function openInfo(item) {
     state.dialog.info = {
       name: item.name,
       status: item.status,
-      error: item.error || state.mcp.actionErrors[item.name] || '',
+      error: item.error || ownValue(state.mcp.actionErrors, item.name) || '',
     }
     notify()
     Dialog.Open('mcp-deck-info')
@@ -1960,7 +2278,7 @@ function createRuntime(ctx) {
   }
 
   function previewPreset(name) {
-    if (!state.prefs?.mcpPresets?.[name]) return
+    if (!ownValue(state.prefs?.mcpPresets, name)) return
 
     state.dialog.preset = {
       mode: 'preview',
@@ -1970,7 +2288,7 @@ function createRuntime(ctx) {
       targetKey: targetKey(state.target),
     }
     notify()
-    task.spawn(() => refreshAll(false))
+    task.spawn(() => refreshPresetPreview())
   }
 
   function presetDialogState() {
@@ -1991,7 +2309,7 @@ function createRuntime(ctx) {
     if (dialog.targetKey !== targetKey(state.target))
       return { dialog, blocked: t('Session or server changed; reopen the preview.'), preview: undefined }
 
-    const saved = state.prefs?.mcpPresets?.[dialog.name]
+    const saved = ownValue(state.prefs?.mcpPresets, dialog.name)
     const preset =
       saved && state.prefs.ownsDeck
         ? Object.fromEntries(Object.entries(saved).filter(([name]) => name !== 'deck'))
@@ -2035,13 +2353,23 @@ function createRuntime(ctx) {
     dialog.error = ''
     notify()
     try {
-      if (state.prefs?.persistMcp) {
-        await saveDesiredStates(target, info.preset, selGen)
+      if (state.prefs?.persistMcp && Object.keys(info.preset).length > 0) {
+        state.mcp.saving = true
+        notify()
+        try {
+          await saveDesiredStates(target, info.preset, selGen)
+        } finally {
+          if (sameSelection(selGen, target)) {
+            state.mcp.saving = false
+            notify()
+          }
+        }
 
         if (!sameSelection(selGen, target)) throw new Error(t('Session or server changed; reopen the preview.'))
       }
 
-      for (const [name, desired] of Object.entries(info.preset)) setIntent(name, desired)
+      for (const change of info.preview.changes)
+        setIntent(change.name, change.action === 'connect' ? 'enabled' : 'disabled')
       const completed = await runBulk(target, { action: 'preset', preset: dialog.name }, info.preview.changes, selGen)
 
       if (!sameSelection(selGen, target) || completed === false)
@@ -2083,6 +2411,8 @@ function createRuntime(ctx) {
     state.preferenceScope = next
     scopeGeneration++
     scopeFolderKey = next === 'worktree' ? (state.target?.scopeKey ?? '') : ''
+    state.prefsLoading = true
+    state.prefsError = ''
     state.settings.status = ''
     state.settings.statusError = false
     prefsGeneration++
@@ -2106,6 +2436,8 @@ function createRuntime(ctx) {
       )
 
       commitPrefs(selGen, target, scope, prefs)
+
+      if (prefs.persistMcp) state.mcp.transient.clear()
 
       if (target && sameSelection(selGen, target) && prefs.persistMcp) await loadMcpOnly(target)
     })
@@ -2173,7 +2505,7 @@ function createRuntime(ctx) {
     const target = state.target
     const selGen = selectionGeneration
     const scope = state.preferenceScope
-    const before = state.prefs?.mcpPresets?.[current]
+    const before = ownValue(state.prefs?.mcpPresets, current)
 
     if (!before) {
       state.settings.status = t('MCP preset no longer exists.')
@@ -2184,7 +2516,7 @@ function createRuntime(ctx) {
     }
 
     await settingsAction(async () => {
-      const original = state.prefs?.mcpPresets?.[current]
+      const original = ownValue(state.prefs?.mcpPresets, current)
 
       if (!original) throw new Error(t('MCP preset no longer exists.'))
 
@@ -2226,11 +2558,9 @@ function createRuntime(ctx) {
         break
       }
 
-      if (
-        !sameSelection(selGen, target) ||
-        JSON.stringify(before) !== JSON.stringify(state.prefs?.mcpPresets?.[current]) ||
-        !state.prefs?.mcpPresets?.[current]
-      )
+      const latest = ownValue(state.prefs?.mcpPresets, current)
+
+      if (!sameSelection(selGen, target) || JSON.stringify(before) !== JSON.stringify(latest) || !latest)
         throw new Error(t('Preset or session changed. Try again.'))
 
       const prefs = await preferenceRequest(
@@ -2253,7 +2583,9 @@ function createRuntime(ctx) {
 
   async function updatePreset(name) {
     await settingsAction(async () => {
-      if (!state.prefs?.mcpPresets?.[name]) throw new Error(t('MCP preset no longer exists.'))
+      const before = ownValue(state.prefs?.mcpPresets, name)
+
+      if (!before) throw new Error(t('MCP preset no longer exists.'))
 
       if (!state.target || !state.mcp.loadedKey || state.mcp.loading || state.mcp.error || state.mcp.mutating > 0)
         throw new Error(t('Open a session and wait for MCP states to finish loading, then try again.'))
@@ -2261,7 +2593,6 @@ function createRuntime(ctx) {
       const target = state.target
       const selGen = selectionGeneration
       const scope = state.preferenceScope
-      const before = state.prefs.mcpPresets[name]
       const states = captureMcpPreset(state.mcp.items)
       const confirmed = await Dialog.ConfirmAsync({
         title: t('Update preset {{name}}?', { name }),
@@ -2273,7 +2604,7 @@ function createRuntime(ctx) {
 
       if (!sameSelection(selGen, target)) throw new Error(t('Preset or session changed. Review the action again.'))
 
-      if (JSON.stringify(before) !== JSON.stringify(state.prefs?.mcpPresets?.[name]))
+      if (JSON.stringify(before) !== JSON.stringify(ownValue(state.prefs?.mcpPresets, name)))
         throw new Error(t('Preset or session changed. Review the action again.'))
 
       if (
@@ -2305,7 +2636,7 @@ function createRuntime(ctx) {
 
   async function deletePreset(name) {
     await settingsAction(async () => {
-      if (!state.prefs?.mcpPresets?.[name]) throw new Error(t('MCP preset no longer exists.'))
+      if (!ownValue(state.prefs?.mcpPresets, name)) throw new Error(t('MCP preset no longer exists.'))
 
       const target = state.target
       const selGen = selectionGeneration
@@ -2319,7 +2650,7 @@ function createRuntime(ctx) {
 
       if (!confirmed) return false
 
-      if (!sameSelection(selGen, target) || !state.prefs?.mcpPresets?.[name])
+      if (!sameSelection(selGen, target) || !ownValue(state.prefs?.mcpPresets, name))
         throw new Error(t('Preset or session changed. Try again.'))
 
       const prefs = await preferenceRequest(
@@ -2336,43 +2667,76 @@ function createRuntime(ctx) {
     })
   }
 
-  async function changeGroups(target, method, input, selGen = selectionGeneration) {
-    const prefs = await preferenceRequest(target, method, input, true, selGen)
+  function migrateCollapsedGroups(fromPath, toPath) {
+    const fromKey = groupPathKey(fromPath)
 
-    if (sameSelection(selGen, target)) {
-      const token = prefs.groupUndo
+    if (!fromKey || !Array.isArray(state.collapsedGroups) || state.collapsedGroups.length === 0) return
 
-      state.hiddenGroup = undefined
-      state.groupUndo = token
-      state.undoOpacity = 1
+    const next = []
+    const seen = new Set()
 
-      if (token) {
-        task.delay(9.6, () => {
-          if (state.groupUndo !== token) return
+    for (const key of state.collapsedGroups) {
+      const normalized = groupPathKey(key)
+      let mapped = key
 
-          // Schedule the frames together so a slow render cannot extend the undo window.
-          for (let frame = 1; frame <= 12; frame++) {
-            task.delay(frame / 30, () => {
-              if (state.groupUndo !== token) return
+      if (normalized === fromKey) mapped = toPath
+      else if (normalized.length > fromKey.length && normalized.startsWith(`${fromKey}/`))
+        mapped = `${toPath}/${key.slice(fromPath.length + 1)}`
 
-              state.undoOpacity = 1 - frame / 12
-
-              if (frame === 12) state.groupUndo = undefined
-
-              notify()
-            })
-          }
-        })
+      if (!seen.has(mapped)) {
+        seen.add(mapped)
+        next.push(mapped)
       }
     }
 
-    groupSync?.changed()
+    state.collapsedGroups = next
+  }
 
-    return prefs
+  async function changeGroups(target, method, input, selGen = selectionGeneration) {
+    state.groupMutating++
+    try {
+      const prefs = await preferenceRequest(target, method, input, true, selGen)
+
+      if (sameSelection(selGen, target)) {
+        const token = typeof prefs.groupUndo === 'string' && prefs.groupUndo ? prefs.groupUndo : undefined
+        const fallbackDepth = token ? 1 : 0
+
+        state.hiddenGroup = undefined
+        state.groupUndo = token
+        state.settingsUndo = token
+        state.undoDepth = typeof prefs.undoDepth === 'number' && prefs.undoDepth > 0 ? prefs.undoDepth : fallbackDepth
+        state.undoOpacity = 1
+
+        if (token) {
+          task.delay(9.6, () => {
+            if (state.groupUndo !== token) return
+
+            // Schedule the frames together so a slow render cannot extend the undo window.
+            for (let frame = 1; frame <= 12; frame++) {
+              task.delay(frame / 30, () => {
+                if (state.groupUndo !== token) return
+
+                state.undoOpacity = 1 - frame / 12
+
+                if (frame === 12) state.groupUndo = undefined
+
+                notify()
+              })
+            }
+          })
+        }
+      }
+
+      groupSync?.changed()
+
+      return prefs
+    } finally {
+      state.groupMutating = Math.max(0, state.groupMutating - 1)
+    }
   }
 
   async function setGroup(serverKey, name, value, order, afterRow) {
-    if (!serverKey || !name) return false
+    if (!serverKey || !name || state.groupMutating > 0) return false
 
     const parsedTarget = readGroupTarget(value)
 
@@ -2411,6 +2775,7 @@ function createRuntime(ctx) {
       prefsGeneration++
       state.prefsLoading = false
       state.prefsError = ''
+      state.hoveredGroup = ''
 
       if (serverKey === target?.serverId) applyPanelMembership(prefs, name)
       else recordLoadedPrefs(prefs, target, scope)
@@ -2419,7 +2784,7 @@ function createRuntime(ctx) {
 
       return true
     } catch (error) {
-      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error, t), variant: 'error' })
 
       return false
     }
@@ -2467,7 +2832,7 @@ function createRuntime(ctx) {
   }
 
   async function editLayout(method, input) {
-    if (state.settings.busy) return false
+    if (state.settings.busy || state.groupMutating > 0) return false
 
     const target = state.target
     const selGen = selectionGeneration
@@ -2478,19 +2843,23 @@ function createRuntime(ctx) {
 
       if (!commitPrefs(selGen, target, scope, prefs)) return false
 
+      if (method === 'moveGroup' && input.group && input.destination)
+        migrateCollapsedGroups(input.group, input.destination)
+
       state.hoveredGroup = ''
       notify()
 
       return true
     } catch (error) {
-      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error, t), variant: 'error' })
 
       return false
     }
   }
 
-  async function undoGroup() {
-    const token = state.groupUndo
+  async function undoGroup(explicitToken) {
+    const token =
+      typeof explicitToken === 'string' && explicitToken ? explicitToken : state.groupUndo || state.settingsUndo
 
     return token ? editLayout('undoGroup', { token }) : false
   }
@@ -2579,6 +2948,8 @@ function createRuntime(ctx) {
       try {
         if (rename) return editLayout('moveGroup', { group: rename, destination: candidate.storedFull })
 
+        if (state.groupMutating > 0) return false
+
         const scope = state.preferenceScope
         const prefs = await changeGroups(
           target,
@@ -2598,7 +2969,7 @@ function createRuntime(ctx) {
 
         return true
       } catch (error_) {
-        error = errorMessage(error_)
+        error = errorMessage(error_, t)
         initial = raw
       }
     }
@@ -2633,6 +3004,7 @@ function createRuntime(ctx) {
   function setDragging(value, source) {
     if (state.dragging === value) return
 
+    state.hoveredGroup = ''
     state.dropTarget = ''
     state.dragSource = source
     state.dragging = value
@@ -2739,8 +3111,10 @@ function createRuntime(ctx) {
 
     const anchors = state.prefs?.mcpGroupAfterRow ?? {}
 
-    if (parentPath !== nextParent || anchors[source] !== anchors[targetPathName])
+    if (parentPath !== nextParent || ownValue(anchors, source) !== ownValue(anchors, targetPathName))
       return moveGroup(source, nextParent, targetPathName, placement === 'after')
+
+    if (state.groupMutating > 0) return false
 
     const paths = collectMcpGroupPaths(state.prefs?.mcpServerGroups, state.prefs?.mcpGroupPaths)
     const order = state.prefs?.mcpGroupOrder ?? {}
@@ -2782,11 +3156,12 @@ function createRuntime(ctx) {
 
       if (!commitPrefs(selGen, target, scope, prefs)) return false
 
+      state.hoveredGroup = ''
       notify()
 
       return true
     } catch (error) {
-      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error, t), variant: 'error' })
 
       return false
     }
@@ -2828,7 +3203,7 @@ function createRuntime(ctx) {
 
     if (!confirmed) return false
 
-    if (!sameSelection(selGen, target)) return false
+    if (!sameSelection(selGen, target) || state.groupMutating > 0) return false
 
     const scope = state.preferenceScope
 
@@ -2865,7 +3240,7 @@ function createRuntime(ctx) {
 
       return true
     } catch (error) {
-      Toast.Show({ title: t('MCP groups'), description: errorMessage(error), variant: 'error' })
+      Toast.Show({ title: t('MCP groups'), description: errorMessage(error, t), variant: 'error' })
 
       return false
     }
@@ -2930,10 +3305,15 @@ function createRuntime(ctx) {
     groupSync?.times.Changed.Connect(notify)
     groupSync?.reasons.Changed.Connect(notify)
     groupSync?.revision.Changed.Connect(() => queuePreferencesReload())
-    watchGroupEvents(Servers, Server, (event) => {
+    watchGroupEvents(Servers, Server, (event, subscribedServer) => {
+      const rawServerId = typeof event?.serverId === 'string' && event.serverId ? event.serverId : ''
+
+      if (rawServerId && rawServerId !== subscribedServer) return
+
+      const eventServerId = rawServerId || subscribedServer
       const owner = state.target?.serverId ?? nativeTargetForServer('local')?.serverId ?? homeServer
 
-      if (event.serverId !== owner) return
+      if (eventServerId !== owner) return
 
       queuePreferencesReload()
     })
@@ -2942,30 +3322,56 @@ function createRuntime(ctx) {
     Tabs.Changed.Connect(() => syncTarget())
     Servers.Changed.Connect(() => {
       syncTarget()
-      reconcileNativeServers(Servers.List())
-      throttler.cancelPendingPrefix('native-config-server:')
-      throttler.cancelPendingPrefix('native-runtime-server:')
-      throttler.queue('native-config-all', () => loadNativeConfig(true))
+      const infos = Servers.List()
+      const previousStates = new Map([...nativeServerState].map(([key, entry]) => [key, entry.lastState]))
+      const entries = reconcileNativeServers(infos)
+
+      publishNativeGroups(infos)
+      state.nativeConfig.loading = hasPendingNativeConfig()
+      notify()
+
+      if (entries.length === 0) return
+
+      if (state.nativeConfig.error) {
+        throttler.queue('native-config-all', () => loadNativeConfig(true))
+
+        return
+      }
+
+      for (const { info, entry } of entries) {
+        const prevState = previousStates.get(info.key)
+        const needsLoad =
+          (!entry.loaded && !entry.configPending) ||
+          Boolean(entry.error) ||
+          (prevState !== info.state && info.state === 'ready')
+
+        if (needsLoad) throttler.queue(`native-config-server:${info.key}`, () => loadNativeServer(info.key, true))
+      }
     })
     Server.Connected.Connect((connected) => {
       if (connected) throttler.queue('reconnect', () => refreshAll())
     })
-    Server.OnEvent('mcp.status.changed').Connect((event) => {
-      const eventServerId = typeof event?.serverId === 'string' && event.serverId ? event.serverId : ''
+    watchServerEvents(Servers, Server, 'mcp.status.changed', (event, subscribedServer) => {
+      const rawServerId = typeof event?.serverId === 'string' && event.serverId ? event.serverId : ''
       const eventDirectory = typeof event?.directory === 'string' && event.directory ? event.directory : ''
-      const knownServer = eventServerId ? Servers.List().some((info) => info.key === eventServerId) : false
+      const knownServer = rawServerId ? Servers.List().some((info) => info.key === rawServerId) : false
 
-      if (knownServer) {
+      if (knownServer && rawServerId !== subscribedServer) return
+
+      const eventServerId = rawServerId || subscribedServer
+
+      if (knownServer || !rawServerId) {
         throttler.queue(`native-runtime-server:${eventServerId}`, () => loadNativeRuntime(eventServerId))
-      } else if (!eventServerId) {
+      } else {
         throttler.queue('native-runtime-all', () => loadNativeRuntimeAll())
       }
 
       const target = state.target
-      const matchesServer = !eventServerId || eventServerId === target?.serverId
+      const matchesServer = !rawServerId || rawServerId === target?.serverId
       const matchesDirectory = !eventDirectory || eventDirectory === target?.directory
+      const matchesSubscription = Boolean(rawServerId) || subscribedServer === target?.serverId
 
-      if (target && matchesServer && matchesDirectory) {
+      if (target && matchesServer && matchesDirectory && matchesSubscription) {
         const selGen = selectionGeneration
         const key = `mcp:${JSON.stringify([target.serverId, target.directory, selGen])}`
 
@@ -2990,18 +3396,29 @@ function createRuntime(ctx) {
         })
       }
     })
-    Server.OnEvent('config.updated').Connect((event) => {
-      const eventServerId = typeof event?.serverId === 'string' && event.serverId ? event.serverId : ''
-      const knownServer = eventServerId ? Servers.List().some((info) => info.key === eventServerId) : false
+    watchServerEvents(Servers, Server, 'config.updated', (event, subscribedServer) => {
+      const rawServerId = typeof event?.serverId === 'string' && event.serverId ? event.serverId : ''
+      const knownServer = rawServerId ? Servers.List().some((info) => info.key === rawServerId) : false
 
-      if (knownServer && !state.nativeConfig.error) {
-        throttler.cancelPending(`native-runtime-server:${eventServerId}`)
-        throttler.queue(`native-config-server:${eventServerId}`, () => loadNativeServer(eventServerId, true))
-      } else {
-        throttler.cancelPendingPrefix('native-config-server:')
-        throttler.cancelPendingPrefix('native-runtime-server:')
-        throttler.queue('native-config-all', () => loadNativeConfig(true))
+      if (knownServer && rawServerId !== subscribedServer) return
+
+      const eventServerId = rawServerId || subscribedServer
+
+      if (knownServer || !rawServerId) {
+        bumpNativeConfigVersion(eventServerId)
+
+        if (!state.nativeConfig.error) {
+          throttler.cancelPending(`native-runtime-server:${eventServerId}`)
+          throttler.queue(`native-config-server:${eventServerId}`, () => loadNativeServer(eventServerId, true))
+
+          return
+        }
       }
+
+      for (const info of Servers.List()) bumpNativeConfigVersion(info.key)
+      throttler.cancelPendingPrefix('native-config-server:')
+      throttler.cancelPendingPrefix('native-runtime-server:')
+      throttler.queue('native-config-all', () => loadNativeConfig(true))
     })
     syncTarget(true)
     void loadNativeConfig(true)
@@ -3116,6 +3533,7 @@ function createRuntime(ctx) {
     checkSettingsServer,
     syncTarget,
     refreshAll,
+    refreshPresetPreview,
     reloadFromFile,
     reloadPreferences,
     toggleServer,
@@ -3157,6 +3575,8 @@ function createRuntime(ctx) {
     canWrite,
     loadNativeConfig,
     refreshNativeConfig,
+    retryNativeServer,
+    reloadNativeConfig,
     openNativeConfig,
     closeNativeConfig,
     nativeConfigDismissed,

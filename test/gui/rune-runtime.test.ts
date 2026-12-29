@@ -117,7 +117,7 @@ type Runtime = {
   toggleServer: (item: { name: string; status: string }) => Promise<void>
   retryServer: (target: Runtime['state']['target'], name: string, result: string) => Promise<void>
   hoverRetry: (name: string, entered: boolean) => void
-  toggleGroup: (group: string, items: { name: string; status: string }[]) => Promise<void>
+  toggleGroup: (group: string, items: { name: string; status: string }[], label?: string) => Promise<void>
   retryBulk: () => Promise<void>
   openInfo: (item: { name: string; status: string; error: string }) => void
   openPresets: () => void
@@ -1181,8 +1181,8 @@ test('preferences startup failures retry and restore remembered MCP states', asy
   ).toHaveLength(3)
   expect(fixture.calls.events).toEqual([
     ['rpc.opencode-mcp-deck.preferences.groupsChanged', { server: 'local' }],
-    ['mcp.status.changed'],
-    ['config.updated'],
+    ['mcp.status.changed', { server: 'local' }],
+    ['config.updated', { server: 'local' }],
   ])
   expect(fixture.runtime.state.prefsError).toBe('')
   expect(fixture.runtime.state.prefsLoading).toBe(false)
@@ -3262,4 +3262,153 @@ test('scoped and unscoped config/status events, native generation suppression, e
   fixture.fireConnected(true)
   await fixture.drain()
   expect(fixture.calls.requests.filter((call) => call.path === '/api/config')).toHaveLength(3)
+})
+
+test('native config rapid A -> B switch isolates timeout snapshots, reports post-dismiss error, and supports reloadNativeConfig', async () => {
+  const previewGate = deferred()
+  let failServerA = false
+  const fixture = createFixture({
+    nativeByServer: {
+      local: {
+        entries: [],
+        servers: [
+          {
+            name: 'alpha',
+            type: 'local',
+            source: '/synthetic/a.jsonc',
+            editable: true,
+            fields: { timeout: { startup: 1000 } },
+          },
+          {
+            name: 'beta',
+            type: 'local',
+            source: '/synthetic/b.jsonc',
+            editable: true,
+            fields: { timeout: { startup: 2000 } },
+          },
+        ],
+      },
+    },
+    onRpc: async (id, method, input) => {
+      if (id !== 'opencode-mcp-deck.native-config' || method !== 'preview' || input.server !== 'alpha') return
+
+      await previewGate.promise
+
+      if (failServerA)
+        return { ok: false, status: 409, json: { message: 'The configuration file changed. Try again.' } }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+
+  // Edit alpha timeout, switch immediately to beta before alpha preview completes.
+  fixture.runtime.openNativeConfig('local', 'alpha')
+  fixture.runtime.editors.nativeStartup.SetText('5555')
+  fixture.runtime.openNativeConfig('local', 'beta')
+  expect(fixture.runtime.editors.nativeStartup.Text()).toBe('2000')
+  fixture.runtime.editors.nativeStartup.SetText('8888')
+  fixture.runtime.editors.nativeStartup.Submitted.Fire()
+
+  previewGate.resolve()
+  await fixture.drain()
+
+  const alpha = fixture.state.nativeByServer.local.servers!.find((server) => server.name === 'alpha')!
+  const beta = fixture.state.nativeByServer.local.servers!.find((server) => server.name === 'beta')!
+
+  expect(alpha.fields.timeout).toEqual({ startup: 5555 })
+  expect(beta.fields.timeout).toEqual({ startup: 8888 })
+
+  // Post-dismiss failure emits an error toast instead of silently swallowing.
+  failServerA = true
+  fixture.runtime.openNativeConfig('local', 'alpha')
+  fixture.runtime.editors.nativeStartup.SetText('9999')
+  fixture.runtime.closeNativeConfig()
+  await fixture.drain()
+  expect(fixture.calls.toasts.some((toast) => toast.variant === 'error')).toBe(true)
+
+  // reloadNativeConfig refreshes latest server fields into the active editor.
+  failServerA = false
+  fixture.runtime.openNativeConfig('local', 'beta')
+  beta.fields = { timeout: { startup: 4321 }, pool: false }
+  fixture.runtime.state.dialog.nativeConfig.error = 'The configuration file changed. Try again.'
+  const reloaded = await (
+    fixture.runtime as unknown as { reloadNativeConfig: () => Promise<boolean> }
+  ).reloadNativeConfig()
+
+  expect(reloaded).toBe(true)
+  expect(fixture.runtime.state.dialog.nativeConfig.error).toBe('')
+  expect(fixture.runtime.editors.nativeStartup.Text()).toBe('4321')
+  expect(fixture.runtime.state.dialog.nativeConfig.draft?.pool).toBe('off')
+})
+
+test('bulk error reports actual completed count, display group label, read-only restore guard, and retryBulk recheck', async () => {
+  let failNames = new Set(['alpha', 'beta'])
+  const fixture = createFixture({
+    persistMcp: false,
+    items: [
+      { name: 'alpha', status: 'disabled' },
+      { name: 'beta', status: 'disabled' },
+    ],
+    onRequest: async (method, path) => {
+      if (method !== 'POST' || !path.endsWith('/connect')) return
+
+      const matched = [...failNames].find((name) => path.includes(`/${name}/connect`))
+
+      if (matched) return { ok: false, status: 500, json: { message: 'boom' } }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+
+  await fixture.runtime.toggleGroup('@server/local/Tools', fixture.runtime.state.mcp.items, 'Local/Tools')
+  await fixture.drain()
+
+  expect(fixture.runtime.state.mcp.bulk).toMatchObject({ status: 'error', completed: 0, total: 2 })
+  expect(fixture.calls.toasts.at(-1)?.description).toContain('Local/Tools')
+  expect(fixture.calls.toasts.at(-1)?.description).not.toContain('@server/')
+
+  // If alpha already connected externally before retryBulk, only beta is retried.
+  failNames = new Set()
+  fixture.state.items[0].status = 'connected'
+  fixture.calls.posts.length = 0
+  await fixture.runtime.retryBulk()
+  await fixture.drain()
+  expect(fixture.calls.posts.map((post) => post.name)).toEqual(['beta'])
+  expect(fixture.runtime.state.mcp.bulk?.status).toBe('ready')
+
+  // Read-only server must not fire restoreDesired posts on startup.
+  const readonlyFixture = createFixture({
+    persistMcp: true,
+    items: [{ name: 'alpha', status: 'disabled' }],
+  })
+
+  readonlyFixture.state.canWrite = false
+  readonlyFixture.backend.desiredMcpStates = { alpha: 'enabled' }
+  readonlyFixture.runtime.start()
+  await readonlyFixture.drain()
+  expect(readonlyFixture.calls.posts).toHaveLength(0)
+})
+
+test('settingsUndo survives 10s sidebar fade and supports multi-step undo while moveGroup migrates collapsedGroups', async () => {
+  const fixture = createFixture()
+  const { runtime, backend } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  runtime.toggleGroupCollapsed('Work')
+  runtime.toggleGroupCollapsed('Work/Core')
+
+  Object.assign(backend, { groupUndo: 'tok-1', undoDepth: 2 })
+  expect(await runtime.selectGroup('local', 'alpha', 'Work')).toBe(true)
+  expect((runtime.state as unknown as { settingsUndo?: string; undoDepth?: number }).settingsUndo).toBe('tok-1')
+  expect((runtime.state as unknown as { undoDepth?: number }).undoDepth).toBe(2)
+
+  // Renaming Work -> Team migrates collapsed group keys.
+  fixture.queuePrompt('Team')
+  expect(await (runtime as unknown as { renameGroup: (path: string) => Promise<boolean> }).renameGroup('Work')).toBe(
+    true,
+  )
+  expect(runtime.state.collapsedGroups).toEqual(['Team', 'Team/Core'])
 })

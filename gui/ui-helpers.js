@@ -23,6 +23,7 @@ function folderHint(folder, width) {
   for (const char of folder) {
     if (/[iljtfr .-]/u.test(char)) used += 5
     else if (/[a-z0-9_]/u.test(char) && char !== 'm' && char !== 'w') used += 8
+    else if (/[A-Z]/u.test(char)) used += 9.5
     else used += 14
 
     if (used > available) return `${prefix}…`
@@ -92,7 +93,7 @@ function searchField(ui, runtime, key, editor, folder = '', width = 340) {
       ui.field({
         key,
         editor,
-        label: t('Search MCP'),
+        label: folder ? placeholder : t('Search MCP'),
         placeholder,
         size: 'small',
         icon: 'magnifying-glass',

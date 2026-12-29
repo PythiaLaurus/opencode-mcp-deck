@@ -16,7 +16,7 @@ function previewGroup(change) {
   return change === 'missing' || change === 'unavailable' ? 'Skipped' : 'Unchanged'
 }
 
-function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1', cjk = false } = {}) {
+function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1', cjk = false, action = null } = {}) {
   return ui.col(
     {
       key,
@@ -41,7 +41,8 @@ function noticeBox(ui, key, title, text, { error = false, tone = 'surface-1', cj
         color: error ? 'status-danger-strong' : 'text-weak',
         ...(cjk && { lineHeight: 16 }),
       }),
-    ],
+      action,
+    ].filter(Boolean),
   )
 }
 
@@ -261,7 +262,9 @@ function renderPresetPreview(view, runtime, ui) {
           key: 'refresh',
           size: 'small',
           text: t('Refresh'),
-          onPress: view.Handler(() => runtime.refreshAll(false)),
+          onPress: view.Handler(() =>
+            runtime.refreshPresetPreview ? runtime.refreshPresetPreview() : runtime.refreshAll(false),
+          ),
         }),
         ui.button({
           key: 'apply',
@@ -362,7 +365,23 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
     }),
     ui.col({ key: 'content', px: 16, pb: 16, pt: 4, gap: cjk ? 10 : 8, minH: 0, shrink: true, w: 'full' }, [
       nativeSourceRow(view, ui, runtime, dialog),
-      errorText ? noticeBox(ui, 'error', errorTitle, errorText, { error: true, cjk }) : null,
+      errorText
+        ? noticeBox(ui, 'error', errorTitle, errorText, {
+            error: true,
+            cjk,
+            action:
+              !blocked && dialog.error && runtime.reloadNativeConfig
+                ? ui.row({ key: 'actions', justify: 'start', pt: 4 }, [
+                    ui.button({
+                      key: 'reload-latest',
+                      size: 'small',
+                      text: t('Reload latest'),
+                      onPress: view.Handler(() => void runtime.reloadNativeConfig()),
+                    }),
+                  ])
+                : null,
+          })
+        : null,
       ui.col({ key: 'fields', gap: 0, minH: 0, shrink: true, scrollY: true, w: 'full' }, [
         ui.settingsList({ key: 'list', w: 'full' }, [
           ui.settingsRow(

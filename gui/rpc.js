@@ -3,22 +3,22 @@ const { translate: t } = require('./i18n')
 const PREFERENCES_RPC = 'opencode-mcp-deck.preferences'
 const NATIVE_CONFIG_RPC = 'opencode-mcp-deck.native-config'
 
-function errorMessage(response) {
-  if (response instanceof Error && response.message) return response.message
+function errorMessage(response, localize = t) {
+  if (response instanceof Error && response.message) return localize(response.message)
 
   const json = response?.json
 
   if (json && typeof json === 'object') {
-    if (typeof json.message === 'string' && json.message) return json.message
+    if (typeof json.message === 'string' && json.message) return localize(json.message)
 
-    if (typeof json.error === 'string' && json.error) return json.error
+    if (typeof json.error === 'string' && json.error) return localize(json.error)
   }
 
-  if (typeof response?.error === 'string' && response.error) return response.error
+  if (typeof response?.error === 'string' && response.error) return localize(response.error)
 
-  if (typeof response?.text === 'string' && response.text) return response.text
+  if (typeof response?.text === 'string' && response.text) return localize(response.text)
 
-  return t('Request failed ({{status}})', { status: response?.status ?? 0 })
+  return localize('Request failed ({{status}})', { status: response?.status ?? 0 })
 }
 
 function targetOptions(target) {
@@ -30,7 +30,7 @@ function targetOptions(target) {
 async function preferencesCall(Server, target, method, input, localize = t) {
   const response = await Server.RpcAsync(PREFERENCES_RPC, method, input, targetOptions(target))
 
-  if (!response?.ok) throw Object.assign(new Error(localize(errorMessage(response))), { status: response?.status })
+  if (!response?.ok) throw Object.assign(new Error(errorMessage(response, localize)), { status: response?.status })
 
   const output = response.json?.output ?? response.json
 
@@ -39,15 +39,15 @@ async function preferencesCall(Server, target, method, input, localize = t) {
   return JSON.parse(output)
 }
 
-async function nativeConfigCall(Server, target, method, input, parseJson = false) {
+async function nativeConfigCall(Server, target, method, input, parseJson = false, localize = t) {
   const response = await Server.RpcAsync(NATIVE_CONFIG_RPC, method, input, targetOptions(target))
 
-  if (!response?.ok) throw new Error(errorMessage(response))
+  if (!response?.ok) throw Object.assign(new Error(errorMessage(response, localize)), { status: response?.status })
 
   const output = response.json?.output ?? response.json
 
   if (parseJson) {
-    if (typeof output !== 'string') throw new Error(t('Native MCP configuration response was invalid.'))
+    if (typeof output !== 'string') throw new Error(localize('Native MCP configuration response was invalid.'))
 
     return JSON.parse(output)
   }
@@ -55,10 +55,10 @@ async function nativeConfigCall(Server, target, method, input, parseJson = false
   return output
 }
 
-async function nativeConfigEntries(Server, target) {
+async function nativeConfigEntries(Server, target, localize = t) {
   const response = await Server.RequestAsync('GET', '/api/config', undefined, targetOptions(target))
 
-  if (!response?.ok) throw new Error(errorMessage(response))
+  if (!response?.ok) throw Object.assign(new Error(errorMessage(response, localize)), { status: response?.status })
 
   if (Array.isArray(response.json)) return response.json
 
@@ -70,22 +70,22 @@ async function nativeConfigEntries(Server, target) {
     // Report the invalid response below.
   }
 
-  throw new Error(t('OpenCode configuration response was invalid.'))
+  throw new Error(localize('OpenCode configuration response was invalid.'))
 }
 
-async function mcpList(Server, target) {
+async function mcpList(Server, target, localize = t) {
   const response = await Server.RequestAsync('GET', '/api/mcp', undefined, targetOptions(target))
 
-  if (!response?.ok) throw new Error(errorMessage(response))
+  if (!response?.ok) throw Object.assign(new Error(errorMessage(response, localize)), { status: response?.status })
 
   return response.json?.data ?? []
 }
 
-async function mcpChange(Server, target, action, name) {
+async function mcpChange(Server, target, action, name, localize = t) {
   const path = `/api/experimental/mcp/${encodeURIComponent(name)}/${action}`
   const response = await Server.RequestAsync('POST', path, undefined, targetOptions(target))
 
-  if (!response?.ok) throw new Error(errorMessage(response))
+  if (!response?.ok) throw Object.assign(new Error(errorMessage(response, localize)), { status: response?.status })
 }
 
 module.exports = {

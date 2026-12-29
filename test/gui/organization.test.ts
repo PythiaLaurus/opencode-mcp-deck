@@ -273,7 +273,7 @@ test('contract registration is strictly data-only, respects sessionPicker:false,
   ).not.toThrow()
   expect(() => registerOrganization({ id: '', GetService: () => ({ Provide: () => {} }) }, runtimeStub)).not.toThrow()
 
-  // Partial mock runtime where Server.CanWrite is missing fails closed as denied
+  // Partial mock runtime without Server.CanWrite still serves read-only organization state
   const partialProvided = new Map<string, OrganizationContract>()
 
   registerOrganization(
@@ -288,7 +288,7 @@ test('contract registration is strictly data-only, respects sessionPicker:false,
   )
   const partialContract = partialProvided.get('opencode-mcp-deck.mcp-organization-v1')!
 
-  expect(partialContract.sources()).toEqual({ version: 1, status: 'denied', sources: [] })
+  expect(partialContract.sources()).toEqual({ version: 1, status: 'unavailable', sources: [] })
   expect(partialContract.read('src-1', 'rev-1')).toBeNull()
 })
 
@@ -594,17 +594,15 @@ test('lifecycle: identical background reload keeps revision; changed content, st
   // Contract reads must never trigger RPCs
   expect(fixture.rpcCalls).toHaveLength(callsBefore)
 
-  // Identical background prefs reload: loading during reload, same revision when done
+  // Identical background prefs reload: stale-while-revalidate serves the committed snapshot, same revision when done
   deferNextA = true
   const reloadPromise = fixture.runtime.reloadPreferences()
 
-  expect(contract.sources()).toEqual({ version: 1, status: 'loading', sources: [] })
-  expect(contract.read(first.sources[0].id, first.sources[0].revision)).toBeNull()
+  expect(contract.sources()).toEqual(first)
+  expect(contract.read(first.sources[0].id, first.sources[0].revision)).toEqual(snap1)
   releaseReload!()
   await reloadPromise
 
-  // Because last sources() returned loading, read() requires sources() again once ready
-  expect(contract.read(first.sources[0].id, first.sources[0].revision)).toBeNull()
   const afterSameReload = contract.sources()
 
   expect(afterSameReload).toEqual(first)
@@ -756,9 +754,9 @@ test('cross-window token isolation, unsafe label fallbacks (URL/host/IP/path/ser
   expect(win2.contract()!.read(list1.sources[0].id, list1.sources[0].revision)).toBeNull()
   expect(win1.contract()!.read(list2.sources[0].id, list2.sources[0].revision)).toBeNull()
 
-  // Revoking window 1 does not affect window 2
+  // Read-only write permission change on window 1 does not deny read-only organization reads
   win1.setWritable(() => false)
-  expect(win1.contract()!.sources()).toEqual({ version: 1, status: 'denied', sources: [] })
+  expect(win1.contract()!.sources().status).toBe('ready')
   expect(win2.contract()!.read(list2.sources[0].id, list2.sources[0].revision)?.groups).toEqual([
     { path: 'Notes', members: ['docs'] },
   ])

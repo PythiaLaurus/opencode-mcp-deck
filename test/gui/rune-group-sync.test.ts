@@ -472,3 +472,129 @@ test('sync handles multi-level ancestor+descendant deletion, prototype group nam
   expect(() => parseGroupLayout('{bad', server)).toThrow('Invalid or foreign')
   expect(() => parseGroupLayout('null', server)).toThrow('Invalid or foreign')
 })
+
+test('group sync pauses persistent auth/404 errors and avoids redundant fan-out on single-peer events', async () => {
+  const listeners = {
+    servers: new Set<() => void>(),
+    events: new Map<string, Set<(event: unknown) => void>>(),
+  }
+  const values = new Map<string, { get: () => unknown; set: (v: unknown) => void }>()
+  const makeValue = (key: string, initial: unknown) => {
+    if (!values.has(key)) {
+      let current = initial
+      const subs = new Set<() => void>()
+
+      values.set(key, {
+        get: () => current,
+        set: (next: unknown) => {
+          current = next
+          for (const cb of subs) cb()
+        },
+        Changed: {
+          Connect: (cb: () => void) => {
+            subs.add(cb)
+
+            return { Disconnect: () => void subs.delete(cb) }
+          },
+        },
+      } as unknown as { get: () => unknown; set: (v: unknown) => void })
+    }
+
+    const entry = values.get(key) as unknown as {
+      get: () => unknown
+      set: (v: unknown) => void
+      Changed: { Connect: (cb: () => void) => { Disconnect: () => void } }
+    }
+
+    return { Get: entry.get, Set: entry.set, Changed: entry.Changed }
+  }
+  const serversList = [
+    { key: 'local', isLocal: true, state: 'ready' },
+    { key: 'peer-a', isLocal: false, state: 'ready' },
+    { key: 'peer-b', isLocal: false, state: 'ready' },
+  ]
+  const rpcCalls: { server?: string; method: string }[] = []
+  let pollFn: (() => void) | undefined
+  const queued: (() => Promise<void>)[] = []
+  const ctx = {
+    GetService: (name: string) => {
+      if (name === 'Servers')
+        return {
+          List: () => serversList,
+          Changed: { Connect: (cb: () => void) => void listeners.servers.add(cb) },
+        }
+
+      if (name === 'Store') return { Value: makeValue, Memory: makeValue }
+
+      if (name === 'System') return { Now: () => 1_700_000_000_000 }
+
+      return {
+        OnEvent: (_event: string, opts?: { server?: string }) => ({
+          Connect: (cb: (event: unknown) => void) => {
+            const key = opts?.server ?? '*'
+            const set = listeners.events.get(key) ?? new Set()
+
+            set.add(cb)
+            listeners.events.set(key, set)
+
+            return { Disconnect: () => void set.delete(cb) }
+          },
+        }),
+        RpcAsync: async (_id: string, method: string, _input: unknown, opts?: { server?: string }) => {
+          rpcCalls.push({ server: opts?.server, method })
+
+          if (opts?.server === 'peer-a') return { ok: false, status: 403, json: { message: 'Forbidden' } }
+
+          if (method === 'groupLayout')
+            return {
+              ok: true,
+              status: 200,
+              json: { output: JSON.stringify({ scoped: true, groups: {}, paths: [], order: {}, rows: [] }) },
+            }
+
+          return {
+            ok: true,
+            status: 200,
+            json: {
+              output: JSON.stringify({
+                layout: JSON.stringify({ scoped: true, groups: {}, paths: [], order: {}, rows: [] }),
+                changed: false,
+              }),
+            },
+          }
+        },
+      }
+    },
+  }
+
+  startGroupSync(
+    ctx,
+    {
+      spawn: (fn: () => Promise<void>) => queued.push(fn),
+      defer: (fn: () => Promise<void>) => queued.push(fn),
+    },
+    (fn: () => void) => {
+      pollFn = fn
+    },
+  )
+  const drain = async () => {
+    while (queued.length > 0) await queued.shift()?.()
+  }
+
+  await drain()
+  expect(rpcCalls.filter((call) => call.server === 'peer-a')).toHaveLength(1)
+
+  // Periodic 5s poll skips paused 403 peer-a and already-ready idle peer-b.
+  rpcCalls.length = 0
+  pollFn?.()
+  await drain()
+  expect(rpcCalls).toHaveLength(0)
+
+  // Single-peer groupsChanged event only syncs peer-b, not peer-a.
+  const peerBListeners = listeners.events.get('peer-b') ?? []
+
+  for (const cb of peerBListeners) cb({ serverId: 'peer-b' })
+  await drain()
+  expect(rpcCalls.some((call) => call.server === 'peer-b')).toBe(true)
+  expect(rpcCalls.some((call) => call.server === 'peer-a')).toBe(false)
+})
