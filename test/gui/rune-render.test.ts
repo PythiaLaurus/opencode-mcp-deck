@@ -496,9 +496,33 @@ test('panel renders nested group trees with folder headings and child groups', (
   const folder = find(tree, (node) => node.props.key === 'group-folder-Work')!
   const core = find(tree, (node) => node.props.key === 'Work/Core')!
 
-  expect(find(folder, (node) => node.props.content === 'Work 1')).toBeDefined()
+  expect(find(folder, (node) => node.props.key === 'title' && node.props.content === 'Work')).toBeDefined()
+  expect(
+    find(
+      folder,
+      (node) =>
+        node.type === 'box' &&
+        node.props.key === 'count' &&
+        node.props.border === 'border-weak' &&
+        node.props.borderWidth === 1 &&
+        node.props.radius === 5 &&
+        find(node, (child) => child.props.content === '1' && child.props.tabular === true) !== undefined,
+    ),
+  ).toBeDefined()
   expect(core.props.pl).toBe(28)
-  expect(find(core, (node) => node.props.content === 'Core 1')).toBeDefined()
+  expect(find(core, (node) => node.props.key === 'title' && node.props.content === 'Core')).toBeDefined()
+  expect(
+    find(
+      core,
+      (node) =>
+        node.type === 'box' &&
+        node.props.key === 'count' &&
+        node.props.border === 'border-weak' &&
+        node.props.borderWidth === 1 &&
+        node.props.radius === 5 &&
+        find(node, (child) => child.props.content === '1' && child.props.tabular === true) !== undefined,
+    ),
+  ).toBeDefined()
   expect(find(core, (node) => node.type === 'row' && node.props.key === 'beta')).toBeDefined()
 })
 
@@ -989,11 +1013,23 @@ test('MCP groups render nested paths as filesystem-like group trees', () => {
   expect(find(deep, (node) => node.props.content === 'Deep')).toBeDefined()
   for (const block of [work, core, deep, serverBlock]) {
     const title = find(block, (node) => node.props.key === 'title')!
+    const count = find(title, (node) => node.props.key === 'count')!
 
     expect(title.children.slice(0, 2).map((node) => node.props.key)).toEqual(['name', 'count'])
-    expect(find(title, (node) => node.props.key === 'count')?.props.content).toBe(
-      block === work || block === core ? '2' : '1',
-    )
+    expect(count.type).toBe('box')
+    expect(count.props).toMatchObject({
+      px: 5,
+      py: 1,
+      border: 'border-weak',
+      borderWidth: 1,
+      radius: 5,
+      center: true,
+      shrink: false,
+    })
+    expect(find(count, (node) => node.type === 'text')?.props).toMatchObject({
+      content: block === work || block === core ? '2' : '1',
+      tabular: true,
+    })
   }
   expect(core.props.pl).toBe(28)
   expect(deep.props.pl).toBe(28)

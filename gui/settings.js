@@ -1,4 +1,5 @@
 const {
+  countBadge,
   headingStyle,
   groupContents,
   groupDrop,
@@ -639,7 +640,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
             shrink: true,
             wrap: true,
           }),
-          ui.text(String(count), { key: 'count', size: 11, color: 'text-weak', shrink: false }),
+          countBadge(ui, count, cjk),
           block.kind === 'server' ? serverBadge(ui, t, cjk) : null,
         ].filter(Boolean),
       ),

@@ -126,6 +126,37 @@ test('a tap on either switch submits one change directly and keeps the list in p
   expect(app).not.toContain('id="confirm"')
 })
 
+test('mobile group headings render counts inside a rounded-rectangle badge beside the name', () => {
+  const { element, reply } = panel('mobile', 480)
+
+  reply(2, {
+    structuredContent: {
+      directory: folder,
+      name: 'wsl',
+      token: 'one',
+      entries: [
+        { name: 'Tools', depth: 0, group: 'g0', count: 2, connected: 1, action: 'connect', automatic: true },
+        { name: 'orbit', depth: 1, status: 'connected', action: 'disconnect' },
+      ],
+    },
+  })
+  const [groupRow] = element('rows').children as {
+    children: { className?: string; textContent?: string; children: { className?: string; textContent?: string }[] }[]
+  }[]
+  const [groupButton] = groupRow.children
+
+  expect(groupButton.className).toBe('group')
+  expect(groupButton.children.map((child) => ({ text: child.textContent, cls: child.className }))).toEqual([
+    { text: 'Tools', cls: '' },
+    { text: '2', cls: 'count' },
+    { text: '服务器', cls: '' },
+  ])
+  expect(app).toContain('.group .count')
+  expect(app).toContain('border: 1px solid var(--line);')
+  expect(app).toContain('border-radius: 5px;')
+  expect(app).toContain('font-variant-numeric: tabular-nums;')
+})
+
 test('mobile search stays compact during composition and preserves the query on Done or Enter', () => {
   const { element, dataset } = panel('mobile', 480)
   const search = element('search')

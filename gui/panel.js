@@ -1,4 +1,5 @@
 const {
+  countBadge,
   headingStyle,
   groupContents,
   groupDrop,
@@ -192,7 +193,7 @@ function renderGroupNode(view, ui, runtime, node, depth) {
       ui.row(
         { key: 'title-row', gap: 6, align: 'center', grow: 1, minW: 0 },
         [
-          ui.text(`${title} ${node.count ?? full.length}`, {
+          ui.text(title, {
             key: 'title',
             wrap: true,
             shrink: true,
@@ -201,6 +202,7 @@ function renderGroupNode(view, ui, runtime, node, depth) {
             color: 'text-strong',
             minW: 0,
           }),
+          countBadge(ui, node.count ?? full.length, runtime.isCjk?.()),
           node.kind === 'server' ? serverBadge(ui, t, runtime.isCjk?.()) : null,
         ].filter(Boolean),
       ),

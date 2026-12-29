@@ -903,11 +903,18 @@ var panel_default = `<!doctype html>
       .group[aria-expanded='true']:before {
         transform: translateY(-1px) rotate(45deg);
       }
-      .group small {
+      .group small,
+      .group .count {
         border: 1px solid var(--line);
         border-radius: 5px;
         padding: 1px 5px;
+        color: var(--weak);
+        font-size: 13px;
+        font-weight: 400;
         flex: none;
+      }
+      .group .count {
+        font-variant-numeric: tabular-nums;
       }
       small,
       p {
@@ -1148,8 +1155,8 @@ var panel_default = `<!doctype html>
               const button = node('button', '', 'group')
               const expanded = !folded.has(key)
               button.setAttribute('aria-expanded', expanded)
-              label.append(' ' + item.count)
               button.append(label)
+              button.append(node('span', String(item.count), 'count'))
               if (item.automatic) button.append(node('small', t('server')))
               button.onclick = () => {
                 finishSearch()

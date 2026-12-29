@@ -31,6 +31,29 @@ function serverBadge(ui, t, cjk) {
   )
 }
 
+function countBadge(ui, count, cjk) {
+  return ui.box(
+    {
+      key: 'count',
+      px: 5,
+      py: 1,
+      border: 'border-weak',
+      borderWidth: 1,
+      radius: 5,
+      center: true,
+      shrink: false,
+    },
+    [
+      ui.text(String(count), {
+        key: 'text',
+        size: cjk ? 10 : 11,
+        color: 'text-weak',
+        tabular: true,
+      }),
+    ],
+  )
+}
+
 function gripDots(ui) {
   const dot = (key) =>
     ui.box({
@@ -454,6 +477,7 @@ function groupGap(view, ui, runtime, block, height, end = false) {
 }
 
 module.exports = {
+  countBadge,
   groupContents,
   headingStyle,
   groupDrop,
