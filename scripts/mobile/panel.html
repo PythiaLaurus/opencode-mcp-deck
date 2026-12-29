@@ -11,18 +11,66 @@
     <style>
       :root {
         color-scheme: light dark;
-        --text: light-dark(#373737, #dedede);
-        --weak: light-dark(#707070, #aaa);
-        --strong: light-dark(#171717, #f5f5f5);
-        --line: light-dark(#dedede, #494949);
+        --text: #373737;
+        --weak: #707070;
+        --strong: #171717;
+        --line: #dedede;
         --selection: #3b5cf6;
-        --highlight: light-dark(#00000008, #ffffff0d);
+        --highlight: #00000008;
+        --danger: #b33522;
+        --accent: #284bd7;
+        --track: #d8d8d7;
+        --thumb: #f8f8f8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --text: #dedede;
+          --weak: #aaa;
+          --strong: #f5f5f5;
+          --line: #494949;
+          --highlight: #ffffff0d;
+          --danger: #ff9987;
+          --accent: #93adff;
+          --track: #313030;
+          --thumb: #a0a0a0;
+        }
+      }
+      @supports (color: light-dark(#000, #fff)) {
+        :root {
+          --text: light-dark(#373737, #dedede);
+          --weak: light-dark(#707070, #aaa);
+          --strong: light-dark(#171717, #f5f5f5);
+          --line: light-dark(#dedede, #494949);
+          --highlight: light-dark(#00000008, #ffffff0d);
+          --danger: light-dark(#b33522, #ff9987);
+          --accent: light-dark(#284bd7, #93adff);
+          --track: light-dark(#d8d8d7, #313030);
+          --thumb: light-dark(#f8f8f8, #a0a0a0);
+        }
       }
       :root[data-theme='dark'] {
         color-scheme: dark;
+        --text: #dedede;
+        --weak: #aaa;
+        --strong: #f5f5f5;
+        --line: #494949;
+        --highlight: #ffffff0d;
+        --danger: #ff9987;
+        --accent: #93adff;
+        --track: #313030;
+        --thumb: #a0a0a0;
       }
       :root[data-theme='light'] {
         color-scheme: light;
+        --text: #373737;
+        --weak: #707070;
+        --strong: #171717;
+        --line: #dedede;
+        --highlight: #00000008;
+        --danger: #b33522;
+        --accent: #284bd7;
+        --track: #d8d8d7;
+        --thumb: #f8f8f8;
       }
       * {
         box-sizing: border-box;
@@ -50,9 +98,29 @@
         min-height: 0;
       }
       header,
+      .banner,
       .search,
       p {
         flex: none;
+      }
+      .banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .banner:has(#message:empty) #action[hidden] {
+        display: none;
+      }
+      #action {
+        flex: none;
+        min-height: 36px;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--accent);
       }
       .search {
         display: flex;
@@ -65,7 +133,7 @@
         flex: none;
         min-width: 48px;
         min-height: 48px;
-        color: light-dark(#284bd7, #93adff);
+        color: var(--accent);
       }
       h1 {
         max-height: 4.2em;
@@ -128,6 +196,7 @@
         border: 1px solid var(--line);
         min-width: 0;
         width: 100%;
+        min-height: 48px;
         padding: 9px 12px;
         border-radius: 8px;
         font-size: 16px;
@@ -158,7 +227,7 @@
         height: 206px;
       }
       :root[data-editing] header,
-      :root[data-editing] #message {
+      :root[data-editing] .banner {
         display: none;
       }
       :root[data-editing] #done {
@@ -216,12 +285,14 @@
       }
       p {
         margin: 6px 0;
+        flex: 1;
+        min-width: 0;
       }
       p:empty {
         display: none;
       }
       [data-error='true'] {
-        color: light-dark(#b33522, #ff9987);
+        color: var(--danger);
       }
       /* Android OpenCodeSwitch: a 40 × 24 track inside a 48px touch target. */
       [role='switch'] {
@@ -238,7 +309,7 @@
         height: 24px;
         border-radius: 7px;
         padding: 3px;
-        background: light-dark(#d8d8d7, #313030);
+        background: var(--track);
       }
       [aria-checked='true'] span {
         background: var(--selection);
@@ -248,7 +319,7 @@
         display: block;
         width: 18px;
         height: 18px;
-        background: light-dark(#f8f8f8, #a0a0a0);
+        background: var(--thumb);
         border-radius: 4px;
       }
       [aria-checked='true'] span:after {
@@ -288,6 +359,10 @@
           </svg>
         </button>
       </header>
+      <div class="banner">
+        <p id="message" role="status" aria-live="polite"></p>
+        <button id="action" hidden></button>
+      </div>
       <section id="list" hidden>
         <div class="search">
           <input type="search" id="search" enterkeyhint="search" autocomplete="off" />
@@ -296,7 +371,6 @@
         <ul id="rows"></ul>
         <p id="empty"></p>
       </section>
-      <p id="message" role="status" aria-live="polite"></p>
     </main>
     <script>
       ;(function () {
@@ -304,8 +378,11 @@
         const el = (id) => document.getElementById(id)
         const strings = {
           refresh: ['Refresh', '刷新'],
+          retry: ['Retry', '重试'],
+          retryFailed: ['Retry failed', '重试失败项'],
           done: ['Done', '完成'],
           server: ['Server', '服务器'],
+          group: ['group', '分组'],
           search: ['Search MCP servers or groups', '搜索 MCP 或分组'],
           searchIn: ['Search in {{folder}}', '在 {{folder}} 中搜索'],
           loading: ['Waiting for OpenCode…', '正在等待 OpenCode…'],
@@ -317,8 +394,20 @@
             'Open this panel in a client that supports MCP Apps.',
             '请在支持 MCP Apps 的客户端打开此面板。',
           ],
-          uncertain: ['Change unverified. Refresh before retrying.', '暂时无法确认变更。请刷新后再试。'],
+          uncertain: ['Some changes failed. Retry failed servers or refresh.', '部分变更失败。可重试失败项或刷新。'],
           readonly: ['Read only', '只读'],
+          readonlyWorkspace: [
+            'Read only in remote workspaces. Switch MCPs from Desktop or the workspace host.',
+            '远程工作区中为只读模式，请在桌面端或工作区宿主切换 MCP。',
+          ],
+          readonlyUnregistered: [
+            'Read only: this OpenCode process is not running as a registered background service.',
+            '只读：当前 OpenCode 进程不是已注册的后台服务。',
+          ],
+          readonlyConfig: [
+            'Read only: OpenCode configuration is currently unavailable.',
+            '只读：当前无法读取 OpenCode 配置。',
+          ],
           connected: ['Connected', '已连接'],
           disabled: ['Off', '已关闭'],
           failed: ['Failed', '连接失败'],
@@ -330,18 +419,34 @@
           connect: ['Connect', '连接'],
           disconnect: ['Disconnect', '断开'],
           empty: ['No matching servers', '没有匹配的服务'],
+          emptyNone: ['No MCP servers configured.', '未配置 MCP 服务。'],
         }
+        const ERROR_RESULTS = new Set(['failed', 'disconnect_failed', 'needs_auth', 'needs_client_registration'])
         let lang = 0,
+          hostLocale = '',
+          targetOrigin = '*',
           seq = 0,
           pending = null,
+          retryTimer = null,
+          inventoryRetries = 0,
           data = null,
           changing = null,
-          ready = false
+          ready = false,
+          composing = false,
+          pointerInList = false
+        const hasResizeObserver = typeof ResizeObserver === 'function'
         const t = (key) => (strings[key] || strings.unknown)[lang]
+        function clearRetryTimer() {
+          if (retryTimer) {
+            clearTimeout(retryTimer)
+            retryTimer = null
+          }
+        }
         function context(c) {
           if (c.theme) document.documentElement.dataset.theme = c.theme
-          const locale = data?.language || c.locale
-          if (locale) lang = /^zh/i.test(locale) ? 1 : 0
+          if (typeof c.locale === 'string' && c.locale) hostLocale = c.locale
+          const locale = data?.language || hostLocale || 'en'
+          lang = /^zh/i.test(locale) ? 1 : 0
           document.documentElement.lang = lang ? 'zh-CN' : 'en'
           el('done').textContent = t('done')
           const path = data?.directory || ''
@@ -351,45 +456,127 @@
           el('search').setAttribute('aria-label', placeholder)
           // Desktop captures the wheel only at its own inline height limit.
           const height = c.containerDimensions?.maxHeight
-          if (height > 0) document.documentElement.style.setProperty('--panel-height', height + 'px')
-          if (c.platform) document.documentElement.toggleAttribute('data-mobile', c.platform === 'mobile')
-          el('load').setAttribute('aria-label', t('refresh'))
+          if (typeof height === 'number' && Number.isFinite(height) && height > 0)
+            document.documentElement.style.setProperty('--panel-height', height + 'px')
+          if (c.platform) {
+            const isMobile = c.platform === 'mobile'
+            document.documentElement.toggleAttribute('data-mobile', isMobile)
+            if (!isMobile) finishSearch()
+          }
+          el('load').setAttribute('aria-label', t(ready ? 'refresh' : 'retry'))
+        }
+        function setAction(labelKey, onClick) {
+          const button = el('action')
+          if (!labelKey || !onClick) {
+            button.hidden = true
+            button.textContent = ''
+            button.onclick = null
+            return
+          }
+          button.hidden = false
+          button.disabled = !!pending
+          button.textContent = t(labelKey)
+          button.onclick = onClick
         }
         function status(key, error = false) {
-          el('message').dataset.key = key
-          el('message').textContent = key ? t(key) : ''
-          if (key === 'uncertain' && data) el('message').textContent += ` (${data.completed}/${data.total})`
-          el('message').dataset.error = String(error)
+          const message = el('message')
+          message.dataset.key = key
+          message.setAttribute('role', error ? 'alert' : 'status')
+          message.textContent = key ? t(key) : ''
+          if (key === 'uncertain' && data && typeof data.total === 'number')
+            message.textContent += ` (${data.completed ?? 0}/${data.total})`
+          message.dataset.error = String(error)
+          if (!error) {
+            setAction('', null)
+            return
+          }
+          if (!ready && window.parent !== window) {
+            setAction('retry', () => init())
+          } else if (
+            key === 'uncertain' &&
+            data?.token &&
+            Array.isArray(data.failed) &&
+            data.failed.length > 0 &&
+            (data.failedAction === 'connect' || data.failedAction === 'disconnect')
+          ) {
+            const failedNames = data.failed.slice()
+            const failedAction = data.failedAction
+            setAction('retryFailed', () => {
+              if (!data?.token || pending) return
+              changing = { action: failedAction, changes: failedNames }
+              call('change', { names: failedNames, action: failedAction, token: data.token }, failedNames.length)
+              show()
+            })
+          } else if (ready) {
+            setAction('refresh', () => call('inventory', {}))
+          } else {
+            setAction('', null)
+          }
+        }
+        function readonlyKey(reason) {
+          if (reason === 'workspace') return 'readonlyWorkspace'
+          if (reason === 'unregistered') return 'readonlyUnregistered'
+          if (reason === 'config') return 'readonlyConfig'
+          return 'readonly'
         }
         function send(packet) {
-          if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, '*')
+          if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, targetOrigin)
         }
         function fail() {
-          const init = !ready
+          const wasInit = !ready
+          const wasInitialInventory = ready && !data && pending?.tool === 'inventory'
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
+          if (wasInitialInventory && inventoryRetries < 1) {
+            inventoryRetries += 1
+            clearRetryTimer()
+            retryTimer = setTimeout(() => {
+              retryTimer = null
+              if (ready && !data && !pending) call('inventory', {})
+            }, 800)
+            return
+          }
           if (data) {
             data.token = null
             show()
           }
-          el('load').disabled = init
-          status(init ? 'disconnected' : 'unavailable', true)
+          el('load').disabled = wasInit && window.parent === window
+          status(wasInit ? 'disconnected' : 'unavailable', true)
         }
-        function request(method, params) {
+        function request(method, params, timeoutMs, tool) {
           if (pending) return
+          clearRetryTimer()
           const id = ++seq
-          pending = { id, timer: setTimeout(fail, method === 'ui/initialize' ? 10000 : 90000) }
+          const ms = timeoutMs || (method === 'ui/initialize' ? 10000 : 90000)
+          pending = { id, tool, timer: setTimeout(fail, ms) }
           send({ method, id, params })
         }
-        function call(name, args) {
+        function call(name, args, changeCount = 1) {
           if (!ready || pending) return
           el('load').disabled = true
+          setAction('', null)
           if (data) {
             for (const toggle of el('rows').querySelectorAll('[role=switch]')) toggle.disabled = true
           }
           status('loading')
-          request('tools/call', { name, arguments: args })
+          const timeoutMs = name === 'change' ? Math.min(300000, Math.max(90000, changeCount * 20000)) : 90000
+          request('tools/call', { name, arguments: args }, timeoutMs, name)
+        }
+        function init() {
+          if (ready || pending) return
+          if (window.parent === window) {
+            el('load').disabled = true
+            status('disconnected', true)
+            return
+          }
+          el('load').disabled = true
+          status('loading')
+          request('ui/initialize', {
+            appInfo: { name: 'MCP Deck', version: '2.2.0' },
+            appCapabilities: {},
+            protocolVersion: '2026-01-26',
+          })
         }
         const collapsed = new Set(),
           filteredClosed = new Set()
@@ -404,11 +591,13 @@
           finishSearch()
           const { name, group, action } = item
           changing = item
-          call('change', { ...(group ? { group } : { name }), action, token: data.token })
+          const count = Array.isArray(item.changes) && item.changes.length > 0 ? item.changes.length : 1
+          call('change', { ...(group ? { group } : { name }), action, token: data.token }, count)
           show()
         }
         function show() {
           const rows = el('rows')
+          const activeFocusKey = document.activeElement?.dataset?.focusKey || ''
           const q = el('search').value.trim().toLowerCase()
           const folded = q ? filteredClosed : collapsed
           const scroll = rows.scrollTop
@@ -428,24 +617,39 @@
             }
           rows.replaceChildren()
           parents.length = 0
+          const changingNames = changing?.changes ? new Set(changing.changes) : null
+          let restoredFocus = null
           for (const item of entries) {
             parents.length = item.depth
             if ((q && !visible.has(item)) || parents.some((key) => folded.has(key))) {
               if (item.group) parents.push('')
               continue
             }
-            const updating = changing && (changing === item || (!item.group && changing.changes?.includes(item.name)))
+            const updating = Boolean(
+              changing &&
+              (changing === item ||
+                (!item.group && changingNames?.has(item.name)) ||
+                (item.group &&
+                  changingNames &&
+                  Array.isArray(item.changes) &&
+                  item.changes.length > 0 &&
+                  item.changes.every((member) => changingNames.has(member)))),
+            )
             const checked = updating ? changing.action === 'connect' : item.checked
             const li = node('li')
             li.style.setProperty('--depth', item.depth)
             const label = node('span', item.name)
             label.dir = 'auto'
+            let itemKey = ''
             if (item.group) {
               const key = (parents.at(-1) || '') + '/' + JSON.stringify([item.automatic, item.name])
+              itemKey = 'g:' + key
               parents.push(key)
               const button = node('button', '', 'group')
               const expanded = !folded.has(key)
               button.setAttribute('aria-expanded', expanded)
+              button.dataset.focusKey = 'fold:' + itemKey
+              if (activeFocusKey && button.dataset.focusKey === activeFocusKey) restoredFocus = button
               button.append(label)
               button.append(node('span', String(item.count), 'count'))
               if (item.automatic) button.append(node('small', t('server')))
@@ -457,50 +661,89 @@
               }
               li.append(button)
             } else {
+              itemKey = 'm:' + item.name
               const copy = node('div', '', 'copy')
               copy.append(label)
               if (item.title) copy.append(node('small', item.title))
               let result = item.result
               if (updating) result = checked ? 'pending' : null
-              if (result) copy.append(node('small', t(result)))
+              if (result) {
+                const statusEl = node('small', t(result))
+                if (ERROR_RESULTS.has(result)) statusEl.dataset.error = 'true'
+                copy.append(statusEl)
+              }
               li.append(copy)
             }
             const toggle = node('button')
+            const nextAction = item.action ? (checked ? 'disconnect' : 'connect') : 'readonly'
+            const switchLabel = item.group
+              ? `${item.name} (${t('group')}) · ${t(nextAction)}`
+              : `${item.name} · ${t(nextAction)}`
             toggle.setAttribute('role', 'switch')
             toggle.setAttribute('aria-checked', checked)
-            toggle.setAttribute('aria-label', item.name + ' · ' + t(item.action || 'readonly'))
+            toggle.setAttribute('aria-label', switchLabel)
+            toggle.dataset.focusKey = 'sw:' + itemKey
+            if (activeFocusKey && toggle.dataset.focusKey === activeFocusKey) restoredFocus = toggle
             toggle.disabled = !!pending || !data.token || !item.action
             toggle.append(node('span'))
             toggle.onclick = () => change(item)
             li.append(toggle)
             rows.append(li)
           }
-          el('empty').textContent = rows.children.length ? '' : t('empty')
+          el('empty').textContent = rows.children.length ? '' : t(entries.length === 0 && !q ? 'emptyNone' : 'empty')
           rows.scrollTop = scroll
+          if (restoredFocus && typeof restoredFocus.focus === 'function') restoredFocus.focus()
+          if (!hasResizeObserver) resize()
         }
         const search = el('search')
         function finishSearch() {
+          pointerInList = false
           delete document.documentElement.dataset.editing
-          if (document.activeElement === search) search.blur()
+          if (document.activeElement === search && typeof search.blur === 'function') search.blur()
+          if (!hasResizeObserver) resize()
+        }
+        el('list').onpointerdown = () => {
+          pointerInList = true
+        }
+        el('list').onpointercancel = () => {
+          pointerInList = false
         }
         search.onfocus = () => {
           const root = document.documentElement
           if (root.hasAttribute('data-mobile')) root.dataset.editing = ''
+          if (!hasResizeObserver) resize()
         }
-        search.onkeydown = (event) => {
-          if (event.key === 'Enter' && !event.isComposing) finishSearch()
+        search.oncompositionstart = () => {
+          composing = true
         }
-        // Keep the tapped row in place between blur and click.
-        search.onblur = (event) => {
-          if (!el('list').contains(event.relatedTarget)) finishSearch()
-        }
-        el('done').onclick = finishSearch
-        search.oninput = () => {
+        search.oncompositionend = () => {
+          composing = false
           filteredClosed.clear()
           el('rows').scrollTop = 0
           if (data) show()
         }
-        el('load').onclick = () => call('inventory', {})
+        search.onkeydown = (event) => {
+          if (event.key === 'Enter' && !composing && !event.isComposing && event.keyCode !== 229) finishSearch()
+        }
+        // Keep the tapped row in place between blur and click (including iOS/WebKit where button taps leave relatedTarget null).
+        search.onblur = (event) => {
+          if (pointerInList) {
+            pointerInList = false
+            return
+          }
+          if (!el('list').contains?.(event.relatedTarget)) finishSearch()
+        }
+        el('done').onclick = finishSearch
+        search.oninput = (event) => {
+          if (composing || event?.isComposing) return
+          filteredClosed.clear()
+          el('rows').scrollTop = 0
+          if (data) show()
+        }
+        el('load').onclick = () => {
+          if (!ready) init()
+          else call('inventory', {})
+        }
         function resize() {
           if (ready)
             send({
@@ -523,9 +766,11 @@
           pending = null
           if (m.error || !m.result || m.result.isError) return fail()
           if (!ready) {
+            if (typeof e.origin === 'string' && e.origin && e.origin !== 'null') targetOrigin = e.origin
             context(m.result.hostContext || {})
             if (!m.result.hostCapabilities?.serverTools) return fail()
             ready = true
+            inventoryRetries = 0
             send({ method: 'ui/notifications/initialized', params: {} })
             call('inventory', {})
             resize()
@@ -540,23 +785,21 @@
             typeof next.name !== 'string'
           )
             return fail()
+          inventoryRetries = 0
           data = next
           changing = null
           context({})
           document.querySelector('h1').textContent = data.name
           el('load').disabled = el('list').hidden = false
-          status(data.entries.some((s) => s.action) || !data.entries.length ? '' : 'readonly')
-          if (data.verified === false && data.total > 1) status('uncertain', true)
+          const writable = data.entries.some((s) => s.action) || !data.entries.length
+          status(writable ? '' : readonlyKey(data.readonlyReason))
+          if (data.verified === false && (data.total > 1 || (Array.isArray(data.failed) && data.failed.length > 0)))
+            status('uncertain', true)
           show()
         })
-        if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(document.querySelector('main'))
+        if (hasResizeObserver) new ResizeObserver(resize).observe(document.querySelector('main'))
         context({})
-        status('loading')
-        request('ui/initialize', {
-          appInfo: { name: 'MCP Deck', version: '2.2.0' },
-          appCapabilities: {},
-          protocolVersion: '2026-01-26',
-        })
+        init()
       })()
     </script>
   </body>

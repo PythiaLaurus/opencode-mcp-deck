@@ -1,8 +1,8 @@
-import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { SERVER_PLUGIN_ID } from '../../shared/config/plugin-identity'
+import { xdgConfigHome } from '../../shared/lib/xdg'
 import { readRegisteredService } from '../sidebar-settings/server/registered-service'
 
 import { localApi, locationQuery } from './backend'
@@ -31,7 +31,7 @@ function installed(entry: unknown) {
 function globalInstall(entries: unknown) {
   if (!Array.isArray(entries)) return false
 
-  const root = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'opencode')
+  const root = join(xdgConfigHome(), 'opencode')
   const paths = new Set([join(root, 'opencode.json'), join(root, 'opencode.jsonc')])
   let found = false
 
@@ -160,13 +160,31 @@ export function offerLauncher(host: Context, launch: Launch) {
   if (pending && !host.location.workspaceID) pending.launch = launch
 }
 
+function isFatalHttpStatus(error: unknown) {
+  return (
+    error instanceof Error &&
+    'status' in error &&
+    typeof error.status === 'number' &&
+    (error.status === 401 || error.status === 403 || error.status === 404 || error.status === 410)
+  )
+}
+
 async function replacement(api: Api, folder: string, pending: Pending) {
   const query = locationQuery(folder)
 
   // A registry read boots the new Location. Setup returns before OpenCode
   // publishes its transforms, so wait for the active state before launching.
   for (let i = 0; i < 80; i++) {
-    const result = (await api(`/api/plugin${query}`)) as PluginListOutput
+    let result: PluginListOutput
+
+    try {
+      result = (await api(`/api/plugin${query}`)) as PluginListOutput
+    } catch (error) {
+      if (isFatalHttpStatus(error)) throw error
+
+      await delay(50)
+      continue
+    }
 
     if (result.location.directory !== folder) return
 
@@ -182,10 +200,16 @@ async function replacement(api: Api, folder: string, pending: Pending) {
   throw new Error('MCP Deck activation timed out')
 }
 
+export type RefreshBlockedReason = 'busy' | 'busy:work' | 'busy:requests' | 'busy:terminals'
+
 // 2.6.7 constructs the MCP service before it starts plugins. Refresh only the
 // requesting Location when its effective flag and actual negotiation disagree.
 // Hand the invocation directly to Deck, never to another plugin's /deck.
-export async function refreshLauncher(host: Context, session: Session.ID, makeApi = localApi) {
+export async function refreshLauncher(
+  host: Context,
+  session: Session.ID,
+  makeApi = localApi,
+): Promise<Launch | RefreshBlockedReason | undefined> {
   const folder = host.location.directory
 
   if (host.location.workspaceID || !isAbsolute(folder)) return
@@ -198,11 +222,15 @@ export async function refreshLauncher(host: Context, session: Session.ID, makeAp
 
     if ((await flag(api, folder)) !== true) return
 
-    if (!(await sessionsIdle(api, folder, session))) return 'busy'
+    if (!(await sessionsIdle(api, folder, session))) return 'busy:work'
 
-    const checks = await Promise.all(['permission/request', 'form', 'pty'].map((name) => empty(api, folder, name)))
+    const [noPermissions, noForms, noTerminals] = await Promise.all(
+      ['permission/request', 'form', 'pty'].map((name) => empty(api, folder, name)),
+    )
 
-    if (!checks.every(Boolean)) return 'busy'
+    if (!noPermissions || !noForms) return 'busy:requests'
+
+    if (!noTerminals) return 'busy:terminals'
 
     const pending: Pending = {}
 
@@ -245,7 +273,11 @@ export async function enableDefaultApps(host: Context, makeApi = localApi) {
     // The server default updates first; the Location can observe the change
     // slightly later. Give the configuration watcher time before registration.
     for (let attempt = 0; attempt < 10; attempt++) {
-      if ((await flag(api, folder)) !== false) return
+      try {
+        if ((await flag(api, folder)) !== false) return
+      } catch (error) {
+        if (isFatalHttpStatus(error)) return
+      }
 
       await delay(25)
     }

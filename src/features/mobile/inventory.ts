@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { desktopPresentation } from '../sidebar-settings/server/desktop'
 import { readSessionPreferences } from '../sidebar-settings/server/mcp-deck-preferences'
 
 import {
+  type ReadonlyReason,
+  type Row,
   SessionUnavailableError,
   changeConnection,
   localApi,
@@ -15,7 +18,6 @@ import {
 } from './backend'
 import { registeredService } from './service'
 
-import type { Row } from './backend'
 import type { Context } from '@opencode/plugin/promise/plugin'
 
 function matches(actual: Row[], expected: Row[]) {
@@ -56,22 +58,49 @@ async function configRevision(api: ReturnType<typeof localApi>, directory: strin
   return revision.digest('hex')
 }
 
-async function scope(host: Context, makeApi: typeof localApi) {
-  if (host.location.workspaceID) return null
+async function scope(
+  host: Context,
+  makeApi: typeof localApi,
+): Promise<{
+  access: {
+    source: string
+    allowed: { has: typeof switchable }
+    api: ReturnType<typeof localApi>
+    registered: string
+  } | null
+  readonlyReason?: ReadonlyReason
+}> {
+  if (host.location.workspaceID) return { access: null, readonlyReason: 'workspace' }
 
   const folder = host.location.directory
 
-  if (!isAbsolute(folder)) return null
+  if (!isAbsolute(folder)) return { access: null, readonlyReason: 'config' }
+
+  let service: Awaited<ReturnType<typeof registeredService>>
 
   try {
-    const { source, api, registered } = await registeredService(makeApi)
-    const revision = await configRevision(api, folder)
-
-    return { source: source + revision, allowed: { has: switchable }, api, registered }
+    service = await registeredService(makeApi)
   } catch {
-    return null
+    return { access: null, readonlyReason: 'unregistered' }
+  }
+
+  try {
+    const revision = await configRevision(service.api, folder)
+
+    return {
+      access: {
+        source: service.source + revision,
+        allowed: { has: switchable },
+        api: service.api,
+        registered: service.registered,
+      },
+    }
+  } catch {
+    return { access: null, readonlyReason: 'config' }
   }
 }
+
+const STREAM_RETRY_DELAYS = [1000, 2000, 4000, 8000, 15_000] as const
 
 function watchSessionLifecycle(
   host: Context,
@@ -83,25 +112,41 @@ function watchSessionLifecycle(
 
   if (typeof subscribe !== 'function') return
 
-  const stream = subscribe.call(host.event, {
-    types: ['session.archived', 'session.deleted', 'session.moved'] as const,
-    signal,
-  })
-
   void (async () => {
-    try {
-      for await (const event of stream) {
-        if (signal.aborted) break
+    let attempt = 0
 
-        if (
-          event.type === 'session.archived' ||
-          event.type === 'session.deleted' ||
-          (event.type === 'session.moved' && event.data.location.directory !== directory)
-        )
-          forget(event.data.sessionID)
+    while (!signal.aborted && attempt < 10) {
+      let received = false
+
+      try {
+        const stream = subscribe.call(host.event, {
+          types: ['session.archived', 'session.deleted', 'session.moved'] as const,
+          signal,
+        })
+
+        for await (const event of stream) {
+          if (signal.aborted) return
+
+          received = true
+          attempt = 0
+
+          if (
+            event.type === 'session.archived' ||
+            event.type === 'session.deleted' ||
+            (event.type === 'session.moved' && event.data.location.directory !== directory)
+          )
+            forget(event.data.sessionID)
+        }
+      } catch {
+        if (signal.aborted) return
       }
-    } catch {
-      // Stop watching on abort or stream end; live checks still guard every write.
+
+      if (signal.aborted) return
+
+      const waitMs = STREAM_RETRY_DELAYS[Math.min(attempt, STREAM_RETRY_DELAYS.length - 1)]
+
+      attempt = received ? 0 : attempt + 1
+      await delay(waitMs, undefined, { signal }).catch(() => {})
     }
   })()
 }
@@ -160,7 +205,7 @@ export function appController(
     directory,
     async (sessionID, verify) => {
       await check(sessionID)
-      const access = await scope(host, makeApi)
+      const { access, readonlyReason } = await scope(host, makeApi)
       const { layout, choices, remember } = await preferences(host, sessionID)
       const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
       const listing = await host.mcp.list()
@@ -182,6 +227,7 @@ export function appController(
         desired: choices(display.server),
         name: display.name,
         language: display.language,
+        ...(readonlyReason && { readonlyReason }),
         revision: createHash('sha256')
           .update(access?.source ?? '')
           .digest('hex'),

@@ -702,9 +702,9 @@ async function desktopPresentation(host, registered, assignments) {
 }
 
 // src/features/mobile/endpoint.ts
-import { randomUUID as randomUUID4 } from "crypto";
+import { randomUUID as randomUUID4, timingSafeEqual } from "crypto";
 import { createServer } from "http";
-import { setTimeout as delay3 } from "timers/promises";
+import { setTimeout as delay4 } from "timers/promises";
 
 // scripts/mobile/panel.html
 var panel_default = `<!doctype html>
@@ -720,18 +720,66 @@ var panel_default = `<!doctype html>
     <style>
       :root {
         color-scheme: light dark;
-        --text: light-dark(#373737, #dedede);
-        --weak: light-dark(#707070, #aaa);
-        --strong: light-dark(#171717, #f5f5f5);
-        --line: light-dark(#dedede, #494949);
+        --text: #373737;
+        --weak: #707070;
+        --strong: #171717;
+        --line: #dedede;
         --selection: #3b5cf6;
-        --highlight: light-dark(#00000008, #ffffff0d);
+        --highlight: #00000008;
+        --danger: #b33522;
+        --accent: #284bd7;
+        --track: #d8d8d7;
+        --thumb: #f8f8f8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --text: #dedede;
+          --weak: #aaa;
+          --strong: #f5f5f5;
+          --line: #494949;
+          --highlight: #ffffff0d;
+          --danger: #ff9987;
+          --accent: #93adff;
+          --track: #313030;
+          --thumb: #a0a0a0;
+        }
+      }
+      @supports (color: light-dark(#000, #fff)) {
+        :root {
+          --text: light-dark(#373737, #dedede);
+          --weak: light-dark(#707070, #aaa);
+          --strong: light-dark(#171717, #f5f5f5);
+          --line: light-dark(#dedede, #494949);
+          --highlight: light-dark(#00000008, #ffffff0d);
+          --danger: light-dark(#b33522, #ff9987);
+          --accent: light-dark(#284bd7, #93adff);
+          --track: light-dark(#d8d8d7, #313030);
+          --thumb: light-dark(#f8f8f8, #a0a0a0);
+        }
       }
       :root[data-theme='dark'] {
         color-scheme: dark;
+        --text: #dedede;
+        --weak: #aaa;
+        --strong: #f5f5f5;
+        --line: #494949;
+        --highlight: #ffffff0d;
+        --danger: #ff9987;
+        --accent: #93adff;
+        --track: #313030;
+        --thumb: #a0a0a0;
       }
       :root[data-theme='light'] {
         color-scheme: light;
+        --text: #373737;
+        --weak: #707070;
+        --strong: #171717;
+        --line: #dedede;
+        --highlight: #00000008;
+        --danger: #b33522;
+        --accent: #284bd7;
+        --track: #d8d8d7;
+        --thumb: #f8f8f8;
       }
       * {
         box-sizing: border-box;
@@ -759,9 +807,29 @@ var panel_default = `<!doctype html>
         min-height: 0;
       }
       header,
+      .banner,
       .search,
       p {
         flex: none;
+      }
+      .banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .banner:has(#message:empty) #action[hidden] {
+        display: none;
+      }
+      #action {
+        flex: none;
+        min-height: 36px;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--accent);
       }
       .search {
         display: flex;
@@ -774,7 +842,7 @@ var panel_default = `<!doctype html>
         flex: none;
         min-width: 48px;
         min-height: 48px;
-        color: light-dark(#284bd7, #93adff);
+        color: var(--accent);
       }
       h1 {
         max-height: 4.2em;
@@ -837,6 +905,7 @@ var panel_default = `<!doctype html>
         border: 1px solid var(--line);
         min-width: 0;
         width: 100%;
+        min-height: 48px;
         padding: 9px 12px;
         border-radius: 8px;
         font-size: 16px;
@@ -867,7 +936,7 @@ var panel_default = `<!doctype html>
         height: 206px;
       }
       :root[data-editing] header,
-      :root[data-editing] #message {
+      :root[data-editing] .banner {
         display: none;
       }
       :root[data-editing] #done {
@@ -925,12 +994,14 @@ var panel_default = `<!doctype html>
       }
       p {
         margin: 6px 0;
+        flex: 1;
+        min-width: 0;
       }
       p:empty {
         display: none;
       }
       [data-error='true'] {
-        color: light-dark(#b33522, #ff9987);
+        color: var(--danger);
       }
       /* Android OpenCodeSwitch: a 40 \xD7 24 track inside a 48px touch target. */
       [role='switch'] {
@@ -947,7 +1018,7 @@ var panel_default = `<!doctype html>
         height: 24px;
         border-radius: 7px;
         padding: 3px;
-        background: light-dark(#d8d8d7, #313030);
+        background: var(--track);
       }
       [aria-checked='true'] span {
         background: var(--selection);
@@ -957,7 +1028,7 @@ var panel_default = `<!doctype html>
         display: block;
         width: 18px;
         height: 18px;
-        background: light-dark(#f8f8f8, #a0a0a0);
+        background: var(--thumb);
         border-radius: 4px;
       }
       [aria-checked='true'] span:after {
@@ -997,6 +1068,10 @@ var panel_default = `<!doctype html>
           </svg>
         </button>
       </header>
+      <div class="banner">
+        <p id="message" role="status" aria-live="polite"></p>
+        <button id="action" hidden></button>
+      </div>
       <section id="list" hidden>
         <div class="search">
           <input type="search" id="search" enterkeyhint="search" autocomplete="off" />
@@ -1005,7 +1080,6 @@ var panel_default = `<!doctype html>
         <ul id="rows"></ul>
         <p id="empty"></p>
       </section>
-      <p id="message" role="status" aria-live="polite"></p>
     </main>
     <script>
       ;(function () {
@@ -1013,8 +1087,11 @@ var panel_default = `<!doctype html>
         const el = (id) => document.getElementById(id)
         const strings = {
           refresh: ['Refresh', '\u5237\u65B0'],
+          retry: ['Retry', '\u91CD\u8BD5'],
+          retryFailed: ['Retry failed', '\u91CD\u8BD5\u5931\u8D25\u9879'],
           done: ['Done', '\u5B8C\u6210'],
           server: ['Server', '\u670D\u52A1\u5668'],
+          group: ['group', '\u5206\u7EC4'],
           search: ['Search MCP servers or groups', '\u641C\u7D22 MCP \u6216\u5206\u7EC4'],
           searchIn: ['Search in {{folder}}', '\u5728 {{folder}} \u4E2D\u641C\u7D22'],
           loading: ['Waiting for OpenCode\u2026', '\u6B63\u5728\u7B49\u5F85 OpenCode\u2026'],
@@ -1026,8 +1103,20 @@ var panel_default = `<!doctype html>
             'Open this panel in a client that supports MCP Apps.',
             '\u8BF7\u5728\u652F\u6301 MCP Apps \u7684\u5BA2\u6237\u7AEF\u6253\u5F00\u6B64\u9762\u677F\u3002',
           ],
-          uncertain: ['Change unverified. Refresh before retrying.', '\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u53D8\u66F4\u3002\u8BF7\u5237\u65B0\u540E\u518D\u8BD5\u3002'],
+          uncertain: ['Some changes failed. Retry failed servers or refresh.', '\u90E8\u5206\u53D8\u66F4\u5931\u8D25\u3002\u53EF\u91CD\u8BD5\u5931\u8D25\u9879\u6216\u5237\u65B0\u3002'],
           readonly: ['Read only', '\u53EA\u8BFB'],
+          readonlyWorkspace: [
+            'Read only in remote workspaces. Switch MCPs from Desktop or the workspace host.',
+            '\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u4E2D\u4E3A\u53EA\u8BFB\u6A21\u5F0F\uFF0C\u8BF7\u5728\u684C\u9762\u7AEF\u6216\u5DE5\u4F5C\u533A\u5BBF\u4E3B\u5207\u6362 MCP\u3002',
+          ],
+          readonlyUnregistered: [
+            'Read only: this OpenCode process is not running as a registered background service.',
+            '\u53EA\u8BFB\uFF1A\u5F53\u524D OpenCode \u8FDB\u7A0B\u4E0D\u662F\u5DF2\u6CE8\u518C\u7684\u540E\u53F0\u670D\u52A1\u3002',
+          ],
+          readonlyConfig: [
+            'Read only: OpenCode configuration is currently unavailable.',
+            '\u53EA\u8BFB\uFF1A\u5F53\u524D\u65E0\u6CD5\u8BFB\u53D6 OpenCode \u914D\u7F6E\u3002',
+          ],
           connected: ['Connected', '\u5DF2\u8FDE\u63A5'],
           disabled: ['Off', '\u5DF2\u5173\u95ED'],
           failed: ['Failed', '\u8FDE\u63A5\u5931\u8D25'],
@@ -1039,18 +1128,34 @@ var panel_default = `<!doctype html>
           connect: ['Connect', '\u8FDE\u63A5'],
           disconnect: ['Disconnect', '\u65AD\u5F00'],
           empty: ['No matching servers', '\u6CA1\u6709\u5339\u914D\u7684\u670D\u52A1'],
+          emptyNone: ['No MCP servers configured.', '\u672A\u914D\u7F6E MCP \u670D\u52A1\u3002'],
         }
+        const ERROR_RESULTS = new Set(['failed', 'disconnect_failed', 'needs_auth', 'needs_client_registration'])
         let lang = 0,
+          hostLocale = '',
+          targetOrigin = '*',
           seq = 0,
           pending = null,
+          retryTimer = null,
+          inventoryRetries = 0,
           data = null,
           changing = null,
-          ready = false
+          ready = false,
+          composing = false,
+          pointerInList = false
+        const hasResizeObserver = typeof ResizeObserver === 'function'
         const t = (key) => (strings[key] || strings.unknown)[lang]
+        function clearRetryTimer() {
+          if (retryTimer) {
+            clearTimeout(retryTimer)
+            retryTimer = null
+          }
+        }
         function context(c) {
           if (c.theme) document.documentElement.dataset.theme = c.theme
-          const locale = data?.language || c.locale
-          if (locale) lang = /^zh/i.test(locale) ? 1 : 0
+          if (typeof c.locale === 'string' && c.locale) hostLocale = c.locale
+          const locale = data?.language || hostLocale || 'en'
+          lang = /^zh/i.test(locale) ? 1 : 0
           document.documentElement.lang = lang ? 'zh-CN' : 'en'
           el('done').textContent = t('done')
           const path = data?.directory || ''
@@ -1060,45 +1165,127 @@ var panel_default = `<!doctype html>
           el('search').setAttribute('aria-label', placeholder)
           // Desktop captures the wheel only at its own inline height limit.
           const height = c.containerDimensions?.maxHeight
-          if (height > 0) document.documentElement.style.setProperty('--panel-height', height + 'px')
-          if (c.platform) document.documentElement.toggleAttribute('data-mobile', c.platform === 'mobile')
-          el('load').setAttribute('aria-label', t('refresh'))
+          if (typeof height === 'number' && Number.isFinite(height) && height > 0)
+            document.documentElement.style.setProperty('--panel-height', height + 'px')
+          if (c.platform) {
+            const isMobile = c.platform === 'mobile'
+            document.documentElement.toggleAttribute('data-mobile', isMobile)
+            if (!isMobile) finishSearch()
+          }
+          el('load').setAttribute('aria-label', t(ready ? 'refresh' : 'retry'))
+        }
+        function setAction(labelKey, onClick) {
+          const button = el('action')
+          if (!labelKey || !onClick) {
+            button.hidden = true
+            button.textContent = ''
+            button.onclick = null
+            return
+          }
+          button.hidden = false
+          button.disabled = !!pending
+          button.textContent = t(labelKey)
+          button.onclick = onClick
         }
         function status(key, error = false) {
-          el('message').dataset.key = key
-          el('message').textContent = key ? t(key) : ''
-          if (key === 'uncertain' && data) el('message').textContent += \` (\${data.completed}/\${data.total})\`
-          el('message').dataset.error = String(error)
+          const message = el('message')
+          message.dataset.key = key
+          message.setAttribute('role', error ? 'alert' : 'status')
+          message.textContent = key ? t(key) : ''
+          if (key === 'uncertain' && data && typeof data.total === 'number')
+            message.textContent += \` (\${data.completed ?? 0}/\${data.total})\`
+          message.dataset.error = String(error)
+          if (!error) {
+            setAction('', null)
+            return
+          }
+          if (!ready && window.parent !== window) {
+            setAction('retry', () => init())
+          } else if (
+            key === 'uncertain' &&
+            data?.token &&
+            Array.isArray(data.failed) &&
+            data.failed.length > 0 &&
+            (data.failedAction === 'connect' || data.failedAction === 'disconnect')
+          ) {
+            const failedNames = data.failed.slice()
+            const failedAction = data.failedAction
+            setAction('retryFailed', () => {
+              if (!data?.token || pending) return
+              changing = { action: failedAction, changes: failedNames }
+              call('change', { names: failedNames, action: failedAction, token: data.token }, failedNames.length)
+              show()
+            })
+          } else if (ready) {
+            setAction('refresh', () => call('inventory', {}))
+          } else {
+            setAction('', null)
+          }
+        }
+        function readonlyKey(reason) {
+          if (reason === 'workspace') return 'readonlyWorkspace'
+          if (reason === 'unregistered') return 'readonlyUnregistered'
+          if (reason === 'config') return 'readonlyConfig'
+          return 'readonly'
         }
         function send(packet) {
-          if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, '*')
+          if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, targetOrigin)
         }
         function fail() {
-          const init = !ready
+          const wasInit = !ready
+          const wasInitialInventory = ready && !data && pending?.tool === 'inventory'
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
+          if (wasInitialInventory && inventoryRetries < 1) {
+            inventoryRetries += 1
+            clearRetryTimer()
+            retryTimer = setTimeout(() => {
+              retryTimer = null
+              if (ready && !data && !pending) call('inventory', {})
+            }, 800)
+            return
+          }
           if (data) {
             data.token = null
             show()
           }
-          el('load').disabled = init
-          status(init ? 'disconnected' : 'unavailable', true)
+          el('load').disabled = wasInit && window.parent === window
+          status(wasInit ? 'disconnected' : 'unavailable', true)
         }
-        function request(method, params) {
+        function request(method, params, timeoutMs, tool) {
           if (pending) return
+          clearRetryTimer()
           const id = ++seq
-          pending = { id, timer: setTimeout(fail, method === 'ui/initialize' ? 10000 : 90000) }
+          const ms = timeoutMs || (method === 'ui/initialize' ? 10000 : 90000)
+          pending = { id, tool, timer: setTimeout(fail, ms) }
           send({ method, id, params })
         }
-        function call(name, args) {
+        function call(name, args, changeCount = 1) {
           if (!ready || pending) return
           el('load').disabled = true
+          setAction('', null)
           if (data) {
             for (const toggle of el('rows').querySelectorAll('[role=switch]')) toggle.disabled = true
           }
           status('loading')
-          request('tools/call', { name, arguments: args })
+          const timeoutMs = name === 'change' ? Math.min(300000, Math.max(90000, changeCount * 20000)) : 90000
+          request('tools/call', { name, arguments: args }, timeoutMs, name)
+        }
+        function init() {
+          if (ready || pending) return
+          if (window.parent === window) {
+            el('load').disabled = true
+            status('disconnected', true)
+            return
+          }
+          el('load').disabled = true
+          status('loading')
+          request('ui/initialize', {
+            appInfo: { name: 'MCP Deck', version: '2.2.0' },
+            appCapabilities: {},
+            protocolVersion: '2026-01-26',
+          })
         }
         const collapsed = new Set(),
           filteredClosed = new Set()
@@ -1113,11 +1300,13 @@ var panel_default = `<!doctype html>
           finishSearch()
           const { name, group, action } = item
           changing = item
-          call('change', { ...(group ? { group } : { name }), action, token: data.token })
+          const count = Array.isArray(item.changes) && item.changes.length > 0 ? item.changes.length : 1
+          call('change', { ...(group ? { group } : { name }), action, token: data.token }, count)
           show()
         }
         function show() {
           const rows = el('rows')
+          const activeFocusKey = document.activeElement?.dataset?.focusKey || ''
           const q = el('search').value.trim().toLowerCase()
           const folded = q ? filteredClosed : collapsed
           const scroll = rows.scrollTop
@@ -1137,24 +1326,39 @@ var panel_default = `<!doctype html>
             }
           rows.replaceChildren()
           parents.length = 0
+          const changingNames = changing?.changes ? new Set(changing.changes) : null
+          let restoredFocus = null
           for (const item of entries) {
             parents.length = item.depth
             if ((q && !visible.has(item)) || parents.some((key) => folded.has(key))) {
               if (item.group) parents.push('')
               continue
             }
-            const updating = changing && (changing === item || (!item.group && changing.changes?.includes(item.name)))
+            const updating = Boolean(
+              changing &&
+              (changing === item ||
+                (!item.group && changingNames?.has(item.name)) ||
+                (item.group &&
+                  changingNames &&
+                  Array.isArray(item.changes) &&
+                  item.changes.length > 0 &&
+                  item.changes.every((member) => changingNames.has(member)))),
+            )
             const checked = updating ? changing.action === 'connect' : item.checked
             const li = node('li')
             li.style.setProperty('--depth', item.depth)
             const label = node('span', item.name)
             label.dir = 'auto'
+            let itemKey = ''
             if (item.group) {
               const key = (parents.at(-1) || '') + '/' + JSON.stringify([item.automatic, item.name])
+              itemKey = 'g:' + key
               parents.push(key)
               const button = node('button', '', 'group')
               const expanded = !folded.has(key)
               button.setAttribute('aria-expanded', expanded)
+              button.dataset.focusKey = 'fold:' + itemKey
+              if (activeFocusKey && button.dataset.focusKey === activeFocusKey) restoredFocus = button
               button.append(label)
               button.append(node('span', String(item.count), 'count'))
               if (item.automatic) button.append(node('small', t('server')))
@@ -1166,50 +1370,89 @@ var panel_default = `<!doctype html>
               }
               li.append(button)
             } else {
+              itemKey = 'm:' + item.name
               const copy = node('div', '', 'copy')
               copy.append(label)
               if (item.title) copy.append(node('small', item.title))
               let result = item.result
               if (updating) result = checked ? 'pending' : null
-              if (result) copy.append(node('small', t(result)))
+              if (result) {
+                const statusEl = node('small', t(result))
+                if (ERROR_RESULTS.has(result)) statusEl.dataset.error = 'true'
+                copy.append(statusEl)
+              }
               li.append(copy)
             }
             const toggle = node('button')
+            const nextAction = item.action ? (checked ? 'disconnect' : 'connect') : 'readonly'
+            const switchLabel = item.group
+              ? \`\${item.name} (\${t('group')}) \xB7 \${t(nextAction)}\`
+              : \`\${item.name} \xB7 \${t(nextAction)}\`
             toggle.setAttribute('role', 'switch')
             toggle.setAttribute('aria-checked', checked)
-            toggle.setAttribute('aria-label', item.name + ' \xB7 ' + t(item.action || 'readonly'))
+            toggle.setAttribute('aria-label', switchLabel)
+            toggle.dataset.focusKey = 'sw:' + itemKey
+            if (activeFocusKey && toggle.dataset.focusKey === activeFocusKey) restoredFocus = toggle
             toggle.disabled = !!pending || !data.token || !item.action
             toggle.append(node('span'))
             toggle.onclick = () => change(item)
             li.append(toggle)
             rows.append(li)
           }
-          el('empty').textContent = rows.children.length ? '' : t('empty')
+          el('empty').textContent = rows.children.length ? '' : t(entries.length === 0 && !q ? 'emptyNone' : 'empty')
           rows.scrollTop = scroll
+          if (restoredFocus && typeof restoredFocus.focus === 'function') restoredFocus.focus()
+          if (!hasResizeObserver) resize()
         }
         const search = el('search')
         function finishSearch() {
+          pointerInList = false
           delete document.documentElement.dataset.editing
-          if (document.activeElement === search) search.blur()
+          if (document.activeElement === search && typeof search.blur === 'function') search.blur()
+          if (!hasResizeObserver) resize()
+        }
+        el('list').onpointerdown = () => {
+          pointerInList = true
+        }
+        el('list').onpointercancel = () => {
+          pointerInList = false
         }
         search.onfocus = () => {
           const root = document.documentElement
           if (root.hasAttribute('data-mobile')) root.dataset.editing = ''
+          if (!hasResizeObserver) resize()
         }
-        search.onkeydown = (event) => {
-          if (event.key === 'Enter' && !event.isComposing) finishSearch()
+        search.oncompositionstart = () => {
+          composing = true
         }
-        // Keep the tapped row in place between blur and click.
-        search.onblur = (event) => {
-          if (!el('list').contains(event.relatedTarget)) finishSearch()
-        }
-        el('done').onclick = finishSearch
-        search.oninput = () => {
+        search.oncompositionend = () => {
+          composing = false
           filteredClosed.clear()
           el('rows').scrollTop = 0
           if (data) show()
         }
-        el('load').onclick = () => call('inventory', {})
+        search.onkeydown = (event) => {
+          if (event.key === 'Enter' && !composing && !event.isComposing && event.keyCode !== 229) finishSearch()
+        }
+        // Keep the tapped row in place between blur and click (including iOS/WebKit where button taps leave relatedTarget null).
+        search.onblur = (event) => {
+          if (pointerInList) {
+            pointerInList = false
+            return
+          }
+          if (!el('list').contains?.(event.relatedTarget)) finishSearch()
+        }
+        el('done').onclick = finishSearch
+        search.oninput = (event) => {
+          if (composing || event?.isComposing) return
+          filteredClosed.clear()
+          el('rows').scrollTop = 0
+          if (data) show()
+        }
+        el('load').onclick = () => {
+          if (!ready) init()
+          else call('inventory', {})
+        }
         function resize() {
           if (ready)
             send({
@@ -1232,9 +1475,11 @@ var panel_default = `<!doctype html>
           pending = null
           if (m.error || !m.result || m.result.isError) return fail()
           if (!ready) {
+            if (typeof e.origin === 'string' && e.origin && e.origin !== 'null') targetOrigin = e.origin
             context(m.result.hostContext || {})
             if (!m.result.hostCapabilities?.serverTools) return fail()
             ready = true
+            inventoryRetries = 0
             send({ method: 'ui/notifications/initialized', params: {} })
             call('inventory', {})
             resize()
@@ -1249,23 +1494,21 @@ var panel_default = `<!doctype html>
             typeof next.name !== 'string'
           )
             return fail()
+          inventoryRetries = 0
           data = next
           changing = null
           context({})
           document.querySelector('h1').textContent = data.name
           el('load').disabled = el('list').hidden = false
-          status(data.entries.some((s) => s.action) || !data.entries.length ? '' : 'readonly')
-          if (data.verified === false && data.total > 1) status('uncertain', true)
+          const writable = data.entries.some((s) => s.action) || !data.entries.length
+          status(writable ? '' : readonlyKey(data.readonlyReason))
+          if (data.verified === false && (data.total > 1 || (Array.isArray(data.failed) && data.failed.length > 0)))
+            status('uncertain', true)
           show()
         })
-        if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(document.querySelector('main'))
+        if (hasResizeObserver) new ResizeObserver(resize).observe(document.querySelector('main'))
         context({})
-        status('loading')
-        request('ui/initialize', {
-          appInfo: { name: 'MCP Deck', version: '2.2.0' },
-          appCapabilities: {},
-          protocolVersion: '2026-01-26',
-        })
+        init()
       })()
     </script>
   </body>
@@ -1277,12 +1520,14 @@ var uri = "ui://deck/panel.html";
 var mimeType = "text/html;profile=mcp-app";
 var uiExtension = "io.modelcontextprotocol/ui";
 var empty = { type: "object", properties: {}, additionalProperties: false };
+var serverVersion = "2.2.0";
 var edit = {
   type: "object",
   properties: {
     token: { type: "string" },
     name: { type: "string" },
     group: { type: "string" },
+    names: { type: "array", items: { type: "string", minLength: 1, maxLength: 4096 }, minItems: 1, maxItems: 500 },
     action: { enum: ["connect", "disconnect"], type: "string" }
   },
   required: ["token", "action"],
@@ -1333,7 +1578,7 @@ function protocol(html, backend, negotiation) {
       throw new Error("Unavailable");
     if (name === "inventory" && exact(input, []))
       return { content: [], structuredContent: await backend.list(session) };
-    if (name === "change" && (exact(input, ["action", "name", "token"]) || exact(input, ["action", "group", "token"])))
+    if (name === "change" && (exact(input, ["action", "name", "token"]) || exact(input, ["action", "group", "token"]) || exact(input, ["action", "names", "token"])))
       return { content: [], structuredContent: await backend.change(session, obj(input)) };
     throw new Error("Refused");
   }
@@ -1358,7 +1603,7 @@ function protocol(html, backend, negotiation) {
       return ok({
         protocolVersion,
         capabilities: { tools: {}, ...ui && { resources: {} } },
-        serverInfo: { name: "MCP Deck", version: "2.2.0" }
+        serverInfo: { name: "MCP Deck", version: serverVersion }
       });
     }
     if (!initialized)
@@ -1393,6 +1638,7 @@ function protocol(html, backend, negotiation) {
 // src/features/mobile/inventory.ts
 import { createHash as createHash2 } from "crypto";
 import { isAbsolute as isAbsolute3 } from "path";
+import { setTimeout as delay3 } from "timers/promises";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
@@ -3969,7 +4215,8 @@ function targets(rows, layout, server, serverName, desired = {}) {
     const { members, children } = group;
     const name = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ");
     const action = members.some((row) => row.action === "connect") ? "connect" : "disconnect";
-    const changes = members.filter((row) => row.action === action).map((row) => row.name);
+    const desiredState = action === "connect" ? "enabled" : "disabled";
+    const changes = members.filter((row) => row.action && (row.action === action || import_mcp_logic2.mcpRestoreAction(row.status, desiredState) === action)).map((row) => row.name);
     entries.push({
       group: `g${entries.length}`,
       name,
@@ -3982,14 +4229,27 @@ function targets(rows, layout, server, serverName, desired = {}) {
       members: members.filter((row) => row.action).map((row) => row.name),
       changes
     });
-    const pending = new Set(children);
-    function place(anchor) {
-      for (const child of pending) {
-        if (anchor && anchors[child.path] !== anchor)
-          continue;
-        pending.delete(child);
-        add(child, depth + 1);
+    const byAnchor = new Map;
+    const trailing = [];
+    for (const child of children) {
+      const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined;
+      if (anchor) {
+        const list = byAnchor.get(anchor);
+        if (list)
+          list.push(child);
+        else
+          byAnchor.set(anchor, [child]);
+      } else {
+        trailing.push(child);
       }
+    }
+    function place(anchor) {
+      const list = byAnchor.get(anchor);
+      if (!list)
+        return;
+      byAnchor.delete(anchor);
+      for (const child of list)
+        add(child, depth + 1);
     }
     place("@start");
     const items = group.bucket?.visibleItems ?? [];
@@ -4006,7 +4266,12 @@ function targets(rows, layout, server, serverName, desired = {}) {
       });
       place(JSON.stringify([server, service]));
     }
-    place();
+    for (const remaining of byAnchor.values()) {
+      for (const child of remaining)
+        add(child, depth + 1);
+    }
+    for (const child of trailing)
+      add(child, depth + 1);
   }
   for (const group of groupTree)
     add(group, 0);
@@ -4112,6 +4377,13 @@ class BoundedLru {
 function switchable(name) {
   return /^[\p{L}\p{M}\p{N}_.-]+$/u.test(name) && name !== "." && name !== ".." && name.toLowerCase() !== "deck";
 }
+function requestTimeout(path, write) {
+  if (!write)
+    return 1e4;
+  if (write.method === "POST" && path.includes("/connect"))
+    return 60000;
+  return 20000;
+}
 function localApi({ origin, username = "opencode", password }) {
   if (typeof origin !== "string" || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(origin))
     throw new Error("Invalid loopback origin");
@@ -4125,7 +4397,7 @@ function localApi({ origin, username = "opencode", password }) {
       path,
       method: write?.method ?? "GET",
       ...write?.method === "PATCH" && { headers: { "Content-Type": "application/json" } },
-      signal: AbortSignal.timeout(1e4),
+      signal: AbortSignal.timeout(requestTimeout(path, write)),
       ...password && { auth: `${username}:${password}` }
     }, (response) => {
       response.on("error", reject);
@@ -4271,6 +4543,7 @@ async function applyChanges(params) {
   let current = recheckFirst ? undefined : expected;
   let latest = expected;
   let completed = 0;
+  const failed = [];
   let index = 0;
   for (const name of changes) {
     const hasMore = index + 1 < changes.length;
@@ -4291,18 +4564,26 @@ async function applyChanges(params) {
       const { next, verifiedNext } = await readbackAfterWrite(inspect, session, name, status, hasMore);
       latest = next;
       const updated = next.rows.find((item) => item.name === name);
-      if (updated?.status !== status)
-        break;
       const original = expectedRows.get(name);
-      original.status = updated.status;
-      original.action = updated.action;
-      expectedDigest = fingerprint(expected);
+      if (updated) {
+        original.status = updated.status;
+        original.action = updated.action;
+        original.title = updated.title;
+        expectedDigest = fingerprint(expected);
+      }
+      if (updated?.status !== status) {
+        failed.push(name);
+        if (!verifiedNext)
+          break;
+        current = next;
+        continue;
+      }
       if (verifiedNext)
         current = next;
     }
     completed++;
   }
-  return { latest, completed };
+  return { latest, completed, failed };
 }
 function reviews(directory, inspect, options = {}) {
   const isAlive = options.isAlive;
@@ -4402,6 +4683,7 @@ function reviews(directory, inspect, options = {}) {
       directory,
       name: state.name,
       language: state.language,
+      ...!writable && state.readonlyReason && { readonlyReason: state.readonlyReason },
       entries: entries.map(({ members: _members, ...entry }) => entry)
     };
   }
@@ -4452,13 +4734,30 @@ function reviews(directory, inspect, options = {}) {
       const pendingTransient = cloneChoices(previousTransient?.server === expected.server ? previousTransient.choices : undefined);
       const choices = expected.desired ?? pendingTransient;
       const entries = targets(expected.rows, expected.layout, expected.server, expected.name, choices);
-      const entry = entries.find((item) => item.group ? item.group === input.group : item.name === input.name);
-      if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
-        throw new Error("Invalid change");
-      const action = entry.action;
+      let action;
+      let targetChanges;
+      let members;
+      if (Array.isArray(input.names)) {
+        const requestedAction = input.action === "connect" || input.action === "disconnect" ? input.action : undefined;
+        if (!requestedAction || input.names.length === 0 || input.names.length > 500)
+          throw new Error("Invalid change");
+        const unique = [...new Set(input.names)];
+        const writableRows = new Map(expected.rows.filter((row) => row.action && row.name !== "deck").map((row) => [row.name, row]));
+        if (unique.some((name) => typeof name !== "string" || !writableRows.has(name)))
+          throw new Error("Invalid change");
+        action = requestedAction;
+        targetChanges = unique;
+        members = targetChanges;
+      } else {
+        const entry = entries.find((item) => item.group ? item.group === input.group : item.name === input.name);
+        if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
+          throw new Error("Invalid change");
+        action = entry.action;
+        targetChanges = entry.changes;
+        members = entry.members ?? [entry.name];
+      }
       const desired = action === "connect" ? "enabled" : "disabled";
       const status = action === "connect" ? "connected" : "disabled";
-      const members = entry.members ?? [entry.name];
       writeEpoch++;
       if (expected.remember)
         await expected.remember(members, action);
@@ -4466,11 +4765,11 @@ function reviews(directory, inspect, options = {}) {
         setChoice(choices, name, desired);
       if (!expected.desired && !disposed && !currentWrite.forgotten && Object.keys(pendingTransient).length > 0)
         transients.set(session, { server: expected.server, choices: cloneChoices(pendingTransient) });
-      const { latest, completed } = await applyChanges({
+      const { latest, completed, failed } = await applyChanges({
         inspect,
         session,
         expected,
-        changes: entry.changes,
+        changes: targetChanges,
         action,
         status,
         recheckFirst: Boolean(expected.remember),
@@ -4479,9 +4778,10 @@ function reviews(directory, inspect, options = {}) {
       const nextTransient = expected.desired ? undefined : { server: expected.server, choices: pendingTransient };
       return {
         ...commit(session, latest, nextTransient, !currentWrite.forgotten),
-        verified: completed === entry.changes.length,
+        verified: failed.length === 0 && completed === targetChanges.length,
         completed,
-        total: entry.changes.length
+        total: targetChanges.length,
+        ...failed.length > 0 && { failed, failedAction: action }
       };
     } catch (error) {
       if (error instanceof SessionUnavailableError && error.definitive && !disposed)
@@ -4526,7 +4826,6 @@ function reviews(directory, inspect, options = {}) {
 }
 
 // src/features/mobile/service.ts
-import { homedir as homedir2 } from "os";
 import { isAbsolute as isAbsolute2, join as join5, resolve as resolve2 } from "path";
 import { setTimeout as delay2 } from "timers/promises";
 async function registeredService(makeApi = localApi) {
@@ -4541,7 +4840,7 @@ function installed(entry) {
 function globalInstall(entries) {
   if (!Array.isArray(entries))
     return false;
-  const root = join5(process.env.XDG_CONFIG_HOME ?? join5(homedir2(), ".config"), "opencode");
+  const root = join5(xdgConfigHome(), "opencode");
   const paths = new Set([join5(root, "opencode.json"), join5(root, "opencode.jsonc")]);
   let found = false;
   for (const entry of entries) {
@@ -4624,10 +4923,21 @@ function offerLauncher(host, launch) {
   if (pending && !host.location.workspaceID)
     pending.launch = launch;
 }
+function isFatalHttpStatus(error) {
+  return error instanceof Error && "status" in error && typeof error.status === "number" && (error.status === 401 || error.status === 403 || error.status === 404 || error.status === 410);
+}
 async function replacement(api, folder, pending) {
   const query = locationQuery(folder);
   for (let i = 0;i < 80; i++) {
-    const result = await api(`/api/plugin${query}`);
+    let result;
+    try {
+      result = await api(`/api/plugin${query}`);
+    } catch (error) {
+      if (isFatalHttpStatus(error))
+        throw error;
+      await delay2(50);
+      continue;
+    }
     if (result.location.directory !== folder)
       return;
     const plugin = result.data.find((item) => item.id === SERVER_PLUGIN_ID);
@@ -4651,10 +4961,12 @@ async function refreshLauncher(host, session, makeApi = localApi) {
     if (await flag(api, folder) !== true)
       return;
     if (!await sessionsIdle(api, folder, session))
-      return "busy";
-    const checks = await Promise.all(["permission/request", "form", "pty"].map((name) => empty2(api, folder, name)));
-    if (!checks.every(Boolean))
-      return "busy";
+      return "busy:work";
+    const [noPermissions, noForms, noTerminals] = await Promise.all(["permission/request", "form", "pty"].map((name) => empty2(api, folder, name)));
+    if (!noPermissions || !noForms)
+      return "busy:requests";
+    if (!noTerminals)
+      return "busy:terminals";
     const pending = {};
     waiting.set(folder, pending);
     await api(`/api/debug/location${locationQuery(folder)}`, { method: "DELETE" });
@@ -4679,8 +4991,13 @@ async function enableDefaultApps(host, makeApi = localApi) {
       return;
     await api("/api/experimental/config", { method: "PATCH", body: { experimental: { mcp_apps: true } } });
     for (let attempt = 0;attempt < 10; attempt++) {
-      if (await flag(api, folder) !== false)
-        return;
+      try {
+        if (await flag(api, folder) !== false)
+          return;
+      } catch (error) {
+        if (isFatalHttpStatus(error))
+          return;
+      }
       await delay2(25);
     }
   } catch {
@@ -4717,35 +5034,62 @@ async function configRevision(api, directory) {
 }
 async function scope(host, makeApi) {
   if (host.location.workspaceID)
-    return null;
+    return { access: null, readonlyReason: "workspace" };
   const folder = host.location.directory;
   if (!isAbsolute3(folder))
-    return null;
+    return { access: null, readonlyReason: "config" };
+  let service;
   try {
-    const { source, api, registered } = await registeredService(makeApi);
-    const revision = await configRevision(api, folder);
-    return { source: source + revision, allowed: { has: switchable }, api, registered };
+    service = await registeredService(makeApi);
   } catch {
-    return null;
+    return { access: null, readonlyReason: "unregistered" };
+  }
+  try {
+    const revision = await configRevision(service.api, folder);
+    return {
+      access: {
+        source: service.source + revision,
+        allowed: { has: switchable },
+        api: service.api,
+        registered: service.registered
+      }
+    };
+  } catch {
+    return { access: null, readonlyReason: "config" };
   }
 }
+var STREAM_RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000];
 function watchSessionLifecycle(host, directory, signal, forget) {
   const subscribe = host.event?.subscribe;
   if (typeof subscribe !== "function")
     return;
-  const stream = subscribe.call(host.event, {
-    types: ["session.archived", "session.deleted", "session.moved"],
-    signal
-  });
   (async () => {
-    try {
-      for await (const event of stream) {
+    let attempt = 0;
+    while (!signal.aborted && attempt < 10) {
+      let received = false;
+      try {
+        const stream = subscribe.call(host.event, {
+          types: ["session.archived", "session.deleted", "session.moved"],
+          signal
+        });
+        for await (const event of stream) {
+          if (signal.aborted)
+            return;
+          received = true;
+          attempt = 0;
+          if (event.type === "session.archived" || event.type === "session.deleted" || event.type === "session.moved" && event.data.location.directory !== directory)
+            forget(event.data.sessionID);
+        }
+      } catch {
         if (signal.aborted)
-          break;
-        if (event.type === "session.archived" || event.type === "session.deleted" || event.type === "session.moved" && event.data.location.directory !== directory)
-          forget(event.data.sessionID);
+          return;
       }
-    } catch {}
+      if (signal.aborted)
+        return;
+      const waitMs = STREAM_RETRY_DELAYS[Math.min(attempt, STREAM_RETRY_DELAYS.length - 1)];
+      attempt = received ? 0 : attempt + 1;
+      await delay3(waitMs, undefined, { signal }).catch(() => {});
+    }
   })();
 }
 function isDefinitiveSessionMissing(error, sessionID) {
@@ -4786,7 +5130,7 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
   }
   const controller = reviews(directory, async (sessionID, verify) => {
     await check(sessionID);
-    const access = await scope(host, makeApi);
+    const { access, readonlyReason } = await scope(host, makeApi);
     const { layout, choices, remember } = await preferences(host, sessionID);
     const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups);
     const listing = await host.mcp.list();
@@ -4805,6 +5149,7 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
       desired: choices(display.server),
       name: display.name,
       language: display.language,
+      ...readonlyReason && { readonlyReason },
       revision: createHash2("sha256").update(access?.source ?? "").digest("hex"),
       remember: verify && access ? async (names, action) => {
         await check(sessionID);
@@ -4828,6 +5173,15 @@ function appController(host, makeApi = localApi, preferences = readSessionPrefer
 }
 
 // src/features/mobile/endpoint.ts
+function secretsMatch(actual, expected) {
+  if (typeof actual !== "string")
+    return false;
+  const left = Buffer.from(actual, "utf8");
+  const right = Buffer.from(expected, "utf8");
+  if (left.length !== right.length)
+    return false;
+  return timingSafeEqual(left, right);
+}
 function servePanel(host) {
   let stopped = false;
   let owner = false;
@@ -4835,6 +5189,7 @@ function servePanel(host) {
   let registering;
   let registration;
   const secret = `Bearer ${randomUUID4()}`;
+  const secretHeader = secret;
   const ready = () => !stopped && owner && negotiated;
   const backend = appController(host, undefined, undefined, ready);
   const handler = () => protocol(String(panel_default), backend, (enabled) => {
@@ -4844,12 +5199,15 @@ function servePanel(host) {
   const transport = createServer((req, res) => {
     respond(req, res);
   });
+  transport.headersTimeout = 15000;
+  transport.requestTimeout = 30000;
+  transport.on("error", () => {});
   async function respond(req, res) {
-    const fail = (code) => {
-      res.writeHead(code);
+    const fail = (code, close = false) => {
+      res.writeHead(code, close ? { Connection: "close" } : undefined);
       res.end();
     };
-    if (stopped || !owner || req.url !== "/mcp" || req.headers.host !== `127.0.0.1:${req.socket.localPort}` || req.headers.origin !== undefined || req.headers.authorization !== secret)
+    if (stopped || !owner || req.url !== "/mcp" || req.headers.host !== `127.0.0.1:${req.socket.localPort}` || req.headers.origin !== undefined || !secretsMatch(req.headers.authorization, secretHeader))
       return fail(403);
     if (req.method !== "POST")
       return fail(405);
@@ -4858,15 +5216,24 @@ function servePanel(host) {
       let raw = "";
       for await (const chunk of req) {
         raw += chunk;
-        if (raw.length > 1048576)
-          return fail(413);
+        if (raw.length > 1048576) {
+          fail(413, true);
+          req.destroy();
+          return;
+        }
       }
       const packet = JSON.parse(raw);
       if (packet?.jsonrpc !== "2.0")
         return fail(400);
-      if (packet.method === "initialize") {
-        negotiated = false;
-        handle = handler();
+      if (packet.method === "initialize" && (typeof packet.id === "string" || typeof packet.id === "number")) {
+        const nextHandle = handler();
+        const response = await nextHandle(packet);
+        handle = nextHandle;
+        if (!response)
+          return fail(202);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify(response));
+        return;
       }
       const response = await handle(packet);
       if (!response)
@@ -4878,30 +5245,52 @@ function servePanel(host) {
     }
   }
   async function register() {
-    await new Promise((resolve, reject) => {
-      transport.once("error", reject);
-      transport.listen(0, "127.0.0.1", resolve);
-    });
-    transport.unref();
-    const address = transport.address();
-    if (!address || typeof address === "string" || stopped)
-      throw new Error("MCP Deck unavailable");
-    registration = await host.mcp.transform((editor) => {
-      owner = !editor.get("deck");
-      panelOwners.delete(host);
-      if (!owner || stopped)
-        return;
-      panelOwners.add(host);
-      editor.set("deck", {
-        type: "remote",
-        url: `http://127.0.0.1:${address.port}/mcp`,
-        headers: { Authorization: secret },
-        oauth: false,
-        protocol: "legacy",
-        pool: false,
-        codemode: false
+    let listening = false;
+    try {
+      if (!transport.listening) {
+        await new Promise((resolve, reject) => {
+          const onError = (error) => {
+            transport.off("listening", onListening);
+            reject(error);
+          };
+          const onListening = () => {
+            transport.off("error", onError);
+            resolve();
+          };
+          transport.once("error", onError);
+          transport.once("listening", onListening);
+          transport.listen(0, "127.0.0.1");
+        });
+        listening = true;
+        transport.unref();
+      }
+      const address = transport.address();
+      if (!address || typeof address === "string" || stopped)
+        throw new Error("MCP Deck unavailable");
+      registration = await host.mcp.transform((editor) => {
+        owner = !editor.get("deck");
+        panelOwners.delete(host);
+        if (!owner || stopped)
+          return;
+        panelOwners.add(host);
+        editor.set("deck", {
+          type: "remote",
+          url: `http://127.0.0.1:${address.port}/mcp`,
+          headers: { Authorization: secretHeader },
+          oauth: false,
+          protocol: "legacy",
+          pool: false,
+          codemode: false
+        });
       });
-    });
+    } catch (error) {
+      registering = undefined;
+      if (listening) {
+        transport.close();
+        transport.closeAllConnections();
+      }
+      throw error;
+    }
   }
   async function prepare() {
     if (stopped)
@@ -4912,7 +5301,13 @@ function servePanel(host) {
   async function start() {
     await prepare();
     for (let i = 0;i < 50 && !stopped; i++) {
-      const list = await host.mcp.list();
+      let list;
+      try {
+        list = await host.mcp.list();
+      } catch {
+        await delay4(100);
+        continue;
+      }
       if (!owner)
         throw new Error("MCP server name \u201Cdeck\u201D is in use");
       const status = list.data.find((row) => row.name === "deck")?.status.status;
@@ -4920,7 +5315,7 @@ function servePanel(host) {
         return;
       if (status && status !== "pending")
         break;
-      await delay3(100);
+      await delay4(100);
     }
     throw new Error("MCP Deck disconnected");
   }
@@ -5020,10 +5415,16 @@ async function setupDeckCommand(ctx) {
     }
     after = page.next;
   } while (after);
+  const launching = new Set;
   const forget = async (session, token) => {
     if (active.get(session) === token)
       active.delete(session);
-    recovering.get(session)?.delete(token);
+    const tokens = recovering.get(session);
+    if (tokens) {
+      tokens.delete(token);
+      if (tokens.size === 0)
+        recovering.delete(session);
+    }
     await ctx.storage.remove(key(session, token)).catch(() => {});
   };
   const panel = servePanel(ctx);
@@ -5035,10 +5436,38 @@ async function setupDeckCommand(ctx) {
   const stop = async () => {
     stopped = true;
     active.clear();
+    launching.clear();
+    recovering.clear();
     await Promise.allSettled(registrations.map((r) => r.dispose()));
     registrations.length = 0;
   };
+  if (recovering.size > 0) {
+    (async () => {
+      const snapshotEntries = Array.from(recovering, ([sessionID, tokens]) => [sessionID, [...tokens]]);
+      for (const [sessionID, tokens] of snapshotEntries) {
+        if (stopped)
+          return;
+        const alive = await ctx.session.get({ sessionID }).then((info) => info.id === sessionID && info.location.directory === ctx.location.directory && info.time.archived == null).catch((error) => {
+          const info = error;
+          return info?._tag !== "SessionNotFoundError" && info?.name !== "SessionNotFoundError";
+        });
+        if (!alive && !stopped) {
+          for (const token of tokens)
+            await forget(sessionID, token);
+        }
+      }
+    })();
+  }
   try {
+    let blockedRefreshMessage = function(reason) {
+      if (reason === "busy:terminals")
+        return zh ? "\u6B64\u9879\u76EE\u6709\u6253\u5F00\u7684\u7EC8\u7AEF\uFF0C\u6682\u65F6\u65E0\u6CD5\u81EA\u52A8\u5237\u65B0 MCP Apps\u3002\u8BF7\u5148\u5173\u95ED\u8BE5\u9879\u76EE\u4E2D\u7684\u7EC8\u7AEF\u540E\u518D\u9009 /deck\u3002" : "This project has open terminals blocking first-use refresh. Close its terminals when safe and select /deck again.";
+      if (reason === "busy:requests")
+        return zh ? "\u6B64\u9879\u76EE\u6709\u5F85\u5904\u7406\u7684\u6388\u6743\u8BF7\u6C42\u6216\u8868\u5355\u3002\u8BF7\u5148\u5904\u7406\u540E\u518D\u9009 /deck\u3002" : "This project has pending permission requests or forms. Resolve them and select /deck again.";
+      if (reason === "busy:work")
+        return zh ? "\u6B64\u9879\u76EE\u4ECD\u6709\u8FD0\u884C\u4E2D\u7684\u4F1A\u8BDD\u6216\u540E\u53F0\u4EFB\u52A1\u3002\u8BF7\u7B49\u5F85\u5B8C\u6210\u540E\u518D\u9009 /deck\u3002" : "This project has active sessions or background jobs. Wait for them to finish and select /deck again.";
+      return zh ? "\u6B64\u9879\u76EE\u4ECD\u6709\u4EFB\u52A1\u3001\u6388\u6743\u8BF7\u6C42\u3001\u8868\u5355\u6216\u7EC8\u7AEF\u3002\u8BF7\u7B49\u9879\u76EE\u7A7A\u95F2\u540E\u518D\u9009 /deck\u3002" : "This project has active work, pending requests or open terminals. Select /deck again when it is idle.";
+    };
     track(await ctx.aisdk.hook("sdk", (e) => {
       if (e.package === adapter && e.model.id === local)
         e.sdk = { languageModel: () => launcher(e.model.providerID) };
@@ -5090,8 +5519,10 @@ async function setupDeckCommand(ctx) {
       }
       if (typeof token !== "string" || active.get(e.sessionID) !== token && !recovered?.has(token))
         return;
-      if (recovered?.has(token))
+      if (recovered?.has(token)) {
         await forget(e.sessionID, token);
+        active.set(e.sessionID, token);
+      }
       e.model = { providerID: e.model.providerID, id: local };
     }));
     track(await ctx.session.hook("title", (e) => {
@@ -5126,51 +5557,58 @@ async function setupDeckCommand(ctx) {
         active.delete(e.sessionID);
     }));
     async function launchPanel(sessionID, refreshed = false) {
-      if (stopped || active.has(sessionID))
+      if (stopped || active.has(sessionID) || launching.has(sessionID))
         return;
-      const session = await ctx.session.get({ sessionID });
-      if (session.id !== sessionID || session.location.directory !== ctx.location.directory || session.time.archived != null)
-        throw new Error("MCP Deck: session unavailable");
-      if (session.revert || (session.time.busy ?? 0) > (session.time.idle ?? 0))
-        throw new Error(zh ? "\u8BF7\u7B49\u5F53\u524D\u56DE\u590D\u7ED3\u675F\u540E\u518D\u6253\u5F00 MCP Deck" : "Wait until the session is idle");
-      await updateLanguage();
-      await panel.start();
-      if (!panel.ready() && !refreshed) {
-        const launch = await refreshLauncher(ctx, sessionID).catch(() => {});
-        if (launch === "busy")
-          throw new Error(zh ? "\u6B64\u9879\u76EE\u4ECD\u6709\u4EFB\u52A1\u3001\u6388\u6743\u8BF7\u6C42\u3001\u8868\u5355\u6216\u7EC8\u7AEF\u3002\u8BF7\u7B49\u9879\u76EE\u7A7A\u95F2\u540E\u518D\u9009 /deck\u3002" : "This project has active work, pending requests or open terminals. Select /deck again when it is idle.");
-        if (launch)
-          return launch(sessionID);
-      }
-      const access = panel.ready() ? await launchAccess(ctx, sessionID) : "off";
-      if (access === "off")
-        throw new Error(zh ? "\u65E0\u6CD5\u6253\u5F00 MCP Apps\u3002\u8BF7\u786E\u8BA4\u670D\u52A1\u5668\u652F\u6301\u6B64\u529F\u80FD\u3002\u5982\u6709\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 MCP Apps\uFF08\u5B9E\u9A8C\u6027\uFF09\u300D\u5F00\u5173\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u5DF2\u5F00\u542F\u3002" : "MCP Apps unavailable. Check server support and, if present, the switch in Settings \u2192 MCP Deck \u2192 MCP Apps (Experimental).");
-      if (access === "pending")
-        throw new Error(zh ? "\u6B64\u4F1A\u8BDD\u6709\u5F85\u5904\u7406\u7684\u8F93\u5165\u3002\u8BF7\u5728\u7A7A\u95F2\u4F1A\u8BDD\u4E2D\u9009\u62E9 /deck\u3002" : "This session has pending input. Select /deck in an idle session.");
-      if (stopped || active.has(sessionID))
-        return;
-      const token = `deck-${randomUUID5()}`;
-      active.set(sessionID, token);
-      const release = async () => {
-        if (!stopped)
-          await forget(sessionID, token);
-      };
+      launching.add(sessionID);
       try {
-        await ctx.storage.set(key(sessionID, token), true);
-        if (stopped) {
-          await forget(sessionID, token);
-          return;
+        const session = await ctx.session.get({ sessionID });
+        if (session.id !== sessionID || session.location.directory !== ctx.location.directory || session.time.archived != null)
+          throw new Error("MCP Deck: session unavailable");
+        if (session.revert || (session.time.busy ?? 0) > (session.time.idle ?? 0))
+          throw new Error(zh ? "\u8BF7\u7B49\u5F53\u524D\u56DE\u590D\u7ED3\u675F\u540E\u518D\u6253\u5F00 MCP Deck" : "Wait until the session is idle");
+        await updateLanguage();
+        await panel.start();
+        if (!panel.ready() && !refreshed) {
+          const launch = await refreshLauncher(ctx, sessionID).catch(() => {});
+          if (typeof launch === "string")
+            throw new Error(blockedRefreshMessage(launch));
+          if (launch) {
+            launching.delete(sessionID);
+            return launch(sessionID);
+          }
         }
-        await ctx.session.prompt({
-          sessionID,
-          text: marker,
-          metadata: { mcpDeckPanel: token },
-          delivery: "steer"
-        });
-        ctx.session.wait({ sessionID }).then(release).catch(release);
-      } catch (error) {
-        await release();
-        throw error;
+        const access = panel.ready() ? await launchAccess(ctx, sessionID) : "off";
+        if (access === "off")
+          throw new Error(zh ? "\u65E0\u6CD5\u6253\u5F00 MCP Apps\u3002\u8BF7\u786E\u8BA4\u670D\u52A1\u5668\u652F\u6301\u6B64\u529F\u80FD\u3002\u5982\u6709\u300C\u8BBE\u7F6E \u2192 MCP Deck \u2192 MCP Apps\uFF08\u5B9E\u9A8C\u6027\uFF09\u300D\u5F00\u5173\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u5DF2\u5F00\u542F\u3002" : "MCP Apps unavailable. Check server support and, if present, the switch in Settings \u2192 MCP Deck \u2192 MCP Apps (Experimental).");
+        if (access === "pending")
+          throw new Error(zh ? "\u6B64\u4F1A\u8BDD\u6709\u5F85\u5904\u7406\u7684\u8F93\u5165\u3002\u8BF7\u5728\u7A7A\u95F2\u4F1A\u8BDD\u4E2D\u9009\u62E9 /deck\u3002" : "This session has pending input. Select /deck in an idle session.");
+        if (stopped || active.has(sessionID))
+          return;
+        const token = `deck-${randomUUID5()}`;
+        active.set(sessionID, token);
+        const release = async () => {
+          if (!stopped)
+            await forget(sessionID, token);
+        };
+        try {
+          await ctx.storage.set(key(sessionID, token), true);
+          if (stopped) {
+            await forget(sessionID, token);
+            return;
+          }
+          await ctx.session.prompt({
+            sessionID,
+            text: marker,
+            metadata: { mcpDeckPanel: token },
+            delivery: "steer"
+          });
+          ctx.session.wait({ sessionID }).then(release).catch(release);
+        } catch (error) {
+          await release();
+          throw error;
+        }
+      } finally {
+        launching.delete(sessionID);
       }
     }
     track(await ctx.command.transform((ed) => ed.add({
@@ -5179,7 +5617,7 @@ async function setupDeckCommand(ctx) {
       execute: ({ sessionID }) => launchPanel(sessionID)
     })));
     if (ctx.options?.mobile === true)
-      await panel.prepare();
+      await panel.prepare().catch(() => {});
     offerLauncher(ctx, (id) => launchPanel(id, true));
     return stop;
   } catch (error) {

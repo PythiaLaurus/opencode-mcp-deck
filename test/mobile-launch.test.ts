@@ -286,3 +286,79 @@ test('the local launcher isolates turns, never forwards history, and only emits 
     await h.dispose?.()
   }
 })
+
+test('a recovered /deck turn after reload restores active token so context completes cleanly', async () => {
+  const token = `deck-${crypto.randomUUID()}`
+  const hooks: Record<string, (event: any) => unknown> = {}
+  const registration = { dispose: async () => {} }
+  const registerHook = (name: string, handler: (event: any) => unknown) => {
+    hooks[name] = handler
+
+    return Promise.resolve(registration)
+  }
+  const removed: string[] = []
+  const model: any = { id: '', providerID: 'fixture' }
+  const ctx = {
+    location,
+    options: {},
+    storage: {
+      get: async () => {},
+      set: async () => {},
+      scan: async () => ({ entries: [{ key: `panel-launch/${sessionID}/${token}`, value: true }] }),
+      remove: async (k: string) => {
+        removed.push(k)
+      },
+    },
+    command: {
+      list: async () => ({ data: [] }),
+      transform: async () => registration,
+    },
+    aisdk: { hook: registerHook },
+    model: {
+      transform: async (fn: any) => {
+        fn({
+          provider: { list: () => [{ provider: { id: 'fixture' } }] },
+          get: () => {},
+          update: (_: string, id: string, edit: any) => {
+            model.id = id
+            edit(model)
+          },
+        })
+
+        return registration
+      },
+    },
+    session: {
+      hook: registerHook,
+      context: async () => [{ type: 'assistant', model, content: [{ type: 'tool', name: 'deck_open', id: token }] }],
+      get: async () => ({ id: sessionID, location, time: {} }),
+      prompt: async () => {},
+      wait: () => new Promise(() => {}),
+    },
+    mcp: { transform: async () => registration, list: async () => ({ data: [] }) },
+  }
+  const dispose = await setupDeckCommand(ctx as unknown as Context)
+
+  try {
+    const route = { sessionID, kind: 'primary', model: { providerID: 'fixture', id: 'normal' } }
+
+    await hooks['experimental.model.resolve'](route)
+    expect(route.model.id).toBe(model.id)
+    expect(removed).toContain(`panel-launch/${sessionID}/${token}`)
+
+    const turn: any = {
+      sessionID,
+      model,
+      tools: { deck_open: {} },
+      system: ['x'],
+      messages: [
+        { role: 'tool', content: [{ type: 'tool-result', name: 'deck_open', id: token, result: { type: 'text' } }] },
+      ],
+    }
+
+    hooks.context(turn)
+    expect(turn.messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'done' }] }])
+  } finally {
+    await dispose?.()
+  }
+})

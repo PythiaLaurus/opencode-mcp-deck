@@ -108,8 +108,11 @@ test('both install commands resolve to one package with matching builds and dist
 
         expect(bundle).toEqual(await readFile(file, 'utf8'))
 
-        if (entry === 'server')
+        if (entry === 'server') {
           expect(bundle).toContain(`appInfo: { name: 'MCP Deck', version: '${metadata.version}' }`)
+          expect(bundle).toContain(`serverInfo: { name: "MCP Deck", version:`)
+          expect(bundle).toContain(`"${metadata.version}"`)
+        }
 
         expect(bundle.replace('opencode-mcp-deck.todo-server', '')).not.toMatch(
           /todo|subagent|skill|quota|copilot|codex|navigator|toolbar|quickAction|onboarding|projectProfile|codeModeActivity/iu,

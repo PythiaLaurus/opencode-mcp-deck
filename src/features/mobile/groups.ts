@@ -1,4 +1,4 @@
-import { buildPanelView, mcpSwitchState } from '../../../gui/mcp-logic'
+import { buildPanelView, mcpRestoreAction, mcpSwitchState } from '../../../gui/mcp-logic'
 
 import type { PreferencesDocument } from '../../entities/preferences/server'
 import type { Row } from './backend'
@@ -50,7 +50,10 @@ export function targets(
     const { members, children } = group
     const name = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, ' ')
     const action = members.some((row) => row.action === 'connect') ? 'connect' : 'disconnect'
-    const changes = members.filter((row) => row.action === action).map((row) => row.name)
+    const desiredState = action === 'connect' ? 'enabled' : 'disabled'
+    const changes = members
+      .filter((row) => row.action && (row.action === action || mcpRestoreAction(row.status, desiredState) === action))
+      .map((row) => row.name)
 
     entries.push({
       group: `g${entries.length}`,
@@ -64,16 +67,32 @@ export function targets(
       members: members.filter((row) => row.action).map((row) => row.name),
       changes,
     })
-    const pending = new Set(children)
 
-    function place(anchor?: string) {
-      for (const child of pending) {
-        if (anchor && anchors[child.path] !== anchor) continue
+    const byAnchor = new Map<string, (typeof children)[number][]>()
+    const trailing: (typeof children)[number][] = []
 
-        pending.delete(child)
-        add(child, depth + 1)
+    for (const child of children) {
+      const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined
+
+      if (anchor) {
+        const list = byAnchor.get(anchor)
+
+        if (list) list.push(child)
+        else byAnchor.set(anchor, [child])
+      } else {
+        trailing.push(child)
       }
     }
+
+    function place(anchor: string) {
+      const list = byAnchor.get(anchor)
+
+      if (!list) return
+
+      byAnchor.delete(anchor)
+      for (const child of list) add(child, depth + 1)
+    }
+
     place('@start')
     const items = group.bucket?.visibleItems ?? []
 
@@ -90,8 +109,14 @@ export function targets(
       })
       place(JSON.stringify([server, service]))
     }
-    place()
+
+    for (const remaining of byAnchor.values()) {
+      for (const child of remaining) add(child, depth + 1)
+    }
+
+    for (const child of trailing) add(child, depth + 1)
   }
+
   for (const group of groupTree) add(group, 0)
 
   return entries

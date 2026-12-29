@@ -15,6 +15,14 @@ export function switchable(name: string) {
   return /^[\p{L}\p{M}\p{N}_.-]+$/u.test(name) && name !== '.' && name !== '..' && name.toLowerCase() !== 'deck'
 }
 
+function requestTimeout(path: string, write?: Write) {
+  if (!write) return 10_000
+
+  if (write.method === 'POST' && path.includes('/connect')) return 60_000
+
+  return 20_000
+}
+
 export function localApi({ origin, username = 'opencode', password }: Settings): Api {
   if (typeof origin !== 'string' || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(origin))
     throw new Error('Invalid loopback origin')
@@ -33,7 +41,7 @@ export function localApi({ origin, username = 'opencode', password }: Settings):
           path,
           method: write?.method ?? 'GET',
           ...(write?.method === 'PATCH' && { headers: { 'Content-Type': 'application/json' } }),
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(requestTimeout(path, write)),
           ...(password && { auth: `${username}:${password}` }),
         },
         (response) => {
@@ -136,6 +144,8 @@ export function changeConnection(api: Api, folder: string, row: Row) {
   })
 }
 
+export type ReadonlyReason = 'workspace' | 'unregistered' | 'config'
+
 export type Snapshot = {
   rows: Row[]
   name: string
@@ -144,6 +154,7 @@ export type Snapshot = {
   revision: string
   desired?: Choices
   language?: string
+  readonlyReason?: ReadonlyReason
   remember?: (names: string[], action: NonNullable<Row['action']>) => Promise<void>
   write?: (row: Row) => Promise<unknown>
 }
@@ -270,6 +281,7 @@ async function applyChanges(params: {
   let current: Snapshot | undefined = recheckFirst ? undefined : expected
   let latest = expected
   let completed = 0
+  const failed: string[] = []
   let index = 0
 
   for (const name of changes) {
@@ -300,21 +312,31 @@ async function applyChanges(params: {
       try {
         await runWrite({ ...row, action })
       } catch {
-        // The request might have reached the host. Only read back; never retry.
+        // The request might have reached the host. Only read back; never retry automatically.
       }
 
       const { next, verifiedNext } = await readbackAfterWrite(inspect, session, name, status, hasMore)
 
       latest = next
       const updated = next.rows.find((item) => item.name === name)
-
-      if (updated?.status !== status) break
-
       const original = expectedRows.get(name)!
 
-      original.status = updated.status
-      original.action = updated.action
-      expectedDigest = fingerprint(expected)
+      if (updated) {
+        original.status = updated.status
+        original.action = updated.action
+        original.title = updated.title
+        expectedDigest = fingerprint(expected)
+      }
+
+      if (updated?.status !== status) {
+        failed.push(name)
+
+        // Stop if plugin and loopback inventories diverged; otherwise continue remaining verified siblings.
+        if (!verifiedNext) break
+
+        current = next
+        continue
+      }
 
       if (verifiedNext) current = next
     }
@@ -322,7 +344,7 @@ async function applyChanges(params: {
     completed++
   }
 
-  return { latest, completed }
+  return { latest, completed, failed }
 }
 
 export function reviews(
@@ -448,6 +470,7 @@ export function reviews(
       directory,
       name: state.name,
       language: state.language,
+      ...(!writable && state.readonlyReason && { readonlyReason: state.readonlyReason }),
       entries: entries.map(({ members: _members, ...entry }) => entry),
     }
   }
@@ -520,15 +543,40 @@ export function reviews(
       )
       const choices = expected.desired ?? pendingTransient
       const entries = targets(expected.rows, expected.layout, expected.server, expected.name, choices)
-      const entry = entries.find((item) => (item.group ? item.group === input.group : item.name === input.name))
 
-      if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
-        throw new Error('Invalid change')
+      let action: NonNullable<Row['action']>
+      let targetChanges: string[]
+      let members: string[]
 
-      const action = entry.action
+      if (Array.isArray(input.names)) {
+        const requestedAction = input.action === 'connect' || input.action === 'disconnect' ? input.action : undefined
+
+        if (!requestedAction || input.names.length === 0 || input.names.length > 500) throw new Error('Invalid change')
+
+        const unique = [...new Set(input.names)]
+        const writableRows = new Map(
+          expected.rows.filter((row) => row.action && row.name !== 'deck').map((row) => [row.name, row]),
+        )
+
+        if (unique.some((name) => typeof name !== 'string' || !writableRows.has(name)))
+          throw new Error('Invalid change')
+
+        action = requestedAction
+        targetChanges = unique as string[]
+        members = targetChanges
+      } else {
+        const entry = entries.find((item) => (item.group ? item.group === input.group : item.name === input.name))
+
+        if (!entry?.action || entry.action !== input.action || entry.changes.length === 0)
+          throw new Error('Invalid change')
+
+        action = entry.action
+        targetChanges = entry.changes
+        members = entry.members ?? [entry.name]
+      }
+
       const desired = action === 'connect' ? 'enabled' : 'disabled'
       const status = action === 'connect' ? 'connected' : 'disabled'
-      const members = entry.members ?? [entry.name]
 
       writeEpoch++
 
@@ -540,11 +588,11 @@ export function reviews(
       if (!expected.desired && !disposed && !currentWrite.forgotten && Object.keys(pendingTransient).length > 0)
         transients.set(session, { server: expected.server, choices: cloneChoices(pendingTransient) })
 
-      const { latest, completed } = await applyChanges({
+      const { latest, completed, failed } = await applyChanges({
         inspect,
         session,
         expected,
-        changes: entry.changes,
+        changes: targetChanges,
         action,
         status,
         recheckFirst: Boolean(expected.remember),
@@ -555,9 +603,10 @@ export function reviews(
 
       return {
         ...commit(session, latest, nextTransient, !currentWrite.forgotten),
-        verified: completed === entry.changes.length,
+        verified: failed.length === 0 && completed === targetChanges.length,
         completed,
-        total: entry.changes.length,
+        total: targetChanges.length,
+        ...(failed.length > 0 && { failed, failedAction: action }),
       }
     } catch (error) {
       if (error instanceof SessionUnavailableError && error.definitive && !disposed) transients.delete(session)

@@ -3,7 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { enableDefaultApps, launchAccess, offerLauncher, refreshLauncher } from '../src/features/mobile/service'
+import {
+  type RefreshBlockedReason,
+  enableDefaultApps,
+  launchAccess,
+  offerLauncher,
+  refreshLauncher,
+} from '../src/features/mobile/service'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 import type { Session } from '@opencode/schema/session'
@@ -230,29 +236,30 @@ test('skip the folder refresh on busy sessions, jobs, pending interactions or in
   try {
     const { session, sessions, query, location } = f
     const busy = { ...session, id: 'ses_busy', time: { ...session.time, busy: 2, idle: 1 } }
-    const checks: [string, unknown][] = [
-      [sessions, { data: [session, busy], cursor: {} }],
-      [sessions, { data: [], cursor: {} }],
-      [sessions, { data: [session] }],
-      [sessions, { data: [session], cursor: { next: 'missing' } }],
-      [sessions, { data: [{ ...session, location: { directory: 'other' } }], cursor: {} }],
-      ['/api/experimental/job?status=running', { data: [{ sessionID: session.id }] }],
+    const checks: [string, unknown, RefreshBlockedReason][] = [
+      [sessions, { data: [session, busy], cursor: {} }, 'busy:work'],
+      [sessions, { data: [], cursor: {} }, 'busy:work'],
+      [sessions, { data: [session] }, 'busy:work'],
+      [sessions, { data: [session], cursor: { next: 'missing' } }, 'busy:work'],
+      [sessions, { data: [{ ...session, location: { directory: 'other' } }], cursor: {} }, 'busy:work'],
+      ['/api/experimental/job?status=running', { data: [{ sessionID: session.id }] }, 'busy:work'],
       [
         '/api/experimental/job?status=running',
         { data: [{ sessionID: 'ses_parent', kind: 'subagent', childSessionID: session.id }] },
+        'busy:work',
       ],
-      [`/api/permission/request${query}`, { location, data: [{}] }],
-      [`/api/form${query}`, { location, data: [{}] }],
-      [`/api/pty${query}`, { location, data: [{}] }],
-      [`/api/pty${query}`, undefined],
-      [`/api/form${query}`, { location: { directory: 'other' }, data: [] }],
+      [`/api/permission/request${query}`, { location, data: [{}] }, 'busy:requests'],
+      [`/api/form${query}`, { location, data: [{}] }, 'busy:requests'],
+      [`/api/pty${query}`, { location, data: [{}] }, 'busy:terminals'],
+      [`/api/pty${query}`, undefined, 'busy:terminals'],
+      [`/api/form${query}`, { location: { directory: 'other' }, data: [] }, 'busy:requests'],
     ]
 
-    for (const [path, response] of checks) {
+    for (const [path, response, expected] of checks) {
       const before = f.endpoints.get(path)
 
       f.endpoints.set(path, response)
-      expect(await f.refresh()).toBe('busy')
+      expect(await f.refresh()).toBe(expected)
       f.endpoints.set(path, before)
     }
     expect(f.writes).toEqual([])

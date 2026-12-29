@@ -4,12 +4,14 @@ const uri = 'ui://deck/panel.html'
 const mimeType = 'text/html;profile=mcp-app'
 const uiExtension = 'io.modelcontextprotocol/ui'
 const empty = { type: 'object', properties: {}, additionalProperties: false }
+const serverVersion = typeof __MCP_DECK_VERSION__ === 'string' ? __MCP_DECK_VERSION__ : '2.2.0'
 const edit = {
   type: 'object',
   properties: {
     token: { type: 'string' },
     name: { type: 'string' },
     group: { type: 'string' },
+    names: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 4096 }, minItems: 1, maxItems: 500 },
     action: { enum: ['connect', 'disconnect'], type: 'string' },
   },
   required: ['token', 'action'],
@@ -76,7 +78,12 @@ export function protocol(
 
     if (name === 'inventory' && exact(input, [])) return { content: [], structuredContent: await backend.list(session) }
 
-    if (name === 'change' && (exact(input, ['action', 'name', 'token']) || exact(input, ['action', 'group', 'token'])))
+    if (
+      name === 'change' &&
+      (exact(input, ['action', 'name', 'token']) ||
+        exact(input, ['action', 'group', 'token']) ||
+        exact(input, ['action', 'names', 'token']))
+    )
       return { content: [], structuredContent: await backend.change(session, obj(input)) }
 
     throw new Error('Refused')
@@ -108,7 +115,7 @@ export function protocol(
       return ok({
         protocolVersion,
         capabilities: { tools: {}, ...(ui && { resources: {} }) },
-        serverInfo: { name: 'MCP Deck', version: '2.2.0' },
+        serverInfo: { name: 'MCP Deck', version: serverVersion },
       })
     }
 

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -10,6 +10,17 @@ import { appController } from './inventory'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
+function secretsMatch(actual: string | undefined, expected: string) {
+  if (typeof actual !== 'string') return false
+
+  const left = Buffer.from(actual, 'utf8')
+  const right = Buffer.from(expected, 'utf8')
+
+  if (left.length !== right.length) return false
+
+  return timingSafeEqual(left, right)
+}
+
 // One unpooled transport per Location. The WebView talks only to OpenCode,
 // which supplies the session ID and checks deck_inventory / deck_change.
 export function servePanel(host: Context) {
@@ -19,6 +30,7 @@ export function servePanel(host: Context) {
   let registering: Promise<void> | undefined
   let registration: { dispose: () => Promise<void> } | undefined
   const secret = `Bearer ${randomUUID()}`
+  const secretHeader = secret
   const ready = () => !stopped && owner && negotiated
   const backend = appController(host, undefined, undefined, ready)
   const handler = () =>
@@ -31,9 +43,15 @@ export function servePanel(host: Context) {
     void respond(req, res)
   })
 
+  transport.headersTimeout = 15_000
+  transport.requestTimeout = 30_000
+  transport.on('error', () => {
+    // Keep runtime socket errors from surfacing as unhandled EventEmitter exceptions.
+  })
+
   async function respond(req: IncomingMessage, res: ServerResponse) {
-    const fail = (code: number) => {
-      res.writeHead(code)
+    const fail = (code: number, close = false) => {
+      res.writeHead(code, close ? { Connection: 'close' } : undefined)
       res.end()
     }
 
@@ -43,7 +61,7 @@ export function servePanel(host: Context) {
       req.url !== '/mcp' ||
       req.headers.host !== `127.0.0.1:${req.socket.localPort}` ||
       req.headers.origin !== undefined ||
-      req.headers.authorization !== secret
+      !secretsMatch(req.headers.authorization, secretHeader)
     )
       return fail(403)
 
@@ -56,15 +74,29 @@ export function servePanel(host: Context) {
       for await (const chunk of req) {
         raw += chunk
 
-        if (raw.length > 1_048_576) return fail(413)
+        if (raw.length > 1_048_576) {
+          fail(413, true)
+          req.destroy()
+
+          return
+        }
       }
       const packet = JSON.parse(raw)
 
       if (packet?.jsonrpc !== '2.0') return fail(400)
 
-      if (packet.method === 'initialize') {
-        negotiated = false
-        handle = handler()
+      if (packet.method === 'initialize' && (typeof packet.id === 'string' || typeof packet.id === 'number')) {
+        const nextHandle = handler()
+        const response = await nextHandle(packet)
+
+        handle = nextHandle
+
+        if (!response) return fail(202)
+
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        res.end(JSON.stringify(response))
+
+        return
       }
 
       const response = await handle(packet)
@@ -79,35 +111,63 @@ export function servePanel(host: Context) {
   }
 
   async function register() {
-    await new Promise<void>((resolve, reject) => {
-      transport.once('error', reject)
-      transport.listen(0, '127.0.0.1', resolve)
-    })
-    transport.unref()
-    const address = transport.address()
+    let listening = false
 
-    if (!address || typeof address === 'string' || stopped) throw new Error('MCP Deck unavailable')
+    try {
+      if (!transport.listening) {
+        await new Promise<void>((resolve, reject) => {
+          const onError = (error: Error) => {
+            transport.off('listening', onListening)
+            reject(error)
+          }
+          const onListening = () => {
+            transport.off('error', onError)
+            resolve()
+          }
 
-    registration = await host.mcp.transform((editor) => {
-      owner = !editor.get('deck')
+          transport.once('error', onError)
+          transport.once('listening', onListening)
+          transport.listen(0, '127.0.0.1')
+        })
+        listening = true
+        transport.unref()
+      }
 
-      panelOwners.delete(host)
+      const address = transport.address()
 
-      if (!owner || stopped) return
+      if (!address || typeof address === 'string' || stopped) throw new Error('MCP Deck unavailable')
 
-      panelOwners.add(host)
+      registration = await host.mcp.transform((editor) => {
+        owner = !editor.get('deck')
 
-      editor.set('deck', {
-        type: 'remote',
-        url: `http://127.0.0.1:${address.port}/mcp`,
-        headers: { Authorization: secret },
-        oauth: false,
-        protocol: 'legacy',
-        pool: false,
-        codemode: false,
+        panelOwners.delete(host)
+
+        if (!owner || stopped) return
+
+        panelOwners.add(host)
+
+        editor.set('deck', {
+          type: 'remote',
+          url: `http://127.0.0.1:${address.port}/mcp`,
+          headers: { Authorization: secretHeader },
+          oauth: false,
+          protocol: 'legacy',
+          pool: false,
+          codemode: false,
+        })
       })
-    })
+    } catch (error) {
+      registering = undefined
+
+      if (listening) {
+        transport.close()
+        transport.closeAllConnections()
+      }
+
+      throw error
+    }
   }
+
   // During setup OpenCode stages the transform until the plugin is active.
   // Only check ownership and connection status when the command runs.
   async function prepare() {
@@ -120,7 +180,14 @@ export function servePanel(host: Context) {
   async function start() {
     await prepare()
     for (let i = 0; i < 50 && !stopped; i++) {
-      const list = await host.mcp.list()
+      let list: Awaited<ReturnType<Context['mcp']['list']>>
+
+      try {
+        list = await host.mcp.list()
+      } catch {
+        await delay(100)
+        continue
+      }
 
       if (!owner) throw new Error('MCP server name “deck” is in use')
 
@@ -134,6 +201,7 @@ export function servePanel(host: Context) {
     }
     throw new Error('MCP Deck disconnected')
   }
+
   async function dispose() {
     stopped = true
     panelOwners.delete(host)

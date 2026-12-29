@@ -553,15 +553,23 @@ test('a failed optional command leaves all desktop RPCs available and disposable
   }
 })
 
-test('failed group choices remain reversible after refresh with persistence enabled', async () => {
+test('failed group choices continue healthy siblings, remain reversible, and can retry only failed members', async () => {
   const f = await fixture('group')
 
   try {
     f.state.stuck = true
     const result = await f.change((await f.open()).token, 'g0')
 
-    expect(result.verified).toBe(false)
+    expect(result).toMatchObject({
+      verified: false,
+      completed: 1,
+      total: 2,
+      failed: ['example'],
+      failedAction: 'connect',
+    })
+    expect(f.state.second).toBe(true)
     expect(f.desired).toEqual({ example: 'enabled', second: 'enabled' })
+
     const refreshed = await f.open()
 
     expect(refreshed.entries[0]).toMatchObject({ checked: true, action: 'disconnect' })
@@ -569,7 +577,7 @@ test('failed group choices remain reversible after refresh with persistence enab
 
     expect(off.verified).toBe(true)
     expect(f.desired).toEqual({ example: 'disabled', second: 'disabled' })
-    expect(f.writes).toHaveLength(1)
+    expect(f.writes).toHaveLength(3)
   } finally {
     await f.dispose()
   }

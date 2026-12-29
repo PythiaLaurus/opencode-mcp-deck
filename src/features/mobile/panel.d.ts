@@ -6,6 +6,10 @@ declare module '*/gui/mcp-logic' {
     desired?: string,
   ): { checked: boolean; action?: 'connect' | 'disconnect'; result?: string }
   export function mcpToggleAction(status: string): 'connect' | 'disconnect' | undefined
+  export function mcpRestoreAction(
+    status: string,
+    desired: 'enabled' | 'disabled',
+  ): 'connect' | 'disconnect' | undefined
   export type PanelGroup<T> = {
     kind: string
     path: string

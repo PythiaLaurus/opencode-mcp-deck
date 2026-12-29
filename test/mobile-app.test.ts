@@ -157,6 +157,119 @@ test('mobile group headings render counts inside a rounded-rectangle badge besid
   expect(app).toContain('font-variant-numeric: tabular-nums;')
 })
 
+test('mobile panel recovers from init failure, renders inline retry-failed action, and handles dynamic MCP titles', async () => {
+  // 1. Dynamic serverInfo.title appearing on connect does not abort remaining group members.
+  const rows: { name: string; title?: string; status: string; action: 'connect' | 'disconnect' }[] = [
+    { name: 'alpha', status: 'disabled', action: 'connect' },
+    { name: 'beta', status: 'disabled', action: 'connect' },
+  ]
+  const backend = reviews(folder, async () => ({
+    rows: structuredClone(rows),
+    server: 'local',
+    name: 'Host',
+    layout: {},
+    revision: 'r1',
+    write: async (row) => {
+      const target = rows.find((item) => item.name === row.name)!
+
+      target.status = 'connected'
+      target.action = 'disconnect'
+      target.title = `${row.name} Title`
+    },
+  }))
+  const opened = await backend.list(sid)
+  const switched = await backend.change(sid, { token: opened.token, group: opened.entries[0].group, action: 'connect' })
+
+  expect(switched).toMatchObject({ verified: true, completed: 2, total: 2 })
+
+  // 2. Retrying only failed members via `names` succeeds without toggling healthy siblings.
+  const retryRows: { name: string; status: string; action: 'connect' | 'disconnect' }[] = [
+    { name: 'bad', status: 'disabled', action: 'connect' },
+    { name: 'good', status: 'disabled', action: 'connect' },
+  ]
+  let failBad = true
+  const writeNames: string[] = []
+  const retryBackend = reviews(folder, async () => ({
+    rows: structuredClone(retryRows),
+    server: 'local',
+    name: 'Host',
+    layout: {},
+    revision: 'r1',
+    write: async (row) => {
+      writeNames.push(row.name)
+
+      if (row.name === 'bad' && failBad) throw new Error('transient')
+
+      const target = retryRows.find((item) => item.name === row.name)!
+
+      target.status = 'connected'
+      target.action = 'disconnect'
+    },
+  }))
+  const first = await retryBackend.list(sid)
+  const partial = await retryBackend.change(sid, {
+    token: first.token,
+    group: first.entries[0].group,
+    action: 'connect',
+  })
+
+  expect(partial).toMatchObject({ verified: false, completed: 1, total: 2, failed: ['bad'], failedAction: 'connect' })
+  failBad = false
+  writeNames.length = 0
+  const retried = await retryBackend.change(sid, {
+    token: partial.token,
+    names: partial.failed,
+    action: partial.failedAction,
+  })
+
+  expect(retried).toMatchObject({ verified: true, completed: 1, total: 1 })
+  expect(writeNames).toEqual(['bad'])
+
+  // 3. Panel inline Retry failed action submits only failed names.
+  const { element, reply, calls } = panel('mobile', 480)
+
+  reply(2, {
+    structuredContent: {
+      directory: folder,
+      name: 'Host',
+      token: 'tok-partial',
+      verified: false,
+      completed: 1,
+      total: 2,
+      failed: ['bad'],
+      failedAction: 'connect',
+      entries: [
+        {
+          name: 'Host',
+          depth: 0,
+          group: 'g0',
+          count: 2,
+          connected: 1,
+          checked: true,
+          action: 'disconnect',
+          changes: ['good'],
+        },
+        {
+          name: 'bad',
+          depth: 1,
+          status: 'disabled',
+          checked: true,
+          result: 'failed',
+          action: 'disconnect',
+          changes: ['bad'],
+        },
+        { name: 'good', depth: 1, status: 'connected', checked: true, action: 'disconnect', changes: ['good'] },
+      ],
+    },
+  })
+  expect(element('action').hidden).toBe(false)
+  element('action').onclick()
+  expect(calls.at(-1)).toEqual({
+    name: 'change',
+    arguments: { names: ['bad'], action: 'connect', token: 'tok-partial' },
+  })
+})
+
 test('mobile search stays compact during composition and preserves the query on Done or Enter', () => {
   const { element, dataset } = panel('mobile', 480)
   const search = element('search')
