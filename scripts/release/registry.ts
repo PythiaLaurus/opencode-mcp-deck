@@ -34,10 +34,16 @@ export async function registryManifest(
     `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(selector)}`,
     {
       headers: { 'cache-control': 'no-cache' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
     },
   )
 
-  if (response.status === 404 || response.status === 429 || response.status >= 500) return
+  if (response.status === 404 || response.status === 429 || response.status >= 500) {
+    await response.body?.cancel()
+
+    return
+  }
 
   assert.equal(response.status, 200, `Unexpected registry response: ${response.status}`)
   const manifest = (await response.json()) as Manifest

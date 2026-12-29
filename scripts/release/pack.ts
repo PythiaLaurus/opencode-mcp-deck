@@ -37,6 +37,23 @@ function pack(cwd: string): PackResult {
 }
 
 checkCandidateVersion(manifestInfo.version, await readFile('CHANGELOG.md', 'utf8'))
+const guiVersion = await readFile('gui/version.js', 'utf8')
+
+assert.equal(guiVersion.trim(), `module.exports = '${manifestInfo.version}'`, 'gui/version.js version mismatch')
+const [tuiBundle, serverBundle] = await Promise.all([
+  readFile('dist/tui.js', 'utf8'),
+  readFile('dist/server.js', 'utf8'),
+])
+
+assert.ok(
+  tuiBundle.includes(JSON.stringify(manifestInfo.version)),
+  `dist/tui.js does not contain embedded version ${manifestInfo.version}`,
+)
+assert.ok(
+  serverBundle.includes(JSON.stringify(manifestInfo.version)) &&
+    serverBundle.includes(`appInfo: { name: 'MCP Deck', version: '${manifestInfo.version}' }`),
+  `dist/server.js does not contain embedded version ${manifestInfo.version}`,
+)
 await mkdir(output)
 const full = pack(process.cwd())
 const noGuiVersion = packageVersionFor(full.version, 'no-gui')

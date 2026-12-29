@@ -181,9 +181,12 @@ test('Release records manual review before source CI and both Publish triggers e
   })
   expect(publish.on).toHaveProperty('workflow_dispatch')
   expect(publish.on.release.types).toEqual(['published'])
+  expect(publish.concurrency['cancel-in-progress']).toBe(false)
   const steps = publish.jobs.npm.steps as { run?: string }[]
   const verification = steps.findIndex((step) => step.run === 'bun scripts/release/review.ts verify')
+  const tagCheck = steps.find((step) => step.run?.includes('GITHUB_REF'))
 
+  expect(tagCheck?.run).toContain('refs/tags/')
   expect(verification).toBeGreaterThanOrEqual(0)
   expect(verification).toBeLessThan(steps.findIndex((step) => step.run?.includes('npm publish ')))
   expect(steps[verification]).not.toHaveProperty('if')

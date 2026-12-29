@@ -22,19 +22,31 @@ test('release registry lookup uses the exact HTTP version endpoint, independent 
   expect(await registryManifest('synthetic-package', '1.2.3')).toEqual(manifest)
   expect(mockFetch).toHaveBeenCalledWith('https://registry.npmjs.org/synthetic-package/1.2.3', {
     headers: { 'cache-control': 'no-cache' },
+    redirect: 'error',
+    signal: expect.any(AbortSignal),
   })
   mockFetch.mockResolvedValueOnce(Response.json(manifest))
   await Promise.resolve(expect(registryManifest('synthetic-package', '0.0.1-no-gui.1.2.3', 'no-gui')).rejects.toThrow())
   expect(mockFetch).toHaveBeenCalledWith('https://registry.npmjs.org/synthetic-package/no-gui', {
     headers: { 'cache-control': 'no-cache' },
+    redirect: 'error',
+    signal: expect.any(AbortSignal),
   })
 })
 
 test.each([404, 429, 500, 503])(
-  'registry propagation/transient HTTP %s remains retryable without publication',
+  'registry propagation/transient HTTP %s remains retryable without publication and cancels response body',
   async (status) => {
-    spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }))
+    let cancelled = false
+    const response = new Response('retryable', { status })
+    const cancelSpy = spyOn(response.body!, 'cancel').mockImplementation(async () => {
+      cancelled = true
+    })
+
+    spyOn(globalThis, 'fetch').mockResolvedValue(response)
     expect(await registryManifest('synthetic-package', '1.2.3')).toBeUndefined()
+    expect(cancelled).toBe(true)
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
   },
 )
 

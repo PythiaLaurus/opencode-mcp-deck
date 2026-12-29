@@ -38,9 +38,14 @@ const run = await waitFor('npm Publish', () => {
   const dispatchRuns = api<{ workflow_runs: PublishRun[] }>(
     `repos/${repository}/actions/workflows/publish.yml/runs?event=workflow_dispatch&head_sha=${sha}&per_page=100`,
   ).workflow_runs
-  const runs = [...releaseRuns, ...dispatchRuns].filter((candidate) => candidate.head_branch === tag)
+  const runs = [...releaseRuns, ...dispatchRuns]
+    .filter((candidate) => candidate.head_branch === tag)
+    .sort((left, right) => right.id - left.id)
+  const latest = runs[0]
 
-  return runs.find((candidate) => candidate.status === 'completed')
+  if (!latest || latest.status !== 'completed') return
+
+  return latest
 })
 
 assertRun(run, sha, 'publish.yml', run.event === 'workflow_dispatch' ? 'workflow_dispatch' : 'release')

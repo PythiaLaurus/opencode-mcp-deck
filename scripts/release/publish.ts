@@ -2,14 +2,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { api, command, environment, mainSha } from './github'
+import { checkCandidateVersion } from './versions'
 
 const repository = environment('GITHUB_REPOSITORY')
 const sha = environment('RELEASE_SHA')
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
 const tag = `v${version}`
+const changelog = readFileSync('CHANGELOG.md', 'utf8')
 
 assert.match(version, /^\d+\.\d+\.\d+$/u)
 assert.match(sha, /^[a-f\d]{40}$/u)
+checkCandidateVersion(version, changelog)
 assert.equal(mainSha(repository), sha, 'Main changed after final CI; do not publish a stale release')
 assert.equal(command('git', ['rev-parse', 'HEAD']), sha)
 
@@ -35,11 +38,24 @@ if (existing) {
     target_commitish: sha,
     previous_tag_name: previous.tag_name,
   })
-  const changelog = readFileSync('CHANGELOG.md', 'utf8')
-  const start = changelog.indexOf(`## [${version}] - `)
+  const lines = changelog.replaceAll('\r\n', '\n').split('\n')
+  const headingPrefix = `## [${version}] - `
+  const startLine = lines.findIndex((line) => line.startsWith(headingPrefix))
 
-  assert.ok(start !== -1, 'Missing shipped changelog heading')
-  const section = changelog.slice(start).split('\n## [', 1)[0].split('\n').slice(1).join('\n').trim()
+  assert.ok(startLine !== -1, 'Missing shipped changelog heading')
+  let endLine = lines.length
+
+  for (let index = startLine + 1; index < lines.length; index++) {
+    if (lines[index].startsWith('## [')) {
+      endLine = index
+      break
+    }
+  }
+
+  const section = lines
+    .slice(startLine + 1, endLine)
+    .join('\n')
+    .trim()
   const notes = [
     section && `## Highlights\n\n${section}`,
     '## Upgrade notes\n\nRestart OpenCode after updating MCP Deck. The MCP Deck corner font is optional.',
