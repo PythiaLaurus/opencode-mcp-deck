@@ -13,6 +13,7 @@ import type { McpMutation, McpSource, McpTarget, McpItem as TuiSidebarMcpItem } 
 export type McpPreferencesAccess = {
   load(): Promise<void> | undefined
   desiredMcpState(scope: string, name: string): DesiredMcpStates[string] | undefined
+  desiredMcpStates?(scope: string): DesiredMcpStates
   setDesiredMcpState(scope: string, name: string, state: DesiredMcpStates[string]): void
   setDesiredMcpStates?(scope: string, states: DesiredMcpStates): void
 }
@@ -154,6 +155,31 @@ export function createMcpModel(
   let activation = 0
   let bulkSequence = 0
   let activeTarget: string | undefined
+  let reconnectController: AbortController | undefined
+
+  function cancelReconnect(reason?: unknown) {
+    if (!reconnectController) return
+
+    const active = reconnectController
+
+    reconnectController = undefined
+    active.abort(reason ?? new DOMException('Superseded', 'AbortError'))
+  }
+
+  function cancelTargetMutations(targetKey?: string) {
+    if (!targetKey) {
+      for (const pending of mutations.values()) pending.cancel()
+      mutations.clear()
+
+      return
+    }
+
+    const keys = targetServerKeys.get(targetKey)
+
+    if (!keys) return
+
+    for (const key of keys) mutations.get(key)?.cancel()
+  }
   const canChange = (action: McpAction, current = target()) => options.supportsChange?.(current, action) !== false
   const requireChange = (action: McpAction, current: McpTarget) => {
     if (!canChange(action, current)) throw unsupportedChange(action)
@@ -297,10 +323,10 @@ export function createMcpModel(
     options.signal?.removeEventListener('abort', dispose)
     activeTarget = undefined
     activation += 1
+    cancelReconnect(options.signal?.aborted ? options.signal.reason : new DOMException('Disposed', 'AbortError'))
     activeBulk.clear()
     refreshing.clear()
-    for (const pending of mutations.values()) pending.cancel()
-    mutations.clear()
+    cancelTargetMutations()
     mutationRetries.clear()
     bulkRetries.clear()
     selectedPresetStates.clear()
@@ -356,6 +382,10 @@ export function createMcpModel(
     }
 
     activation += 1
+    cancelReconnect()
+
+    if (previous) cancelTargetMutations(previous)
+
     requests.abortAll()
     serverRequests.abortAll()
     refreshing.clear()
@@ -464,12 +494,11 @@ export function createMcpModel(
 
     if (pending && !force) return pending
 
-    const requestState = requests.start(
-      resolved.key,
-      'refresh MCP servers',
-      Object.hasOwn(snapshots(), resolved.key),
-      force,
-    )
+    const hasData =
+      options.cache === 'source'
+        ? Boolean(requests.state(resolved.key).lastSuccessfulAt) || source.list(resolved).length > 0
+        : Object.hasOwn(snapshots(), resolved.key)
+    const requestState = requests.start(resolved.key, 'refresh MCP servers', hasData, force)
 
     if (!requestState) return pending ?? []
 
@@ -619,6 +648,8 @@ export function createMcpModel(
 
     const resolved = current ?? target()
 
+    if (target().key !== resolved.key) return
+
     setActive(resolved)
     const generation = ++activation
     const hydration = preferences.load()
@@ -633,11 +664,16 @@ export function createMcpModel(
 
     if (isDisposed || !persist() || generation !== activation || target().key !== resolved.key) return
 
+    const desiredByName = preferences.desiredMcpStates?.(resolved.scope)
     const results = await Promise.allSettled(
       items.map(async (item) => {
         if (isDisposed || !persist() || generation !== activation || target().key !== resolved.key) return
 
-        const desired = preferences.desiredMcpState(resolved.scope, item.name)
+        let desired: DesiredMcpStates[string] | undefined
+
+        if (desiredByName) desired = Object.hasOwn(desiredByName, item.name) ? desiredByName[item.name] : undefined
+        else desired = preferences.desiredMcpState(resolved.scope, item.name)
+
         const action = mcpRestoreAction(item.status, desired)
 
         if (!action || !canChange(action, resolved)) return
@@ -668,7 +704,19 @@ export function createMcpModel(
 
     const resolved = current ?? target()
 
-    return retryBackgroundRefresh(() => activate(resolved), { signal: lifecycle.signal })
+    cancelReconnect()
+    const attempt = new AbortController()
+
+    reconnectController = attempt
+    const onDisposeAbort = () => attempt.abort(lifecycle.signal.reason)
+
+    lifecycle.signal.addEventListener('abort', onDisposeAbort, { once: true })
+
+    return retryBackgroundRefresh(() => activate(resolved), { signal: attempt.signal }).finally(() => {
+      lifecycle.signal.removeEventListener('abort', onDisposeAbort)
+
+      if (reconnectController === attempt) reconnectController = undefined
+    })
   }
 
   function bulkState(current?: McpTarget): McpBulkState {
@@ -805,6 +853,8 @@ export function createMcpModel(
 
       activeTarget = undefined
       activation += 1
+      cancelReconnect()
+      cancelTargetMutations(current.key)
       activeBulk.delete(current.key)
       setBulkStates((values) => {
         const state = values[current.key]
@@ -818,6 +868,13 @@ export function createMcpModel(
       refreshing.clear()
       touchTarget(current.key)
       pruneInactive()
+    },
+    reconcilePreset(current?: McpTarget) {
+      if (isDisposed) return
+
+      const resolved = current ?? target()
+
+      reconcileSelectedPreset(resolved, list(resolved))
     },
     releaseTarget,
     dispose,

@@ -95,7 +95,14 @@ export function SectionFilter(props: {
         }}
       />
       <Show when={props.query}>
-        <text flexShrink={0} fg={mutedColor()} onMouseDown={() => props.onInput('')}>
+        <text
+          flexShrink={0}
+          fg={mutedColor()}
+          onMouseDown={(event) => {
+            event.stopPropagation()
+            props.onInput('')
+          }}
+        >
           {icons.icon('close')}
         </text>
       </Show>

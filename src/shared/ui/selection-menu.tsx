@@ -1,6 +1,6 @@
 import { type ScrollBoxRenderable, TextAttributes } from '@opentui/core'
 import { useTerminalDimensions } from '@opentui/solid'
-import { For, createEffect, onCleanup } from 'solid-js'
+import { For, Show, createEffect, onCleanup } from 'solid-js'
 
 import { PLUGIN_ID } from '../config'
 
@@ -40,6 +40,12 @@ export function SelectionMenu(props: {
   })
   function move(offset: number) {
     if (props.options.length === 0) return
+
+    if (props.options.length === 1) {
+      body?.scrollBy(offset)
+
+      return
+    }
 
     const next = (active() + offset + props.options.length) % props.options.length
 
@@ -85,49 +91,51 @@ export function SelectionMenu(props: {
           scroll.ref(node)
         }}
         height={
-          props.adaptive
-            ? Math.min(
-                props.height ?? Math.min(props.options.length * 3, 15),
-                Math.max(2, Math.floor(dimensions().height * 0.75) - 8),
+          props.adaptive === false
+            ? (props.height ?? Math.min(Math.max(props.options.length, 1) * 3, 15))
+            : Math.min(
+                props.height ?? Math.min(Math.max(props.options.length, 1) * 3, 15),
+                Math.max(4, dimensions().height - 6),
               )
-            : (props.height ?? Math.min(props.options.length * 3, 15))
         }
         scrollX={false}
       >
         <box gap={1}>
-          <For each={props.options}>
-            {(option, index) => (
-              <SelectionBox
-                id={`${prefix}.${index()}`}
-                paddingLeft={1}
-                paddingRight={1}
-                backgroundColor={active() === index() ? theme().backgroundElement : undefined}
-                onMouseOver={() => setActive(index())}
-                onMouseUp={(event) => {
-                  event.stopPropagation()
-                  setActive(index())
-                  props.onSelect(option)
-                }}
-              >
-                {props.renderOption?.(option) ?? (
-                  <>
-                    <text
-                      attributes={active() === index() ? TextAttributes.BOLD : undefined}
-                      fg={theme().text}
-                      wrapMode="word"
-                    >
-                      {option.icon ? `${icons.icon(option.icon)} ` : ''}
-                      {option.title}
-                    </text>
-                    <text fg={theme().textMuted} wrapMode="word">
-                      {option.description}
-                    </text>
-                    {props.renderDetails?.(option)}
-                  </>
-                )}
-              </SelectionBox>
-            )}
-          </For>
+          <Show when={props.options.length > 0} fallback={<text fg={theme().textMuted}>No items available</text>}>
+            <For each={props.options}>
+              {(option, index) => (
+                <SelectionBox
+                  id={`${prefix}.${index()}`}
+                  paddingLeft={1}
+                  paddingRight={1}
+                  backgroundColor={active() === index() ? theme().backgroundElement : undefined}
+                  onMouseOver={() => setActive(index())}
+                  onMouseUp={(event) => {
+                    event.stopPropagation()
+                    setActive(index())
+                    props.onSelect(option)
+                  }}
+                >
+                  {props.renderOption?.(option) ?? (
+                    <>
+                      <text
+                        attributes={active() === index() ? TextAttributes.BOLD : undefined}
+                        fg={theme().text}
+                        wrapMode="word"
+                      >
+                        {option.icon ? `${icons.icon(option.icon)} ` : ''}
+                        {option.title}
+                      </text>
+                      <text fg={theme().textMuted} wrapMode="word">
+                        {option.description}
+                      </text>
+                      {props.renderDetails?.(option)}
+                    </>
+                  )}
+                </SelectionBox>
+              )}
+            </For>
+          </Show>
         </box>
       </scrollbox>
       <text fg={theme().textMuted}>

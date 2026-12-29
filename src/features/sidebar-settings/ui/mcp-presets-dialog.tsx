@@ -75,14 +75,23 @@ export function openMcpPresets(api: TuiPluginApi, controller: McpController, pre
         confirmIcon="delete"
         onCancel={() => dialogs.back()}
         onConfirm={() => {
-          if (preferences.deleteMcpPreset(name)) {
-            controller.clearSelectedPreset(name)
-            notify(`Deleted ${name}`)
-          } else {
+          try {
+            if (preferences.deleteMcpPreset(name)) {
+              controller.clearSelectedPreset(name)
+              notify(`Deleted ${name}`)
+            } else {
+              api.ui.toast({
+                variant: 'warning',
+                title: 'MCP presets',
+                message: 'MCP preset no longer exists',
+                duration: 4000,
+              })
+            }
+          } catch (error) {
             api.ui.toast({
-              variant: 'warning',
+              variant: 'error',
               title: 'MCP presets',
-              message: 'MCP preset no longer exists',
+              message: error instanceof Error ? error.message : 'Could not delete the preset',
               duration: 4000,
             })
           }

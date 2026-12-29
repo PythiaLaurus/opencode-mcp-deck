@@ -21,8 +21,34 @@ export type DesiredMcpStates = Record<string, DesiredMcpState>
 export type McpPresets = Record<string, DesiredMcpStates>
 export type McpServerGroups = Record<string, string>
 
+function trimTrailingSlashes(path: string) {
+  let end = path.length
+
+  while (end > 1 && (path[end - 1] === '/' || path[end - 1] === '\\')) end--
+
+  return path.slice(0, end)
+}
+
+function isWithinWorktree(directory: string, worktree: string) {
+  const dir = trimTrailingSlashes(directory)
+  const root = trimTrailingSlashes(worktree)
+
+  if (dir === root) return true
+
+  if (dir.length <= root.length) return false
+
+  if (!dir.startsWith(root)) return false
+
+  const boundary = dir[root.length]
+
+  return boundary === '/' || boundary === '\\'
+}
+
 export function preferencesScope(path: { worktree?: string; directory?: string }) {
-  return path.worktree || path.directory || 'global'
+  if (path.directory && path.worktree)
+    return isWithinWorktree(path.directory, path.worktree) ? path.worktree : path.directory
+
+  return path.directory || path.worktree || 'global'
 }
 
 export const DEFAULT_SECTION_EXPANSION: SectionVisibility = {

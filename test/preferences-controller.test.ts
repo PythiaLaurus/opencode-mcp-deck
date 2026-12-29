@@ -99,3 +99,48 @@ test('reconciles conflicting MCP preset saves from independent controllers', asy
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('preferences controller filters @server groups, exposes activeWorktreeLabel, retries startup load, and guards configured-only presets', async () => {
+  let loadAttempts = 0
+  const toasts: string[] = []
+  const store: PreferencesStore = {
+    async load() {
+      loadAttempts += 1
+
+      if (loadAttempts === 1) throw new Error('transient lock busy')
+
+      return {
+        global: {},
+        worktrees: {},
+        user: {
+          mcpServerGroups: {
+            docs: 'Research',
+            bad: '@server/local/Tools',
+            '["local","docs"]': 'Scoped',
+          },
+        },
+      }
+    },
+    async update() {},
+    async flush() {},
+  }
+  const api = {
+    ui: { toast: (toast: { message: string }) => toasts.push(toast.message) },
+  } as unknown as TuiPluginApi
+  const controller = createPreferencesController(api, pluginConfig(undefined), store, {
+    mcpPresets: { Builtin: { docs: 'enabled' } },
+  })
+
+  await controller.load()
+  expect(loadAttempts).toBe(2)
+  expect(toasts).toEqual([])
+  expect(controller.mcpServerGroups()).toEqual({ docs: 'Research' })
+
+  controller.setActiveScope('/repo/work')
+  expect(controller.preferenceScope()).toBe('global')
+  expect(controller.preferenceScopeLabel()).toBe('Global')
+  expect(controller.activeWorktreeLabel()).toBe('/repo/work')
+
+  expect(() => controller.deleteMcpPreset('Builtin')).toThrow('Configured default presets cannot be deleted')
+  expect(() => controller.renameMcpPreset('Builtin', 'Custom')).toThrow('Configured default presets cannot be renamed')
+})

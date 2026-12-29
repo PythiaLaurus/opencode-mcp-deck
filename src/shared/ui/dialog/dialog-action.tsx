@@ -12,6 +12,7 @@ export function DialogAction(props: {
   selected: boolean
   disabled?: boolean
   onSelect: () => void
+  onMouseOut?: () => void
   onActivate: () => void
 }) {
   const icons = useIcons()
@@ -23,6 +24,7 @@ export function DialogAction(props: {
       id={props.id}
       backgroundColor={selected() ? theme().primary : undefined}
       onMouseOver={() => props.onSelect()}
+      onMouseOut={() => props.onMouseOut?.()}
       onMouseDown={(event) => event.stopPropagation()}
       onMouseUp={(event) => {
         event.stopPropagation()

@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { onCleanup } from 'solid-js'
 
+import { createOpenCodeV2Api } from '../src/app/opencode-v2/adapter'
+
 import type { Plugin } from '@opencode/plugin/tui'
 import type { JSX } from '@opentui/solid'
 
@@ -269,4 +271,81 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     bootstrap.renderer.destroy()
     await rm(stateDirectory, { recursive: true, force: true })
   }
+})
+
+test('OpenCode 2.x adapter tracks routed directory dynamically, isolates disposer failures, and guards ui.dialog.clear', async () => {
+  let currentSessionID = 'ses-1'
+  let hostClearCalls = 0
+  let hostShowClose: (() => void) | undefined
+  const sessions: Record<string, { id: string; location: { directory: string; workspaceID?: string } }> = {
+    'ses-1': { id: 'ses-1', location: { directory: '/repo-one', workspaceID: 'ws-one' } },
+    'ses-2': { id: 'ses-2', location: { directory: '/repo-two', workspaceID: 'ws-two' } },
+  }
+  const adapter = createOpenCodeV2Api({
+    options: {},
+    location: { directory: '/repo-one' },
+    renderer: { keyInput: { on() {}, off() {} }, currentFocusedRenderable: null },
+    client: { mcp: {} },
+    data: {
+      on: () => () => {},
+      session: {
+        list: () => Object.values(sessions),
+        get: (id: string) => sessions[id],
+      },
+      location: {
+        default: () => ({ directory: '/repo-one' }),
+        mcp: { server: { list: () => [], sync: async () => {}, invalidate() {} } },
+      },
+    },
+    theme,
+    keymap: {
+      layer: () => {},
+      commands: () => [],
+      dispatch: () => {},
+    },
+    ui: {
+      router: { current: () => ({ type: 'session', sessionID: currentSessionID }) },
+      toast: { show() {} },
+      dialog: {
+        show: (_render: unknown, onClose?: () => void) => {
+          hostShowClose = onClose
+        },
+        set() {},
+        clear: () => {
+          hostClearCalls += 1
+        },
+      },
+    },
+    slots: { claim: () => () => {} },
+  } as unknown as Plugin.Context)
+
+  expect(adapter.api.state.path.worktree).toBe('/repo-one')
+  expect(adapter.api.state.session.get('ses-2')).toMatchObject({ directory: '/repo-two', workspaceID: 'ws-two' })
+
+  currentSessionID = 'ses-2'
+  expect(adapter.api.state.path.worktree).toBe('/repo-two')
+  expect(adapter.api.state.path.directory).toBe('/repo-two')
+
+  // ui.dialog.clear must not clobber external dialogs when MCP Deck's dialog is already closed.
+  adapter.api.ui.dialog.clear()
+  expect(hostClearCalls).toBe(0)
+  adapter.api.ui.dialog.replace(() => null)
+  expect(adapter.api.ui.dialog.open).toBe(true)
+  hostShowClose?.()
+  expect(adapter.api.ui.dialog.open).toBe(false)
+  adapter.api.ui.dialog.clear()
+  expect(hostClearCalls).toBe(0)
+
+  // dispose() runs all remaining disposers even if one throws.
+  const order: string[] = []
+
+  adapter.api.lifecycle.onDispose(() => {
+    order.push('first')
+  })
+  adapter.api.lifecycle.onDispose(() => {
+    order.push('throwing')
+    throw new Error('boom')
+  })
+  await adapter.dispose()
+  expect(order).toEqual(['throwing', 'first'])
 })

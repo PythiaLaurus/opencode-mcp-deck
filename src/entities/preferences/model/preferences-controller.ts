@@ -3,7 +3,7 @@ import { createSignal } from 'solid-js'
 import { type PluginConfig, type SidebarSection } from '../../../shared/config'
 
 import { builtInPreferences } from './built-ins'
-import { assignMcpGroup, scopedMcpIdentity } from './group-assignments'
+import { assignMcpGroup, parseServerGroupIdentity, scopedMcpIdentity } from './group-assignments'
 import { createPreferencePresetActions } from './preset-actions'
 import { applyPreferencesUpdate } from './reducer'
 import {
@@ -63,7 +63,9 @@ export function createPreferencesModel(
   const [mcpPresets, setMcpPresets] = createSignal<McpPresets>(configured.mcpPresets ?? {})
   const [favoriteMcpServers, setFavoriteMcpServers] = createSignal(new Set<string>())
   const tuiGroups = (groups: McpServerGroups) =>
-    Object.fromEntries(Object.entries(groups).filter(([key]) => !scopedMcpIdentity(key)))
+    Object.fromEntries(
+      Object.entries(groups).filter(([key, value]) => !scopedMcpIdentity(key) && !parseServerGroupIdentity(value)),
+    )
   const [mcpServerGroups, setMcpServerGroups] = createSignal<McpServerGroups>(
     tuiGroups(configured.mcpServerGroups ?? {}),
   )
@@ -71,6 +73,7 @@ export function createPreferencesModel(
   const [revision, setRevision] = createSignal(0)
   const sessionLayouts = new Map<string, SessionLayout>()
   const pendingUpdates: PreferencesUpdate[] = []
+  const pendingFavoriteToggles: string[] = []
   let document: PreferencesDocument = emptyPreferencesDocument()
   let isHydrated = false
   let hydration: Promise<void> | undefined
@@ -92,7 +95,11 @@ export function createPreferencesModel(
   }
 
   function persist(request: Promise<void>) {
-    void request.catch(showPersistenceWarning)
+    void request
+      .then(() => {
+        isPersistenceWarningShown = false
+      })
+      .catch(showPersistenceWarning)
   }
 
   function validKey(value: string) {
@@ -163,29 +170,64 @@ export function createPreferencesModel(
     refreshResolved()
   }
 
+  async function loadWithRetry() {
+    let lastError: unknown
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const loaded = await store.load()
+
+        isPersistenceWarningShown = false
+
+        return loaded
+      } catch (error) {
+        lastError = error
+
+        if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt))
+      }
+    }
+
+    showPersistenceWarning(lastError)
+
+    return emptyPreferencesDocument()
+  }
+
   function load() {
     if (isHydrated) return Promise.resolve()
 
     if (hydration) return hydration
 
-    hydration = store
-      .load()
-      .catch((error) => {
-        showPersistenceWarning(error)
+    hydration = loadWithRetry().then((loaded) => {
+      document = loaded
+      for (const change of pendingUpdates) document = applyPreferencesUpdate(document, change)
 
-        return emptyPreferencesDocument()
-      })
-      .then((loaded) => {
-        document = loaded
-        for (const change of pendingUpdates) document = applyPreferencesUpdate(document, change)
-        isHydrated = true
-        const queued = [...pendingUpdates]
+      if (pendingFavoriteToggles.length > 0) {
+        const favorites = new Set(document.user.favoriteMcpServers)
+        const queuedFavorites = [...pendingFavoriteToggles]
 
-        pendingUpdates.length = 0
+        pendingFavoriteToggles.length = 0
 
-        for (const change of queued) persist(store.update(change))
-        applyDocument(document)
-      })
+        for (const name of queuedFavorites) {
+          const favorite = !favorites.has(name)
+
+          if (favorite) favorites.add(name)
+          else favorites.delete(name)
+
+          const change: PreferencesUpdate = { user: { favoriteMcpServer: { name, favorite } } }
+
+          document = applyPreferencesUpdate(document, change)
+          pendingUpdates.push(change)
+        }
+      }
+
+      isHydrated = true
+      const queued = [...pendingUpdates]
+
+      pendingUpdates.length = 0
+
+      for (const change of queued) persist(store.update(change))
+      applyDocument(document)
+    })
 
     return hydration
   }
@@ -205,6 +247,7 @@ export function createPreferencesModel(
 
         if (observedRevision !== updateRevision) continue
 
+        isPersistenceWarningShown = false
         sessionLayouts.clear()
         applyDocument(latest)
 
@@ -249,12 +292,16 @@ export function createPreferencesModel(
         const name = Object.keys(actual).find(
           (candidate) => candidate.toLocaleLowerCase() === mcpPreset.name.toLocaleLowerCase(),
         )
+        const configuredOnly = (presetName: string) =>
+          Object.hasOwn(configured.mcpPresets ?? {}, presetName) && !Object.hasOwn(actual, presetName)
         let isApplied: boolean
 
         if (mcpPreset.operation === 'delete') isApplied = !name
         else if (mcpPreset.operation === 'rename') {
           isApplied =
-            name === mcpPreset.name && (mcpPreset.previousName === mcpPreset.name || !actual[mcpPreset.previousName])
+            (name === mcpPreset.name &&
+              (mcpPreset.previousName === mcpPreset.name || !actual[mcpPreset.previousName])) ||
+            configuredOnly(mcpPreset.previousName)
         } else {
           isApplied =
             Boolean(name) &&
@@ -280,13 +327,14 @@ export function createPreferencesModel(
   }
 
   function toggleFavoriteMcpServer(name: string) {
+    if (!name) return
+
     if (!isHydrated) {
-      void load().then(() => toggleFavoriteMcpServer(name))
+      pendingFavoriteToggles.push(name)
+      void load()
 
       return
     }
-
-    if (!name) return
 
     const next = new Set(favoriteMcpServers())
 
@@ -310,13 +358,30 @@ export function createPreferencesModel(
     toggleFavoriteMcpServer,
     mcpServerGroups,
     setMcpServerGroup(name: string, value?: string) {
-      setMcpServerGroups(assignMcpGroup(mcpServerGroups(), name, value))
+      void load()
+      const next = assignMcpGroup(mcpServerGroups(), name, value)
+
+      if (!value && Object.hasOwn(configured.mcpServerGroups ?? {}, name)) {
+        next[name] = configured.mcpServerGroups![name]
+        ports.notifications.show({
+          variant: 'info',
+          title: 'MCP groups',
+          message: `${name} uses a configured default group (${configured.mcpServerGroups![name]}).`,
+        })
+      }
+
+      setMcpServerGroups(tuiGroups(next))
       update({ user: { mcpServerGroup: { name, group: value } } })
     },
     ready,
     preferenceScope,
     selectedScopeKey: () => targetKey(selectedTarget()),
     canUseWorktreeScope: () => activeTarget().kind === 'worktree',
+    activeWorktreeLabel: () => {
+      const target = activeTarget()
+
+      return target.kind === 'worktree' ? target.key : ''
+    },
     preferenceScopeLabel: () => {
       const target = activeTarget()
 
@@ -353,6 +418,8 @@ export function createPreferencesModel(
     ...createPreferencePresetActions({
       requireHydration,
       mcpPresets,
+      isConfiguredOnlyPreset: (name) =>
+        Object.hasOwn(configured.mcpPresets ?? {}, name) && !Object.hasOwn(document.user.mcpPresets ?? {}, name),
       persistMcpPresets,
     }),
     toggleMcpPersistence() {
@@ -363,10 +430,17 @@ export function createPreferencesModel(
       void load()
       update({ target: selectedTarget(), clearMcp: true })
     },
+    desiredMcpStates(scope: string) {
+      revision()
+
+      return resolveTarget(targetForScope(scope), false).desiredMcpStates
+    },
     desiredMcpState(scope: string, name: string) {
       revision()
 
-      return resolveTarget(targetForScope(scope), false).desiredMcpStates[name]
+      const states = resolveTarget(targetForScope(scope), false).desiredMcpStates
+
+      return Object.hasOwn(states, name) ? states[name] : undefined
     },
     setDesiredMcpState(scope: string, name: string, state: DesiredMcpState) {
       void load()

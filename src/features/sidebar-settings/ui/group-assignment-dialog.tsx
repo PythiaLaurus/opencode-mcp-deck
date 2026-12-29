@@ -1,6 +1,9 @@
+import { normalizeGroupStorageValue } from '../../../entities/preferences'
 import { SelectionMenu, useDialogs } from '../../../shared/ui'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
+
+const RESERVED_TUI_GROUPS = new Set(['favorites', 'ungrouped'])
 
 export function GroupAssignmentDialog(props: {
   api: TuiPluginApi
@@ -37,9 +40,17 @@ export function GroupAssignmentDialog(props: {
           title: props.title,
           value: '',
           onConfirm(value) {
-            if (!value.trim()) throw new Error('Group name is required')
+            const trimmed = value.trim()
 
-            props.onAssign(value)
+            if (!trimmed) throw new Error('Group name is required')
+
+            const normalized = normalizeGroupStorageValue(trimmed)
+
+            if (!normalized) throw new Error('This group name is reserved')
+
+            if (RESERVED_TUI_GROUPS.has(normalized.toLocaleLowerCase())) throw new Error('This group name is reserved')
+
+            props.onAssign(normalized)
             dialogs.back()
             dialogs.back()
           },

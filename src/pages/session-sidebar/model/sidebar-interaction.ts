@@ -60,11 +60,20 @@ export function createSidebarInteraction(
   let unregisterTargeted: (() => void) | undefined
   const filterLayers = new Set<() => void>()
   const focusTimers = new Set<ReturnType<typeof setTimeout>>()
+  let pendingFocusTimer: ReturnType<typeof setTimeout> | undefined
   let savedReturnTarget: Renderable | undefined
   let isPendingFocus = false
   let pendingSelectionId: string | undefined
   let preferredColumn: number | undefined
   let isDisposed = false
+
+  function clearPendingFocusTimer() {
+    if (pendingFocusTimer === undefined) return
+
+    clearTimeout(pendingFocusTimer)
+    focusTimers.delete(pendingFocusTimer)
+    pendingFocusTimer = undefined
+  }
 
   function available() {
     revision()
@@ -150,8 +159,9 @@ export function createSidebarInteraction(
   }
 
   function fulfillPendingFocus() {
-    if (!isPendingFocus || !isEffectivelyVisible(contentRoot)) return false
+    if (isDisposed || !isPendingFocus || !isEffectivelyVisible(contentRoot)) return false
 
+    clearPendingFocusTimer()
     isPendingFocus = false
     contentRoot?.focus()
     syncFocus()
@@ -164,10 +174,13 @@ export function createSidebarInteraction(
   }
 
   function focus(candidate?: Renderable | null, selection?: string) {
+    if (isDisposed) return false
+
     rememberReturnTarget(candidate ?? api.renderer.currentFocusedRenderable)
     pendingSelectionId = selection
 
     if (isEffectivelyVisible(contentRoot)) {
+      clearPendingFocusTimer()
       contentRoot?.focus()
       syncFocus()
 
@@ -182,6 +195,15 @@ export function createSidebarInteraction(
     const shouldToggle = !isPendingFocus
 
     isPendingFocus = true
+    clearPendingFocusTimer()
+    pendingFocusTimer = setTimeout(() => {
+      if (pendingFocusTimer) focusTimers.delete(pendingFocusTimer)
+
+      pendingFocusTimer = undefined
+      isPendingFocus = false
+      pendingSelectionId = undefined
+    }, 1500)
+    focusTimers.add(pendingFocusTimer)
 
     if (shouldToggle) api.keymap.dispatchCommand('session.sidebar.toggle')
 
@@ -275,6 +297,7 @@ export function createSidebarInteraction(
   }
 
   function leave() {
+    clearPendingFocusTimer()
     isPendingFocus = false
     pendingSelectionId = undefined
 
@@ -362,15 +385,15 @@ export function createSidebarInteraction(
     if (pendingSelectionId === descriptor.id && ownsFocus()) select(descriptor.id)
 
     return () => {
-      const before = available()
-      const index = before.findIndex((item) => item.id === descriptor.id)
-
       if (descriptors.get(descriptor.id) !== descriptor) return
+
+      const wasSelected = selectedId() === descriptor.id
+      const index = wasSelected ? available().findIndex((item) => item.id === descriptor.id) : -1
 
       descriptors.delete(descriptor.id)
       setRevision((value) => value + 1)
 
-      if (selectedId() !== descriptor.id) return
+      if (!wasSelected) return
 
       const after = available()
       const fallback = after[Math.min(Math.max(index, 0), after.length - 1)]

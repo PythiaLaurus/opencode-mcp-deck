@@ -117,7 +117,7 @@ export function PresetPreviewFrame(props: {
           <text flexShrink={0} fg={props.blocked ? theme().warning : theme().accent}>
             {icons.icon(props.blocked ? 'error' : 'info')}
           </text>
-          <text flexGrow={1} fg={props.blocked ? theme().warning : theme().textMuted} wrapMode="word" height={2}>
+          <text flexGrow={1} fg={props.blocked ? theme().warning : theme().textMuted} wrapMode="word">
             {props.blocked || props.notice}
           </text>
         </box>

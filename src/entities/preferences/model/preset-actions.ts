@@ -8,6 +8,7 @@ type UserUpdate = NonNullable<PreferencesUpdate['user']>
 export function createPreferencePresetActions(input: {
   requireHydration(): void
   mcpPresets(): McpPresets
+  isConfiguredOnlyPreset?(name: string): boolean
   persistMcpPresets(next: McpPresets, update: NonNullable<UserUpdate['mcpPreset']>): void
 }) {
   return {
@@ -45,17 +46,21 @@ export function createPreferencePresetActions(input: {
     renameMcpPreset(current: string, value: string) {
       input.requireHydration()
       const name = normalizePresetName(value)
-      const preset = input.mcpPresets()[current]
+      const presets = input.mcpPresets()
+      const preset = Object.hasOwn(presets, current) ? presets[current] : undefined
 
       if (!preset) throw new Error('MCP preset no longer exists')
 
+      if (input.isConfiguredOnlyPreset?.(current))
+        throw new Error('Configured default presets cannot be renamed here; edit the configuration file')
+
       if (
         name.toLocaleLowerCase() !== current.toLocaleLowerCase() &&
-        Object.keys(input.mcpPresets()).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase())
+        Object.keys(presets).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase())
       )
         throw new Error('A preset with this name already exists')
 
-      const next = { ...input.mcpPresets() }
+      const next = { ...presets }
 
       delete next[current]
       next[name] = preset
@@ -65,10 +70,14 @@ export function createPreferencePresetActions(input: {
     },
     deleteMcpPreset(name: string) {
       input.requireHydration()
+      const presets = input.mcpPresets()
 
-      if (!input.mcpPresets()[name]) return false
+      if (!Object.hasOwn(presets, name)) return false
 
-      const next = { ...input.mcpPresets() }
+      if (input.isConfiguredOnlyPreset?.(name))
+        throw new Error('Configured default presets cannot be deleted here; edit the configuration file')
+
+      const next = { ...presets }
 
       delete next[name]
       input.persistMcpPresets(next, { operation: 'delete', name })

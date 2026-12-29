@@ -68,7 +68,10 @@ export function SingleLinePrompt(props: TuiDialogPromptProps & { api: TuiPluginA
         cursorColor={theme().primary}
         placeholderColor={theme().textMuted}
         onInput={setValue}
-        on:focused={() => setActive(0)}
+        on:focused={() => {
+          setActive(0)
+          setHovered(undefined)
+        }}
       />
       <box
         ref={(node) => {
@@ -85,6 +88,7 @@ export function SingleLinePrompt(props: TuiDialogPromptProps & { api: TuiPluginA
           icon="save"
           selected={(hovered() ?? active()) === 1}
           onSelect={() => setHovered(1)}
+          onMouseOut={() => setHovered((current) => (current === 1 ? undefined : current))}
           onActivate={confirm}
         />
         <DialogAction
@@ -94,6 +98,7 @@ export function SingleLinePrompt(props: TuiDialogPromptProps & { api: TuiPluginA
           icon="close"
           selected={(hovered() ?? active()) === 2}
           onSelect={() => setHovered(2)}
+          onMouseOut={() => setHovered((current) => (current === 2 ? undefined : current))}
           onActivate={cancel}
         />
       </box>

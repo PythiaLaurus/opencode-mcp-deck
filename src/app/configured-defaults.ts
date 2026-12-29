@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 
 import {
   type ConfiguredDefaults,
@@ -8,10 +8,14 @@ import {
   parseConfiguredDefaults,
 } from '../entities/preferences'
 import { PROJECT_SETTINGS_FILE, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME } from '../shared/config'
+import { xdgConfigHome } from '../shared/lib/xdg'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 
 type ProjectReader = () => Promise<string | undefined>
+
+const PROJECT_READ_RETRIES = 2
+const PROJECT_READ_RETRY_BASE_MS = 100
 
 export function readProjectSettings(read: (path: string) => Promise<string | undefined>) {
   return read(PROJECT_SETTINGS_FILE)
@@ -31,18 +35,30 @@ function isMissing(error: unknown) {
 async function readSource(
   source: string,
   read: () => Promise<string | undefined>,
+  retries = 0,
 ): Promise<ConfiguredDefaults | undefined> {
-  try {
-    const content = await read()
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const content = await read()
 
-    if (!content?.trim()) return
+      if (!content?.trim()) return
 
-    return parseConfiguredDefaults(JSON.parse(content))
-  } catch (error) {
-    if (isMissing(error)) return
+      return parseConfiguredDefaults(JSON.parse(content))
+    } catch (error) {
+      if (isMissing(error)) return
 
-    throw new Error(`${source}: ${error instanceof Error ? error.message : 'could not be read'}`, { cause: error })
+      const retryable = !(error instanceof SyntaxError) && attempt < retries
+
+      if (retryable) {
+        await new Promise((resolve) => setTimeout(resolve, PROJECT_READ_RETRY_BASE_MS * 2 ** attempt))
+        continue
+      }
+
+      throw new Error(`${source}: ${error instanceof Error ? error.message : 'could not be read'}`, { cause: error })
+    }
   }
+
+  return undefined
 }
 
 export async function loadConfiguredDefaults(
@@ -50,7 +66,17 @@ export async function loadConfiguredDefaults(
   options: Record<string, unknown> | undefined,
   readProject?: ProjectReader,
 ) {
-  const configRoot = api.state.path.config ? dirname(api.state.path.config) : undefined
+  const rawConfigDir = process.env.OPENCODE_CONFIG_DIR
+  const envConfigDir = typeof rawConfigDir === 'string' ? rawConfigDir.trim() : ''
+  let configRoot: string | undefined
+
+  if (api.state.path.config) {
+    configRoot =
+      envConfigDir && isAbsolute(envConfigDir) && api.state.path.config === envConfigDir
+        ? xdgConfigHome()
+        : dirname(api.state.path.config)
+  }
+
   const safe = async (request: Promise<ConfiguredDefaults | undefined> | undefined) => {
     try {
       return await request
@@ -75,7 +101,7 @@ export async function loadConfiguredDefaults(
           })()
         : undefined,
     ),
-    safe(readProject ? readSource('.opencode/mcp-deck.json', readProject) : undefined),
+    safe(readProject ? readSource('.opencode/mcp-deck.json', readProject, PROJECT_READ_RETRIES) : undefined),
   ])
 
   return mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(options), user, project)

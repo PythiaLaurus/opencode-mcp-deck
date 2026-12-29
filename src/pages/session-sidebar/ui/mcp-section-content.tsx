@@ -38,7 +38,7 @@ export function McpSectionContent(props: {
       hasItems={model.list().length > 0}
       empty="No MCP servers"
       loading="Loading MCP servers…"
-      onRetry={() => void props.controller.retry(model.target())}
+      onRetry={() => void props.controller.retry(model.target()).catch(() => {})}
     >
       <box>
         <Show when={!model.canChange('connect') || !model.canChange('disconnect')}>
@@ -72,45 +72,62 @@ export function McpSectionContent(props: {
             grouped={model.grouped}
             density={props.preferences.rowDensity?.() ?? 'compact'}
           >
-            <For each={model.filtered()}>
-              {(item, index) => (
-                <>
-                  <Show
-                    when={model.grouped() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item.bucket)}
-                  >
-                    <McpGroupHeader
-                      api={props.api}
-                      interaction={props.interaction}
-                      bucket={item.bucket}
-                      count={model.groupNames(item.bucket).length}
-                      status={model.groupStatus(item.bucket)}
-                      disabled={model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item.bucket)}
-                      marginTop={index() > 0 ? 1 : 0}
-                      position={{ section: props.navigationSection, row: 9 + index() * 3, column: 0 }}
-                      onToggle={() =>
-                        void props.controller.toggleGroup(item.bucket, model.groupNames(item.bucket), model.target())
-                      }
-                    />
+            <For each={model.filteredNames()}>
+              {(name, index) => {
+                const current = () => model.itemByName(name)
+
+                return (
+                  <Show when={current()}>
+                    {(item) => (
+                      <>
+                        <Show
+                          when={
+                            model.grouped() &&
+                            (index() === 0 || model.filtered()[index() - 1]?.bucket !== item().bucket)
+                          }
+                        >
+                          <McpGroupHeader
+                            api={props.api}
+                            interaction={props.interaction}
+                            bucket={item().bucket}
+                            count={model.groupNames(item().bucket).length}
+                            status={model.groupStatus(item().bucket)}
+                            disabled={
+                              model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item().bucket)
+                            }
+                            marginTop={index() > 0 ? 1 : 0}
+                            position={{ section: props.navigationSection, row: 9 + index() * 3, column: 0 }}
+                            onToggle={() =>
+                              void props.controller.toggleGroup(
+                                item().bucket,
+                                model.groupNames(item().bucket),
+                                model.target(),
+                              )
+                            }
+                          />
+                        </Show>
+                        <McpRow
+                          item={item()}
+                          position={{ section: props.navigationSection, row: 10 + index() * 3, column: 0 }}
+                          state={props.controller.serverState(name, model.target())}
+                          disabled={model.bulkRunning() || !model.canChange(mcpToggleAction(item().status))}
+                          onToggle={() => void props.controller.toggle(name).catch(() => {})}
+                          onRetry={() => void props.controller.retryServer(name, model.target())?.catch(() => {})}
+                          favorite={model.favorites().has(name)}
+                          favoriteDisabled={props.preferences.ready?.() === false}
+                          separator={
+                            !model.grouped() &&
+                            index() > 0 &&
+                            model.favorites().has(model.filtered()[index() - 1].name) &&
+                            !model.favorites().has(name)
+                          }
+                          onToggleFavorite={() => props.preferences.toggleFavoriteMcpServer?.(name)}
+                        />
+                      </>
+                    )}
                   </Show>
-                  <McpRow
-                    item={item}
-                    position={{ section: props.navigationSection, row: 10 + index() * 3, column: 0 }}
-                    state={props.controller.serverState(item.name, model.target())}
-                    disabled={model.bulkRunning() || !model.canChange(mcpToggleAction(item.status))}
-                    onToggle={() => void props.controller.toggle(item.name).catch(() => {})}
-                    onRetry={() => void props.controller.retryServer(item.name, model.target())?.catch(() => {})}
-                    favorite={model.favorites().has(item.name)}
-                    favoriteDisabled={props.preferences.ready?.() === false}
-                    separator={
-                      !model.grouped() &&
-                      index() > 0 &&
-                      model.favorites().has(model.filtered()[index() - 1].name) &&
-                      !model.favorites().has(item.name)
-                    }
-                    onToggleFavorite={() => props.preferences.toggleFavoriteMcpServer?.(item.name)}
-                  />
-                </>
-              )}
+                )
+              }}
             </For>
           </SidebarRowList>
         </Show>

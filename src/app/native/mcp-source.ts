@@ -8,8 +8,12 @@ export function createNativeMcpSource(
 ): McpSource {
   const collection = () => data().location.mcp.server
   const projections = new WeakMap<object, ReturnType<McpSource['list']>[number]>()
-  const list: McpSource['list'] = (target) =>
-    (collection().list(collectionLocation(target)) ?? []).map((server) => {
+  const list: McpSource['list'] = (target) => {
+    const ref = collectionLocation(target)
+    const rows =
+      collection().list(ref) ?? (ref.workspaceID ? collection().list({ directory: ref.directory }) : undefined) ?? []
+
+    return rows.map((server) => {
       let item = projections.get(server)
 
       if (!item) {
@@ -32,6 +36,7 @@ export function createNativeMcpSource(
 
       return item
     })
+  }
 
   return {
     list,

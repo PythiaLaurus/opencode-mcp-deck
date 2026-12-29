@@ -2,8 +2,10 @@ import { heapStats } from 'bun:jsc'
 import { expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
 
+import { createNativeMcpSource } from '../src/app/native/mcp-source'
 import { createV2McpSource } from '../src/app/opencode-v2/mcp-source'
 import { createMcpController, matchingMcpPreset } from '../src/entities/mcp'
+import { preferencesScope } from '../src/shared/config'
 import { locationTargetKey } from '../src/shared/lib/location'
 
 import type { DesiredMcpState } from '../src/entities/preferences/model/schema'
@@ -1381,4 +1383,118 @@ test('direct refresh without activate still caps inactive targets at 100', async
   expect(controller.state(targets[49])).toEqual({ status: 'idle' })
   expect(controller.state(targets[50]).status).toBe('ready')
   expect(controller.state(targets[149]).status).toBe('ready')
+})
+
+test('preferencesScope isolates unrelated directories from startup worktree while keeping subdirs in worktree', () => {
+  expect(preferencesScope({ worktree: '/repo-a', directory: '/repo-a' })).toBe('/repo-a')
+  expect(preferencesScope({ worktree: '/repo-a', directory: '/repo-a/packages/app' })).toBe('/repo-a')
+  expect(preferencesScope({ worktree: '/repo-a', directory: '/repo-b' })).toBe('/repo-b')
+  expect(preferencesScope({ worktree: '/repo-a', directory: '/repo-a-other' })).toBe('/repo-a-other')
+  expect(preferencesScope({ directory: '/repo-c' })).toBe('/repo-c')
+  expect(preferencesScope({})).toBe('global')
+})
+
+test('stale activate/reconnect cannot hijack activeTarget after switching to a newer session', async () => {
+  let route = { name: 'session', params: { sessionID: 'ses-a' } }
+  const sessions: Record<string, { directory: string }> = {
+    'ses-a': { directory: '/repo-a' },
+    'ses-b': { directory: '/repo-b' },
+  }
+  const seenDirs: string[] = []
+  const api = {
+    route: {
+      get current() {
+        return route
+      },
+    },
+    state: {
+      path: { worktree: '/repo-a', directory: '/repo-a' },
+      session: { get: (id: string) => sessions[id] },
+      mcp: () => [],
+    },
+    client: {
+      mcp: {
+        status: async (input: { directory?: string }) => {
+          seenDirs.push(input.directory ?? '')
+
+          return { data: { wiki: { status: 'connected' } } }
+        },
+      },
+    },
+    ui: { toast: () => {} },
+    lifecycle: { signal: new AbortController().signal },
+  } as unknown as TuiPluginApi
+  const controller = createMcpController(api, () => false, preferences().access)
+  const targetA = controller.target()
+
+  route = { name: 'session', params: { sessionID: 'ses-b' } }
+  const targetB = controller.target()
+
+  await controller.activate(targetB)
+  seenDirs.length = 0
+
+  // Late activate for A must exit before mutating activeTarget or refreshing A.
+  await controller.activate(targetA)
+  expect(seenDirs).toEqual([])
+  expect(controller.state(targetB).status).toBe('ready')
+})
+
+test('native MCP source falls back to directory inventory when workspace-scoped lookup is undefined, and v2 source handles transient RPC failures', async () => {
+  const dirRows = [{ name: 'docs', status: { status: 'connected' as const } }]
+  const nativeSource = createNativeMcpSource(() => ({
+    location: {
+      mcp: {
+        server: {
+          list: (ref?: { directory?: string; workspaceID?: string }) => (ref?.workspaceID ? undefined : dirRows),
+          sync: async () => {},
+          invalidate() {},
+        },
+      },
+    },
+  }))
+
+  expect(
+    nativeSource.list({
+      routing: { directory: '/repo', workspace: 'ws-1' },
+    }),
+  ).toHaveLength(1)
+
+  let attempt = 0
+  const deckItem = { name: 'deck', status: { status: 'connected' as const } }
+  const v2Source = createV2McpSource({
+    data: {
+      location: {
+        mcp: {
+          server: {
+            list: () => [deckItem, ...dirRows],
+            sync: async () => {},
+            invalidate() {},
+          },
+        },
+      },
+    },
+    client: {
+      rpc: () => ({
+        state: async () => {
+          attempt += 1
+
+          if (attempt === 1) throw Object.assign(new Error('temporarily unavailable'), { status: 503 })
+
+          throw Object.assign(new Error('not found'), { status: 404 })
+        },
+      }),
+    },
+  } as unknown as Parameters<typeof createV2McpSource>[0])
+  const target = { key: locationTargetKey('/repo'), scope: '/repo', routing: { directory: '/repo' } }
+  const signal = new AbortController().signal
+
+  // Transient 503 keeps deck hidden and allows the next refresh to retry.
+  const first = await v2Source.refresh(target, true, signal)
+
+  expect(first.map((item) => item.name)).toEqual(['docs'])
+
+  // Permanent 404 exposes the user's native deck server.
+  const second = await v2Source.refresh(target, true, signal)
+
+  expect(second.map((item) => item.name)).toEqual(['deck', 'docs'])
 })

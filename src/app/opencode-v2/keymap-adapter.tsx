@@ -46,28 +46,32 @@ export function createV2Keymap(context: Plugin.Context) {
       const id = ++sequence
       const owner = getOwner()
       const [active, setActive] = createSignal(true)
+      let isActive = true
       const install = () => {
         context.keymap.layer(() => ({
           mode: typeof layer.mode === 'string' ? layer.mode : 'base',
           priority: layer.priority,
           enabled: () => active() && enabled(layer.enabled as boolean | (() => boolean) | undefined),
           target: layer.target ? () => layer.target : undefined,
-          commands: v2LayerCommands(id, layer, () => true, run, context.keymap.dispatch),
+          commands: v2LayerCommands(
+            id,
+            layer,
+            () => isActive && enabled(layer.enabled as boolean | (() => boolean) | undefined),
+            run,
+            context.keymap.dispatch,
+          ),
         }))
       }
-      let release: (() => void) | undefined
+      const release = createRoot((cleanup) => {
+        install()
 
-      if (owner)
-        release = createRoot((cleanup) => {
-          install()
-
-          return cleanup
-        }, owner)
-      else install()
+        return cleanup
+      }, owner ?? undefined)
 
       const dispose = () => {
+        isActive = false
         setActive(false)
-        release?.()
+        release()
       }
 
       cleanups.add(dispose)

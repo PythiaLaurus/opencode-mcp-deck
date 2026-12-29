@@ -73,6 +73,7 @@ export function Section(props: SectionProps) {
                 interaction={props.interaction}
                 action={action()}
                 resetWidth={headerWidth()}
+                resetSummary={props.summary}
                 position={{ section: props.navigationSection ?? 0, row: 0, column: 1 }}
               />
             )}

@@ -63,7 +63,7 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
                           {
                             title: `${preferences.preferenceScope() === 'worktree' ? '✓' : ' '} This folder`,
                             value: 'worktree',
-                            description: preferences.preferenceScopeLabel(),
+                            description: preferences.activeWorktreeLabel?.() || preferences.preferenceScopeLabel(),
                           },
                         ]
                       : []),
@@ -87,6 +87,14 @@ export function openMcpSettings(api: TuiPluginApi, preferences: PreferencesContr
             case 'reload': {
               void preferences
                 .reloadFromFile()
+                .then(() =>
+                  api.ui.toast({
+                    variant: 'success',
+                    title: 'MCP preferences',
+                    message: 'Reloaded preferences from disk',
+                    duration: 2500,
+                  }),
+                )
                 .catch((error) => api.ui.toast({ variant: 'error', title: 'MCP preferences', message: String(error) }))
 
               break

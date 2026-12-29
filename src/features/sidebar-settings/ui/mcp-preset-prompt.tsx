@@ -16,7 +16,11 @@ export function promptMcpPreset(input: {
 
   dialogs.prompt({
     title: renameFrom ? 'Rename MCP preset' : 'Save MCP preset',
-    description: () => <text fg={api.theme.current.textMuted}>Save the current enabled and disabled servers.</text>,
+    description: () => (
+      <text fg={api.theme.current.textMuted}>
+        {renameFrom ? 'Rename this shared preset.' : 'Save the current enabled and disabled servers.'}
+      </text>
+    ),
     placeholder: 'Preset name',
     value,
     onConfirm(content) {

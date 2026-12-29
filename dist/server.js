@@ -1918,8 +1918,28 @@ function recordTransition(document, entry) {
   return { ...document, user: { ...document.user, ...edits.length > 0 && { mcpGroupEdits: edits } } };
 }
 // src/shared/config/contracts.ts
+function trimTrailingSlashes(path) {
+  let end = path.length;
+  while (end > 1 && (path[end - 1] === "/" || path[end - 1] === "\\"))
+    end--;
+  return path.slice(0, end);
+}
+function isWithinWorktree(directory, worktree) {
+  const dir = trimTrailingSlashes(directory);
+  const root = trimTrailingSlashes(worktree);
+  if (dir === root)
+    return true;
+  if (dir.length <= root.length)
+    return false;
+  if (!dir.startsWith(root))
+    return false;
+  const boundary = dir[root.length];
+  return boundary === "/" || boundary === "\\";
+}
 function preferencesScope(path) {
-  return path.worktree || path.directory || "global";
+  if (path.directory && path.worktree)
+    return isWithinWorktree(path.directory, path.worktree) ? path.worktree : path.directory;
+  return path.directory || path.worktree || "global";
 }
 var DEFAULT_SECTION_EXPANSION = {
   mcp: false

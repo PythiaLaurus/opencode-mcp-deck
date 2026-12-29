@@ -22,10 +22,24 @@ export function createMcpSectionModel(
   const groups = createMemo(() => props.preferences.mcpServerGroups?.() ?? {})
   const grouped = createMemo(() => Object.keys(groups()).length > 0)
   const list = createMemo(() => buildMcpGroupedView(props.controller.list(target()), favorites(), groups()))
-  const groupItems = (bucket: string) => list().filter((item) => item.bucket === bucket)
+  const groupedBuckets = createMemo(() => {
+    const map = new Map<string, ReturnType<typeof list>>()
+
+    for (const item of list()) {
+      const existing = map.get(item.bucket)
+
+      if (existing) existing.push(item)
+      else map.set(item.bucket, [item])
+    }
+
+    return map
+  })
+  const groupItems = (bucket: string) => groupedBuckets().get(bucket) ?? []
   const filtered = createMemo(() =>
     list().filter((item) => matchesFilter(query(), `${item.name} ${item.assignedGroup ?? ''}`)),
   )
+  const itemsByName = createMemo(() => new Map(filtered().map((item) => [item.name, item])))
+  const filteredNames = createMemo(() => filtered().map((item) => item.name))
   const active = createMemo(() => list().filter((item) => item.status === 'connected').length)
   const state = createMemo(() => props.controller.state(target()))
   const bulk = createMemo(
@@ -85,6 +99,8 @@ export function createMcpSectionModel(
       return mcpGroupStatus(items, busy)
     },
     filtered,
+    filteredNames,
+    itemByName: (name: string) => itemsByName().get(name),
     active,
     state,
     bulk,

@@ -41,6 +41,7 @@ export function SectionHeaderControl(props: {
   position: SidebarPosition
   iconOnly?: boolean
   resetWidth?: number
+  resetSummary?: string
 }) {
   const [width, setWidth] = createSignal<number>()
   const control = useSidebarItem(
@@ -58,7 +59,7 @@ export function SectionHeaderControl(props: {
 
   createEffect(
     on(
-      () => [props.action.label(), props.resetWidth],
+      () => [props.action.label(), props.resetWidth, props.resetSummary],
       () => setWidth(undefined),
     ),
   )

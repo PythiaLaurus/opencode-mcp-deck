@@ -8,6 +8,7 @@ import { IconProvider } from '../src/shared/ui'
 
 import type { PreferencesController } from '../src/entities/preferences'
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
+import type { JSX } from '@opentui/solid'
 
 function setup() {
   const commands = new Map<string, () => void>()
@@ -95,6 +96,59 @@ test('MCP group assignment retains the new-group input path', async () => {
     model.commands.get('opencode-mcp-deck.selection-menu.select')?.()
     expect(model.replaced()).toBe(1)
     expect(model.groups().alpha).toBe('Research')
+  } finally {
+    view.renderer.destroy()
+  }
+})
+
+test('MCP group assignment rejects reserved and invalid group names in the new-group prompt', async () => {
+  const model = setup()
+  const [modal, setModal] = createSignal<(() => JSX.Element) | undefined>()
+  const toasts: string[] = []
+  let capturedConfirm: ((value: string) => void) | undefined
+
+  model.api.ui.toast = (input: { message: string }) => {
+    toasts.push(input.message)
+  }
+  model.api.ui.dialog.replace = (render: () => JSX.Element) => {
+    setModal(() => render)
+  }
+  model.api.ui.DialogPrompt = (props: { onConfirm?: (value: string) => void }) => {
+    capturedConfirm = props.onConfirm
+
+    return <box />
+  }
+
+  const view = await testRender(
+    () => (
+      <IconProvider style={() => 'nerd'}>
+        <McpGroupAssignmentDialog api={model.api} preferences={model.preferences} server="alpha" />
+        {modal()?.()}
+      </IconProvider>
+    ),
+    { width: 44, height: 16 },
+  )
+
+  try {
+    await view.flush()
+    model.commands.get('opencode-mcp-deck.selection-menu.next')?.()
+    model.commands.get('opencode-mcp-deck.selection-menu.next')?.()
+    await view.flush()
+    model.commands.get('opencode-mcp-deck.selection-menu.select')?.()
+    await view.flush()
+    expect(typeof capturedConfirm).toBe('function')
+
+    for (const bad of [' '.repeat(3), '/', 'Favorites', 'ungrouped', '@server', '@server/local']) {
+      const beforeToasts = toasts.length
+
+      capturedConfirm!(bad)
+      await view.flush()
+      expect(toasts).toHaveLength(beforeToasts + 1)
+      expect(model.groups().alpha).toBe('Research')
+    }
+
+    capturedConfirm!('  Custom Team  ')
+    expect(model.groups().alpha).toBe('Custom Team')
   } finally {
     view.renderer.destroy()
   }

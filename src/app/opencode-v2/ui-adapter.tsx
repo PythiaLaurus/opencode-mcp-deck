@@ -1,4 +1,5 @@
 /** @jsxImportSource @opentui/solid */
+import { createSignal } from 'solid-js'
 
 import { SingleLinePrompt } from '../../shared/ui'
 
@@ -6,7 +7,7 @@ import type { TuiDialogPromptProps, TuiPluginApi } from '@opencode-ai/plugin/tui
 import type { Plugin } from '@opencode/plugin/tui'
 
 export function createV2UI(context: Plugin.Context, api: () => TuiPluginApi) {
-  let dialogOpen = false
+  const [dialogOpen, setDialogOpen] = createSignal(false)
   let dialogGeneration = 0
 
   function DialogPrompt(props: TuiDialogPromptProps) {
@@ -21,12 +22,12 @@ export function createV2UI(context: Plugin.Context, api: () => TuiPluginApi) {
       replace(render: () => unknown, onClose?: () => void) {
         const generation = ++dialogGeneration
 
-        dialogOpen = true
+        setDialogOpen(true)
         context.ui.dialog.show(render as never, () => {
           if (generation !== dialogGeneration) return
 
           dialogGeneration++
-          dialogOpen = false
+          setDialogOpen(false)
           onClose?.()
         })
       },
@@ -34,12 +35,15 @@ export function createV2UI(context: Plugin.Context, api: () => TuiPluginApi) {
         context.ui.dialog.set({ size })
       },
       clear() {
+        const wasOpen = dialogOpen()
+
         dialogGeneration++
-        dialogOpen = false
-        context.ui.dialog.clear()
+        setDialogOpen(false)
+
+        if (wasOpen) context.ui.dialog.clear()
       },
       get open() {
-        return dialogOpen
+        return dialogOpen()
       },
     },
   }

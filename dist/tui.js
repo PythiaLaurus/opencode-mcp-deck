@@ -1,18 +1,38 @@
 // @bun
 // src/app/mcp-only-tui.tsx
-import { effect as _$effect24 } from "@opentui/solid";
-import { insert as _$insert23 } from "@opentui/solid";
+import { insert as _$insert24 } from "@opentui/solid";
 import { createComponent as _$createComponent36 } from "@opentui/solid";
-import { createTextNode as _$createTextNode14 } from "@opentui/solid";
-import { insertNode as _$insertNode15 } from "@opentui/solid";
+import { effect as _$effect24 } from "@opentui/solid";
+import { createTextNode as _$createTextNode13 } from "@opentui/solid";
+import { insertNode as _$insertNode14 } from "@opentui/solid";
 import { setProp as _$setProp24 } from "@opentui/solid";
 import { use as _$use6 } from "@opentui/solid";
 import { createElement as _$createElement27 } from "@opentui/solid";
 import { onCleanup as onCleanup10 } from "solid-js";
 
 // src/shared/config/contracts.ts
+function trimTrailingSlashes(path) {
+  let end = path.length;
+  while (end > 1 && (path[end - 1] === "/" || path[end - 1] === "\\"))
+    end--;
+  return path.slice(0, end);
+}
+function isWithinWorktree(directory, worktree) {
+  const dir = trimTrailingSlashes(directory);
+  const root = trimTrailingSlashes(worktree);
+  if (dir === root)
+    return true;
+  if (dir.length <= root.length)
+    return false;
+  if (!dir.startsWith(root))
+    return false;
+  const boundary = dir[root.length];
+  return boundary === "/" || boundary === "\\";
+}
 function preferencesScope(path) {
-  return path.worktree || path.directory || "global";
+  if (path.directory && path.worktree)
+    return isWithinWorktree(path.directory, path.worktree) ? path.worktree : path.directory;
+  return path.directory || path.worktree || "global";
 }
 var DEFAULT_SECTION_EXPANSION = {
   mcp: false
@@ -395,6 +415,27 @@ function createMcpModel(options, persist, preferences) {
   let activation = 0;
   let bulkSequence = 0;
   let activeTarget;
+  let reconnectController;
+  function cancelReconnect(reason) {
+    if (!reconnectController)
+      return;
+    const active = reconnectController;
+    reconnectController = undefined;
+    active.abort(reason ?? new DOMException("Superseded", "AbortError"));
+  }
+  function cancelTargetMutations(targetKey) {
+    if (!targetKey) {
+      for (const pending of mutations.values())
+        pending.cancel();
+      mutations.clear();
+      return;
+    }
+    const keys = targetServerKeys.get(targetKey);
+    if (!keys)
+      return;
+    for (const key of keys)
+      mutations.get(key)?.cancel();
+  }
   const canChange = (action, current = target()) => options.supportsChange?.(current, action) !== false;
   const requireChange = (action, current) => {
     if (!canChange(action, current))
@@ -516,11 +557,10 @@ function createMcpModel(options, persist, preferences) {
     options.signal?.removeEventListener("abort", dispose);
     activeTarget = undefined;
     activation += 1;
+    cancelReconnect(options.signal?.aborted ? options.signal.reason : new DOMException("Disposed", "AbortError"));
     activeBulk.clear();
     refreshing.clear();
-    for (const pending of mutations.values())
-      pending.cancel();
-    mutations.clear();
+    cancelTargetMutations();
     mutationRetries.clear();
     bulkRetries.clear();
     selectedPresetStates.clear();
@@ -565,6 +605,9 @@ function createMcpModel(options, persist, preferences) {
       });
     }
     activation += 1;
+    cancelReconnect();
+    if (previous)
+      cancelTargetMutations(previous);
     requests.abortAll();
     serverRequests.abortAll();
     refreshing.clear();
@@ -655,7 +698,8 @@ function createMcpModel(options, persist, preferences) {
     const pending = refreshing.get(resolved.key);
     if (pending && !force)
       return pending;
-    const requestState = requests.start(resolved.key, "refresh MCP servers", Object.hasOwn(snapshots(), resolved.key), force);
+    const hasData = options.cache === "source" ? Boolean(requests.state(resolved.key).lastSuccessfulAt) || source.list(resolved).length > 0 : Object.hasOwn(snapshots(), resolved.key);
+    const requestState = requests.start(resolved.key, "refresh MCP servers", hasData, force);
     if (!requestState)
       return pending ?? [];
     touchTarget(resolved.key);
@@ -765,6 +809,8 @@ function createMcpModel(options, persist, preferences) {
     if (isDisposed)
       return;
     const resolved = current ?? target();
+    if (target().key !== resolved.key)
+      return;
     setActive(resolved);
     const generation = ++activation;
     const hydration = preferences.load();
@@ -776,10 +822,15 @@ function createMcpModel(options, persist, preferences) {
     const items = await refresh(resolved, true);
     if (isDisposed || !persist() || generation !== activation || target().key !== resolved.key)
       return;
+    const desiredByName = preferences.desiredMcpStates?.(resolved.scope);
     const results = await Promise.allSettled(items.map(async (item) => {
       if (isDisposed || !persist() || generation !== activation || target().key !== resolved.key)
         return;
-      const desired = preferences.desiredMcpState(resolved.scope, item.name);
+      let desired;
+      if (desiredByName)
+        desired = Object.hasOwn(desiredByName, item.name) ? desiredByName[item.name] : undefined;
+      else
+        desired = preferences.desiredMcpState(resolved.scope, item.name);
       const action = mcpRestoreAction(item.status, desired);
       if (!action || !canChange(action, resolved))
         return;
@@ -800,7 +851,16 @@ function createMcpModel(options, persist, preferences) {
     if (isDisposed)
       return Promise.resolve();
     const resolved = current ?? target();
-    return retryBackgroundRefresh(() => activate(resolved), { signal: lifecycle.signal });
+    cancelReconnect();
+    const attempt = new AbortController;
+    reconnectController = attempt;
+    const onDisposeAbort = () => attempt.abort(lifecycle.signal.reason);
+    lifecycle.signal.addEventListener("abort", onDisposeAbort, { once: true });
+    return retryBackgroundRefresh(() => activate(resolved), { signal: attempt.signal }).finally(() => {
+      lifecycle.signal.removeEventListener("abort", onDisposeAbort);
+      if (reconnectController === attempt)
+        reconnectController = undefined;
+    });
   }
   function bulkState(current) {
     if (isDisposed) {
@@ -918,6 +978,8 @@ function createMcpModel(options, persist, preferences) {
         return;
       activeTarget = undefined;
       activation += 1;
+      cancelReconnect();
+      cancelTargetMutations(current.key);
       activeBulk.delete(current.key);
       setBulkStates((values) => {
         const state = values[current.key];
@@ -930,6 +992,12 @@ function createMcpModel(options, persist, preferences) {
       refreshing.clear();
       touchTarget(current.key);
       pruneInactive();
+    },
+    reconcilePreset(current) {
+      if (isDisposed)
+        return;
+      const resolved = current ?? target();
+      reconcileSelectedPreset(resolved, list(resolved));
     },
     releaseTarget,
     dispose,
@@ -1516,6 +1584,7 @@ function DialogAction(props) {
       return _$memo2(() => !!selected())() ? theme().primary : undefined;
     },
     onMouseOver: () => props.onSelect(),
+    onMouseOut: () => props.onMouseOut?.(),
     onMouseDown: (event) => event.stopPropagation(),
     onMouseUp: (event) => {
       event.stopPropagation();
@@ -1738,7 +1807,7 @@ import { setProp as _$setProp6 } from "@opentui/solid";
 import { createElement as _$createElement7 } from "@opentui/solid";
 import { TextAttributes as TextAttributes2 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
-import { For, createEffect as createEffect3, onCleanup as onCleanup3 } from "solid-js";
+import { For, Show, createEffect as createEffect3, onCleanup as onCleanup3 } from "solid-js";
 function SelectionMenu(props) {
   const icons = useIcons();
   const dialogs = useDialogs(props.api);
@@ -1755,6 +1824,10 @@ function SelectionMenu(props) {
   function move(offset) {
     if (props.options.length === 0)
       return;
+    if (props.options.length === 1) {
+      body?.scrollBy(offset);
+      return;
+    }
     const next = (active() + offset + props.options.length) % props.options.length;
     setActive(next);
     body?.scrollChildIntoView(`${prefix}.${next}`);
@@ -1834,55 +1907,70 @@ function SelectionMenu(props) {
         }, _el$5);
         _$setProp6(_el$5, "scrollX", false);
         _$setProp6(_el$6, "gap", 1);
-        _$insert6(_el$6, _$createComponent7(For, {
-          get each() {
-            return props.options;
+        _$insert6(_el$6, _$createComponent7(Show, {
+          get when() {
+            return props.options.length > 0;
           },
-          children: (option, index) => _$createComponent7(SelectionBox, {
-            get id() {
-              return `${prefix}.${index()}`;
-            },
-            paddingLeft: 1,
-            paddingRight: 1,
-            get backgroundColor() {
-              return _$memo5(() => active() === index())() ? theme().backgroundElement : undefined;
-            },
-            onMouseOver: () => setActive(index()),
-            onMouseUp: (event) => {
-              event.stopPropagation();
-              setActive(index());
-              props.onSelect(option);
-            },
-            get children() {
-              return props.renderOption?.(option) ?? [(() => {
-                var _el$10 = _$createElement7("text");
-                _$setProp6(_el$10, "wrapMode", "word");
-                _$insert6(_el$10, (() => {
-                  var _c$ = _$memo5(() => !!option.icon);
-                  return () => _c$() ? `${icons.icon(option.icon)} ` : "";
-                })(), null);
-                _$insert6(_el$10, () => option.title, null);
-                _$effect6((_p$) => {
-                  var _v$5 = active() === index() ? TextAttributes2.BOLD : undefined, _v$6 = theme().text;
-                  _v$5 !== _p$.e && (_p$.e = _$setProp6(_el$10, "attributes", _v$5, _p$.e));
-                  _v$6 !== _p$.t && (_p$.t = _$setProp6(_el$10, "fg", _v$6, _p$.t));
-                  return _p$;
-                }, {
-                  e: undefined,
-                  t: undefined
-                });
-                return _el$10;
-              })(), (() => {
-                var _el$11 = _$createElement7("text");
-                _$setProp6(_el$11, "wrapMode", "word");
-                _$insert6(_el$11, () => option.description);
-                _$effect6((_$p) => _$setProp6(_el$11, "fg", theme().textMuted, _$p));
-                return _el$11;
-              })(), _$memo5(() => props.renderDetails?.(option))];
-            }
-          })
+          get fallback() {
+            return (() => {
+              var _el$10 = _$createElement7("text");
+              _$insertNode3(_el$10, _$createTextNode3(`No items available`));
+              _$effect6((_$p) => _$setProp6(_el$10, "fg", theme().textMuted, _$p));
+              return _el$10;
+            })();
+          },
+          get children() {
+            return _$createComponent7(For, {
+              get each() {
+                return props.options;
+              },
+              children: (option, index) => _$createComponent7(SelectionBox, {
+                get id() {
+                  return `${prefix}.${index()}`;
+                },
+                paddingLeft: 1,
+                paddingRight: 1,
+                get backgroundColor() {
+                  return _$memo5(() => active() === index())() ? theme().backgroundElement : undefined;
+                },
+                onMouseOver: () => setActive(index()),
+                onMouseUp: (event) => {
+                  event.stopPropagation();
+                  setActive(index());
+                  props.onSelect(option);
+                },
+                get children() {
+                  return props.renderOption?.(option) ?? [(() => {
+                    var _el$12 = _$createElement7("text");
+                    _$setProp6(_el$12, "wrapMode", "word");
+                    _$insert6(_el$12, (() => {
+                      var _c$ = _$memo5(() => !!option.icon);
+                      return () => _c$() ? `${icons.icon(option.icon)} ` : "";
+                    })(), null);
+                    _$insert6(_el$12, () => option.title, null);
+                    _$effect6((_p$) => {
+                      var _v$5 = active() === index() ? TextAttributes2.BOLD : undefined, _v$6 = theme().text;
+                      _v$5 !== _p$.e && (_p$.e = _$setProp6(_el$12, "attributes", _v$5, _p$.e));
+                      _v$6 !== _p$.t && (_p$.t = _$setProp6(_el$12, "fg", _v$6, _p$.t));
+                      return _p$;
+                    }, {
+                      e: undefined,
+                      t: undefined
+                    });
+                    return _el$12;
+                  })(), (() => {
+                    var _el$13 = _$createElement7("text");
+                    _$setProp6(_el$13, "wrapMode", "word");
+                    _$insert6(_el$13, () => option.description);
+                    _$effect6((_$p) => _$setProp6(_el$13, "fg", theme().textMuted, _$p));
+                    return _el$13;
+                  })(), _$memo5(() => props.renderDetails?.(option))];
+                }
+              })
+            });
+          }
         }));
-        _$effect6((_$p) => _$setProp6(_el$5, "height", props.adaptive ? Math.min(props.height ?? Math.min(props.options.length * 3, 15), Math.max(2, Math.floor(dimensions().height * 0.75) - 8)) : props.height ?? Math.min(props.options.length * 3, 15), _$p));
+        _$effect6((_$p) => _$setProp6(_el$5, "height", props.adaptive === false ? props.height ?? Math.min(Math.max(props.options.length, 1) * 3, 15) : Math.min(props.height ?? Math.min(Math.max(props.options.length, 1) * 3, 15), Math.max(4, dimensions().height - 6)), _$p));
         return _el$5;
       })(), (() => {
         var _el$7 = _$createElement7("text"), _el$8 = _$createTextNode3(` navigate \xB7 `), _el$9 = _$createTextNode3(` select \xB7 `), _el$0 = _$createTextNode3(` close`);
@@ -1983,7 +2071,10 @@ function SingleLinePrompt(props) {
           input = node;
         }, _el$);
         _$setProp7(_el$, "onInput", setValue);
-        _$setProp7(_el$, "on:focused", () => setActive(0));
+        _$setProp7(_el$, "on:focused", () => {
+          setActive(0);
+          setHovered(undefined);
+        });
         _$effect7((_p$) => {
           var _v$ = value(), _v$2 = props.placeholder, _v$3 = theme().text, _v$4 = theme().text, _v$5 = theme().backgroundPanel, _v$6 = theme().backgroundElement, _v$7 = theme().primary, _v$8 = theme().textMuted;
           _v$ !== _p$.e && (_p$.e = _$setProp7(_el$, "value", _v$, _p$.e));
@@ -2025,6 +2116,7 @@ function SingleLinePrompt(props) {
             return (hovered() ?? active()) === 1;
           },
           onSelect: () => setHovered(1),
+          onMouseOut: () => setHovered((current) => current === 1 ? undefined : current),
           onActivate: confirm
         }), null);
         _$insert7(_el$2, _$createComponent8(DialogAction, {
@@ -2038,6 +2130,7 @@ function SingleLinePrompt(props) {
             return (hovered() ?? active()) === 2;
           },
           onSelect: () => setHovered(2),
+          onMouseOut: () => setHovered((current) => current === 2 ? undefined : current),
           onActivate: cancel
         }), null);
         return _el$2;
@@ -2202,12 +2295,15 @@ function createPreferencePresetActions(input) {
     renameMcpPreset(current, value) {
       input.requireHydration();
       const name = normalizePresetName(value);
-      const preset = input.mcpPresets()[current];
+      const presets = input.mcpPresets();
+      const preset = Object.hasOwn(presets, current) ? presets[current] : undefined;
       if (!preset)
         throw new Error("MCP preset no longer exists");
-      if (name.toLocaleLowerCase() !== current.toLocaleLowerCase() && Object.keys(input.mcpPresets()).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()))
+      if (input.isConfiguredOnlyPreset?.(current))
+        throw new Error("Configured default presets cannot be renamed here; edit the configuration file");
+      if (name.toLocaleLowerCase() !== current.toLocaleLowerCase() && Object.keys(presets).some((candidate) => candidate.toLocaleLowerCase() === name.toLocaleLowerCase()))
         throw new Error("A preset with this name already exists");
-      const next = { ...input.mcpPresets() };
+      const next = { ...presets };
       delete next[current];
       next[name] = preset;
       input.persistMcpPresets(next, { operation: "rename", name, previousName: current });
@@ -2215,9 +2311,12 @@ function createPreferencePresetActions(input) {
     },
     deleteMcpPreset(name) {
       input.requireHydration();
-      if (!input.mcpPresets()[name])
+      const presets = input.mcpPresets();
+      if (!Object.hasOwn(presets, name))
         return false;
-      const next = { ...input.mcpPresets() };
+      if (input.isConfiguredOnlyPreset?.(name))
+        throw new Error("Configured default presets cannot be deleted here; edit the configuration file");
+      const next = { ...presets };
       delete next[name];
       input.persistMcpPresets(next, { operation: "delete", name });
       return true;
@@ -3003,12 +3102,13 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
   const [preferenceScope, setPreferenceScope] = createSignal5("global");
   const [mcpPresets, setMcpPresets] = createSignal5(configured.mcpPresets ?? {});
   const [favoriteMcpServers, setFavoriteMcpServers] = createSignal5(new Set);
-  const tuiGroups = (groups) => Object.fromEntries(Object.entries(groups).filter(([key]) => !scopedMcpIdentity(key)));
+  const tuiGroups = (groups) => Object.fromEntries(Object.entries(groups).filter(([key, value]) => !scopedMcpIdentity(key) && !parseServerGroupIdentity(value)));
   const [mcpServerGroups, setMcpServerGroups] = createSignal5(tuiGroups(configured.mcpServerGroups ?? {}));
   const [ready, setReady] = createSignal5(false);
   const [revision, setRevision] = createSignal5(0);
   const sessionLayouts = new Map;
   const pendingUpdates = [];
+  const pendingFavoriteToggles = [];
   let document = emptyPreferencesDocument();
   let isHydrated = false;
   let hydration;
@@ -3028,7 +3128,9 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
     });
   }
   function persist(request) {
-    request.catch(showPersistenceWarning);
+    request.then(() => {
+      isPersistenceWarningShown = false;
+    }).catch(showPersistenceWarning);
   }
   function validKey(value) {
     try {
@@ -3088,18 +3190,46 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
     setReady(true);
     refreshResolved();
   }
+  async function loadWithRetry() {
+    let lastError;
+    for (let attempt = 0;attempt < 3; attempt++) {
+      try {
+        const loaded = await store.load();
+        isPersistenceWarningShown = false;
+        return loaded;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2)
+          await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+      }
+    }
+    showPersistenceWarning(lastError);
+    return emptyPreferencesDocument();
+  }
   function load() {
     if (isHydrated)
       return Promise.resolve();
     if (hydration)
       return hydration;
-    hydration = store.load().catch((error) => {
-      showPersistenceWarning(error);
-      return emptyPreferencesDocument();
-    }).then((loaded) => {
+    hydration = loadWithRetry().then((loaded) => {
       document = loaded;
       for (const change of pendingUpdates)
         document = applyPreferencesUpdate(document, change);
+      if (pendingFavoriteToggles.length > 0) {
+        const favorites = new Set(document.user.favoriteMcpServers);
+        const queuedFavorites = [...pendingFavoriteToggles];
+        pendingFavoriteToggles.length = 0;
+        for (const name of queuedFavorites) {
+          const favorite = !favorites.has(name);
+          if (favorite)
+            favorites.add(name);
+          else
+            favorites.delete(name);
+          const change = { user: { favoriteMcpServer: { name, favorite } } };
+          document = applyPreferencesUpdate(document, change);
+          pendingUpdates.push(change);
+        }
+      }
       isHydrated = true;
       const queued = [...pendingUpdates];
       pendingUpdates.length = 0;
@@ -3121,6 +3251,7 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
         const latest = await store.load();
         if (observedRevision !== updateRevision)
           continue;
+        isPersistenceWarningShown = false;
         sessionLayouts.clear();
         applyDocument(latest);
         return;
@@ -3154,11 +3285,12 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
       };
       setMcpPresets({ ...configured.mcpPresets, ...actual });
       const name = Object.keys(actual).find((candidate) => candidate.toLocaleLowerCase() === mcpPreset.name.toLocaleLowerCase());
+      const configuredOnly = (presetName) => Object.hasOwn(configured.mcpPresets ?? {}, presetName) && !Object.hasOwn(actual, presetName);
       let isApplied;
       if (mcpPreset.operation === "delete")
         isApplied = !name;
       else if (mcpPreset.operation === "rename") {
-        isApplied = name === mcpPreset.name && (mcpPreset.previousName === mcpPreset.name || !actual[mcpPreset.previousName]);
+        isApplied = name === mcpPreset.name && (mcpPreset.previousName === mcpPreset.name || !actual[mcpPreset.previousName]) || configuredOnly(mcpPreset.previousName);
       } else {
         isApplied = Boolean(name) && Object.keys(actual[name]).length === Object.keys(mcpPreset.states).length && Object.entries(mcpPreset.states).every(([server, state]) => actual[name][server] === state);
       }
@@ -3177,12 +3309,13 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
       throw new Error("MCP Deck preferences are still loading");
   }
   function toggleFavoriteMcpServer(name) {
-    if (!isHydrated) {
-      load().then(() => toggleFavoriteMcpServer(name));
-      return;
-    }
     if (!name)
       return;
+    if (!isHydrated) {
+      pendingFavoriteToggles.push(name);
+      load();
+      return;
+    }
     const next = new Set(favoriteMcpServers());
     if (next.has(name))
       next.delete(name);
@@ -3204,13 +3337,27 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
     toggleFavoriteMcpServer,
     mcpServerGroups,
     setMcpServerGroup(name, value) {
-      setMcpServerGroups(assignMcpGroup(mcpServerGroups(), name, value));
+      load();
+      const next = assignMcpGroup(mcpServerGroups(), name, value);
+      if (!value && Object.hasOwn(configured.mcpServerGroups ?? {}, name)) {
+        next[name] = configured.mcpServerGroups[name];
+        ports.notifications.show({
+          variant: "info",
+          title: "MCP groups",
+          message: `${name} uses a configured default group (${configured.mcpServerGroups[name]}).`
+        });
+      }
+      setMcpServerGroups(tuiGroups(next));
       update({ user: { mcpServerGroup: { name, group: value } } });
     },
     ready,
     preferenceScope,
     selectedScopeKey: () => targetKey(selectedTarget()),
     canUseWorktreeScope: () => activeTarget().kind === "worktree",
+    activeWorktreeLabel: () => {
+      const target = activeTarget();
+      return target.kind === "worktree" ? target.key : "";
+    },
     preferenceScopeLabel: () => {
       const target = activeTarget();
       return preferenceScope() === "worktree" && target.kind === "worktree" ? target.key : "Global";
@@ -3244,6 +3391,7 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
     ...createPreferencePresetActions({
       requireHydration,
       mcpPresets,
+      isConfiguredOnlyPreset: (name) => Object.hasOwn(configured.mcpPresets ?? {}, name) && !Object.hasOwn(document.user.mcpPresets ?? {}, name),
       persistMcpPresets
     }),
     toggleMcpPersistence() {
@@ -3254,9 +3402,14 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
       load();
       update({ target: selectedTarget(), clearMcp: true });
     },
+    desiredMcpStates(scope) {
+      revision();
+      return resolveTarget(targetForScope(scope), false).desiredMcpStates;
+    },
     desiredMcpState(scope, name) {
       revision();
-      return resolveTarget(targetForScope(scope), false).desiredMcpStates[name];
+      const states = resolveTarget(targetForScope(scope), false).desiredMcpStates;
+      return Object.hasOwn(states, name) ? states[name] : undefined;
     },
     setDesiredMcpState(scope, name, state) {
       load();
@@ -3738,7 +3891,7 @@ import { setProp as _$setProp10 } from "@opentui/solid";
 import { createElement as _$createElement11 } from "@opentui/solid";
 import { createComponent as _$createComponent12 } from "@opentui/solid";
 import { useTerminalDimensions as useTerminalDimensions3 } from "@opentui/solid";
-import { Show as Show2, createEffect as createEffect5, createSignal as createSignal6, onCleanup as onCleanup5 } from "solid-js";
+import { Show as Show3, createEffect as createEffect5, createSignal as createSignal6, onCleanup as onCleanup5 } from "solid-js";
 
 // src/features/sidebar-settings/ui/preset-preview-actions.tsx
 import { createComponent as _$createComponent10 } from "@opentui/solid";
@@ -3748,7 +3901,7 @@ import { insertNode as _$insertNode4 } from "@opentui/solid";
 import { insert as _$insert8 } from "@opentui/solid";
 import { setProp as _$setProp8 } from "@opentui/solid";
 import { createElement as _$createElement9 } from "@opentui/solid";
-import { Show } from "solid-js";
+import { Show as Show2 } from "solid-js";
 function PresetPreviewActions(props) {
   const icons = useIcons();
   return (() => {
@@ -3758,7 +3911,7 @@ function PresetPreviewActions(props) {
     _$setProp8(_el$, "flexDirection", "row");
     _$setProp8(_el$, "justifyContent", "space-between");
     _$setProp8(_el$2, "flexGrow", 1);
-    _$insert8(_el$2, _$createComponent10(Show, {
+    _$insert8(_el$2, _$createComponent10(Show2, {
       get when() {
         return props.onRefresh;
       },
@@ -4003,7 +4156,7 @@ function PresetPreviewFrame(props) {
         _$insert10(_el$6, () => props.children);
         _$effect10((_$p) => _$setProp10(_el$5, "height", Math.min(Math.max(2, Math.floor(dimensions().height * 0.75) - 14), Math.max(1, props.rowCount * 3 - 1)), _$p));
         return _el$5;
-      })(), _$createComponent12(Show2, {
+      })(), _$createComponent12(Show3, {
         get when() {
           return props.blocked || props.notice;
         },
@@ -4017,7 +4170,6 @@ function PresetPreviewFrame(props) {
           _$insert10(_el$8, () => icons.icon(props.blocked ? "error" : "info"));
           _$setProp10(_el$9, "flexGrow", 1);
           _$setProp10(_el$9, "wrapMode", "word");
-          _$setProp10(_el$9, "height", 2);
           _$insert10(_el$9, () => props.blocked || props.notice);
           _$effect10((_p$) => {
             var _v$3 = props.blocked ? theme().warning : theme().accent, _v$4 = props.blocked ? theme().warning : theme().textMuted;
@@ -4242,6 +4394,7 @@ import { createComponent as _$createComponent16 } from "@opentui/solid";
 
 // src/features/sidebar-settings/ui/group-assignment-dialog.tsx
 import { createComponent as _$createComponent15 } from "@opentui/solid";
+var RESERVED_TUI_GROUPS = new Set(["favorites", "ungrouped"]);
 function GroupAssignmentDialog(props) {
   const dialogs = useDialogs(props.api);
   const options = () => [...props.groups().map((group) => ({
@@ -4277,9 +4430,15 @@ function GroupAssignmentDialog(props) {
         title: props.title,
         value: "",
         onConfirm(value) {
-          if (!value.trim())
+          const trimmed = value.trim();
+          if (!trimmed)
             throw new Error("Group name is required");
-          props.onAssign(value);
+          const normalized = normalizeGroupStorageValue(trimmed);
+          if (!normalized)
+            throw new Error("This group name is reserved");
+          if (RESERVED_TUI_GROUPS.has(normalized.toLocaleLowerCase()))
+            throw new Error("This group name is reserved");
+          props.onAssign(normalized);
           dialogs.back();
           dialogs.back();
         }
@@ -4403,8 +4562,7 @@ function McpPresetActionsMenu(props) {
 // src/features/sidebar-settings/ui/mcp-preset-prompt.tsx
 import { setProp as _$setProp12 } from "@opentui/solid";
 import { effect as _$effect12 } from "@opentui/solid";
-import { createTextNode as _$createTextNode8 } from "@opentui/solid";
-import { insertNode as _$insertNode8 } from "@opentui/solid";
+import { insert as _$insert12 } from "@opentui/solid";
 import { createElement as _$createElement13 } from "@opentui/solid";
 function promptMcpPreset(input) {
   const {
@@ -4420,7 +4578,7 @@ function promptMcpPreset(input) {
     title: renameFrom ? "Rename MCP preset" : "Save MCP preset",
     description: () => (() => {
       var _el$ = _$createElement13("text");
-      _$insertNode8(_el$, _$createTextNode8(`Save the current enabled and disabled servers.`));
+      _$insert12(_el$, renameFrom ? "Rename this shared preset." : "Save the current enabled and disabled servers.");
       _$effect12((_$p) => _$setProp12(_el$, "fg", api.theme.current.textMuted, _$p));
       return _el$;
     })(),
@@ -4533,14 +4691,23 @@ function openMcpPresets(api, controller, preferences) {
       confirmIcon: "delete",
       onCancel: () => dialogs.back(),
       onConfirm: () => {
-        if (preferences.deleteMcpPreset(name)) {
-          controller.clearSelectedPreset(name);
-          notify(`Deleted ${name}`);
-        } else {
+        try {
+          if (preferences.deleteMcpPreset(name)) {
+            controller.clearSelectedPreset(name);
+            notify(`Deleted ${name}`);
+          } else {
+            api.ui.toast({
+              variant: "warning",
+              title: "MCP presets",
+              message: "MCP preset no longer exists",
+              duration: 4000
+            });
+          }
+        } catch (error) {
           api.ui.toast({
-            variant: "warning",
+            variant: "error",
             title: "MCP presets",
-            message: "MCP preset no longer exists",
+            message: error instanceof Error ? error.message : "Could not delete the preset",
             duration: 4000
           });
         }
@@ -4650,7 +4817,7 @@ function openMcpSettings(api, preferences, mcp) {
               }, ...preferences.canUseWorktreeScope() ? [{
                 title: `${preferences.preferenceScope() === "worktree" ? "\u2713" : " "} This folder`,
                 value: "worktree",
-                description: preferences.preferenceScopeLabel()
+                description: preferences.activeWorktreeLabel?.() || preferences.preferenceScopeLabel()
               }] : []];
             },
             onSelect: (option) => {
@@ -4665,7 +4832,12 @@ function openMcpSettings(api, preferences, mcp) {
           break;
         }
         case "reload": {
-          preferences.reloadFromFile().catch((error) => api.ui.toast({
+          preferences.reloadFromFile().then(() => api.ui.toast({
+            variant: "success",
+            title: "MCP preferences",
+            message: "Reloaded preferences from disk",
+            duration: 2500
+          })).catch((error) => api.ui.toast({
             variant: "error",
             title: "MCP preferences",
             message: String(error)
@@ -4738,11 +4910,19 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
   let unregisterTargeted;
   const filterLayers = new Set;
   const focusTimers = new Set;
+  let pendingFocusTimer;
   let savedReturnTarget;
   let isPendingFocus = false;
   let pendingSelectionId;
   let preferredColumn;
   let isDisposed = false;
+  function clearPendingFocusTimer() {
+    if (pendingFocusTimer === undefined)
+      return;
+    clearTimeout(pendingFocusTimer);
+    focusTimers.delete(pendingFocusTimer);
+    pendingFocusTimer = undefined;
+  }
   function available() {
     revision();
     return [...descriptors.values()].filter((descriptor) => isEffectivelyVisible(descriptor.renderable)).sort((left, right) => {
@@ -4799,8 +4979,9 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
     savedReturnTarget = candidate;
   }
   function fulfillPendingFocus() {
-    if (!isPendingFocus || !isEffectivelyVisible(contentRoot))
+    if (isDisposed || !isPendingFocus || !isEffectivelyVisible(contentRoot))
       return false;
+    clearPendingFocusTimer();
     isPendingFocus = false;
     contentRoot?.focus();
     syncFocus();
@@ -4810,9 +4991,12 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
     return true;
   }
   function focus(candidate, selection) {
+    if (isDisposed)
+      return false;
     rememberReturnTarget(candidate ?? api.renderer.currentFocusedRenderable);
     pendingSelectionId = selection;
     if (isEffectivelyVisible(contentRoot)) {
+      clearPendingFocusTimer();
       contentRoot?.focus();
       syncFocus();
       if (!selection || !select(selection))
@@ -4823,6 +5007,15 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
     }
     const shouldToggle = !isPendingFocus;
     isPendingFocus = true;
+    clearPendingFocusTimer();
+    pendingFocusTimer = setTimeout(() => {
+      if (pendingFocusTimer)
+        focusTimers.delete(pendingFocusTimer);
+      pendingFocusTimer = undefined;
+      isPendingFocus = false;
+      pendingSelectionId = undefined;
+    }, 1500);
+    focusTimers.add(pendingFocusTimer);
     if (shouldToggle)
       api.keymap.dispatchCommand("session.sidebar.toggle");
     queueMicrotask(fulfillPendingFocus);
@@ -4890,6 +5083,7 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
     return true;
   }
   function leave() {
+    clearPendingFocusTimer();
     isPendingFocus = false;
     pendingSelectionId = undefined;
     if (savedReturnTarget?.parent && isEffectivelyVisible(savedReturnTarget)) {
@@ -4962,13 +5156,13 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
     if (pendingSelectionId === descriptor.id && ownsFocus())
       select(descriptor.id);
     return () => {
-      const before = available();
-      const index = before.findIndex((item) => item.id === descriptor.id);
       if (descriptors.get(descriptor.id) !== descriptor)
         return;
+      const wasSelected = selectedId() === descriptor.id;
+      const index = wasSelected ? available().findIndex((item) => item.id === descriptor.id) : -1;
       descriptors.delete(descriptor.id);
       setRevision((value) => value + 1);
-      if (selectedId() !== descriptor.id)
+      if (!wasSelected)
         return;
       const after = available();
       const fallback = after[Math.min(Math.max(index, 0), after.length - 1)];
@@ -5092,12 +5286,12 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
 import { createComponent as _$createComponent22 } from "@opentui/solid";
 import { setProp as _$setProp13 } from "@opentui/solid";
 import { effect as _$effect13 } from "@opentui/solid";
-import { createTextNode as _$createTextNode9 } from "@opentui/solid";
-import { insertNode as _$insertNode9 } from "@opentui/solid";
-import { insert as _$insert12 } from "@opentui/solid";
+import { createTextNode as _$createTextNode8 } from "@opentui/solid";
+import { insertNode as _$insertNode8 } from "@opentui/solid";
+import { insert as _$insert13 } from "@opentui/solid";
 import { memo as _$memo10 } from "@opentui/solid";
 import { createElement as _$createElement14 } from "@opentui/solid";
-import { Show as Show3, createComputed, untrack as untrack2 } from "solid-js";
+import { Show as Show4, createComputed, untrack as untrack2 } from "solid-js";
 
 // src/pages/session-sidebar/ui/sidebar-item.ts
 import { createSignal as createSignal8, onCleanup as onCleanup6 } from "solid-js";
@@ -5151,7 +5345,7 @@ function useSidebarItem(api, interaction, descriptor, normalColor = () => api.th
 }
 // src/pages/session-sidebar/ui/mcp-section.tsx
 import { createComponent as _$createComponent34 } from "@opentui/solid";
-import { createMemo as createMemo4, createSignal as createSignal13 } from "solid-js";
+import { createEffect as createEffect7, createMemo as createMemo4, createSignal as createSignal13, on as on2 } from "solid-js";
 
 // src/pages/session-sidebar/model/mcp-section-model.ts
 import { createMemo as createMemo3 } from "solid-js";
@@ -5161,8 +5355,21 @@ function createMcpSectionModel(props, query) {
   const groups = createMemo3(() => props.preferences.mcpServerGroups?.() ?? {});
   const grouped = createMemo3(() => Object.keys(groups()).length > 0);
   const list = createMemo3(() => buildMcpGroupedView(props.controller.list(target()), favorites(), groups()));
-  const groupItems = (bucket) => list().filter((item) => item.bucket === bucket);
+  const groupedBuckets = createMemo3(() => {
+    const map = new Map;
+    for (const item of list()) {
+      const existing = map.get(item.bucket);
+      if (existing)
+        existing.push(item);
+      else
+        map.set(item.bucket, [item]);
+    }
+    return map;
+  });
+  const groupItems = (bucket) => groupedBuckets().get(bucket) ?? [];
   const filtered = createMemo3(() => list().filter((item) => matchesFilter(query(), `${item.name} ${item.assignedGroup ?? ""}`)));
+  const itemsByName = createMemo3(() => new Map(filtered().map((item) => [item.name, item])));
+  const filteredNames = createMemo3(() => filtered().map((item) => item.name));
   const active = createMemo3(() => list().filter((item) => item.status === "connected").length);
   const state = createMemo3(() => props.controller.state(target()));
   const bulk = createMemo3(() => props.controller.bulkState?.(target()) ?? {
@@ -5201,6 +5408,8 @@ function createMcpSectionModel(props, query) {
       return mcpGroupStatus(items, busy);
     },
     filtered,
+    filteredNames,
+    itemByName: (name) => itemsByName().get(name),
     active,
     state,
     bulk,
@@ -5214,29 +5423,29 @@ function createMcpSectionModel(props, query) {
 }
 
 // src/pages/session-sidebar/ui/mcp-section-content.tsx
-import { insert as _$insert20 } from "@opentui/solid";
+import { insert as _$insert21 } from "@opentui/solid";
 import { createComponent as _$createComponent31 } from "@opentui/solid";
 import { effect as _$effect21 } from "@opentui/solid";
-import { createTextNode as _$createTextNode12 } from "@opentui/solid";
-import { insertNode as _$insertNode13 } from "@opentui/solid";
+import { createTextNode as _$createTextNode11 } from "@opentui/solid";
+import { insertNode as _$insertNode12 } from "@opentui/solid";
 import { setProp as _$setProp21 } from "@opentui/solid";
 import { memo as _$memo16 } from "@opentui/solid";
 import { createElement as _$createElement22 } from "@opentui/solid";
-import { For as For4, Show as Show7 } from "solid-js";
+import { For as For4, Show as Show9 } from "solid-js";
 
 // src/pages/session-sidebar/ui/mcp-bulk-controls.tsx
 import { effect as _$effect15 } from "@opentui/solid";
-import { insert as _$insert14 } from "@opentui/solid";
+import { insert as _$insert15 } from "@opentui/solid";
 import { createComponent as _$createComponent24 } from "@opentui/solid";
 import { memo as _$memo11 } from "@opentui/solid";
 import { setProp as _$setProp15 } from "@opentui/solid";
 import { createElement as _$createElement16 } from "@opentui/solid";
-import { Show as Show4 } from "solid-js";
+import { Show as Show5 } from "solid-js";
 
 // src/pages/session-sidebar/ui/mcp-bulk-action.tsx
 import { createComponent as _$createComponent23 } from "@opentui/solid";
 import { effect as _$effect14 } from "@opentui/solid";
-import { insert as _$insert13 } from "@opentui/solid";
+import { insert as _$insert14 } from "@opentui/solid";
 import { setProp as _$setProp14 } from "@opentui/solid";
 import { createElement as _$createElement15 } from "@opentui/solid";
 function McpBulkAction(props) {
@@ -5270,7 +5479,7 @@ function McpBulkAction(props) {
       _$setProp14(_el$, "wrapMode", "none");
       _$setProp14(_el$, "truncate", true);
       _$setProp14(_el$, "height", 1);
-      _$insert13(_el$, () => props.label);
+      _$insert14(_el$, () => props.label);
       _$effect14((_$p) => _$setProp14(_el$, "fg", item.foregroundColor(), _$p));
       return _el$;
     }
@@ -5285,7 +5494,7 @@ function McpBulkControls(props) {
     var _el$ = _$createElement16("box");
     _$setProp15(_el$, "flexDirection", "row");
     _$setProp15(_el$, "gap", 1);
-    _$insert14(_el$, _$createComponent24(McpBulkAction, {
+    _$insert15(_el$, _$createComponent24(McpBulkAction, {
       get api() {
         return props.api;
       },
@@ -5308,7 +5517,7 @@ function McpBulkControls(props) {
       },
       onActivate: () => void props.controller.connectAll(model.target())
     }), null);
-    _$insert14(_el$, _$createComponent24(McpBulkAction, {
+    _$insert15(_el$, _$createComponent24(McpBulkAction, {
       get api() {
         return props.api;
       },
@@ -5333,7 +5542,7 @@ function McpBulkControls(props) {
     }), null);
     _$effect15((_$p) => _$setProp15(_el$, "paddingBottom", model.bulk().status === "error" ? 1 : 0, _$p));
     return _el$;
-  })(), _$createComponent24(Show4, {
+  })(), _$createComponent24(Show5, {
     get when() {
       return model.bulk().status === "error";
     },
@@ -5366,9 +5575,9 @@ function McpBulkControls(props) {
 // src/pages/session-sidebar/ui/mcp-group-header.tsx
 import { createComponent as _$createComponent25 } from "@opentui/solid";
 import { effect as _$effect16 } from "@opentui/solid";
-import { createTextNode as _$createTextNode10 } from "@opentui/solid";
-import { insertNode as _$insertNode10 } from "@opentui/solid";
-import { insert as _$insert15 } from "@opentui/solid";
+import { createTextNode as _$createTextNode9 } from "@opentui/solid";
+import { insertNode as _$insertNode9 } from "@opentui/solid";
+import { insert as _$insert16 } from "@opentui/solid";
 import { setProp as _$setProp16 } from "@opentui/solid";
 import { createElement as _$createElement17 } from "@opentui/solid";
 
@@ -5427,23 +5636,23 @@ function McpGroupHeader(props) {
     },
     get children() {
       return [(() => {
-        var _el$ = _$createElement17("text"), _el$2 = _$createTextNode10(` (`), _el$3 = _$createTextNode10(`)`);
-        _$insertNode10(_el$, _el$2);
-        _$insertNode10(_el$, _el$3);
+        var _el$ = _$createElement17("text"), _el$2 = _$createTextNode9(` (`), _el$3 = _$createTextNode9(`)`);
+        _$insertNode9(_el$, _el$2);
+        _$insertNode9(_el$, _el$3);
         _$setProp16(_el$, "flexGrow", 1);
         _$setProp16(_el$, "minWidth", 0);
         _$setProp16(_el$, "wrapMode", "none");
         _$setProp16(_el$, "truncate", true);
-        _$insert15(_el$, () => props.bucket, _el$2);
-        _$insert15(_el$, () => props.count, _el$3);
+        _$insert16(_el$, () => props.bucket, _el$2);
+        _$insert16(_el$, () => props.count, _el$3);
         _$effect16((_$p) => _$setProp16(_el$, "fg", item.focused() ? item.foregroundColor() : props.api.theme.current.textMuted, _$p));
         return _el$;
       })(), (() => {
         var _el$4 = _$createElement17("text"), _el$5 = _$createElement17("b");
-        _$insertNode10(_el$4, _el$5);
+        _$insertNode9(_el$4, _el$5);
         _$setProp16(_el$4, "flexShrink", 0);
         _$setProp16(_el$4, "wrapMode", "none");
-        _$insert15(_el$5, () => icons.icon(mcpToggle(props.status, false)));
+        _$insert16(_el$5, () => icons.icon(mcpToggle(props.status, false)));
         _$effect16((_$p) => _$setProp16(_el$4, "fg", item.focused() ? item.foregroundColor() : mcpColor(props.api, props.status), _$p));
         return _el$4;
       })()];
@@ -5452,83 +5661,92 @@ function McpGroupHeader(props) {
 }
 
 // src/pages/session-sidebar/ui/mcp-row.tsx
-import { insertNode as _$insertNode12 } from "@opentui/solid";
+import { insertNode as _$insertNode11 } from "@opentui/solid";
 import { effect as _$effect19 } from "@opentui/solid";
-import { insert as _$insert18 } from "@opentui/solid";
+import { insert as _$insert19 } from "@opentui/solid";
 import { setProp as _$setProp19 } from "@opentui/solid";
 import { createElement as _$createElement20 } from "@opentui/solid";
 import { memo as _$memo14 } from "@opentui/solid";
 import { createComponent as _$createComponent29 } from "@opentui/solid";
+import { Show as Show7 } from "solid-js";
 
 // src/pages/session-sidebar/ui/request-body.tsx
 import { memo as _$memo12 } from "@opentui/solid";
+import { mergeProps as _$mergeProps5 } from "@opentui/solid";
+import { createComponent as _$createComponent26 } from "@opentui/solid";
 import { effect as _$effect17 } from "@opentui/solid";
-import { createTextNode as _$createTextNode11 } from "@opentui/solid";
-import { insertNode as _$insertNode11 } from "@opentui/solid";
-import { insert as _$insert16 } from "@opentui/solid";
+import { createTextNode as _$createTextNode10 } from "@opentui/solid";
+import { insertNode as _$insertNode10 } from "@opentui/solid";
+import { insert as _$insert17 } from "@opentui/solid";
 import { setProp as _$setProp17 } from "@opentui/solid";
 import { createElement as _$createElement18 } from "@opentui/solid";
-import { createComponent as _$createComponent26 } from "@opentui/solid";
-import { Show as Show5 } from "solid-js";
-function RequestErrorRow(props) {
+import { Show as Show6 } from "solid-js";
+function RequestErrorRowContent(props) {
   const icons = useIcons();
   const item = useSidebarItem(props.api, props.interaction, {
     id: props.id,
     position: () => props.position,
-    disabled: () => !props.state.error?.retryable || props.state.status === "loading" || props.state.status === "refreshing",
+    disabled: () => !props.error.retryable || props.state.status === "loading" || props.state.status === "refreshing",
     activate: props.onRetry
   });
-  return _$createComponent26(Show5, {
+  return _$createComponent26(SelectionBox, {
+    ref: (node) => item.ref(node),
+    get id() {
+      return props.id;
+    },
+    flexDirection: "row",
+    gap: 1,
+    paddingLeft: 1,
+    paddingRight: 1,
+    get backgroundColor() {
+      return item.backgroundColor();
+    },
+    get onMouseOver() {
+      return item.onMouseOver;
+    },
+    get onMouseOut() {
+      return item.onMouseOut;
+    },
+    onMouseDown: (event) => {
+      event.stopPropagation();
+      item.activate(event);
+    },
+    get children() {
+      return [(() => {
+        var _el$ = _$createElement18("text"), _el$2 = _$createTextNode10(` `);
+        _$insertNode10(_el$, _el$2);
+        _$setProp17(_el$, "flexGrow", 1);
+        _$setProp17(_el$, "wrapMode", "word");
+        _$insert17(_el$, () => icons.icon("error"), _el$2);
+        _$insert17(_el$, () => props.error.message, null);
+        _$effect17((_$p) => _$setProp17(_el$, "fg", item.focused() ? item.foregroundColor() : props.api.theme.current.error, _$p));
+        return _el$;
+      })(), _$createComponent26(Show6, {
+        get when() {
+          return props.error.retryable;
+        },
+        get children() {
+          var _el$3 = _$createElement18("text"), _el$4 = _$createTextNode10(` Retry`);
+          _$insertNode10(_el$3, _el$4);
+          _$setProp17(_el$3, "flexShrink", 0);
+          _$insert17(_el$3, () => icons.icon("retry"), _el$4);
+          _$effect17((_$p) => _$setProp17(_el$3, "fg", item.focused() ? item.foregroundColor() : props.api.theme.current.accent, _$p));
+          return _el$3;
+        }
+      })];
+    }
+  });
+}
+function RequestErrorRow(props) {
+  return _$createComponent26(Show6, {
     get when() {
       return props.state.error;
     },
-    children: (error) => _$createComponent26(SelectionBox, {
-      ref: (node) => item.ref(node),
-      get id() {
-        return props.id;
-      },
-      flexDirection: "row",
-      gap: 1,
-      paddingLeft: 1,
-      paddingRight: 1,
-      get backgroundColor() {
-        return item.backgroundColor();
-      },
-      get onMouseOver() {
-        return item.onMouseOver;
-      },
-      get onMouseOut() {
-        return item.onMouseOut;
-      },
-      onMouseDown: (event) => {
-        event.stopPropagation();
-        item.activate(event);
-      },
-      get children() {
-        return [(() => {
-          var _el$ = _$createElement18("text"), _el$2 = _$createTextNode11(` `);
-          _$insertNode11(_el$, _el$2);
-          _$setProp17(_el$, "flexGrow", 1);
-          _$setProp17(_el$, "wrapMode", "word");
-          _$insert16(_el$, () => icons.icon("error"), _el$2);
-          _$insert16(_el$, () => error().message, null);
-          _$effect17((_$p) => _$setProp17(_el$, "fg", item.focused() ? item.foregroundColor() : props.api.theme.current.error, _$p));
-          return _el$;
-        })(), _$createComponent26(Show5, {
-          get when() {
-            return error().retryable;
-          },
-          get children() {
-            var _el$3 = _$createElement18("text"), _el$4 = _$createTextNode11(` Retry`);
-            _$insertNode11(_el$3, _el$4);
-            _$setProp17(_el$3, "flexShrink", 0);
-            _$insert16(_el$3, () => icons.icon("retry"), _el$4);
-            _$effect17((_$p) => _$setProp17(_el$3, "fg", item.focused() ? item.foregroundColor() : props.api.theme.current.accent, _$p));
-            return _el$3;
-          }
-        })];
+    children: (error) => _$createComponent26(RequestErrorRowContent, _$mergeProps5(props, {
+      get error() {
+        return error();
       }
-    })
+    }))
   });
 }
 function SectionRequestBody(props) {
@@ -5536,21 +5754,21 @@ function SectionRequestBody(props) {
   const pending = () => props.state.status === "loading";
   return (() => {
     var _el$5 = _$createElement18("box");
-    _$insert16(_el$5, _$createComponent26(RequestErrorRow, props), null);
-    _$insert16(_el$5, _$createComponent26(Show5, {
+    _$insert17(_el$5, _$createComponent26(RequestErrorRow, props), null);
+    _$insert17(_el$5, _$createComponent26(Show6, {
       get when() {
         return _$memo12(() => !!pending())() && !props.hasItems;
       },
       get children() {
-        var _el$6 = _$createElement18("text"), _el$7 = _$createTextNode11(` `);
-        _$insertNode11(_el$6, _el$7);
-        _$insert16(_el$6, () => icons.icon("pending"), _el$7);
-        _$insert16(_el$6, () => props.loading, null);
+        var _el$6 = _$createElement18("text"), _el$7 = _$createTextNode10(` `);
+        _$insertNode10(_el$6, _el$7);
+        _$insert17(_el$6, () => icons.icon("pending"), _el$7);
+        _$insert17(_el$6, () => props.loading, null);
         _$effect17((_$p) => _$setProp17(_el$6, "fg", props.api.theme.current.textMuted, _$p));
         return _el$6;
       }
     }), null);
-    _$insert16(_el$5, _$createComponent26(Show5, {
+    _$insert17(_el$5, _$createComponent26(Show6, {
       get when() {
         return props.hasItems;
       },
@@ -5558,15 +5776,15 @@ function SectionRequestBody(props) {
         return props.children;
       }
     }), null);
-    _$insert16(_el$5, _$createComponent26(Show5, {
+    _$insert17(_el$5, _$createComponent26(Show6, {
       get when() {
         return _$memo12(() => !!((props.state.status === "ready" || props.state.status === "refreshing") && !props.hasItems))() && !props.state.error;
       },
       get children() {
-        var _el$8 = _$createElement18("text"), _el$9 = _$createTextNode11(` `);
-        _$insertNode11(_el$8, _el$9);
-        _$insert16(_el$8, () => icons.icon("info"), _el$9);
-        _$insert16(_el$8, () => props.empty, null);
+        var _el$8 = _$createElement18("text"), _el$9 = _$createTextNode10(` `);
+        _$insertNode10(_el$8, _el$9);
+        _$insert17(_el$8, () => icons.icon("info"), _el$9);
+        _$insert17(_el$8, () => props.empty, null);
         _$effect17((_$p) => _$setProp17(_el$8, "fg", props.api.theme.current.textMuted, _$p));
         return _el$8;
       }
@@ -5644,7 +5862,7 @@ function createSidebarBookmark(input) {
 import { createComponent as _$createComponent28 } from "@opentui/solid";
 import { setProp as _$setProp18 } from "@opentui/solid";
 import { effect as _$effect18 } from "@opentui/solid";
-import { insert as _$insert17 } from "@opentui/solid";
+import { insert as _$insert18 } from "@opentui/solid";
 import { createElement as _$createElement19 } from "@opentui/solid";
 import { createContext as createContext3, useContext as useContext3 } from "solid-js";
 var Context = createContext3();
@@ -5665,7 +5883,7 @@ function SidebarRowList(props) {
     },
     get children() {
       var _el$ = _$createElement19("box");
-      _$insert17(_el$, () => props.children);
+      _$insert18(_el$, () => props.children);
       _$effect18((_$p) => _$setProp18(_el$, "gap", props.density === "comfortable" ? 1 : 0, _$p));
       return _el$;
     }
@@ -5673,6 +5891,56 @@ function SidebarRowList(props) {
 }
 
 // src/pages/session-sidebar/ui/mcp-row.tsx
+function McpInfoControl(props) {
+  const icons = useIcons();
+  const dialogs = useDialogs(props.api);
+  const info = useSidebarItem(props.api, props.interaction, {
+    id: props.id,
+    position: () => ({
+      ...props.position,
+      column: 3
+    }),
+    activate: () => {
+      dialogs.open(() => _$createComponent29(McpErrorDialog, {
+        get api() {
+          return props.api;
+        },
+        get name() {
+          return props.name;
+        },
+        get status() {
+          return props.status;
+        },
+        get error() {
+          return props.error;
+        }
+      }), "medium");
+    }
+  }, () => props.api.theme.current.error, "control");
+  const nestedBackground = (background) => background === "transparent" ? props.rowBackground() : background;
+  return _$createComponent29(IconControl, {
+    ref: (node) => info.ref(node),
+    get id() {
+      return props.id;
+    },
+    get icon() {
+      return icons.icon("info");
+    },
+    get backgroundColor() {
+      return nestedBackground(info.backgroundColor());
+    },
+    get foregroundColor() {
+      return info.foregroundColor();
+    },
+    get onMouseOver() {
+      return info.onMouseOver;
+    },
+    get onMouseOut() {
+      return info.onMouseOut;
+    },
+    onMouseUp: (event) => info.activate(event)
+  });
+}
 function McpRow(props) {
   const {
     api,
@@ -5680,7 +5948,6 @@ function McpRow(props) {
     grouped
   } = useSidebarList();
   const icons = useIcons();
-  const dialogs = useDialogs(api);
   const theme = () => api.theme.current;
   const busy = () => props.state.status === "loading" || props.state.status === "refreshing";
   const error = () => props.state.error;
@@ -5705,30 +5972,6 @@ function McpRow(props) {
     disabled: () => props.favoriteDisabled,
     onToggle: props.onToggleFavorite
   });
-  const info = useSidebarItem(api, interaction, {
-    id: `${id()}.info`,
-    position: () => ({
-      ...props.position,
-      column: 3
-    }),
-    activate: () => {
-      if (!props.item.error)
-        return;
-      dialogs.open(() => _$createComponent29(McpErrorDialog, {
-        api,
-        get name() {
-          return props.item.name;
-        },
-        get status() {
-          return props.item.status;
-        },
-        get error() {
-          return props.item.error;
-        }
-      }), "medium");
-    }
-  }, () => theme().error, "control");
-  const nestedBackground = (background) => background === "transparent" ? row.backgroundColor() : background;
   return _$createComponent29(ListRow, {
     ref: (node) => row.ref(node),
     get id() {
@@ -5765,8 +6008,11 @@ function McpRow(props) {
       return (() => {
         var _el$ = _$createElement20("text");
         _$setProp19(_el$, "flexGrow", 1);
+        _$setProp19(_el$, "minWidth", 0);
+        _$setProp19(_el$, "truncate", true);
+        _$setProp19(_el$, "height", 1);
         _$setProp19(_el$, "wrapMode", "none");
-        _$insert18(_el$, () => props.item.name);
+        _$insert19(_el$, () => props.item.name);
         _$effect19((_$p) => _$setProp19(_el$, "fg", row.focused() || disabled() ? row.foregroundColor() : props.item.status === "connected" ? theme().text : theme().textMuted, _$p));
         return _el$;
       })();
@@ -5774,40 +6020,42 @@ function McpRow(props) {
     get trailing() {
       return (() => {
         var _el$2 = _$createElement20("box"), _el$3 = _$createElement20("box"), _el$4 = _$createElement20("text"), _el$5 = _$createElement20("b");
-        _$insertNode12(_el$2, _el$3);
-        _$insertNode12(_el$2, _el$4);
+        _$insertNode11(_el$2, _el$3);
+        _$insertNode11(_el$2, _el$4);
         _$setProp19(_el$2, "flexDirection", "row");
         _$setProp19(_el$2, "flexShrink", 0);
         _$setProp19(_el$2, "gap", 1);
         _$setProp19(_el$3, "width", 3);
         _$setProp19(_el$3, "flexShrink", 0);
-        _$insert18(_el$3, (() => {
-          var _c$ = _$memo14(() => !!props.item.error);
-          return () => _c$() ? _$createComponent29(IconControl, {
-            ref: (node) => info.ref(node),
+        _$insert19(_el$3, _$createComponent29(Show7, {
+          get when() {
+            return props.item.error;
+          },
+          children: (itemError) => _$createComponent29(McpInfoControl, {
+            api,
+            interaction,
             get id() {
               return `${id()}.info`;
             },
-            get icon() {
-              return icons.icon("info");
+            get position() {
+              return props.position;
             },
-            get backgroundColor() {
-              return nestedBackground(info.backgroundColor());
+            get name() {
+              return props.item.name;
             },
-            get foregroundColor() {
-              return info.foregroundColor();
+            get status() {
+              return props.item.status;
             },
-            get onMouseOver() {
-              return info.onMouseOver;
+            get error() {
+              return itemError();
             },
-            get onMouseOut() {
-              return info.onMouseOut;
-            },
-            onMouseUp: (event) => info.activate(event)
-          }) : null;
-        })());
-        _$insertNode12(_el$4, _el$5);
-        _$insert18(_el$5, () => icons.icon(mcpToggle(props.item.status, busy())));
+            get rowBackground() {
+              return row.backgroundColor;
+            }
+          })
+        }));
+        _$insertNode11(_el$4, _el$5);
+        _$insert19(_el$5, () => icons.icon(mcpToggle(props.item.status, busy())));
         _$effect19((_$p) => _$setProp19(_el$4, "fg", row.focused() ? row.foregroundColor() : mcpColor(api, busy() ? "pending" : props.item.status), _$p));
         return _el$2;
       })();
@@ -5841,11 +6089,11 @@ function McpRow(props) {
 import { createComponent as _$createComponent30 } from "@opentui/solid";
 import { use as _$use5 } from "@opentui/solid";
 import { effect as _$effect20 } from "@opentui/solid";
-import { insert as _$insert19 } from "@opentui/solid";
+import { insert as _$insert20 } from "@opentui/solid";
 import { setProp as _$setProp20 } from "@opentui/solid";
 import { createElement as _$createElement21 } from "@opentui/solid";
 import { memo as _$memo15 } from "@opentui/solid";
-import { Show as Show6, createSignal as createSignal10, onCleanup as onCleanup7 } from "solid-js";
+import { Show as Show8, createSignal as createSignal10, onCleanup as onCleanup7 } from "solid-js";
 function SectionFilter(props) {
   const icons = useIcons();
   let input;
@@ -5906,7 +6154,7 @@ function SectionFilter(props) {
       return [(() => {
         var _el$ = _$createElement21("text");
         _$setProp20(_el$, "flexShrink", 0);
-        _$insert19(_el$, () => icons.icon("search"));
+        _$insert20(_el$, () => icons.icon("search"));
         _$effect20((_$p) => _$setProp20(_el$, "fg", mutedColor(), _$p));
         return _el$;
       })(), (() => {
@@ -5949,15 +6197,18 @@ function SectionFilter(props) {
           h: undefined
         });
         return _el$2;
-      })(), _$createComponent30(Show6, {
+      })(), _$createComponent30(Show8, {
         get when() {
           return props.query;
         },
         get children() {
           var _el$3 = _$createElement21("text");
           _$setProp20(_el$3, "flexShrink", 0);
-          _$setProp20(_el$3, "onMouseDown", () => props.onInput(""));
-          _$insert19(_el$3, () => icons.icon("close"));
+          _$setProp20(_el$3, "onMouseDown", (event) => {
+            event.stopPropagation();
+            props.onInput("");
+          });
+          _$insert20(_el$3, () => icons.icon("close"));
           _$effect20((_$p) => _$setProp20(_el$3, "fg", mutedColor(), _$p));
           return _el$3;
         }
@@ -5992,22 +6243,22 @@ function McpSectionContent(props) {
     },
     empty: "No MCP servers",
     loading: "Loading MCP servers\u2026",
-    onRetry: () => void props.controller.retry(model.target()),
+    onRetry: () => void props.controller.retry(model.target()).catch(() => {}),
     get children() {
       var _el$ = _$createElement22("box");
-      _$insert20(_el$, _$createComponent31(Show7, {
+      _$insert21(_el$, _$createComponent31(Show9, {
         get when() {
           return !model.canChange("connect") || !model.canChange("disconnect");
         },
         get children() {
           var _el$2 = _$createElement22("text");
-          _$insertNode13(_el$2, _$createTextNode12(`Some MCP connection actions are not supported here.`));
+          _$insertNode12(_el$2, _$createTextNode11(`Some MCP connection actions are not supported here.`));
           _$setProp21(_el$2, "wrapMode", "word");
           _$effect21((_$p) => _$setProp21(_el$2, "fg", props.api.theme.current.textMuted, _$p));
           return _el$2;
         }
       }), null);
-      _$insert20(_el$, _$createComponent31(McpBulkControls, {
+      _$insert21(_el$, _$createComponent31(McpBulkControls, {
         get api() {
           return props.api;
         },
@@ -6022,7 +6273,7 @@ function McpSectionContent(props) {
         },
         model
       }), null);
-      _$insert20(_el$, _$createComponent31(SectionFilter, {
+      _$insert21(_el$, _$createComponent31(SectionFilter, {
         get api() {
           return props.api;
         },
@@ -6045,14 +6296,14 @@ function McpSectionContent(props) {
           return props.onQuery;
         }
       }), null);
-      _$insert20(_el$, _$createComponent31(Show7, {
+      _$insert21(_el$, _$createComponent31(Show9, {
         get when() {
           return model.filtered().length > 0;
         },
         get fallback() {
           return (() => {
             var _el$4 = _$createElement22("text");
-            _$insertNode13(_el$4, _$createTextNode12(`No matching MCP servers`));
+            _$insertNode12(_el$4, _$createTextNode11(`No matching MCP servers`));
             _$effect21((_$p) => _$setProp21(_el$4, "fg", props.api.theme.current.textMuted, _$p));
             return _el$4;
           })();
@@ -6074,73 +6325,83 @@ function McpSectionContent(props) {
             get children() {
               return _$createComponent31(For4, {
                 get each() {
-                  return model.filtered();
+                  return model.filteredNames();
                 },
-                children: (item, index) => [_$createComponent31(Show7, {
-                  get when() {
-                    return _$memo16(() => !!model.grouped())() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item.bucket);
-                  },
-                  get children() {
-                    return _$createComponent31(McpGroupHeader, {
-                      get api() {
-                        return props.api;
+                children: (name, index) => {
+                  const current = () => model.itemByName(name);
+                  return _$createComponent31(Show9, {
+                    get when() {
+                      return current();
+                    },
+                    children: (item) => [_$createComponent31(Show9, {
+                      get when() {
+                        return _$memo16(() => !!model.grouped())() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item().bucket);
                       },
-                      get interaction() {
-                        return props.interaction;
-                      },
-                      get bucket() {
-                        return item.bucket;
-                      },
-                      get count() {
-                        return model.groupNames(item.bucket).length;
-                      },
-                      get status() {
-                        return model.groupStatus(item.bucket);
-                      },
-                      get disabled() {
-                        return model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item.bucket);
-                      },
-                      get marginTop() {
-                        return index() > 0 ? 1 : 0;
+                      get children() {
+                        return _$createComponent31(McpGroupHeader, {
+                          get api() {
+                            return props.api;
+                          },
+                          get interaction() {
+                            return props.interaction;
+                          },
+                          get bucket() {
+                            return item().bucket;
+                          },
+                          get count() {
+                            return model.groupNames(item().bucket).length;
+                          },
+                          get status() {
+                            return model.groupStatus(item().bucket);
+                          },
+                          get disabled() {
+                            return model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item().bucket);
+                          },
+                          get marginTop() {
+                            return index() > 0 ? 1 : 0;
+                          },
+                          get position() {
+                            return {
+                              section: props.navigationSection,
+                              row: 9 + index() * 3,
+                              column: 0
+                            };
+                          },
+                          onToggle: () => void props.controller.toggleGroup(item().bucket, model.groupNames(item().bucket), model.target())
+                        });
+                      }
+                    }), _$createComponent31(McpRow, {
+                      get item() {
+                        return item();
                       },
                       get position() {
                         return {
                           section: props.navigationSection,
-                          row: 9 + index() * 3,
+                          row: 10 + index() * 3,
                           column: 0
                         };
                       },
-                      onToggle: () => void props.controller.toggleGroup(item.bucket, model.groupNames(item.bucket), model.target())
-                    });
-                  }
-                }), _$createComponent31(McpRow, {
-                  item,
-                  get position() {
-                    return {
-                      section: props.navigationSection,
-                      row: 10 + index() * 3,
-                      column: 0
-                    };
-                  },
-                  get state() {
-                    return props.controller.serverState(item.name, model.target());
-                  },
-                  get disabled() {
-                    return model.bulkRunning() || !model.canChange(mcpToggleAction2(item.status));
-                  },
-                  onToggle: () => void props.controller.toggle(item.name).catch(() => {}),
-                  onRetry: () => void props.controller.retryServer(item.name, model.target())?.catch(() => {}),
-                  get favorite() {
-                    return model.favorites().has(item.name);
-                  },
-                  get favoriteDisabled() {
-                    return props.preferences.ready?.() === false;
-                  },
-                  get separator() {
-                    return _$memo16(() => !!(!model.grouped() && index() > 0 && model.favorites().has(model.filtered()[index() - 1].name)))() && !model.favorites().has(item.name);
-                  },
-                  onToggleFavorite: () => props.preferences.toggleFavoriteMcpServer?.(item.name)
-                })]
+                      get state() {
+                        return props.controller.serverState(name, model.target());
+                      },
+                      get disabled() {
+                        return model.bulkRunning() || !model.canChange(mcpToggleAction2(item().status));
+                      },
+                      onToggle: () => void props.controller.toggle(name).catch(() => {}),
+                      onRetry: () => void props.controller.retryServer(name, model.target())?.catch(() => {}),
+                      get favorite() {
+                        return model.favorites().has(name);
+                      },
+                      get favoriteDisabled() {
+                        return props.preferences.ready?.() === false;
+                      },
+                      get separator() {
+                        return _$memo16(() => !!(!model.grouped() && index() > 0 && model.favorites().has(model.filtered()[index() - 1].name)))() && !model.favorites().has(name);
+                      },
+                      onToggleFavorite: () => props.preferences.toggleFavoriteMcpServer?.(name)
+                    })]
+                  });
+                }
               });
             }
           });
@@ -6154,18 +6415,18 @@ function McpSectionContent(props) {
 // src/pages/session-sidebar/ui/section.tsx
 import { createComponent as _$createComponent33 } from "@opentui/solid";
 import { effect as _$effect23 } from "@opentui/solid";
-import { createTextNode as _$createTextNode13 } from "@opentui/solid";
-import { insertNode as _$insertNode14 } from "@opentui/solid";
+import { createTextNode as _$createTextNode12 } from "@opentui/solid";
+import { insertNode as _$insertNode13 } from "@opentui/solid";
 import { memo as _$memo18 } from "@opentui/solid";
-import { insert as _$insert22 } from "@opentui/solid";
+import { insert as _$insert23 } from "@opentui/solid";
 import { setProp as _$setProp23 } from "@opentui/solid";
 import { createElement as _$createElement24 } from "@opentui/solid";
-import { Show as Show8, createSignal as createSignal12 } from "solid-js";
+import { Show as Show10, createSignal as createSignal12 } from "solid-js";
 
 // src/pages/session-sidebar/ui/section-header-control.tsx
 import { createComponent as _$createComponent32 } from "@opentui/solid";
 import { effect as _$effect22 } from "@opentui/solid";
-import { insert as _$insert21 } from "@opentui/solid";
+import { insert as _$insert22 } from "@opentui/solid";
 import { setProp as _$setProp22 } from "@opentui/solid";
 import { createElement as _$createElement23 } from "@opentui/solid";
 import { memo as _$memo17 } from "@opentui/solid";
@@ -6197,7 +6458,7 @@ function SectionHeaderControl(props) {
     disabled: props.action.disabled,
     activate: props.action.onActivate
   }, () => props.api.theme.current.accent, "control");
-  createEffect6(on(() => [props.action.label(), props.resetWidth], () => setWidth(undefined)));
+  createEffect6(on(() => [props.action.label(), props.resetWidth, props.resetSummary], () => setWidth(undefined)));
   const label = () => width() === undefined || props.iconOnly ? props.action.label() : truncateEnd(props.action.label(), width() - 2);
   return _$createComponent32(SelectionBox, {
     ref: (node) => control.ref(node),
@@ -6239,7 +6500,7 @@ function SectionHeaderControl(props) {
       var _el$ = _$createElement23("text");
       _$setProp22(_el$, "wrapMode", "none");
       _$setProp22(_el$, "height", 1);
-      _$insert21(_el$, label);
+      _$insert22(_el$, label);
       _$effect22((_$p) => _$setProp22(_el$, "fg", control.foregroundColor(), _$p));
       return _el$;
     }
@@ -6264,7 +6525,7 @@ function Section(props) {
   return (() => {
     var _el$ = _$createElement24("box");
     _$setProp23(_el$, "gap", 1);
-    _$insert22(_el$, _$createComponent33(SelectionBox, {
+    _$insert23(_el$, _$createComponent33(SelectionBox, {
       ref: (node) => item.ref(node),
       get id() {
         return props.sectionId;
@@ -6288,19 +6549,19 @@ function Section(props) {
       },
       get children() {
         return [(() => {
-          var _el$2 = _$createElement24("text"), _el$3 = _$createElement24("span"), _el$4 = _$createTextNode13(` `), _el$5 = _$createElement24("span"), _el$6 = _$createElement24("b");
-          _$insertNode14(_el$2, _el$3);
-          _$insertNode14(_el$2, _el$4);
-          _$insertNode14(_el$2, _el$5);
-          _$insertNode14(_el$2, _el$6);
+          var _el$2 = _$createElement24("text"), _el$3 = _$createElement24("span"), _el$4 = _$createTextNode12(` `), _el$5 = _$createElement24("span"), _el$6 = _$createElement24("b");
+          _$insertNode13(_el$2, _el$3);
+          _$insertNode13(_el$2, _el$4);
+          _$insertNode13(_el$2, _el$5);
+          _$insertNode13(_el$2, _el$6);
           _$setProp23(_el$2, "flexShrink", 0);
           _$setProp23(_el$2, "wrapMode", "none");
-          _$insert22(_el$3, () => icons.icon(props.open ? "expanded" : "collapsed"));
-          _$insert22(_el$5, (() => {
+          _$insert23(_el$3, () => icons.icon(props.open ? "expanded" : "collapsed"));
+          _$insert23(_el$5, (() => {
             var _c$ = _$memo18(() => !!icon());
             return () => _c$() ? `${icon()} ` : "";
           })());
-          _$insert22(_el$6, () => props.title);
+          _$insert23(_el$6, () => props.title);
           _$effect23((_p$) => {
             var _v$ = item.foregroundColor(), _v$2 = {
               fg: item.focused() ? item.foregroundColor() : theme().accent
@@ -6324,8 +6585,8 @@ function Section(props) {
           _$setProp23(_el$7, "flexGrow", 1);
           _$setProp23(_el$7, "minWidth", 0);
           _$setProp23(_el$7, "justifyContent", "flex-end");
-          _$insert22(_el$7, () => props.headerControls, null);
-          _$insert22(_el$7, _$createComponent33(Show8, {
+          _$insert23(_el$7, () => props.headerControls, null);
+          _$insert23(_el$7, _$createComponent33(Show10, {
             get when() {
               return props.headerAction;
             },
@@ -6342,6 +6603,9 @@ function Section(props) {
               get resetWidth() {
                 return headerWidth();
               },
+              get resetSummary() {
+                return props.summary;
+              },
               get position() {
                 return {
                   section: props.navigationSection ?? 0,
@@ -6351,7 +6615,7 @@ function Section(props) {
               }
             })
           }), null);
-          _$insert22(_el$7, _$createComponent33(Show8, {
+          _$insert23(_el$7, _$createComponent33(Show10, {
             get when() {
               return props.summary;
             },
@@ -6360,7 +6624,7 @@ function Section(props) {
               _$setProp23(_el$8, "wrapMode", "none");
               _$setProp23(_el$8, "truncate", true);
               _$setProp23(_el$8, "height", 1);
-              _$insert22(_el$8, () => props.summary);
+              _$insert23(_el$8, () => props.summary);
               _$effect23((_p$) => {
                 var _v$4 = item.focused() ? item.foregroundColor() : theme().textMuted, _v$5 = props.headerAction ? 0 : 1;
                 _v$4 !== _p$.e && (_p$.e = _$setProp23(_el$8, "fg", _v$4, _p$.e));
@@ -6377,7 +6641,7 @@ function Section(props) {
         })()];
       }
     }), null);
-    _$insert22(_el$, _$createComponent33(Show8, {
+    _$insert23(_el$, _$createComponent33(Show10, {
       get when() {
         return props.open;
       },
@@ -6395,6 +6659,9 @@ function McpSection(props) {
   const icons = useIcons();
   const [query, setQuery] = createSignal13("");
   const model = createMcpSectionModel(props, query);
+  createEffect7(on2(() => model.target().key, () => setQuery(""), {
+    defer: true
+  }));
   const navigationSection = () => props.navigationSection ?? 1;
   const summary = createMemo4(() => `${model.active()}/${model.list().length}${model.errors() ? ` \xB7 ${model.errors()} ${icons.icon("error")}` : ""}`);
   return _$createComponent34(SectionWithHeaderAction, {
@@ -6451,13 +6718,13 @@ function McpSection(props) {
 }
 // src/pages/session-sidebar/ui/sidebar-bindings.tsx
 import { createElement as _$createElement25 } from "@opentui/solid";
-import { createEffect as createEffect7, onCleanup as onCleanup8 } from "solid-js";
+import { createEffect as createEffect8, onCleanup as onCleanup8 } from "solid-js";
 function SidebarFocusBinding(props) {
   const unregisterCommands = props.api.keymap.registerLayer({
     commands: props.interaction.baseCommands()
   });
   onCleanup8(unregisterCommands);
-  createEffect7(() => {
+  createEffect8(() => {
     const unregister = props.api.keymap.registerLayer({
       bindings: [{
         key: props.preferences.focusKey(),
@@ -6470,10 +6737,10 @@ function SidebarFocusBinding(props) {
 }
 // src/pages/session-sidebar/ui/sidebar-persistence.tsx
 import { createElement as _$createElement26 } from "@opentui/solid";
-import { createEffect as createEffect8, createMemo as createMemo5, onCleanup as onCleanup9, untrack as untrack3 } from "solid-js";
+import { createEffect as createEffect9, createMemo as createMemo5, onCleanup as onCleanup9, untrack as untrack3 } from "solid-js";
 function McpPersistence(props) {
   const persist = createMemo5(() => props.controller.persist());
-  createEffect8(() => {
+  createEffect9(() => {
     if (!props.api.state.ready)
       return;
     persist();
@@ -6482,13 +6749,14 @@ function McpPersistence(props) {
     if (typeof params?.sessionID !== "string")
       return;
     const current = props.controller.target();
+    const start = props.controller.reconnect ?? props.controller.activate;
     onCleanup9(() => props.controller.deactivate(current));
-    untrack3(() => void props.controller.activate(current).catch(() => {}));
+    untrack3(() => void start(current).catch(() => {}));
   });
   return _$createElement26("box");
 }
 function PreferencesPersistence(props) {
-  createEffect8(() => {
+  createEffect9(() => {
     const location = currentLocation(props.api);
     untrack3(() => props.controller.setActiveScope(preferencesScope({
       directory: location.routing.directory,
@@ -6500,7 +6768,31 @@ function PreferencesPersistence(props) {
 }
 // src/app/configured-defaults.ts
 import { readFile as readFile2 } from "fs/promises";
-import { dirname, join as join2 } from "path";
+import { dirname, isAbsolute as isAbsolute2, join as join3 } from "path";
+
+// src/shared/lib/xdg.ts
+import { homedir } from "os";
+import { isAbsolute, join as join2 } from "path";
+function absoluteEnv(name) {
+  const value = process.env[name];
+  return typeof value === "string" && value.length > 0 && isAbsolute(value) ? value : undefined;
+}
+function xdgConfigHome() {
+  return absoluteEnv("XDG_CONFIG_HOME") ?? join2(homedir(), ".config");
+}
+function xdgStateHome() {
+  return absoluteEnv("XDG_STATE_HOME") ?? (process.platform === "win32" ? absoluteEnv("LOCALAPPDATA") : undefined) ?? join2(homedir(), ".local", "state");
+}
+function opencodeConfigRoot() {
+  return absoluteEnv("OPENCODE_CONFIG_DIR") ?? join2(xdgConfigHome(), "opencode");
+}
+function opencodeStateRoot() {
+  return join2(xdgStateHome(), "opencode");
+}
+
+// src/app/configured-defaults.ts
+var PROJECT_READ_RETRIES = 2;
+var PROJECT_READ_RETRY_BASE_MS = 100;
 function readProjectSettings(read) {
   return read(PROJECT_SETTINGS_FILE);
 }
@@ -6508,20 +6800,33 @@ function isMissing(error) {
   const value = error;
   return value?.code === "ENOENT" || value?.status === 404 || value?.statusCode === 404 || /not found|enoent/i.test(value?.message ?? "");
 }
-async function readSource(source, read) {
-  try {
-    const content = await read();
-    if (!content?.trim())
-      return;
-    return parseConfiguredDefaults(JSON.parse(content));
-  } catch (error) {
-    if (isMissing(error))
-      return;
-    throw new Error(`${source}: ${error instanceof Error ? error.message : "could not be read"}`, { cause: error });
+async function readSource(source, read, retries = 0) {
+  for (let attempt = 0;attempt <= retries; attempt++) {
+    try {
+      const content = await read();
+      if (!content?.trim())
+        return;
+      return parseConfiguredDefaults(JSON.parse(content));
+    } catch (error) {
+      if (isMissing(error))
+        return;
+      const retryable = !(error instanceof SyntaxError) && attempt < retries;
+      if (retryable) {
+        await new Promise((resolve) => setTimeout(resolve, PROJECT_READ_RETRY_BASE_MS * 2 ** attempt));
+        continue;
+      }
+      throw new Error(`${source}: ${error instanceof Error ? error.message : "could not be read"}`, { cause: error });
+    }
   }
+  return;
 }
 async function loadConfiguredDefaults(api, options, readProject) {
-  const configRoot = api.state.path.config ? dirname(api.state.path.config) : undefined;
+  const rawConfigDir = process.env.OPENCODE_CONFIG_DIR;
+  const envConfigDir = typeof rawConfigDir === "string" ? rawConfigDir.trim() : "";
+  let configRoot;
+  if (api.state.path.config) {
+    configRoot = envConfigDir && isAbsolute2(envConfigDir) && api.state.path.config === envConfigDir ? xdgConfigHome() : dirname(api.state.path.config);
+  }
   const safe = async (request) => {
     try {
       return await request;
@@ -6537,17 +6842,13 @@ async function loadConfiguredDefaults(api, options, readProject) {
   };
   const [user, project] = await Promise.all([
     safe(configRoot ? (async () => {
-      const userPath = join2(configRoot, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME);
+      const userPath = join3(configRoot, USER_SETTINGS_DIRECTORY, USER_SETTINGS_FILENAME);
       return readSource(userPath, () => readFile2(userPath, "utf8"));
     })() : undefined),
-    safe(readProject ? readSource(".opencode/mcp-deck.json", readProject) : undefined)
+    safe(readProject ? readSource(".opencode/mcp-deck.json", readProject, PROJECT_READ_RETRIES) : undefined)
   ]);
   return mergeConfiguredDefaults(configuredDefaultsFromPluginOptions(options), user, project);
 }
-
-// src/app/opencode-v2/adapter.ts
-import { homedir } from "os";
-import { join as join3 } from "path";
 
 // src/app/opencode-v2/client-adapter.ts
 function location(input) {
@@ -6664,26 +6965,24 @@ function createV2Keymap(context) {
       const id = ++sequence;
       const owner = getOwner();
       const [active, setActive] = createSignal14(true);
+      let isActive = true;
       const install = () => {
         context.keymap.layer(() => ({
           mode: typeof layer.mode === "string" ? layer.mode : "base",
           priority: layer.priority,
           enabled: () => active() && enabled(layer.enabled),
           target: layer.target ? () => layer.target : undefined,
-          commands: v2LayerCommands(id, layer, () => true, run, context.keymap.dispatch)
+          commands: v2LayerCommands(id, layer, () => isActive && enabled(layer.enabled), run, context.keymap.dispatch)
         }));
       };
-      let release;
-      if (owner)
-        release = createRoot((cleanup) => {
-          install();
-          return cleanup;
-        }, owner);
-      else
+      const release = createRoot((cleanup) => {
         install();
+        return cleanup;
+      }, owner ?? undefined);
       const dispose = () => {
+        isActive = false;
         setActive(false);
-        release?.();
+        release();
       };
       cleanups.add(dispose);
       return () => {
@@ -6758,12 +7057,13 @@ function legacyTheme(theme) {
 
 // src/app/opencode-v2/ui-adapter.tsx
 import { createComponent as _$createComponent35 } from "@opentui/solid";
-import { mergeProps as _$mergeProps5 } from "@opentui/solid";
+import { mergeProps as _$mergeProps6 } from "@opentui/solid";
+import { createSignal as createSignal15 } from "solid-js";
 function createV2UI(context, api) {
-  let dialogOpen = false;
+  const [dialogOpen, setDialogOpen] = createSignal15(false);
   let dialogGeneration = 0;
   function DialogPrompt(props) {
-    return _$createComponent35(SingleLinePrompt, _$mergeProps5({
+    return _$createComponent35(SingleLinePrompt, _$mergeProps6({
       get api() {
         return api();
       }
@@ -6775,12 +7075,12 @@ function createV2UI(context, api) {
     dialog: {
       replace(render, onClose) {
         const generation = ++dialogGeneration;
-        dialogOpen = true;
+        setDialogOpen(true);
         context.ui.dialog.show(render, () => {
           if (generation !== dialogGeneration)
             return;
           dialogGeneration++;
-          dialogOpen = false;
+          setDialogOpen(false);
           onClose?.();
         });
       },
@@ -6790,22 +7090,20 @@ function createV2UI(context, api) {
         });
       },
       clear() {
+        const wasOpen = dialogOpen();
         dialogGeneration++;
-        dialogOpen = false;
-        context.ui.dialog.clear();
+        setDialogOpen(false);
+        if (wasOpen)
+          context.ui.dialog.clear();
       },
       get open() {
-        return dialogOpen;
+        return dialogOpen();
       }
     }
   };
 }
 
 // src/app/opencode-v2/adapter.ts
-function stateDirectory() {
-  const base = process.env.XDG_STATE_HOME ?? (process.platform === "win32" ? process.env.LOCALAPPDATA : undefined) ?? join3(homedir(), ".local", "state");
-  return join3(base, "opencode");
-}
 function route(context) {
   const current = context.ui.router.current();
   if (current.type === "session")
@@ -6817,11 +7115,21 @@ function route(context) {
 function createOpenCodeV2Api(context) {
   const controller = new AbortController;
   const disposers = [];
-  const currentLocation = context.location ?? context.data.location.default();
   const keymap = createV2Keymap(context);
   disposers.push(keymap.dispose);
   const remote = createV2ClientAdapter(context);
   const ui = createV2UI(context, () => api);
+  let cachedThemeSource;
+  let cachedThemeValue;
+  const activeDirectory = () => {
+    const current = context.ui.router.current();
+    if (current.type === "session") {
+      const routed = context.data.session.get(current.sessionID)?.location?.directory;
+      if (routed)
+        return routed;
+    }
+    return (context.location ?? context.data.location.default()).directory;
+  };
   const onDispose = (dispose) => {
     disposers.push(dispose);
     return () => {
@@ -6843,18 +7151,23 @@ function createOpenCodeV2Api(context) {
     state: {
       ready: true,
       path: {
-        state: stateDirectory(),
-        config: process.env.OPENCODE_CONFIG_DIR ?? join3(process.env.XDG_CONFIG_HOME ?? join3(homedir(), ".config"), "opencode"),
-        worktree: currentLocation.directory,
-        directory: currentLocation.directory
+        state: opencodeStateRoot(),
+        config: opencodeConfigRoot(),
+        get worktree() {
+          return activeDirectory();
+        },
+        get directory() {
+          return activeDirectory();
+        }
       },
       session: {
         get(id) {
           const session = context.data.session.get(id);
           if (!session)
             return;
-          const directory = session.location.directory;
-          const workspaceID = context.location?.directory === directory ? context.location.workspaceID : undefined;
+          const location = session.location;
+          const directory = location.directory;
+          const workspaceID = location.workspaceID ?? (context.location?.directory === directory ? context.location.workspaceID : undefined);
           return { directory, workspaceID };
         }
       },
@@ -6864,7 +7177,11 @@ function createOpenCodeV2Api(context) {
     event: createV2EventAdapter(context),
     theme: {
       get current() {
-        return legacyTheme(context.theme);
+        if (cachedThemeSource !== context.theme || !cachedThemeValue) {
+          cachedThemeSource = context.theme;
+          cachedThemeValue = legacyTheme(context.theme);
+        }
+        return cachedThemeValue;
       },
       ready: true
     },
@@ -6877,15 +7194,19 @@ function createOpenCodeV2Api(context) {
     api,
     async dispose() {
       controller.abort();
-      for (let index = disposers.length - 1;index >= 0; index--)
-        await disposers[index]();
+      const pending = [...disposers];
       disposers.length = 0;
+      for (let index = pending.length - 1;index >= 0; index--) {
+        try {
+          await pending[index]();
+        } catch {}
+      }
     }
   };
 }
 
 // src/app/opencode-v2/mcp-source.ts
-import { createSignal as createSignal15 } from "solid-js";
+import { createSignal as createSignal16 } from "solid-js";
 
 // src/features/sidebar-settings/rpc.ts
 var text = { type: "string", minLength: 1, maxLength: 1e6 };
@@ -7035,27 +7356,31 @@ async function syncCollection(collection, target, force, signal) {
 function createNativeMcpSource(data) {
   const collection = () => data().location.mcp.server;
   const projections = new WeakMap;
-  const list = (target) => (collection().list(collectionLocation(target)) ?? []).map((server) => {
-    let item = projections.get(server);
-    if (!item) {
-      item = {
-        get name() {
-          return server.name;
-        },
-        get title() {
-          return server.title;
-        },
-        get status() {
-          return server.status.status;
-        },
-        get error() {
-          return "error" in server.status ? server.status.error : undefined;
-        }
-      };
-      projections.set(server, item);
-    }
-    return item;
-  });
+  const list = (target) => {
+    const ref = collectionLocation(target);
+    const rows = collection().list(ref) ?? (ref.workspaceID ? collection().list({ directory: ref.directory }) : undefined) ?? [];
+    return rows.map((server) => {
+      let item = projections.get(server);
+      if (!item) {
+        item = {
+          get name() {
+            return server.name;
+          },
+          get title() {
+            return server.title;
+          },
+          get status() {
+            return server.status.status;
+          },
+          get error() {
+            return "error" in server.status ? server.status.error : undefined;
+          }
+        };
+        projections.set(server, item);
+      }
+      return item;
+    });
+  };
   return {
     list,
     async refresh(target, force, signal) {
@@ -7069,29 +7394,60 @@ function createNativeMcpSource(data) {
 }
 
 // src/app/opencode-v2/mcp-source.ts
+function raceWithSignal(promise, signal) {
+  if (signal.aborted)
+    return Promise.reject(signal.reason);
+  const { promise: result, resolve, reject } = Promise.withResolvers();
+  const onAbort = () => reject(signal.reason);
+  signal.addEventListener("abort", onAbort, { once: true });
+  promise.then((value) => {
+    signal.removeEventListener("abort", onAbort);
+    resolve(value);
+  }).catch((error) => {
+    signal.removeEventListener("abort", onAbort);
+    reject(error);
+  });
+  return result;
+}
 function createV2McpSource(context) {
   const source = createNativeMcpSource(() => context.data);
+  const knownOwned = new Map;
+  function locationKey(target) {
+    return JSON.stringify(collectionLocation(target));
+  }
   async function owned(target) {
     try {
       const state = await context.client.rpc(McpDeckPreferencesRpc).state({}, { location: collectionLocation(target) });
-      return typeof state === "string" && JSON.parse(state).ownsDeck === true;
-    } catch {
-      return false;
+      return { owned: typeof state === "string" && JSON.parse(state).ownsDeck === true };
+    } catch (error) {
+      if (isRetryableError(error))
+        return { owned: true, retryable: true };
+      return { owned: false };
     }
   }
-  function inspect(target) {
-    const [hidden, setHidden] = createSignal15(true);
-    const ready = owned(target).then((value) => setHidden(value));
+  const registrations = new WeakMap;
+  function inspect(target, deck) {
+    const locKey = locationKey(target);
+    const [hidden, setHidden] = createSignal16(knownOwned.get(locKey) ?? true);
+    const ready = owned(target).then((result) => {
+      if (result.retryable) {
+        if (registrations.get(deck)?.ready === ready)
+          registrations.delete(deck);
+        setHidden(true);
+        return;
+      }
+      knownOwned.set(locKey, result.owned);
+      setHidden(result.owned);
+    });
     return { hidden, ready };
   }
-  const registrations = new WeakMap;
   function registration(target, items) {
     const deck = items.find((item) => item.name === "deck");
     if (!deck)
       return;
     let check = registrations.get(deck);
     if (!check) {
-      check = inspect(target);
+      check = inspect(target, deck);
       registrations.set(deck, check);
     }
     return check;
@@ -7105,7 +7461,9 @@ function createV2McpSource(context) {
     internal: (target, name) => name === "deck" && !!registration(target, source.list(target))?.hidden(),
     async refresh(target, force, signal) {
       const items = await source.refresh(target, force, signal);
-      await registration(target, items)?.ready;
+      const check = registration(target, items);
+      if (check)
+        await raceWithSignal(check.ready, signal);
       signal.throwIfAborted();
       return list(target);
     }
@@ -7138,19 +7496,28 @@ async function setupMcp(api, options, readProject, host) {
       const directory = event.location?.directory;
       if (!directory)
         return;
-      const workspace = host.location?.directory === directory ? host.location.workspaceID : event.location?.workspaceID;
+      const workspace = event.location?.workspaceID ?? (host.location?.directory === directory ? host.location.workspaceID : undefined);
       const key = locationTargetKey(directory, workspace);
-      if (host.data.session.list().some((session) => session.id !== event.durable.aggregateID && locationTargetKey(session.location.directory, host.location?.directory === session.location.directory ? host.location.workspaceID : undefined) === key))
+      if (host.data.session.list().some((session) => {
+        if (session.id === event.durable.aggregateID)
+          return false;
+        const location = session.location;
+        const sessionWorkspace = location.workspaceID ?? (host.location?.directory === location.directory ? host.location.workspaceID : undefined);
+        return locationTargetKey(location.directory, sessionWorkspace) === key;
+      }))
         return;
       mcp.releaseTarget(key);
     }));
-  }
-  api.lifecycle.onDispose(api.event.on("mcp.tools.changed", () => {
-    if (!host)
+    api.lifecycle.onDispose(host.data.on("mcp.status.changed", () => {
+      mcp.reconcilePreset();
+    }));
+  } else {
+    api.lifecycle.onDispose(api.event.on("mcp.tools.changed", () => {
       mcp.refresh().catch(() => {});
-  }));
+    }));
+  }
   api.lifecycle.onDispose(api.event.on("server.connected", () => {
-    if (api.state.ready && api.kv.ready)
+    if (api.state.ready && api.kv.ready && api.route.current.name === "session")
       mcp.reconnect().catch(() => {});
   }));
   api.lifecycle.onDispose(api.keymap.registerLayer({
@@ -7172,6 +7539,15 @@ async function setupMcp(api, options, readProject, host) {
   }));
   function Content() {
     onCleanup10(() => interaction.setContentRoot(undefined));
+    const settingsButton = useSidebarItem(api, interaction, {
+      id: `${PLUGIN_ID}.sidebar.settings`,
+      position: {
+        section: 0,
+        row: 0,
+        column: 0
+      },
+      activate: settings
+    }, () => api.theme.current.accent, "control");
     return _$createComponent36(IconProvider, {
       get style() {
         return preferences.iconStyle;
@@ -7180,20 +7556,40 @@ async function setupMcp(api, options, readProject, host) {
         return preferences.cornerFont;
       },
       get children() {
-        var _el$ = _$createElement27("box"), _el$2 = _$createElement27("box"), _el$3 = _$createElement27("text"), _el$5 = _$createElement27("text");
-        _$insertNode15(_el$, _el$2);
+        var _el$ = _$createElement27("box"), _el$2 = _$createElement27("box"), _el$3 = _$createElement27("text");
+        _$insertNode14(_el$, _el$2);
         _$use6((node) => interaction.setContentRoot(node), _el$);
         _$setProp24(_el$, "id", `${PLUGIN_ID}.root`);
         _$setProp24(_el$, "focusable", true);
         _$setProp24(_el$, "gap", 1);
-        _$insertNode15(_el$2, _el$3);
-        _$insertNode15(_el$2, _el$5);
+        _$insertNode14(_el$2, _el$3);
         _$setProp24(_el$2, "flexDirection", "row");
         _$setProp24(_el$2, "justifyContent", "space-between");
-        _$insertNode15(_el$3, _$createTextNode14(`MCP Deck`));
-        _$insertNode15(_el$5, _$createTextNode14(`Settings`));
-        _$setProp24(_el$5, "onMouseUp", settings);
-        _$insert23(_el$, _$createComponent36(McpSection, {
+        _$insertNode14(_el$3, _$createTextNode13(`MCP Deck`));
+        _$insert24(_el$2, _$createComponent36(SelectionBox, {
+          ref: (node) => settingsButton.ref(node),
+          id: `${PLUGIN_ID}.sidebar.settings`,
+          get backgroundColor() {
+            return settingsButton.backgroundColor();
+          },
+          get onMouseOver() {
+            return settingsButton.onMouseOver;
+          },
+          get onMouseOut() {
+            return settingsButton.onMouseOut;
+          },
+          onMouseUp: (event) => {
+            event.stopPropagation();
+            settingsButton.activate(event);
+          },
+          get children() {
+            var _el$5 = _$createElement27("text");
+            _$insertNode14(_el$5, _$createTextNode13(`Settings`));
+            _$effect24((_$p) => _$setProp24(_el$5, "fg", settingsButton.foregroundColor(), _$p));
+            return _el$5;
+          }
+        }), null);
+        _$insert24(_el$, _$createComponent36(McpSection, {
           api,
           controller: mcp,
           preferences,
@@ -7201,17 +7597,15 @@ async function setupMcp(api, options, readProject, host) {
           navigationSection: 1
         }), null);
         _$effect24((_p$) => {
-          var { syncFocus: _v$, syncFocus: _v$2 } = interaction, _v$3 = api.theme.current.textMuted, _v$4 = api.theme.current.accent;
+          var { syncFocus: _v$, syncFocus: _v$2 } = interaction, _v$3 = api.theme.current.textMuted;
           _v$ !== _p$.e && (_p$.e = _$setProp24(_el$, "on:focused", _v$, _p$.e));
           _v$2 !== _p$.t && (_p$.t = _$setProp24(_el$, "on:blurred", _v$2, _p$.t));
           _v$3 !== _p$.a && (_p$.a = _$setProp24(_el$3, "fg", _v$3, _p$.a));
-          _v$4 !== _p$.o && (_p$.o = _$setProp24(_el$5, "fg", _v$4, _p$.o));
           return _p$;
         }, {
           e: undefined,
           t: undefined,
-          a: undefined,
-          o: undefined
+          a: undefined
         });
         return _el$;
       }
@@ -7266,14 +7660,19 @@ var setupOpenCodeV1 = async (api, options) => {
 };
 var setupOpenCodeV2 = async (context) => {
   const adapter = createOpenCodeV2Api(context);
-  await setupMcp(adapter.api, context.options, () => readProjectSettings(async (path) => {
-    if (!context.client.file?.read)
-      return;
-    return new TextDecoder().decode(await context.client.file.read({
-      location: context.location,
-      path
-    }));
-  }), context);
+  try {
+    await setupMcp(adapter.api, context.options, () => readProjectSettings(async (path) => {
+      if (!context.client.file?.read)
+        return;
+      return new TextDecoder().decode(await context.client.file.read({
+        location: context.location,
+        path
+      }));
+    }), context);
+  } catch (error) {
+    await adapter.dispose();
+    throw error;
+  }
   return () => adapter.dispose();
 };
 var plugin = {

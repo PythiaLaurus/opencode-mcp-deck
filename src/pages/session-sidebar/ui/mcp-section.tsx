@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from 'solid-js'
+import { createEffect, createMemo, createSignal, on } from 'solid-js'
 
 import { openMcpPresets } from '../../../features/sidebar-settings'
 import { PLUGIN_ID } from '../../../shared/config'
@@ -23,6 +23,14 @@ export function McpSection(props: {
   const icons = useIcons()
   const [query, setQuery] = createSignal('')
   const model = createMcpSectionModel(props, query)
+
+  createEffect(
+    on(
+      () => model.target().key,
+      () => setQuery(''),
+      { defer: true },
+    ),
+  )
   const navigationSection = () => props.navigationSection ?? 1
   const summary = createMemo(
     () =>

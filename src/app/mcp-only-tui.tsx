@@ -11,9 +11,10 @@ import {
   SidebarFocusBinding,
   createSidebarInteraction,
 } from '../pages/session-sidebar'
+import { useSidebarItem } from '../pages/session-sidebar/ui/sidebar-item'
 import { PLUGIN_ID, pluginConfig } from '../shared/config'
 import { locationTargetKey } from '../shared/lib/location'
-import { IconProvider } from '../shared/ui'
+import { IconProvider, SelectionBox } from '../shared/ui'
 
 import { loadConfiguredDefaults, readProjectSettings } from './configured-defaults'
 import { createOpenCodeV2Api } from './opencode-v2/adapter'
@@ -69,36 +70,43 @@ async function setupMcp(
         if (!directory) return
 
         const workspace =
-          host.location?.directory === directory ? host.location.workspaceID : event.location?.workspaceID
+          event.location?.workspaceID ??
+          (host.location?.directory === directory ? host.location.workspaceID : undefined)
         const key = locationTargetKey(directory, workspace)
 
         if (
-          host.data.session
-            .list()
-            .some(
-              (session) =>
-                session.id !== event.durable.aggregateID &&
-                locationTargetKey(
-                  session.location.directory,
-                  host.location?.directory === session.location.directory ? host.location.workspaceID : undefined,
-                ) === key,
-            )
+          host.data.session.list().some((session) => {
+            if (session.id === event.durable.aggregateID) return false
+
+            const location = session.location as { directory: string; workspaceID?: string }
+            const sessionWorkspace =
+              location.workspaceID ??
+              (host.location?.directory === location.directory ? host.location.workspaceID : undefined)
+
+            return locationTargetKey(location.directory, sessionWorkspace) === key
+          })
         )
           return
 
         mcp.releaseTarget(key)
       }),
     )
+    api.lifecycle.onDispose(
+      host.data.on('mcp.status.changed', () => {
+        mcp.reconcilePreset()
+      }),
+    )
+  } else {
+    api.lifecycle.onDispose(
+      api.event.on('mcp.tools.changed', () => {
+        void mcp.refresh().catch(() => {})
+      }),
+    )
   }
 
   api.lifecycle.onDispose(
-    api.event.on('mcp.tools.changed', () => {
-      if (!host) void mcp.refresh().catch(() => {})
-    }),
-  )
-  api.lifecycle.onDispose(
     api.event.on('server.connected', () => {
-      if (api.state.ready && api.kv.ready) void mcp.reconnect().catch(() => {})
+      if (api.state.ready && api.kv.ready && api.route.current.name === 'session') void mcp.reconnect().catch(() => {})
     }),
   )
   api.lifecycle.onDispose(
@@ -119,6 +127,17 @@ async function setupMcp(
 
   function Content() {
     onCleanup(() => interaction.setContentRoot(undefined))
+    const settingsButton = useSidebarItem(
+      api,
+      interaction,
+      {
+        id: `${PLUGIN_ID}.sidebar.settings`,
+        position: { section: 0, row: 0, column: 0 },
+        activate: settings,
+      },
+      () => api.theme.current.accent,
+      'control',
+    )
 
     return (
       <IconProvider style={preferences.iconStyle} multilineCorners={preferences.cornerFont}>
@@ -132,9 +151,19 @@ async function setupMcp(
         >
           <box flexDirection="row" justifyContent="space-between">
             <text fg={api.theme.current.textMuted}>MCP Deck</text>
-            <text fg={api.theme.current.accent} onMouseUp={settings}>
-              Settings
-            </text>
+            <SelectionBox
+              ref={(node: BoxRenderable) => settingsButton.ref(node)}
+              id={`${PLUGIN_ID}.sidebar.settings`}
+              backgroundColor={settingsButton.backgroundColor()}
+              onMouseOver={settingsButton.onMouseOver}
+              onMouseOut={settingsButton.onMouseOut}
+              onMouseUp={(event) => {
+                event.stopPropagation()
+                settingsButton.activate(event)
+              }}
+            >
+              <text fg={settingsButton.foregroundColor()}>Settings</text>
+            </SelectionBox>
           </box>
           <McpSection
             api={api}
@@ -186,17 +215,22 @@ export const setupOpenCodeV1: TuiPlugin = async (api, options) => {
 export const setupOpenCodeV2: OpenCodeV2Plugin.Definition['setup'] = async (context) => {
   const adapter = createOpenCodeV2Api(context)
 
-  await setupMcp(
-    adapter.api,
-    context.options as never,
-    () =>
-      readProjectSettings(async (path) => {
-        if (!context.client.file?.read) return
+  try {
+    await setupMcp(
+      adapter.api,
+      context.options as never,
+      () =>
+        readProjectSettings(async (path) => {
+          if (!context.client.file?.read) return
 
-        return new TextDecoder().decode(await context.client.file.read({ location: context.location, path }))
-      }),
-    context,
-  )
+          return new TextDecoder().decode(await context.client.file.read({ location: context.location, path }))
+        }),
+      context,
+    )
+  } catch (error) {
+    await adapter.dispose()
+    throw error
+  }
 
   return () => adapter.dispose()
 }

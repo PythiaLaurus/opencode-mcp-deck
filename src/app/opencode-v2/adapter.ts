@@ -1,5 +1,4 @@
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { opencodeConfigRoot, opencodeStateRoot } from '../../shared/lib/xdg'
 
 import { createV2ClientAdapter } from './client-adapter'
 import { createV2EventAdapter } from './event-adapter'
@@ -10,15 +9,6 @@ import { createV2UI } from './ui-adapter'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { Plugin } from '@opencode/plugin/tui'
-
-function stateDirectory() {
-  const base =
-    process.env.XDG_STATE_HOME ??
-    (process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined) ??
-    join(homedir(), '.local', 'state')
-
-  return join(base, 'opencode')
-}
 
 function route(context: Plugin.Context) {
   const current = context.ui.router.current()
@@ -33,12 +23,24 @@ function route(context: Plugin.Context) {
 export function createOpenCodeV2Api(context: Plugin.Context) {
   const controller = new AbortController()
   const disposers: (() => void | Promise<void>)[] = []
-  const currentLocation = context.location ?? context.data.location.default()
   const keymap = createV2Keymap(context)
 
   disposers.push(keymap.dispose)
   const remote = createV2ClientAdapter(context)
   const ui = createV2UI(context, () => api)
+  let cachedThemeSource: Plugin.Context['theme'] | undefined
+  let cachedThemeValue: ReturnType<typeof legacyTheme> | undefined
+  const activeDirectory = () => {
+    const current = context.ui.router.current()
+
+    if (current.type === 'session') {
+      const routed = context.data.session.get(current.sessionID)?.location?.directory
+
+      if (routed) return routed
+    }
+
+    return (context.location ?? context.data.location.default()).directory
+  }
   const onDispose = (dispose: () => void | Promise<void>) => {
     disposers.push(dispose)
 
@@ -61,12 +63,14 @@ export function createOpenCodeV2Api(context: Plugin.Context) {
     state: {
       ready: true,
       path: {
-        state: stateDirectory(),
-        config:
-          process.env.OPENCODE_CONFIG_DIR ??
-          join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'opencode'),
-        worktree: currentLocation.directory,
-        directory: currentLocation.directory,
+        state: opencodeStateRoot(),
+        config: opencodeConfigRoot(),
+        get worktree() {
+          return activeDirectory()
+        },
+        get directory() {
+          return activeDirectory()
+        },
       },
       session: {
         get(id: string) {
@@ -74,8 +78,11 @@ export function createOpenCodeV2Api(context: Plugin.Context) {
 
           if (!session) return
 
-          const directory = session.location.directory
-          const workspaceID = context.location?.directory === directory ? context.location.workspaceID : undefined
+          const location = session.location as { directory: string; workspaceID?: string }
+          const directory = location.directory
+          const workspaceID =
+            location.workspaceID ??
+            (context.location?.directory === directory ? context.location.workspaceID : undefined)
 
           return { directory, workspaceID }
         },
@@ -86,7 +93,12 @@ export function createOpenCodeV2Api(context: Plugin.Context) {
     event: createV2EventAdapter(context),
     theme: {
       get current() {
-        return legacyTheme(context.theme)
+        if (cachedThemeSource !== context.theme || !cachedThemeValue) {
+          cachedThemeSource = context.theme
+          cachedThemeValue = legacyTheme(context.theme)
+        }
+
+        return cachedThemeValue
       },
       ready: true,
     },
@@ -100,10 +112,17 @@ export function createOpenCodeV2Api(context: Plugin.Context) {
     api,
     async dispose() {
       controller.abort()
-
-      for (let index = disposers.length - 1; index >= 0; index--) await disposers[index]()
+      const pending = [...disposers]
 
       disposers.length = 0
+
+      for (let index = pending.length - 1; index >= 0; index--) {
+        try {
+          await pending[index]()
+        } catch {
+          // Ensure every disposer runs even if an earlier cleanup throws.
+        }
+      }
     },
   }
 }

@@ -19,9 +19,10 @@ export function McpPersistence(props: { api: TuiPluginApi; controller: McpContro
     if (typeof params?.sessionID !== 'string') return
 
     const current = props.controller.target()
+    const start = props.controller.reconnect ?? props.controller.activate
 
     onCleanup(() => props.controller.deactivate(current))
-    untrack(() => void props.controller.activate(current).catch(() => {}))
+    untrack(() => void start(current).catch(() => {}))
   })
 
   return <box />

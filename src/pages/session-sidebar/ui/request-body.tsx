@@ -10,6 +10,51 @@ import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
 import type { BoxRenderable } from '@opentui/core'
 import type { JSX } from 'solid-js'
 
+function RequestErrorRowContent(props: {
+  api: TuiPluginApi
+  interaction?: SidebarInteraction
+  id: string
+  position: SidebarPosition
+  state: TargetRequestState
+  error: NonNullable<TargetRequestState['error']>
+  onRetry: () => void
+}) {
+  const icons = useIcons()
+  const item = useSidebarItem(props.api, props.interaction, {
+    id: props.id,
+    position: () => props.position,
+    disabled: () => !props.error.retryable || props.state.status === 'loading' || props.state.status === 'refreshing',
+    activate: props.onRetry,
+  })
+
+  return (
+    <SelectionBox
+      ref={(node: BoxRenderable) => item.ref(node)}
+      id={props.id}
+      flexDirection="row"
+      gap={1}
+      paddingLeft={1}
+      paddingRight={1}
+      backgroundColor={item.backgroundColor()}
+      onMouseOver={item.onMouseOver}
+      onMouseOut={item.onMouseOut}
+      onMouseDown={(event) => {
+        event.stopPropagation()
+        item.activate(event)
+      }}
+    >
+      <text flexGrow={1} fg={item.focused() ? item.foregroundColor() : props.api.theme.current.error} wrapMode="word">
+        {icons.icon('error')} {props.error.message}
+      </text>
+      <Show when={props.error.retryable}>
+        <text flexShrink={0} fg={item.focused() ? item.foregroundColor() : props.api.theme.current.accent}>
+          {icons.icon('retry')} Retry
+        </text>
+      </Show>
+    </SelectionBox>
+  )
+}
+
 export function RequestErrorRow(props: {
   api: TuiPluginApi
   interaction?: SidebarInteraction
@@ -18,49 +63,7 @@ export function RequestErrorRow(props: {
   state: TargetRequestState
   onRetry: () => void
 }) {
-  const icons = useIcons()
-  const item = useSidebarItem(props.api, props.interaction, {
-    id: props.id,
-    position: () => props.position,
-    disabled: () =>
-      !props.state.error?.retryable || props.state.status === 'loading' || props.state.status === 'refreshing',
-    activate: props.onRetry,
-  })
-
-  return (
-    <Show when={props.state.error}>
-      {(error) => (
-        <SelectionBox
-          ref={(node: BoxRenderable) => item.ref(node)}
-          id={props.id}
-          flexDirection="row"
-          gap={1}
-          paddingLeft={1}
-          paddingRight={1}
-          backgroundColor={item.backgroundColor()}
-          onMouseOver={item.onMouseOver}
-          onMouseOut={item.onMouseOut}
-          onMouseDown={(event) => {
-            event.stopPropagation()
-            item.activate(event)
-          }}
-        >
-          <text
-            flexGrow={1}
-            fg={item.focused() ? item.foregroundColor() : props.api.theme.current.error}
-            wrapMode="word"
-          >
-            {icons.icon('error')} {error().message}
-          </text>
-          <Show when={error().retryable}>
-            <text flexShrink={0} fg={item.focused() ? item.foregroundColor() : props.api.theme.current.accent}>
-              {icons.icon('retry')} Retry
-            </text>
-          </Show>
-        </SelectionBox>
-      )}
-    </Show>
-  )
+  return <Show when={props.state.error}>{(error) => <RequestErrorRowContent {...props} error={error()} />}</Show>
 }
 
 export function SectionRequestBody(props: {
