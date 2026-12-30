@@ -3132,7 +3132,7 @@ test('scoped and unscoped config/status events, native generation suppression, e
 
       if (method === 'GET' && path === '/api/config') {
         if (serverKey === 'p2' && failP2Config)
-          return { ok: false, status: 503, json: { message: 'p2 config offline' } }
+          return { ok: false, status: 500, json: { message: 'p2 config offline' } }
 
         const gated = nativeConfigGates.get(serverKey)
 
@@ -3397,18 +3397,159 @@ test('settingsUndo survives 10s sidebar fade and supports multi-step undo while 
 
   runtime.start()
   await fixture.drain()
-  runtime.toggleGroupCollapsed('Work')
-  runtime.toggleGroupCollapsed('Work/Core')
+  const scheduler = (globalThis as unknown as { task: { delay: (seconds: number, cb: () => void) => void } }).task
+  const delay = scheduler.delay
 
-  Object.assign(backend, { groupUndo: 'tok-1', undoDepth: 2 })
-  expect(await runtime.selectGroup('local', 'alpha', 'Work')).toBe(true)
-  expect((runtime.state as unknown as { settingsUndo?: string; undoDepth?: number }).settingsUndo).toBe('tok-1')
-  expect((runtime.state as unknown as { undoDepth?: number }).undoDepth).toBe(2)
+  scheduler.delay = () => {}
 
-  // Renaming Work -> Team migrates collapsed group keys.
-  fixture.queuePrompt('Team')
-  expect(await (runtime as unknown as { renameGroup: (path: string) => Promise<boolean> }).renameGroup('Work')).toBe(
-    true,
-  )
-  expect(runtime.state.collapsedGroups).toEqual(['Team', 'Team/Core'])
+  try {
+    runtime.toggleGroupCollapsed('Work')
+    runtime.toggleGroupCollapsed('Work/Core')
+
+    Object.assign(backend, { groupUndo: 'tok-1', undoDepth: 2 })
+    expect(await runtime.selectGroup('local', 'alpha', 'Work')).toBe(true)
+    expect((runtime.state as unknown as { settingsUndo?: string; undoDepth?: number }).settingsUndo).toBe('tok-1')
+    expect((runtime.state as unknown as { undoDepth?: number }).undoDepth).toBe(2)
+
+    // Renaming Work -> Team migrates collapsed group keys (even if stored path had extra whitespace/slashes).
+    runtime.state.collapsedGroups = ['Work', 'Work / Core']
+    fixture.queuePrompt('Team')
+    expect(await (runtime as unknown as { renameGroup: (path: string) => Promise<boolean> }).renameGroup('Work')).toBe(
+      true,
+    )
+    expect(runtime.state.collapsedGroups).toEqual(['Team', 'Team/Core'])
+  } finally {
+    scheduler.delay = delay
+  }
+})
+
+test('reversing failed MCPs via group switch or preset clears transient failures when persistMcp is off', async () => {
+  let failConnect = true
+  const fixture = createFixture({
+    persistMcp: false,
+    items: [
+      { name: 'alpha', status: 'disabled' },
+      { name: 'beta', status: 'connected' },
+    ],
+    presets: { AllOff: { alpha: 'disabled', beta: 'disabled' } },
+    onRequest: async (method, path) => {
+      if (method === 'POST' && path.includes('/alpha/connect') && failConnect)
+        return { ok: false, status: 500, json: { message: 'connect failed' } }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+
+  // Fail alpha connect so it sits in failed (status: disabled, transient: enabled, actionErrors.alpha).
+  await fixture.runtime.toggleServer(fixture.runtime.state.mcp.items[0])
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.transient.get('alpha')).toBe('enabled')
+  expect(fixture.runtime.state.mcp.actionErrors.alpha).toBeTruthy()
+
+  // Turning off via group switch clears alpha's failed transient/error even though host is already disabled.
+  await fixture.runtime.toggleGroup('Work', [fixture.runtime.state.mcp.items[0]], 'Work')
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.transient.has('alpha')).toBe(false)
+  expect(fixture.runtime.state.mcp.actionErrors.alpha).toBeUndefined()
+
+  // Repeat failure, then apply preset AllOff; alpha's transient/error must clear.
+  failConnect = true
+  await fixture.runtime.toggleServer(fixture.runtime.state.mcp.items[0])
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.transient.get('alpha')).toBe('enabled')
+  fixture.runtime.previewPreset('AllOff')
+  await fixture.drain()
+  await fixture.runtime.applyPresetPreview()
+  await fixture.drain()
+  expect(fixture.runtime.state.mcp.transient.has('alpha')).toBe(false)
+  expect(fixture.runtime.state.mcp.actionErrors.alpha).toBeUndefined()
+})
+
+test('multi-step undo returning prior token does not prematurely fade and server invalidation clears sidebar undo', async () => {
+  const fixture = createFixture()
+  const { runtime, backend } = fixture
+
+  runtime.start()
+  await fixture.drain()
+  const scheduler = (globalThis as unknown as { task: { delay: (seconds: number, cb: () => void) => void } }).task
+  const delay = scheduler.delay
+  const scheduled: { seconds: number; cb: () => void }[] = []
+
+  scheduler.delay = (seconds: number, cb: () => void) => {
+    scheduled.push({ seconds, cb })
+  }
+
+  try {
+    Object.assign(backend, { groupUndo: 'tok-1', undoDepth: 1 })
+    await runtime.selectGroup('local', 'alpha', 'Work')
+    const edit1Timer = scheduled.find((entry) => entry.seconds >= 9)!
+
+    Object.assign(backend, { groupUndo: 'tok-2', undoDepth: 2 })
+    await runtime.selectGroup('local', 'alpha', 'Team')
+
+    // Multi-step undo pops tok-2 and returns tok-1 again; edit1's old fade timer must NOT clear tok-1.
+    Object.assign(backend, { groupUndo: 'tok-1', undoDepth: 1 })
+    await runtime.undoGroup('tok-2')
+    expect(runtime.state.groupUndo).toBe('tok-1')
+    scheduled.length = 0
+    edit1Timer.cb()
+    for (const frame of scheduled) frame.cb()
+    expect(runtime.state.groupUndo).toBe('tok-1')
+
+    // Server reload omitting groupUndo clears the sidebar undo button.
+    delete (backend as Record<string, unknown>).groupUndo
+    delete (backend as Record<string, unknown>).undoDepth
+    await runtime.reloadPreferences()
+    expect(runtime.state.groupUndo).toBeUndefined()
+  } finally {
+    scheduler.delay = delay
+  }
+})
+
+test('dismissed native config save updates original for follow-up queued edit and boot retries 503', async () => {
+  let configAttempts = 0
+  const firstSaveGate = deferred()
+  let saveCount = 0
+  const fixture = createFixture({
+    nativeServers: [
+      {
+        name: 'alpha',
+        type: 'local',
+        source: '/synthetic/work/opencode.jsonc',
+        editable: true,
+        fields: { disabled: false, pool: false },
+      },
+    ],
+    onRequest: async (method, path) => {
+      if (method !== 'GET' || path !== '/api/config') return
+
+      configAttempts += 1
+
+      if (configAttempts === 1) return { ok: false, status: 503, json: { message: 'booting' } }
+    },
+    onRpc: async (id, method) => {
+      if (id !== 'opencode-mcp-deck.native-config' || method !== 'save') return
+
+      saveCount += 1
+
+      if (saveCount === 1) await firstSaveGate.promise
+    },
+  })
+
+  fixture.runtime.start()
+  await new Promise((resolve) => setTimeout(resolve, 150))
+  await fixture.drain()
+  expect(configAttempts).toBeGreaterThanOrEqual(2)
+  expect(fixture.runtime.state.nativeConfig.groups[0].error).toBe('')
+
+  // Make two rapid edits and dismiss before save #1 finishes; save #2 must still succeed without false conflict.
+  fixture.runtime.openNativeConfig('local', 'alpha')
+  fixture.runtime.updateNativeDraft('disabled', true)
+  fixture.runtime.updateNativeDraft('pool', 'on')
+  fixture.runtime.closeNativeConfig()
+  firstSaveGate.resolve()
+  await fixture.drain()
+  expect(fixture.state.nativeServers[0].fields).toMatchObject({ disabled: true, pool: true })
+  expect(fixture.calls.toasts.some((toast) => toast.variant === 'error')).toBe(false)
 })

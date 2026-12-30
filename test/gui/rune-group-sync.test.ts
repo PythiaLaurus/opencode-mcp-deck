@@ -590,10 +590,10 @@ test('group sync pauses persistent auth/404 errors and avoids redundant fan-out 
   await drain()
   expect(rpcCalls).toHaveLength(0)
 
-  // Single-peer groupsChanged event only syncs peer-b, not peer-a.
+  // Single-peer groupsChanged event only syncs peer-b, not peer-a (even when payload omits serverId).
   const peerBListeners = listeners.events.get('peer-b') ?? []
 
-  for (const cb of peerBListeners) cb({ serverId: 'peer-b' })
+  for (const cb of peerBListeners) cb({})
   await drain()
   expect(rpcCalls.some((call) => call.server === 'peer-b')).toBe(true)
   expect(rpcCalls.some((call) => call.server === 'peer-a')).toBe(false)

@@ -38,11 +38,15 @@ function watchGroupEvents(servers, server, onChange) {
 }
 
 function syncError(error, stage) {
-  if ([401, 403].includes(error.status)) return 'Permission denied'
+  const status = error?.status
 
-  if ([404, 405].includes(error.status)) return 'Group sync unavailable. Check the plugin version.'
+  if ([401, 403].includes(status)) return 'Permission denied'
 
-  if (error.status === 409 || /changed during sync/iu.test(error.message)) return 'Layout changed. Retrying…'
+  if ([404, 405].includes(status)) return 'Group sync unavailable. Check the plugin version.'
+
+  const message = typeof error?.message === 'string' ? error.message : ''
+
+  if (status === 409 || /changed during sync/iu.test(message)) return 'Layout changed. Retrying…'
 
   if (stage === 'read') return 'Could not read the remote layout.'
 
@@ -221,7 +225,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       paused.delete(key)
       conflictAttempts.delete(key)
       baseline.Set(layout)
-      const now = ctx.GetService('System').Now()
+      const now = ctx.GetService('System')?.Now?.() ?? Date.now()
 
       lastPollAt.set(key, now)
       times.Set({ ...times.Get(), [key]: now })
@@ -253,6 +257,8 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     for (const key of ready.Get()) if (!active.has(key)) mark(key, false)
     for (const key of paused) if (!active.has(key)) paused.delete(key)
     for (const key of retryTimers.keys()) if (!active.has(key)) clearRetryTimer(key)
+    for (const key of conflictAttempts.keys()) if (!active.has(key)) conflictAttempts.delete(key)
+    for (const key of lastPollAt.keys()) if (!active.has(key)) lastPollAt.delete(key)
 
     for (const key of active) {
       if (force) paused.delete(key)
@@ -271,10 +277,12 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
     if (eventServer && eventServer !== subscribedServer) return
 
-    if (eventServer && eventServer !== 'local') {
-      paused.delete(eventServer)
+    const targetServer = eventServer || subscribedServer
 
-      if (peers().includes(eventServer)) scheduler.spawn(() => sync(eventServer))
+    if (targetServer && targetServer !== 'local') {
+      paused.delete(targetServer)
+
+      if (peers().includes(targetServer)) scheduler.spawn(() => sync(targetServer))
 
       return
     }

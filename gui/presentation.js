@@ -33,6 +33,9 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
 
   function scheduleRetry(key) {
     clearRetry(key)
+
+    if (servers.List().every((info) => info.key !== key || info.state !== 'ready')) return
+
     const attempt = retries.get(key) ?? 0
 
     if (attempt >= BOOT_RETRY_MS.length) return

@@ -376,6 +376,8 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
                       key: 'reload-latest',
                       size: 'small',
                       text: t('Reload latest'),
+                      loading: Boolean(dialog.reloading),
+                      disabled: Boolean(blocked || dialog.reloading),
                       onPress: view.Handler(() => void runtime.reloadNativeConfig()),
                     }),
                   ])

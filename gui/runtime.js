@@ -44,7 +44,7 @@ const MAX_QUIET_PREFS_RETRIES = 2
 const QUIET_PREFS_RETRY_STATUSES = new Set([0, 408, 429, 502, 503, 504])
 const MAX_NATIVE_RETRIES = 3
 const NATIVE_RETRY_BASE_SECONDS = 0.08
-const NATIVE_BOOT_RETRY_STATUSES = new Set([0, 404, 408, 429, 502, 504])
+const NATIVE_BOOT_RETRY_STATUSES = new Set([0, 404, 408, 429, 502, 503, 504])
 const NATIVE_SAVE_POLL_ATTEMPTS = 15
 const NATIVE_SAVE_POLL_INTERVAL_MS = 200
 
@@ -247,6 +247,7 @@ function emptyNativeDialog() {
     explicit: undefined,
     draft: undefined,
     error: '',
+    reloading: false,
     targetKey: '',
   }
 }
@@ -280,6 +281,7 @@ function createRuntime(ctx) {
   let mcpGeneration = 0
   let prefsGeneration = 0
   let bulkGeneration = 0
+  let undoTimerGen = 0
   let nativeFullGeneration = 0
   let nativeApplyRunning = false
   const nativeApplyQueue = []
@@ -341,7 +343,7 @@ function createRuntime(ctx) {
 
   const notify = () => changed.Fire()
   const version = () =>
-    `${changed.Version()}:${filterEditor.Version()}:${groupSearchEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${nativeStartupEditor.Version()}:${nativeCatalogEditor.Version()}:${nativeExecutionEditor.Version()}:${localeRevision}:${I18n.Locale?.().id ?? 'en'}:${Theme.IsDark() ? 1 : 0}`
+    `${changed.Version()}:${filterEditor.Version()}:${groupSearchEditor.Version()}:${presetNameEditor.Version()}:${presetFilterEditor.Version()}:${nativeStartupEditor.Version()}:${nativeCatalogEditor.Version()}:${nativeExecutionEditor.Version()}:${localeRevision}:${I18n.Locale?.()?.id ?? 'en'}:${Theme.IsDark() ? 1 : 0}`
 
   function sameTarget(target) {
     return targetKey(state.target) === targetKey(target)
@@ -368,8 +370,13 @@ function createRuntime(ctx) {
       state.settingsUndo = undoToken
       state.undoDepth = typeof prefs.undoDepth === 'number' && prefs.undoDepth > 0 ? prefs.undoDepth : fallbackDepth
 
-      if ('groupUndo' in prefs && !undoToken) state.groupUndo = undefined
+      if (!undoToken) {
+        undoTimerGen++
+        state.groupUndo = undefined
+      }
     } else {
+      undoTimerGen++
+      state.groupUndo = undefined
       state.settingsUndo = undefined
       state.undoDepth = 0
     }
@@ -758,10 +765,10 @@ function createRuntime(ctx) {
       return false
 
     const startConfigGen = entry.configGen
-    const appsGen = ++entry.mcpAppsGen
     const initialMcpApps = group.mcpApps
 
     return settingsAction(async () => {
+      const appsGen = ++entry.mcpAppsGen
       const before = await readMcpApps(server)
 
       if (
@@ -988,7 +995,7 @@ function createRuntime(ctx) {
     } catch (error) {
       if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
 
-      if (!entry.loaded && attempt < MAX_NATIVE_RETRIES && NATIVE_BOOT_RETRY_STATUSES.has(error?.status)) {
+      if (!entry.loaded && attempt < MAX_NATIVE_RETRIES && NATIVE_BOOT_RETRY_STATUSES.has(error?.status ?? 0)) {
         const delayMs = Math.round(NATIVE_RETRY_BASE_SECONDS * 2 ** attempt * 1000)
 
         await new Promise((resolve) => setTimeout(resolve, delayMs))
@@ -1033,9 +1040,24 @@ function createRuntime(ctx) {
       notify()
     }
 
-    const committed = await loadNativeServerEntry(info, entry)
+    const run = loadNativeServerEntry(info, entry)
 
-    if (!committed) return false
+    entry.configPromise = run
+    let committed = await run
+
+    for (let hops = 0; !committed && hops < 3; hops++) {
+      if (nativeServerState.get(serverKey) !== entry || !entry.configPromise || entry.configPromise === run) break
+
+      const next = entry.configPromise
+
+      committed = await next
+
+      if (committed || entry.configPromise === next) break
+    }
+
+    const fresh = nativeServerState.get(serverKey) === entry && entry.loaded && !entry.error && !entry.configPending
+
+    if (!committed && !fresh) return false
 
     publishNativeGroups()
     state.nativeConfig.loading = hasPendingNativeConfig()
@@ -1123,7 +1145,15 @@ function createRuntime(ctx) {
     if (!quiet) notify()
 
     try {
-      const settled = await Promise.all(entries.map(({ info, entry }) => loadNativeServerEntry(info, entry)))
+      const settled = await Promise.all(
+        entries.map(({ info, entry }) => {
+          const run = loadNativeServerEntry(info, entry)
+
+          entry.configPromise = run
+
+          return run
+        }),
+      )
       const anyCommitted = settled.some(Boolean)
 
       if (!anyCommitted && fullGen !== nativeFullGeneration) return false
@@ -1291,6 +1321,7 @@ function createRuntime(ctx) {
       explicit: structuredClone(server.explicitFields || server.fields || {}),
       draft: buildNativeDraft(server.fields),
       error: '',
+      reloading: false,
       targetKey: targetKey(target),
     }
     notify()
@@ -1308,43 +1339,55 @@ function createRuntime(ctx) {
     const dialog = state.dialog.nativeConfig
     const target = nativeTargetForServer(dialog.serverKey)
 
-    if (dialog.mode !== 'edit' || !target) return false
+    if (dialog.mode !== 'edit' || !target || dialog.reloading) return false
 
-    const loaded = state.nativeConfig.error
-      ? await loadNativeConfig(false)
-      : await loadNativeServer(dialog.serverKey, false)
+    clearNativeTimeoutTimer()
 
-    if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return false
-
-    if (!loaded) {
-      dialog.error = state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.')
-      notify()
-
-      return false
+    for (let i = nativeApplyQueue.length - 1; i >= 0; i--) {
+      if (nativeApplyQueue[i].dialog === dialog) nativeApplyQueue.splice(i, 1)
     }
 
-    const current = freshNativeServer(dialog)
-
-    if (!current || !current.fresh.editable) {
-      dialog.error = t('No editable configuration file defines this server.')
-      notify()
-
-      return false
-    }
-
-    const { fresh } = current
-
-    applyNativeEditors(fresh.fields)
-    dialog.source = fresh.source || dialog.source
-    dialog.scope = fresh.scope || dialog.scope
-    dialog.type = fresh.type || dialog.type
-    dialog.original = structuredClone(fresh.fields || {})
-    dialog.explicit = structuredClone(fresh.explicitFields || fresh.fields || {})
-    dialog.draft = buildNativeDraft(fresh.fields)
-    dialog.error = ''
+    dialog.reloading = true
     notify()
 
-    return true
+    try {
+      const loaded = state.nativeConfig.error
+        ? await loadNativeConfig(false)
+        : await loadNativeServer(dialog.serverKey, false)
+
+      if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return false
+
+      if (!loaded) {
+        dialog.error = state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.')
+
+        return false
+      }
+
+      const current = freshNativeServer(dialog)
+
+      if (!current || !current.fresh.editable) {
+        dialog.error = t('No editable configuration file defines this server.')
+
+        return false
+      }
+
+      const { fresh } = current
+
+      applyNativeEditors(fresh.fields)
+      dialog.source = fresh.source || dialog.source
+      dialog.scope = fresh.scope || dialog.scope
+      dialog.type = fresh.type || dialog.type
+      dialog.original = structuredClone(fresh.fields || {})
+      dialog.explicit = structuredClone(fresh.explicitFields || fresh.fields || {})
+      dialog.draft = buildNativeDraft(fresh.fields)
+      dialog.error = ''
+
+      return true
+    } finally {
+      dialog.reloading = false
+
+      if (state.dialog.nativeConfig === dialog) notify()
+    }
   }
 
   function resetNativeDialog() {
@@ -1490,13 +1533,15 @@ function createRuntime(ctx) {
   }
 
   function applySavedNativeServer(dialog, target, result) {
-    if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return
+    if (!sameNativeTarget(target)) return
 
     if (result?.confirmed && result.fresh) {
       dialog.original = structuredClone(result.fresh.fields || {})
       dialog.explicit = structuredClone(result.fresh.explicitFields || result.fresh.fields || {})
       dialog.type = result.fresh.type || dialog.type
     }
+
+    if (state.dialog.nativeConfig !== dialog) return
 
     dialog.error = ''
     notify()
@@ -1777,7 +1822,7 @@ function createRuntime(ctx) {
       if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
 
       if (quiet) {
-        if (attempt < MAX_QUIET_PREFS_RETRIES && QUIET_PREFS_RETRY_STATUSES.has(error?.status)) {
+        if (attempt < MAX_QUIET_PREFS_RETRIES && QUIET_PREFS_RETRY_STATUSES.has(error?.status ?? 0)) {
           const delayMs = Math.round(PREFERENCES_RETRY_BASE_SECONDS * 2 ** attempt * 1000)
 
           await new Promise((resolve) => setTimeout(resolve, delayMs))
@@ -2183,11 +2228,20 @@ function createRuntime(ctx) {
 
       if (!sameSelection(selGen, target)) return
 
-      const changes = bucket
-        .filter((item) => mcpRestoreAction(item.status, desired[item.name]) === action)
-        .map((item) => ({ name: item.name, action }))
+      const changes = []
 
-      for (const change of changes) setIntent(change.name, desired[change.name])
+      for (const item of bucket) {
+        const nextAction = mcpRestoreAction(item.status, desired[item.name])
+
+        if (nextAction === action) {
+          changes.push({ name: item.name, action })
+          setIntent(item.name, desired[item.name])
+        } else if (nextAction === undefined) {
+          state.mcp.transient.delete(item.name)
+          clearFailure(item.name)
+        }
+      }
+
       const label = typeof groupLabel === 'string' && groupLabel ? groupLabel : displayGroupPath(group) || group
 
       await runBulk(target, { action, group, groupLabel: label }, changes, selGen)
@@ -2368,8 +2422,22 @@ function createRuntime(ctx) {
         if (!sameSelection(selGen, target)) throw new Error(t('Session or server changed; reopen the preview.'))
       }
 
+      const changeNames = new Set(info.preview.changes.map((change) => change.name))
+
       for (const change of info.preview.changes)
         setIntent(change.name, change.action === 'connect' ? 'enabled' : 'disabled')
+
+      for (const item of state.mcp.items) {
+        if (changeNames.has(item.name)) continue
+
+        const desired = ownValue(info.preset, item.name)
+
+        if (desired && mcpRestoreAction(item.status, desired) === undefined) {
+          state.mcp.transient.delete(item.name)
+          clearFailure(item.name)
+        }
+      }
+
       const completed = await runBulk(target, { action: 'preset', preset: dialog.name }, info.preview.changes, selGen)
 
       if (!sameSelection(selGen, target) || completed === false)
@@ -2435,7 +2503,7 @@ function createRuntime(ctx) {
         selGen,
       )
 
-      commitPrefs(selGen, target, scope, prefs)
+      if (!commitPrefs(selGen, target, scope, prefs)) return
 
       if (prefs.persistMcp) state.mcp.transient.clear()
 
@@ -2681,7 +2749,7 @@ function createRuntime(ctx) {
 
       if (normalized === fromKey) mapped = toPath
       else if (normalized.length > fromKey.length && normalized.startsWith(`${fromKey}/`))
-        mapped = `${toPath}/${key.slice(fromPath.length + 1)}`
+        mapped = `${toPath}/${normalized.slice(fromKey.length + 1)}`
 
       if (!seen.has(mapped)) {
         seen.add(mapped)
@@ -2701,6 +2769,8 @@ function createRuntime(ctx) {
         const token = typeof prefs.groupUndo === 'string' && prefs.groupUndo ? prefs.groupUndo : undefined
         const fallbackDepth = token ? 1 : 0
 
+        const myUndoGen = ++undoTimerGen
+
         state.hiddenGroup = undefined
         state.groupUndo = token
         state.settingsUndo = token
@@ -2709,12 +2779,12 @@ function createRuntime(ctx) {
 
         if (token) {
           task.delay(9.6, () => {
-            if (state.groupUndo !== token) return
+            if (myUndoGen !== undoTimerGen || state.groupUndo !== token) return
 
             // Schedule the frames together so a slow render cannot extend the undo window.
             for (let frame = 1; frame <= 12; frame++) {
               task.delay(frame / 30, () => {
-                if (state.groupUndo !== token) return
+                if (myUndoGen !== undoTimerGen || state.groupUndo !== token) return
 
                 state.undoOpacity = 1 - frame / 12
 
