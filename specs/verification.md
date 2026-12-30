@@ -35,7 +35,7 @@ Run `bun test --conditions browser test/gui/organization.test.ts test/gui/rune-r
 
 - Exact synchronous shapes for `sources()` and `read(id, revision)` with no extra methods or fields, defensive copying and zero extra RPC calls or timers.
 - Data safety: opaque window-local source IDs, safe display labels, server-scoped group filtering (excluding peers, TUI-only entries, empty groups and `@server` keys), ordered presets with exclusions and zero leakage of paths, addresses, secrets or session IDs.
-- Authority and lifecycle: `Server.CanWrite() === true` enforced on both reads, revocation and restoration invalidating prior revisions, identical background reload preserving revision, target/scope/content changes and `A → B → A` transitions issuing fresh revisions, opt-out via `sessionPicker: false`, and graceful handling of missing or partial host services.
+- Authority and lifecycle: read-only access succeeds without requiring `Server.CanWrite()` write permission, identical background reload preserves revision and continues serving the last valid snapshot while reloading (stale-while-revalidate), target/scope/content changes and `A → B → A` transitions issue fresh revisions, opt-out via `sessionPicker: false`, and graceful handling of missing or partial host services.
 - Native isolation: Settings and panel render with no external picker dialogs, rows or callbacks.
 
 In isolated Desktop profiles, verify `sessionPicker: false` omits the contract while native Home, session panel, Settings, group sync, presets and TUI remain unchanged.
