@@ -230,7 +230,7 @@ function sharedPath(name: unknown) {
 
 const MAX_GROUP_TRANSITIONS = 256
 
-export function transitions(raw: unknown) {
+export function transitions(raw: unknown, limit: number | null = MAX_GROUP_TRANSITIONS) {
   if (!Array.isArray(raw)) return []
 
   const unique = new Map<string, GroupTransition>()
@@ -251,7 +251,11 @@ export function transitions(raw: unknown) {
     })
   }
 
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-MAX_GROUP_TRANSITIONS)
+  const ordered = [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
+
+  if (limit === null) return ordered
+
+  return limit <= 0 ? [] : ordered.slice(-limit)
 }
 
 export function recordTransition(document: PreferencesDocument, entry: GroupTransition) {

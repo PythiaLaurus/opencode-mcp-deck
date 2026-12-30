@@ -361,3 +361,205 @@ test('native MCP RPC rejects arbitrary external paths and cross-scope symlinks',
     await rm(outside, { recursive: true, force: true })
   }
 })
+
+test('native MCP RPC supports OPENCODE_CONFIG discovery, dotfiles global symlinks, Home symlinks and project-to-ancestor symlinks', async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'mcp-deck-native-config-symlinks-'))
+  const previous = {
+    HOME: process.env.HOME,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    OPENCODE_CONFIG_DIR: process.env.OPENCODE_CONFIG_DIR,
+  }
+  const home = join(sandbox, 'home')
+  const configHome = join(home, '.config')
+  const globalDir = join(configHome, 'opencode')
+  const dotfiles = join(sandbox, 'dotfiles')
+  const dotfilesOpencode = join(dotfiles, 'opencode')
+  const externalConfigDir = join(sandbox, 'custom-config')
+  const externalOpencodeConfig = join(externalConfigDir, 'opencode.json')
+  const externalOtherJson = join(externalConfigDir, 'other.json')
+  const repo = join(sandbox, 'repo')
+  const nestedApp = join(repo, 'packages', 'app')
+  const repoAncestorConfig = join(repo, 'opencode.json')
+  const repoAncestorOther = join(repo, 'other.json')
+  const appSymlinkToAncestor = join(nestedApp, 'opencode.json')
+  const appSymlinkToOther = join(nestedApp, 'bad-ancestor.json')
+  const appSymlinkToGlobal = join(nestedApp, 'global-link.json')
+  const dotfilesGlobalTarget = join(dotfilesOpencode, 'opencode.json')
+  const globalSymlink = join(globalDir, 'opencode.json')
+  const globalBadSymlink = join(globalDir, 'evil.json')
+  const sample = '{"mcp":{"servers":{"alpha":{"type":"local","disabled":true}}}}\n'
+
+  await Promise.all([
+    mkdir(globalDir, { recursive: true }),
+    mkdir(dotfilesOpencode, { recursive: true }),
+    mkdir(externalConfigDir, { recursive: true }),
+    mkdir(nestedApp, { recursive: true }),
+  ])
+  await Promise.all([
+    writeFile(dotfilesGlobalTarget, sample),
+    writeFile(externalOpencodeConfig, sample),
+    writeFile(externalOtherJson, sample),
+    writeFile(repoAncestorConfig, sample),
+    writeFile(repoAncestorOther, sample),
+  ])
+  await Promise.all([
+    symlink(dotfilesGlobalTarget, globalSymlink),
+    symlink(externalOtherJson, globalBadSymlink),
+    symlink(repoAncestorConfig, appSymlinkToAncestor),
+    symlink(repoAncestorOther, appSymlinkToOther),
+    symlink(globalSymlink, appSymlinkToGlobal),
+  ])
+
+  process.env.HOME = home
+  process.env.XDG_CONFIG_HOME = configHome
+  delete process.env.OPENCODE_CONFIG_DIR
+
+  let handlers!: Handlers
+  const location = { directory: nestedApp }
+  const context = {
+    location,
+    session: { get: async () => ({ location }) },
+    rpc: {
+      register: async (_definition: unknown, value: Handlers) => {
+        handlers = value
+
+        return { dispose: async () => {} }
+      },
+    },
+  } as unknown as Context
+  const cleanup = await setupNativeMcpConfigServer(context)
+
+  try {
+    // 1. External OPENCODE_CONFIG path is rejected before state discovery, allowed once discovered by state.
+    await expect(
+      handlers.preview({ path: externalOpencodeConfig, server: 'alpha', changes: '{"disabled":false}' }, caller()),
+    ).rejects.toThrow('outside the allowed')
+
+    const discoveredState = JSON.parse(
+      await handlers.state(
+        {
+          entries: JSON.stringify([
+            { path: externalOpencodeConfig, servers: { alpha: { type: 'local', disabled: true } } },
+            { path: externalOtherJson, servers: { beta: { type: 'local', disabled: true } } },
+          ]),
+        },
+        caller(),
+      ),
+    ) as { servers: { name: string; editable: boolean; scope?: string; reason?: string }[] }
+
+    expect(discoveredState.servers.find((item) => item.name === 'alpha')).toMatchObject({
+      editable: true,
+      scope: 'shared',
+    })
+    expect(discoveredState.servers.find((item) => item.name === 'beta')).toMatchObject({
+      editable: false,
+    })
+
+    const externalPreview = (await handlers.preview(
+      { path: externalOpencodeConfig, server: 'alpha', changes: '{"disabled":false}' },
+      caller(),
+    )) as { token: string }
+
+    await handlers.save({ token: externalPreview.token }, caller())
+    expect(JSON.parse(await readFile(externalOpencodeConfig, 'utf8')).mcp.servers.alpha.disabled).toBe(false)
+
+    // Non-OpenCode external files remain rejected even after appearing in state.
+    await expect(
+      handlers.preview({ path: externalOtherJson, server: 'alpha', changes: '{"disabled":false}' }, caller()),
+    ).rejects.toThrow('outside the allowed')
+
+    // 2. Dotfiles-symlinked global config works directly in preview, save and state (scope: global), while arbitrary global symlinks are rejected.
+    const globalPreview = (await handlers.preview(
+      { path: globalSymlink, server: 'alpha', changes: '{"disabled":false}' },
+      caller(),
+    )) as { token: string }
+
+    await handlers.save({ token: globalPreview.token }, caller())
+    expect(JSON.parse(await readFile(dotfilesGlobalTarget, 'utf8')).mcp.servers.alpha.disabled).toBe(false)
+
+    const globalState = JSON.parse(
+      await handlers.state(
+        { entries: JSON.stringify([{ path: globalSymlink, servers: { alpha: { type: 'local', disabled: false } } }]) },
+        caller(),
+      ),
+    ) as { servers: { name: string; editable: boolean; scope?: string }[] }
+
+    expect(globalState.servers[0]).toMatchObject({ editable: true, scope: 'global' })
+
+    await expect(
+      handlers.preview({ path: globalBadSymlink, server: 'alpha', changes: '{"disabled":false}' }, caller()),
+    ).rejects.toThrow('cross-scope symlink')
+
+    // 3. Project-to-ancestor opencode.json symlink works, while project symlinks to non-OpenCode ancestor or global config are rejected.
+    const ancestorState = JSON.parse(
+      await handlers.state(
+        {
+          entries: JSON.stringify([
+            { path: appSymlinkToAncestor, servers: { alpha: { type: 'local', disabled: true } } },
+            { path: appSymlinkToGlobal, servers: { cross: { type: 'local', disabled: true } } },
+          ]),
+        },
+        caller(),
+      ),
+    ) as { servers: { name: string; editable: boolean; scope?: string; reason?: string }[] }
+
+    expect(ancestorState.servers.find((item) => item.name === 'alpha')).toMatchObject({
+      editable: true,
+      scope: 'shared',
+    })
+    expect(ancestorState.servers.find((item) => item.name === 'cross')).toMatchObject({
+      editable: false,
+      reason: 'This configuration source cannot be edited through a cross-scope symlink.',
+    })
+
+    const ancestorPreview = (await handlers.preview(
+      { path: appSymlinkToAncestor, server: 'alpha', changes: '{"disabled":false}' },
+      caller(),
+    )) as { token: string }
+
+    await handlers.save({ token: ancestorPreview.token }, caller())
+    expect(JSON.parse(await readFile(repoAncestorConfig, 'utf8')).mcp.servers.alpha.disabled).toBe(false)
+
+    await expect(
+      handlers.preview({ path: appSymlinkToOther, server: 'alpha', changes: '{"disabled":false}' }, caller()),
+    ).rejects.toThrow('cross-scope symlink')
+    await expect(
+      handlers.preview({ path: appSymlinkToGlobal, server: 'alpha', changes: '{"disabled":false}' }, caller()),
+    ).rejects.toThrow('cross-scope symlink')
+
+    // 4. Desktop Home (hostDirectory === $HOME) editing symlinked ~/.config/opencode is allowed as global scope.
+    await rm(globalDir, { recursive: true, force: true })
+    await symlink(dotfilesOpencode, globalDir)
+    location.directory = home
+
+    const homeGlobalState = JSON.parse(
+      await handlers.state(
+        { entries: JSON.stringify([{ path: globalSymlink, servers: { alpha: { type: 'local', disabled: false } } }]) },
+        caller(),
+      ),
+    ) as { servers: { name: string; editable: boolean; scope?: string }[] }
+
+    expect(homeGlobalState.servers[0]).toMatchObject({ editable: true, scope: 'global' })
+
+    const homeGlobalPreview = (await handlers.preview(
+      { path: globalSymlink, server: 'alpha', changes: '{"disabled":true}' },
+      caller(),
+    )) as { token: string }
+
+    await handlers.save({ token: homeGlobalPreview.token }, caller())
+    expect(JSON.parse(await readFile(dotfilesGlobalTarget, 'utf8')).mcp.servers.alpha.disabled).toBe(true)
+  } finally {
+    await cleanup()
+
+    if (previous.HOME === undefined) delete process.env.HOME
+    else process.env.HOME = previous.HOME
+
+    if (previous.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = previous.XDG_CONFIG_HOME
+
+    if (previous.OPENCODE_CONFIG_DIR === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = previous.OPENCODE_CONFIG_DIR
+
+    await rm(sandbox, { recursive: true, force: true })
+  }
+})

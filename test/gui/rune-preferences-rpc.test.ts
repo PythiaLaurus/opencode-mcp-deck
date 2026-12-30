@@ -3,6 +3,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { recordTransition } from '../../src/entities/preferences/model/group-edit'
+import {
+  applyGroupLayout,
+  groupLayout,
+  mergeGroupLayouts,
+  parseGroupLayout,
+} from '../../src/entities/preferences/model/group-sync'
+import { emptyPreferencesDocument, parsePreferencesDocument } from '../../src/entities/preferences/model/schema'
 import { setupMcpDeckPreferencesServer } from '../../src/features/sidebar-settings/server/mcp-deck-preferences'
 
 import type { Plugin } from '@opencode/plugin'
@@ -95,7 +103,10 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     const initial = await call('state', { scopeKey: 'global', preferenceScope: 'global' })
 
+    expect('groupUndo' in initial).toBe(true)
+    expect(initial.groupUndo).toBeNull()
     expect(initial).toMatchObject({
+      groupUndo: null,
       scopeKey: 'global',
       preferenceScope: 'global',
       canUseWorktreeScope: false,
@@ -406,6 +417,18 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const synced = await call('mergeGroups', { server, layout, base: expected })
 
     expect(JSON.parse(synced.layout).paths).toContain('ZZSync')
+    // Corrupt or incompatible persisted baselines self-heal via first-sync merge.
+    const fromCorruptBase = await call('mergeGroups', { server, layout, base: '{corrupt' })
+
+    expect(JSON.parse(fromCorruptBase.layout).paths).toContain('ZZSync')
+    const fromLegacyBase = await call('mergeGroups', {
+      server,
+      layout,
+      base: JSON.stringify({ groups: {}, paths: ['Old'], order: {}, rows: [] }),
+    })
+
+    expect(JSON.parse(fromLegacyBase.layout).paths).toContain('ZZSync')
+
     const idle = await call('mergeGroups', { server, layout: synced.layout, base: synced.layout })
 
     expect(idle.changed).toBe(false)
@@ -500,4 +523,86 @@ test('the preferences RPC shares the private store and enforces scope, preset an
 
     await rm(sandbox, { recursive: true, force: true })
   }
+})
+
+test('empty-side sync protection preserves groups on missing/reset side while genuine deletions still propagate', () => {
+  const server = 'wsl'
+  const row = JSON.stringify([server, 'alpha'])
+  const empty = groupLayout(emptyPreferencesDocument(), server)
+  const doc = emptyPreferencesDocument()
+
+  doc.user = {
+    mcpServerGroupPaths: ['Work', 'Work/Sub'],
+    mcpServerGroups: { [row]: 'Work' },
+    mcpServerGroupOrder: { '': ['Work'], Work: ['Sub'] },
+    mcpRowOrder: [row],
+    mcpGroupAfterRow: { 'Work/Sub': '@start' },
+  }
+  const populated = groupLayout(doc, server)
+
+  // Missing/reset remote with stale non-empty baseline must not wipe local groups.
+  const keptLocal = mergeGroupLayouts(populated, empty, populated, server)
+
+  expect(keptLocal).toEqual(populated)
+
+  // Missing/reset local with stale non-empty baseline must not wipe remote groups.
+  const keptRemote = mergeGroupLayouts(empty, populated, populated, server)
+
+  expect(keptRemote).toEqual(populated)
+
+  // Genuine deletion of all shared groups leaves deletion transitions in edits and still propagates.
+  const deletionEdit = { id: `${Date.now()}-${crypto.randomUUID()}`, from: 'Work' }
+  const deliberatelyDeleted = groupLayout(recordTransition(emptyPreferencesDocument(), deletionEdit), server)
+  const propagatedFromLocal = mergeGroupLayouts(deliberatelyDeleted, populated, populated, server)
+
+  expect(propagatedFromLocal.paths).toEqual([])
+  expect(propagatedFromLocal.groups).toEqual({ [row]: '@server/wsl' })
+  expect(propagatedFromLocal.edits).toEqual([deletionEdit])
+
+  const propagatedFromRemote = mergeGroupLayouts(populated, deliberatelyDeleted, populated, server)
+
+  expect(propagatedFromRemote.paths).toEqual([])
+  expect(propagatedFromRemote.groups).toEqual({ [row]: '@server/wsl' })
+  expect(propagatedFromRemote.edits).toEqual([deletionEdit])
+})
+
+test('parseGroupLayout accepts pre-upgrade layouts with more than 256 edits while stored and merged outputs stay capped', () => {
+  const server = 'wsl'
+  const edits = Array.from({ length: 270 }, (_, index) => ({
+    id: `${String(1_700_000_000_000 + index)}-${crypto.randomUUID()}`,
+    from: `Group${index}`,
+  }))
+  const oversized = {
+    scoped: true as const,
+    groups: {},
+    paths: ['Keep'],
+    order: {},
+    edits,
+    rows: [],
+  }
+
+  const parsed = parseGroupLayout(JSON.stringify(oversized), server)
+
+  expect(parsed.edits).toHaveLength(270)
+
+  // Unsorted or invalid entries are still rejected strictly even above 256 entries.
+  expect(() => parseGroupLayout(JSON.stringify({ ...oversized, edits: edits.toReversed() }), server)).toThrow(
+    'Invalid or foreign',
+  )
+
+  // Merging or storing caps emitted/persisted transitions at 256.
+  const empty = groupLayout(emptyPreferencesDocument(), server)
+  const merged = mergeGroupLayouts(empty, parsed, undefined, server)
+
+  expect(merged.edits).toHaveLength(256)
+  expect(merged.edits?.[0].from).toBe('Group14')
+  expect(merged.edits?.at(-1)?.from).toBe('Group269')
+
+  const applied = applyGroupLayout(emptyPreferencesDocument(), server, merged)
+
+  expect(applied.user.mcpGroupEdits).toHaveLength(256)
+
+  const loadedDoc = parsePreferencesDocument({ ...emptyPreferencesDocument(), user: { mcpGroupEdits: edits } })
+
+  expect(loadedDoc.user.mcpGroupEdits).toHaveLength(256)
 })

@@ -51,9 +51,14 @@ function isOpenCodeNamedConfig(path: string) {
 
   if (name === 'opencode.json' || name === 'opencode.jsonc') return true
 
-  const parentName = basename(dirname(path)).toLowerCase()
+  return basename(dirname(path)).toLowerCase() === '.opencode'
+}
 
-  return parentName === '.opencode' || parentName === 'opencode'
+function samePath(left: string, right: string) {
+  const a = resolve(left)
+  const b = resolve(right)
+
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function isAncestorConfig(candidate: string, hostDirectory: string) {
@@ -61,17 +66,23 @@ function isAncestorConfig(candidate: string, hostDirectory: string) {
 
   if (name !== 'opencode.json' && name !== 'opencode.jsonc') return false
 
-  let dir = dirname(candidate)
+  let dir = dirname(resolve(candidate))
 
   if (basename(dir).toLowerCase() === '.opencode') dir = dirname(dir)
 
-  return dir === hostDirectory || isInside(dir, hostDirectory)
+  return samePath(dir, hostDirectory) || isInside(dir, hostDirectory)
 }
 
-function configScope(canonicalPath: string, canonicalHostDir: string, canonicalConfigRoot: string): NativeMcpScope {
-  if (isInside(canonicalConfigRoot, canonicalPath)) return 'global'
+function configScope(
+  canonicalPath: string,
+  canonicalHostDir: string,
+  canonicalConfigRoot: string,
+  inGlobalRaw = false,
+): NativeMcpScope {
+  if (inGlobalRaw || isInside(canonicalConfigRoot, canonicalPath) || samePath(canonicalConfigRoot, canonicalPath))
+    return 'global'
 
-  if (isInside(canonicalHostDir, canonicalPath)) return 'project'
+  if (isInside(canonicalHostDir, canonicalPath) || samePath(canonicalHostDir, canonicalPath)) return 'project'
 
   return 'shared'
 }
@@ -173,7 +184,12 @@ function errnoCode(error: unknown) {
     : undefined
 }
 
-async function resolveAllowedConfigPath(rawPath: string, hostDirectory: string, discoveredCanonical: Set<string>) {
+async function resolveAllowedConfigPath(
+  rawPath: string,
+  hostDirectory: string,
+  discoveredCanonical: Set<string>,
+  allowDiscover = false,
+) {
   if (!isConfigPath(rawPath)) throw new Error('The configuration path is not an editable JSON/JSONC file.')
 
   const configRoot = opencodeConfigRoot()
@@ -185,11 +201,11 @@ async function resolveAllowedConfigPath(rawPath: string, hostDirectory: string, 
 
   if (!isConfigPath(canonical)) throw new Error('The configuration path is not an editable JSON/JSONC file.')
 
+  const inGlobalRaw = isInside(configRoot, rawPath) || isInside(canonicalConfigRoot, rawPath)
+  const inProjectRaw = (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !inGlobalRaw
   const crossesProject =
-    (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !isInside(canonicalHostDir, canonical)
-  const crossesGlobal =
-    (isInside(configRoot, rawPath) || isInside(canonicalConfigRoot, rawPath)) &&
-    !isInside(canonicalConfigRoot, canonical)
+    inProjectRaw && !isInside(canonicalHostDir, canonical) && !isAncestorConfig(canonical, canonicalHostDir)
+  const crossesGlobal = inGlobalRaw && !isInside(canonicalConfigRoot, canonical) && !isOpenCodeNamedConfig(canonical)
 
   if (crossesProject || crossesGlobal)
     throw new Error('This configuration source cannot be edited through a cross-scope symlink.')
@@ -197,14 +213,15 @@ async function resolveAllowedConfigPath(rawPath: string, hostDirectory: string, 
   const allowed =
     isInside(canonicalHostDir, canonical) ||
     isInside(canonicalConfigRoot, canonical) ||
+    (inGlobalRaw && isOpenCodeNamedConfig(canonical)) ||
     isAncestorConfig(canonical, canonicalHostDir) ||
-    (discoveredCanonical.has(canonical) && isOpenCodeNamedConfig(canonical))
+    ((allowDiscover || discoveredCanonical.has(canonical)) && isOpenCodeNamedConfig(canonical))
 
   if (!allowed) throw new Error('This configuration file is outside the allowed OpenCode configuration locations.')
 
   return {
     canonical,
-    scope: configScope(canonical, canonicalHostDir, canonicalConfigRoot),
+    scope: configScope(canonical, canonicalHostDir, canonicalConfigRoot, inGlobalRaw),
   }
 }
 
@@ -304,7 +321,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
       }
 
       try {
-        const resolved = await resolveAllowedConfigPath(entry.path, host.location.directory, discoveredCanonical)
+        const resolved = await resolveAllowedConfigPath(entry.path, host.location.directory, discoveredCanonical, true)
         const { source } = await readSource(resolved.canonical)
 
         discoveredCanonical.add(resolved.canonical)

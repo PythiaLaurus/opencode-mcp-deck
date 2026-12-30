@@ -1,6 +1,6 @@
 export * from './model/controller'
 export * from './model/configured-defaults'
-export { normalizeGroupStorageValue } from './model/group-assignments'
+export { normalizeGroupStorageValue, parseServerGroupIdentity } from './model/group-assignments'
 export * from './model/schema'
 export { applyPreferencesUpdate, createPreferencesStore } from './model/store'
 export type { PreferenceTarget, PreferencesStore, PreferencesUpdate } from './model/store'

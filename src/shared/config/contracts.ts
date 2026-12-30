@@ -21,27 +21,35 @@ export type DesiredMcpStates = Record<string, DesiredMcpState>
 export type McpPresets = Record<string, DesiredMcpStates>
 export type McpServerGroups = Record<string, string>
 
-function trimTrailingSlashes(path: string) {
-  let end = path.length
+function normalizeWorktreePath(path: string) {
+  const slashes = path.replaceAll('\\', '/')
+  let end = slashes.length
 
-  while (end > 1 && (path[end - 1] === '/' || path[end - 1] === '\\')) end--
+  while (end > 1 && slashes[end - 1] === '/') end--
 
-  return path.slice(0, end)
+  return slashes.slice(0, end)
+}
+
+function isDriveRoot(path: string) {
+  return /^[A-Za-z]:\/?$/u.test(path)
 }
 
 function isWithinWorktree(directory: string, worktree: string) {
-  const dir = trimTrailingSlashes(directory)
-  const root = trimTrailingSlashes(worktree)
+  let dir = normalizeWorktreePath(directory)
+  let root = normalizeWorktreePath(worktree)
+
+  if (/^[A-Za-z]:/u.test(dir) && /^[A-Za-z]:/u.test(root)) {
+    dir = dir.toLowerCase()
+    root = root.toLowerCase()
+  }
 
   if (dir === root) return true
 
+  if (!root || root === '/' || isDriveRoot(root)) return false
+
   if (dir.length <= root.length) return false
 
-  if (!dir.startsWith(root)) return false
-
-  const boundary = dir[root.length]
-
-  return boundary === '/' || boundary === '\\'
+  return dir.startsWith(root) && dir[root.length] === '/'
 }
 
 export function preferencesScope(path: { worktree?: string; directory?: string }) {

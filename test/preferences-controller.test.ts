@@ -148,3 +148,37 @@ test('preferences controller filters @server groups, exposes activeWorktreeLabel
   )
   expect(controller.updateMcpPreset('toString', { docs: 'enabled' })).toBe(false)
 })
+
+test('concurrent preset rename conflict warns even when the previous name also exists in configured defaults', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-preset-rename-conflict-'))
+  const toasts: string[] = []
+  const api = {
+    ui: { toast: (toast: { message: string }) => toasts.push(toast.message) },
+  } as unknown as TuiPluginApi
+  const defaults = pluginConfig(undefined)
+  const configured = { mcpPresets: { Shared: { wiki: 'disabled' as const } } }
+
+  try {
+    const seed = createPreferencesStore(directory)
+
+    await seed.update({ user: { mcpPreset: { operation: 'save', name: 'Shared', states: { wiki: 'enabled' } } } })
+    await seed.flush()
+
+    const first = createPreferencesController(api, defaults, createPreferencesStore(directory), configured)
+    const second = createPreferencesController(api, defaults, createPreferencesStore(directory), configured)
+
+    await Promise.all([first.load(), second.load()])
+    expect(first.mcpPresets()).toEqual({ Shared: { wiki: 'enabled' } })
+
+    expect(second.deleteMcpPreset('Shared')).toBe(true)
+    await second.flush()
+
+    expect(first.renameMcpPreset('Shared', 'Renamed')).toBe('Renamed')
+    await first.flush()
+
+    expect(first.mcpPresets()).toEqual({ Shared: { wiki: 'disabled' } })
+    expect(toasts).toContain('Preset changed in another OpenCode instance; reloaded saved presets')
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

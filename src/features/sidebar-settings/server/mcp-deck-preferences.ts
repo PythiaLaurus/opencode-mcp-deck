@@ -185,7 +185,7 @@ function serializeState(host: Context, state: PreferenceState, groupUndo?: strin
     state.preferenceScope === 'worktree' ? active : effectivePreferences(host, state.defaults, state.document)
 
   return JSON.stringify({
-    groupUndo,
+    groupUndo: groupUndo ?? null,
     ...(undoDepth && undoDepth > 0 && { undoDepth }),
     ...(panelOwners.has(host) && { ownsDeck: true }),
     scopeKey: state.scopeKey ?? 'global',
@@ -343,11 +343,21 @@ async function groupLayoutRequest(input: GroupSyncInput) {
 async function mergeGroupsRequest(input: GroupSyncInput) {
   const server = requireText(input.server, 'Server key')
   const remote = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
-  const base = input.base === undefined ? undefined : parseGroupLayout(input.base, server)
+  let base: ReturnType<typeof parseGroupLayout> | undefined
+
+  if (input.base !== undefined) {
+    try {
+      base = parseGroupLayout(input.base, server)
+    } catch {
+      base = undefined
+    }
+  }
+
   const store = sharedPreferencesStore(stateRoot())
   const previous = JSON.stringify(groupLayout(await store.readOnlySnapshot(), server))
 
-  if (previous === input.layout && previous === input.base) return JSON.stringify({ changed: false, layout: previous })
+  if (base && previous === input.layout && previous === input.base)
+    return JSON.stringify({ changed: false, layout: previous })
 
   let changed = false
 

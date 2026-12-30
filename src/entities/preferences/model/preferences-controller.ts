@@ -292,16 +292,13 @@ export function createPreferencesModel(
         const name = Object.keys(actual).find(
           (candidate) => candidate.toLocaleLowerCase() === mcpPreset.name.toLocaleLowerCase(),
         )
-        const configuredOnly = (presetName: string) =>
-          Object.hasOwn(configured.mcpPresets ?? {}, presetName) && !Object.hasOwn(actual, presetName)
         let isApplied: boolean
 
         if (mcpPreset.operation === 'delete') isApplied = !name
         else if (mcpPreset.operation === 'rename') {
           isApplied =
-            (name === mcpPreset.name &&
-              (mcpPreset.previousName === mcpPreset.name || !Object.hasOwn(actual, mcpPreset.previousName))) ||
-            configuredOnly(mcpPreset.previousName)
+            name === mcpPreset.name &&
+            (mcpPreset.previousName === mcpPreset.name || !Object.hasOwn(actual, mcpPreset.previousName))
         } else {
           isApplied =
             Boolean(name) &&

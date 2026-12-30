@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createPreferencesStore } from '../src/entities/preferences/model/store'
+import { preferencesScope } from '../src/shared/config'
 import { opencodeStateRoot, xdgStateHome } from '../src/shared/lib/xdg'
 
 test.each([false, true])(
@@ -430,4 +431,68 @@ test('opencodeStateRoot uses XDG_STATE_HOME or ~/.local/state even when LOCALAPP
     if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA
     else process.env.LOCALAPPDATA = previousLocalAppData
   }
+})
+
+test('readOnlySnapshot and snapshot wait for queued in-process writes and stay read-only when missing', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-deck-store-drain-'))
+  const folder = join(directory, 'opencode-mcp-deck')
+
+  try {
+    const store = createPreferencesStore(directory)
+
+    expect(await store.readOnlySnapshot()).toEqual({ global: {}, worktrees: {}, user: {} })
+    await Promise.resolve(expect(stat(folder)).rejects.toMatchObject({ code: 'ENOENT' }))
+
+    await store.transform((current) => ({
+      ...current,
+      global: { ...current.global, behavior: { focusKey: 'alt+1' } },
+    }))
+
+    const pendingUpdate = store.update({ behavior: { focusKey: 'alt+2' } })
+    const readonlySnap = await store.readOnlySnapshot()
+
+    await pendingUpdate
+    expect(readonlySnap.global.behavior?.focusKey).toBe('alt+2')
+
+    const pendingTransform = store.transform((current) => ({
+      ...current,
+      global: { ...current.global, behavior: { focusKey: 'alt+3' } },
+    }))
+    const fullSnap = await store.snapshot()
+
+    await pendingTransform
+    expect(fullSnap.global.behavior?.focusKey).toBe('alt+3')
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('preferencesScope handles Windows drive roots, slashes and casing without changing POSIX behavior', () => {
+  const driveRoot = 'C:\\'
+  const winProject = String.raw`C:\Users\alice\project`
+  const winRepo = String.raw`C:\Users\Alice\Repo`
+  const winRepoSub = String.raw`C:\Users\Alice\Repo\sub`
+  const winRepoOtherSub = String.raw`C:\Users\Alice\Repo-other\sub`
+  const winLowerApp = String.raw`c:\users\alice\repo\packages\app`
+  const winDriveC = String.raw`C:\Repo`
+  const winDriveD = String.raw`D:\Repo\sub`
+
+  // Windows drive roots must not collapse unrelated non-git folders on the same drive.
+  expect(preferencesScope({ worktree: driveRoot, directory: winProject })).toBe(winProject)
+  expect(preferencesScope({ worktree: 'C:/', directory: 'C:/Users/alice/project' })).toBe('C:/Users/alice/project')
+  expect(preferencesScope({ worktree: 'C:', directory: winProject })).toBe(winProject)
+  expect(preferencesScope({ worktree: driveRoot, directory: driveRoot })).toBe(driveRoot)
+  expect(preferencesScope({ worktree: driveRoot, directory: 'c:/' })).toBe(driveRoot)
+
+  // Windows subdirectories match across mixed slashes and drive/path casing.
+  expect(preferencesScope({ worktree: winRepo, directory: winRepoSub })).toBe(winRepo)
+  expect(preferencesScope({ worktree: 'C:/Users/Alice/Repo/', directory: winLowerApp })).toBe('C:/Users/Alice/Repo/')
+  expect(preferencesScope({ worktree: winRepo, directory: winRepoOtherSub })).toBe(winRepoOtherSub)
+  expect(preferencesScope({ worktree: winDriveC, directory: winDriveD })).toBe(winDriveD)
+
+  // POSIX root and case-sensitive paths keep exact behavior.
+  expect(preferencesScope({ worktree: '/', directory: '/home/alice/project' })).toBe('/home/alice/project')
+  expect(preferencesScope({ worktree: '/', directory: '/' })).toBe('/')
+  expect(preferencesScope({ worktree: '/repo', directory: '/repo/packages/app' })).toBe('/repo')
+  expect(preferencesScope({ worktree: '/repo', directory: '/Repo/packages/app' })).toBe('/Repo/packages/app')
 })

@@ -409,12 +409,16 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
   // Reading an existing valid snapshot avoids lock contention across readers,
   // while missing or incomplete/malformed files fall back to the lock path.
   async function snapshot() {
+    await drainWrites()
+
     return (await readSnapshot()) ?? lockedLoad()
   }
 
   // Strictly read-only path: missing preferences return an empty document without
   // creating directories or lock files, while malformed files still verify via lock.
   async function readOnlySnapshot() {
+    await drainWrites()
+
     const source = await readSource(file)
 
     if (source === undefined) return emptyPreferencesDocument()
@@ -424,12 +428,6 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
     } catch {
       return lockedLoad()
     }
-  }
-
-  async function load() {
-    await drainWrites()
-
-    return (await readSnapshot()) ?? lockedLoad()
   }
 
   return {
@@ -447,7 +445,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
         }),
       )
     },
-    load,
+    load: snapshot,
     update(update: PreferencesUpdate) {
       return enqueue(() =>
         withLock(async () => {

@@ -122,7 +122,7 @@ export function parseGroupLayout(source: string, server: string) {
     groups: parseMcpServerGroups(raw.groups),
     paths: parseMcpGroupPaths(raw.paths),
     order: parseMcpGroupOrder(raw.order),
-    ...(raw.edits !== undefined && { edits: transitions(raw.edits) }),
+    ...(raw.edits !== undefined && { edits: transitions(raw.edits, null) }),
     rows: parseMcpRowOrder(raw.rows),
     ...(raw.afterRow !== undefined && { afterRow: parseGroupAfterRow(raw.afterRow) }),
   }
@@ -160,11 +160,30 @@ function mergeOrder(local: string[], remote: string[], base?: string[]) {
   return union(local, remote)
 }
 
+function isEmptyLayout(layout: Layout) {
+  return (
+    layout.paths.length === 0 &&
+    Object.keys(layout.groups).length === 0 &&
+    Object.keys(layout.order).length === 0 &&
+    layout.rows.length === 0 &&
+    (!layout.afterRow || Object.keys(layout.afterRow).length === 0) &&
+    (!layout.edits || layout.edits.length === 0)
+  )
+}
+
 export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | undefined, server: string): Layout {
+  // Ignore a stale non-empty baseline when one side is completely empty
+  // (missing/reset file with no deletion history) while the other has groups.
+  const effectiveBase =
+    base &&
+    !isEmptyLayout(base) &&
+    ((isEmptyLayout(local) && !isEmptyLayout(remote)) || (isEmptyLayout(remote) && !isEmptyLayout(local)))
+      ? undefined
+      : base
   const left = new Set(local.paths)
   const right = new Set(remote.paths)
   // A new child on an offline peer must not recreate a deleted ancestor.
-  const deleted = new Set(base?.paths.filter((path) => !left.has(path) || !right.has(path)))
+  const deleted = new Set(effectiveBase?.paths.filter((path) => !left.has(path) || !right.has(path)))
   const paths = new Set(
     union(local.paths, remote.paths).filter((path) => ancestors([path]).every((parent) => !deleted.has(parent))),
   )
@@ -177,7 +196,7 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
     const a = own(local.groups, key)
     const b = own(remote.groups, key)
     // An explicit Desktop assignment wins a concurrent edit of that same MCP.
-    const unchanged = a === own(base?.groups, key)
+    const unchanged = a === own(effectiveBase?.groups, key)
     const chosen = unchanged ? b : a
 
     if (chosen && (chosen === root || paths.has(chosen))) groups.set(key, chosen)
@@ -194,7 +213,7 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
     const list = mergeOrder(
       own(local.order, parent) ?? [],
       own(remote.order, parent) ?? [],
-      own(base?.order, parent) ?? [],
+      own(effectiveBase?.order, parent) ?? [],
     ).filter((name) => name === root || paths.has(parent ? `${parent}/${name}` : name))
 
     if (list.length > 0) order.set(parent, list)
@@ -204,7 +223,7 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
 
   for (const path of paths) {
     const a = own(local.afterRow, path)
-    const row = a === own(base?.afterRow, path) ? own(remote.afterRow, path) : a
+    const row = a === own(effectiveBase?.afterRow, path) ? own(remote.afterRow, path) : a
 
     if (row && (row === GROUP_START || (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf('/'))))
       anchors.set(path, row)
@@ -219,7 +238,7 @@ export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | 
       paths: ancestors([...paths]),
       order: sorted([...order]),
       ...(edits.length > 0 && { edits }),
-      rows: mergeOrder(local.rows, remote.rows, base?.rows),
+      rows: mergeOrder(local.rows, remote.rows, effectiveBase?.rows),
       ...(anchors.size > 0 && { afterRow: sorted([...anchors]) }),
     }),
     server,
