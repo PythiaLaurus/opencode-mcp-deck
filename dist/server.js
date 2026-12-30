@@ -1093,6 +1093,11 @@ var panel_default = `<!doctype html>
           search: ['Search MCP servers or groups', '\u641C\u7D22 MCP \u6216\u5206\u7EC4'],
           searchIn: ['Search in {{folder}}', '\u5728 {{folder}} \u4E2D\u641C\u7D22'],
           loading: ['Waiting for OpenCode\u2026', '\u6B63\u5728\u7B49\u5F85 OpenCode\u2026'],
+          retrying: ['Retrying\u2026', '\u6B63\u5728\u81EA\u52A8\u91CD\u8BD5\u2026'],
+          staleRefreshed: [
+            'List updated and refreshed automatically. Tap again to apply.',
+            '\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u5DF2\u81EA\u52A8\u5237\u65B0\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C\u3002',
+          ],
           unavailable: [
             'The host did not complete this request. Check access and refresh before trying again.',
             '\u5BBF\u4E3B\u672A\u5B8C\u6210\u8BF7\u6C42\u3002\u8BF7\u68C0\u67E5\u6743\u9650\uFF0C\u5237\u65B0\u540E\u518D\u8BD5\u3002',
@@ -1136,6 +1141,7 @@ var panel_default = `<!doctype html>
           pending = null,
           retryTimer = null,
           inventoryRetries = 0,
+          staleRefreshed = false,
           data = null,
           changing = null,
           ready = false,
@@ -1190,11 +1196,30 @@ var panel_default = `<!doctype html>
           button.onclick = onClick
           syncBanner()
         }
+        const MAX_INVENTORY_RETRIES = 2
+        const RETRY_BASE_MS = [400, 1000]
+        const RETRY_JITTER_MS = [400, 600]
+        function isPermissionError(err) {
+          if (!err || typeof err !== 'object') return false
+          if (err.code === 403) return true
+          return (
+            typeof err.message === 'string' && /permission|denied|forbidden|reject|unauthorized|403/i.test(err.message)
+          )
+        }
+        function isStaleResult(result) {
+          return Boolean(
+            result?.isError &&
+            Array.isArray(result.content) &&
+            result.content.some((part) => part?.type === 'text' && part.text === 'Refresh required.'),
+          )
+        }
         function status(key, error = false) {
           const message = el('message')
           message.dataset.key = key
           message.setAttribute('role', error ? 'alert' : 'status')
           message.textContent = key ? t(key) : ''
+          if (key === 'retrying' && inventoryRetries > 0)
+            message.textContent += \` (\${inventoryRetries}/\${MAX_INVENTORY_RETRIES})\`
           if (key === 'uncertain' && data && typeof data.total === 'number')
             message.textContent += \` (\${data.completed ?? 0}/\${data.total})\`
           message.dataset.error = String(error)
@@ -1232,22 +1257,35 @@ var panel_default = `<!doctype html>
         function send(packet) {
           if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, targetOrigin)
         }
-        function fail(tool = pending?.tool) {
+        function fail(tool = pending?.tool, reason = {}) {
           const wasInit = !ready
-          const wasInitialInventory = ready && !data && tool === 'inventory'
+          const isInventory = ready && tool === 'inventory'
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
           pendingFocusKey = ''
-          if (wasInitialInventory && inventoryRetries < 1) {
+          if (ready && tool === 'change' && reason.stale) {
+            if (data) data.token = null
+            inventoryRetries = 0
+            staleRefreshed = true
+            call('inventory', {})
+            return
+          }
+          if (isInventory && !reason.permissionDenied && inventoryRetries < MAX_INVENTORY_RETRIES) {
+            const attempt = inventoryRetries
             inventoryRetries += 1
+            const base = RETRY_BASE_MS[Math.min(attempt, RETRY_BASE_MS.length - 1)]
+            const jitter = RETRY_JITTER_MS[Math.min(attempt, RETRY_JITTER_MS.length - 1)]
+            const delayMs = base + Math.floor(Math.random() * jitter)
+            status('retrying')
             clearRetryTimer()
             retryTimer = setTimeout(() => {
               retryTimer = null
-              if (ready && !data && !pending) call('inventory', {})
-            }, 800)
+              if (ready && !pending) call('inventory', {})
+            }, delayMs)
             return
           }
+          staleRefreshed = false
           if (data) {
             data.token = null
             show()
@@ -1487,6 +1525,8 @@ var panel_default = `<!doctype html>
           if (data) show()
         }
         el('load').onclick = () => {
+          inventoryRetries = 0
+          staleRefreshed = false
           if (!ready) init()
           else call('inventory', {})
         }
@@ -1511,7 +1551,11 @@ var panel_default = `<!doctype html>
           const tool = pending.tool
           clearTimeout(pending.timer)
           pending = null
-          if (m.error || !m.result || m.result.isError) return fail(tool)
+          if (m.error || !m.result || m.result.isError)
+            return fail(tool, {
+              permissionDenied: isPermissionError(m.error),
+              stale: isStaleResult(m.result),
+            })
           if (!ready) {
             if (typeof e.origin === 'string' && e.origin && e.origin !== 'null') targetOrigin = e.origin
             context(m.result.hostContext || {})
@@ -1533,13 +1577,15 @@ var panel_default = `<!doctype html>
           )
             return fail(tool)
           inventoryRetries = 0
+          const showStaleNotice = staleRefreshed && tool === 'inventory'
+          staleRefreshed = false
           data = next
           changing = null
           context({})
           document.querySelector('h1').textContent = data.name
           el('load').disabled = el('list').hidden = false
           const writable = data.entries.some((s) => s.action) || !data.entries.length
-          status(writable ? '' : readonlyKey(data.readonlyReason))
+          status(writable ? (showStaleNotice ? 'staleRefreshed' : '') : readonlyKey(data.readonlyReason))
           if (data.verified === false && (data.total > 1 || (Array.isArray(data.failed) && data.failed.length > 0)))
             status('uncertain', true)
           show()
@@ -1667,8 +1713,12 @@ function protocol(html, backend, negotiation) {
       return fail(-32601);
     try {
       return ok(await call(params));
-    } catch {
-      return ok({ isError: true, content: text("Unavailable. Refresh before retrying.") });
+    } catch (error) {
+      const stale = error instanceof Error && (error.message === "Refresh required" || error.message === "Stale inventory");
+      return ok({
+        isError: true,
+        content: text(stale ? "Refresh required." : "Unavailable. Refresh before retrying.")
+      });
     }
   };
 }
@@ -4699,6 +4749,14 @@ function reviews(directory, inspect, options = {}) {
   let pruning = false;
   let nextPruneAt = ticketPruneThreshold;
   let highWaterTickets = 0;
+  function invalidateActiveLists(session) {
+    const slot = activeLists.get(session);
+    if (!slot)
+      return;
+    const next = ++seq;
+    slot.latest = next;
+    slot.committed = next;
+  }
   function deleteTicket(session) {
     tickets.delete(session);
     if (tickets.size <= ticketPruneThreshold)
@@ -4789,7 +4847,7 @@ function reviews(directory, inspect, options = {}) {
     const gen = ++seq;
     let slot = activeLists.get(session);
     if (!slot) {
-      slot = { latest: gen, count: 0 };
+      slot = { latest: gen, committed: 0, count: 0 };
       activeLists.set(session, slot);
     }
     slot.latest = gen;
@@ -4797,8 +4855,9 @@ function reviews(directory, inspect, options = {}) {
     deleteTicket(session);
     try {
       const state = await inspect(session, false);
-      if (disposed || writing || slot.latest !== gen || writeEpoch !== startEpoch)
+      if (disposed || writing || gen < slot.committed || writeEpoch !== startEpoch)
         throw new Error("Stale inventory");
+      slot.committed = gen;
       return commit(session, state, transients.get(session));
     } catch (error) {
       if (error instanceof SessionUnavailableError && error.definitive && !disposed && !writing && slot.latest === gen && writeEpoch === startEpoch && !tickets.has(session))
@@ -4815,9 +4874,7 @@ function reviews(directory, inspect, options = {}) {
     if (disposed || writing || !ticket || input.token !== ticket.token)
       throw new Error("Refresh required");
     deleteTicket(session);
-    const slot = activeLists.get(session);
-    if (slot)
-      slot.latest = ++seq;
+    invalidateActiveLists(session);
     writing = true;
     const currentWrite = { session, forgotten: false };
     activeWrite = currentWrite;
@@ -4890,9 +4947,7 @@ function reviews(directory, inspect, options = {}) {
   function forget(session) {
     deleteTicket(session);
     transients.delete(session);
-    const slot = activeLists.get(session);
-    if (slot)
-      slot.latest = ++seq;
+    invalidateActiveLists(session);
     if (activeWrite?.session === session)
       activeWrite.forgotten = true;
   }
@@ -4901,8 +4956,11 @@ function reviews(directory, inspect, options = {}) {
     tickets.clear();
     transients.clear();
     nextPruneAt = ticketPruneThreshold;
-    for (const slot of activeLists.values())
-      slot.latest = ++seq;
+    for (const slot of activeLists.values()) {
+      const next = ++seq;
+      slot.latest = next;
+      slot.committed = next;
+    }
     if (activeWrite)
       activeWrite.forgotten = true;
   }

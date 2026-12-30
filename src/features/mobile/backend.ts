@@ -377,7 +377,7 @@ export function reviews(
     maxSize: options.maxTransientBytes ?? DEFAULT_MAX_TRANSIENT_BYTES,
     sizeCalculation: measureTransient,
   })
-  const activeLists = new Map<string, { latest: number; count: number }>()
+  const activeLists = new Map<string, { latest: number; committed: number; count: number }>()
   let seq = 0
   let writeEpoch = 0
   let writing = false
@@ -386,6 +386,17 @@ export function reviews(
   let pruning = false
   let nextPruneAt = ticketPruneThreshold
   let highWaterTickets = 0
+
+  function invalidateActiveLists(session: string) {
+    const slot = activeLists.get(session)
+
+    if (!slot) return
+
+    const next = ++seq
+
+    slot.latest = next
+    slot.committed = next
+  }
 
   function deleteTicket(session: string) {
     tickets.delete(session)
@@ -496,7 +507,7 @@ export function reviews(
     let slot = activeLists.get(session)
 
     if (!slot) {
-      slot = { latest: gen, count: 0 }
+      slot = { latest: gen, committed: 0, count: 0 }
       activeLists.set(session, slot)
     }
 
@@ -507,7 +518,9 @@ export function reviews(
     try {
       const state = await inspect(session, false)
 
-      if (disposed || writing || slot.latest !== gen || writeEpoch !== startEpoch) throw new Error('Stale inventory')
+      if (disposed || writing || gen < slot.committed || writeEpoch !== startEpoch) throw new Error('Stale inventory')
+
+      slot.committed = gen
 
       return commit(session, state, transients.get(session))
     } catch (error) {
@@ -536,9 +549,7 @@ export function reviews(
     if (disposed || writing || !ticket || input.token !== ticket.token) throw new Error('Refresh required')
 
     deleteTicket(session)
-    const slot = activeLists.get(session)
-
-    if (slot) slot.latest = ++seq
+    invalidateActiveLists(session)
 
     writing = true
     const currentWrite = { session, forgotten: false }
@@ -634,9 +645,7 @@ export function reviews(
   function forget(session: string) {
     deleteTicket(session)
     transients.delete(session)
-    const slot = activeLists.get(session)
-
-    if (slot) slot.latest = ++seq
+    invalidateActiveLists(session)
 
     if (activeWrite?.session === session) activeWrite.forgotten = true
   }
@@ -646,7 +655,12 @@ export function reviews(
     tickets.clear()
     transients.clear()
     nextPruneAt = ticketPruneThreshold
-    for (const slot of activeLists.values()) slot.latest = ++seq
+    for (const slot of activeLists.values()) {
+      const next = ++seq
+
+      slot.latest = next
+      slot.committed = next
+    }
 
     if (activeWrite) activeWrite.forgotten = true
   }

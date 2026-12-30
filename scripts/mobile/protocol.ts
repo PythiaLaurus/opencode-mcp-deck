@@ -143,8 +143,14 @@ export function protocol(
 
     try {
       return ok(await call(params))
-    } catch {
-      return ok({ isError: true, content: text('Unavailable. Refresh before retrying.') })
+    } catch (error) {
+      const stale =
+        error instanceof Error && (error.message === 'Refresh required' || error.message === 'Stale inventory')
+
+      return ok({
+        isError: true,
+        content: text(stale ? 'Refresh required.' : 'Unavailable. Refresh before retrying.'),
+      })
     }
   }
 }

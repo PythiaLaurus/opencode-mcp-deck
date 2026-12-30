@@ -377,6 +377,11 @@
           search: ['Search MCP servers or groups', '搜索 MCP 或分组'],
           searchIn: ['Search in {{folder}}', '在 {{folder}} 中搜索'],
           loading: ['Waiting for OpenCode…', '正在等待 OpenCode…'],
+          retrying: ['Retrying…', '正在自动重试…'],
+          staleRefreshed: [
+            'List updated and refreshed automatically. Tap again to apply.',
+            '状态已变化，已自动刷新，请重新操作。',
+          ],
           unavailable: [
             'The host did not complete this request. Check access and refresh before trying again.',
             '宿主未完成请求。请检查权限，刷新后再试。',
@@ -420,6 +425,7 @@
           pending = null,
           retryTimer = null,
           inventoryRetries = 0,
+          staleRefreshed = false,
           data = null,
           changing = null,
           ready = false,
@@ -474,11 +480,30 @@
           button.onclick = onClick
           syncBanner()
         }
+        const MAX_INVENTORY_RETRIES = 2
+        const RETRY_BASE_MS = [400, 1000]
+        const RETRY_JITTER_MS = [400, 600]
+        function isPermissionError(err) {
+          if (!err || typeof err !== 'object') return false
+          if (err.code === 403) return true
+          return (
+            typeof err.message === 'string' && /permission|denied|forbidden|reject|unauthorized|403/i.test(err.message)
+          )
+        }
+        function isStaleResult(result) {
+          return Boolean(
+            result?.isError &&
+            Array.isArray(result.content) &&
+            result.content.some((part) => part?.type === 'text' && part.text === 'Refresh required.'),
+          )
+        }
         function status(key, error = false) {
           const message = el('message')
           message.dataset.key = key
           message.setAttribute('role', error ? 'alert' : 'status')
           message.textContent = key ? t(key) : ''
+          if (key === 'retrying' && inventoryRetries > 0)
+            message.textContent += ` (${inventoryRetries}/${MAX_INVENTORY_RETRIES})`
           if (key === 'uncertain' && data && typeof data.total === 'number')
             message.textContent += ` (${data.completed ?? 0}/${data.total})`
           message.dataset.error = String(error)
@@ -516,22 +541,35 @@
         function send(packet) {
           if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, targetOrigin)
         }
-        function fail(tool = pending?.tool) {
+        function fail(tool = pending?.tool, reason = {}) {
           const wasInit = !ready
-          const wasInitialInventory = ready && !data && tool === 'inventory'
+          const isInventory = ready && tool === 'inventory'
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
           pendingFocusKey = ''
-          if (wasInitialInventory && inventoryRetries < 1) {
+          if (ready && tool === 'change' && reason.stale) {
+            if (data) data.token = null
+            inventoryRetries = 0
+            staleRefreshed = true
+            call('inventory', {})
+            return
+          }
+          if (isInventory && !reason.permissionDenied && inventoryRetries < MAX_INVENTORY_RETRIES) {
+            const attempt = inventoryRetries
             inventoryRetries += 1
+            const base = RETRY_BASE_MS[Math.min(attempt, RETRY_BASE_MS.length - 1)]
+            const jitter = RETRY_JITTER_MS[Math.min(attempt, RETRY_JITTER_MS.length - 1)]
+            const delayMs = base + Math.floor(Math.random() * jitter)
+            status('retrying')
             clearRetryTimer()
             retryTimer = setTimeout(() => {
               retryTimer = null
-              if (ready && !data && !pending) call('inventory', {})
-            }, 800)
+              if (ready && !pending) call('inventory', {})
+            }, delayMs)
             return
           }
+          staleRefreshed = false
           if (data) {
             data.token = null
             show()
@@ -771,6 +809,8 @@
           if (data) show()
         }
         el('load').onclick = () => {
+          inventoryRetries = 0
+          staleRefreshed = false
           if (!ready) init()
           else call('inventory', {})
         }
@@ -795,7 +835,11 @@
           const tool = pending.tool
           clearTimeout(pending.timer)
           pending = null
-          if (m.error || !m.result || m.result.isError) return fail(tool)
+          if (m.error || !m.result || m.result.isError)
+            return fail(tool, {
+              permissionDenied: isPermissionError(m.error),
+              stale: isStaleResult(m.result),
+            })
           if (!ready) {
             if (typeof e.origin === 'string' && e.origin && e.origin !== 'null') targetOrigin = e.origin
             context(m.result.hostContext || {})
@@ -817,13 +861,15 @@
           )
             return fail(tool)
           inventoryRetries = 0
+          const showStaleNotice = staleRefreshed && tool === 'inventory'
+          staleRefreshed = false
           data = next
           changing = null
           context({})
           document.querySelector('h1').textContent = data.name
           el('load').disabled = el('list').hidden = false
           const writable = data.entries.some((s) => s.action) || !data.entries.length
-          status(writable ? '' : readonlyKey(data.readonlyReason))
+          status(writable ? (showStaleNotice ? 'staleRefreshed' : '') : readonlyKey(data.readonlyReason))
           if (data.verified === false && (data.total > 1 || (Array.isArray(data.failed) && data.failed.length > 0)))
             status('uncertain', true)
           show()

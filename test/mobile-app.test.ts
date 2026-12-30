@@ -128,29 +128,51 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
   })
   const reply = (id: number, result: unknown) =>
     dispatchWindow('message', { source: parent, data: { jsonrpc: '2.0', id, result } })
+  const replyError = (id: number, error: unknown) =>
+    dispatchWindow('message', { source: parent, data: { jsonrpc: '2.0', id, error } })
 
   reply(1, {
     hostContext: { locale: 'zh-CN', platform, containerDimensions: { maxHeight } },
     hostCapabilities: { serverTools: {} },
   })
 
-  return { element, reply, dispatchWindow, styles, dataset, switches, calls, timers, document }
+  const latestTimer = (predicate: (entry: (typeof timers)[number]) => boolean) => {
+    let match: (typeof timers)[number] | undefined
+
+    for (const entry of timers) if (predicate(entry)) match = entry
+
+    return match
+  }
+
+  return { element, reply, replyError, dispatchWindow, styles, dataset, switches, calls, timers, latestTimer, document }
 }
 
-test('mobile search blur exits editing mode and initial inventory errors trigger automatic 800ms retry', () => {
+test('mobile search blur exits editing mode and inventory errors trigger bounded visible jittered retries', () => {
   const { element, reply, dataset, calls, timers, document } = panel('mobile', 480)
 
-  // Initial inventory error schedules an 800ms automatic retry.
+  // Initial inventory error schedules retry 1 (400..800ms) with visible retry status.
   expect(calls).toEqual([{ name: 'inventory', arguments: {} }])
   reply(2, { isError: true })
-  const retry = timers.find((entry) => !entry.cleared && entry.ms === 800)
+  expect(element('message').dataset.key).toBe('retrying')
+  expect(element('message').textContent).toBe('正在自动重试… (1/2)')
+  const retry1 = timers.find((entry) => !entry.cleared && entry.ms >= 400 && entry.ms <= 800)
 
-  expect(retry).toBeDefined()
-  retry?.fn()
+  expect(retry1).toBeDefined()
+  retry1?.fn()
   expect(calls).toHaveLength(2)
   expect(calls[1]).toEqual({ name: 'inventory', arguments: {} })
 
-  reply(3, {
+  // Second failure schedules retry 2 (1000..1600ms) with visible retry status.
+  reply(3, { isError: true })
+  expect(element('message').dataset.key).toBe('retrying')
+  expect(element('message').textContent).toBe('正在自动重试… (2/2)')
+  const retry2 = timers.find((entry) => !entry.cleared && entry.ms >= 1000 && entry.ms <= 1600)
+
+  expect(retry2).toBeDefined()
+  retry2?.fn()
+  expect(calls).toHaveLength(3)
+
+  reply(4, {
     structuredContent: {
       directory: folder,
       name: 'wsl',
@@ -386,8 +408,8 @@ test('mobile search filters live during composition, omits Done button, and pres
   expect(search.value).toBe('beta')
 })
 
-test('mobile panel omits duplicate banner Refresh button after init and separates active banners from search', () => {
-  const { element, reply } = panel('mobile', 480)
+test('mobile panel omits duplicate banner Refresh button, skips retry on permission denial, and auto-refreshes stale switches without replaying writes', () => {
+  const { element, reply, replyError, switches, calls, timers, latestTimer } = panel('mobile', 480)
 
   expect(app).toContain(".banner[data-active='true']")
   expect(app).toContain('margin-bottom: 8px;')
@@ -396,20 +418,112 @@ test('mobile panel omits duplicate banner Refresh button after init and separate
       directory: folder,
       name: 'Host',
       token: 'tok-banner',
-      entries: [{ name: 'alpha', depth: 0, status: 'connected', action: 'disconnect' }],
+      entries: [
+        { name: 'alpha', depth: 0, status: 'connected', checked: true, action: 'disconnect', changes: ['alpha'] },
+      ],
     },
   })
   expect(element('banner').dataset.active).toBe('')
   expect(element('action').hidden).toBe(true)
 
-  // Generic post-init request failure shows the error banner without duplicating header #load refresh.
+  // Stale switch token triggers read-only inventory refresh (never replaying change) and shows a clear notice.
+  switches[0].onclick()
+  expect(calls.at(-1)).toEqual({
+    name: 'change',
+    arguments: { name: 'alpha', action: 'disconnect', token: 'tok-banner' },
+  })
+  reply(3, { isError: true, content: [{ type: 'text', text: 'Refresh required.' }] })
+  expect(calls.at(-1)).toEqual({ name: 'inventory', arguments: {} })
+  reply(4, {
+    structuredContent: {
+      directory: folder,
+      name: 'Host',
+      token: 'tok-fresh',
+      entries: [
+        { name: 'alpha', depth: 0, status: 'connected', checked: true, action: 'disconnect', changes: ['alpha'] },
+      ],
+    },
+  })
+  expect(element('message').dataset.key).toBe('staleRefreshed')
+  expect(element('message').dataset.error).toBe('false')
+  expect(switches[0].disabled).toBe(false)
+
+  // Exhausting bounded retries on post-init inventory shows error without duplicating header #load refresh.
   element('load').onclick()
-  reply(3, { isError: true })
+  reply(5, { isError: true })
+  expect(element('message').dataset.key).toBe('retrying')
+  const retry1 = latestTimer((entry) => !entry.cleared && entry.ms >= 400 && entry.ms <= 800)
+
+  retry1?.fn()
+  reply(6, { isError: true })
+  expect(element('message').dataset.key).toBe('retrying')
+  const retry2 = latestTimer((entry) => !entry.cleared && entry.ms >= 1000 && entry.ms <= 1600)
+
+  retry2?.fn()
+  reply(7, { isError: true })
   expect(element('message').dataset.key).toBe('unavailable')
   expect(element('message').dataset.error).toBe('true')
   expect(element('banner').dataset.active).toBe('true')
   expect(element('action').hidden).toBe(true)
   expect(element('load').disabled).toBe(false)
+
+  // Explicit host permission denial fails immediately without auto-retrying.
+  const timersBeforeDenied = timers.length
+
+  element('load').onclick()
+  replyError(8, { code: 403, message: 'Permission denied' })
+  expect(element('message').dataset.key).toBe('unavailable')
+  expect(timers.slice(timersBeforeDenied).some((entry) => !entry.cleared && entry.ms <= 2000)).toBe(false)
+})
+
+test('concurrent same-session inventory reads completing in order all succeed for multi-card sessions', async () => {
+  const resolvers: (() => void)[] = []
+  let calls = 0
+  const backend = reviews(folder, async () => {
+    if (calls++ < 3) {
+      await new Promise<void>((done) => {
+        resolvers.push(done)
+      })
+    }
+
+    return {
+      rows: [{ name: 'alpha', status: 'connected', action: 'disconnect' as const }],
+      layout: {},
+      name: 'Host',
+      server: 'local',
+      revision: 'r1',
+      write: async () => {},
+    }
+  })
+
+  const first = backend.list(sid)
+  const second = backend.list(sid)
+  const third = backend.list(sid)
+
+  expect(resolvers).toHaveLength(3)
+  resolvers[0]()
+  const r1 = await first
+
+  resolvers[1]()
+  const r2 = await second
+
+  resolvers[2]()
+  const r3 = await third
+
+  expect(r1.name).toBe('Host')
+  expect(r2.name).toBe('Host')
+  expect(r3.name).toBe('Host')
+  expect(r3.token).toBeTruthy()
+  expect(r3.token).not.toBe(r1.token)
+  // Newest card's token works for writes; older superseded tokens fail closed.
+  await Promise.resolve(
+    expect(backend.change(sid, { token: r1.token, name: 'alpha', action: 'disconnect' })).rejects.toThrow(
+      'Refresh required',
+    ),
+  )
+  const changed = await backend.change(sid, { token: r3.token, name: 'alpha', action: 'disconnect' })
+
+  expect(changed.total).toBe(1)
 })
 
 test('servePanel isolates MCP session negotiation so non-UI clients cannot clobber an active UI session', async () => {
@@ -1584,7 +1698,7 @@ test('superseded list errors, stale prune results, all-live growth, microtask yi
 })
 
 test('mobile panel exits data-editing on non-button taps and outside pointerup, restores switch focus, and scales change timeout', () => {
-  const { element, reply, dispatchWindow, dataset, switches, timers, document } = panel('mobile', 480)
+  const { element, reply, dispatchWindow, dataset, switches, latestTimer, document } = panel('mobile', 480)
   const inventory = {
     directory: folder,
     name: 'Host',
@@ -1625,14 +1739,6 @@ test('mobile panel exits data-editing on non-button taps and outside pointerup, 
   }
 
   // 2. Pressing an enabled switch keeps data-editing until click, and releasing outside without click exits after 150ms.
-  const latestTimer = (predicate: (entry: (typeof timers)[number]) => boolean) => {
-    let match: (typeof timers)[number] | undefined
-
-    for (const entry of timers) if (predicate(entry)) match = entry
-
-    return match
-  }
-
   document.activeElement = search
   search.onfocus()
   expect(dataset.editing).toBe('')
