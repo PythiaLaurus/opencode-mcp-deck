@@ -289,3 +289,30 @@ test('no reload when disabled; a failed replacement or a concurrent request cann
     await f.dispose()
   }
 })
+
+test('enableDefaultApps honors OPENCODE_CONFIG_DIR when detecting a global installation', async () => {
+  const f = await fixture()
+  const customConfigDir = join(f.location.directory, '..', 'custom-opencode-config')
+  const previousConfigDir = process.env.OPENCODE_CONFIG_DIR
+
+  process.env.OPENCODE_CONFIG_DIR = customConfigDir
+
+  try {
+    const customDoc = {
+      type: 'document',
+      path: join(customConfigDir, 'opencode.jsonc'),
+      info: { plugins: ['opencode-mcp-deck@latest'] },
+    }
+
+    f.endpoints.set(`/api/config${f.query}`, [customDoc])
+    f.endpoints.set('/api/config', [customDoc])
+    expect(await f.run()).toEqual([
+      { path: '/api/experimental/config', method: 'PATCH', body: { experimental: { mcp_apps: true } } },
+    ])
+  } finally {
+    if (previousConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = previousConfigDir
+
+    await f.dispose()
+  }
+})

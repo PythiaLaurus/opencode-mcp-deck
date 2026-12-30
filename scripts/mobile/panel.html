@@ -522,9 +522,9 @@
         function send(packet) {
           if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, targetOrigin)
         }
-        function fail() {
+        function fail(tool = pending?.tool) {
           const wasInit = !ready
-          const wasInitialInventory = ready && !data && pending?.tool === 'inventory'
+          const wasInitialInventory = ready && !data && tool === 'inventory'
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
@@ -549,7 +549,7 @@
           clearRetryTimer()
           const id = ++seq
           const ms = timeoutMs || (method === 'ui/initialize' ? 10000 : 90000)
-          pending = { id, tool, timer: setTimeout(fail, ms) }
+          pending = { id, tool, timer: setTimeout(() => fail(tool), ms) }
           send({ method, id, params })
         }
         function call(name, args, changeCount = 1) {
@@ -696,19 +696,40 @@
           if (!hasResizeObserver) resize()
         }
         const search = el('search')
+        let pointerClearTimer = null
+        function clearPointerTimer() {
+          if (pointerClearTimer !== null) {
+            clearTimeout(pointerClearTimer)
+            pointerClearTimer = null
+          }
+        }
         function finishSearch() {
+          clearPointerTimer()
           pointerInList = false
           delete document.documentElement.dataset.editing
           if (document.activeElement === search && typeof search.blur === 'function') search.blur()
           if (!hasResizeObserver) resize()
         }
-        el('list').onpointerdown = () => {
-          pointerInList = true
+        el('rows').onpointerdown = () => {
+          clearPointerTimer()
+          if (document.activeElement === search) pointerInList = true
         }
-        el('list').onpointercancel = () => {
+        el('rows').onpointerup = () => {
+          clearPointerTimer()
+          if (pointerInList) {
+            pointerClearTimer = setTimeout(() => {
+              pointerClearTimer = null
+              pointerInList = false
+            }, 150)
+          }
+        }
+        el('rows').onpointercancel = () => {
+          clearPointerTimer()
           pointerInList = false
         }
         search.onfocus = () => {
+          clearPointerTimer()
+          pointerInList = false
           const root = document.documentElement
           if (root.hasAttribute('data-mobile')) root.dataset.editing = ''
           if (!hasResizeObserver) resize()
@@ -762,13 +783,14 @@
             return
           }
           if (!pending || m.id !== pending.id || m.method) return
+          const tool = pending.tool
           clearTimeout(pending.timer)
           pending = null
-          if (m.error || !m.result || m.result.isError) return fail()
+          if (m.error || !m.result || m.result.isError) return fail(tool)
           if (!ready) {
             if (typeof e.origin === 'string' && e.origin && e.origin !== 'null') targetOrigin = e.origin
             context(m.result.hostContext || {})
-            if (!m.result.hostCapabilities?.serverTools) return fail()
+            if (!m.result.hostCapabilities?.serverTools) return fail(tool)
             ready = true
             inventoryRetries = 0
             send({ method: 'ui/notifications/initialized', params: {} })
@@ -784,7 +806,7 @@
             !Array.isArray(next.entries) ||
             typeof next.name !== 'string'
           )
-            return fail()
+            return fail(tool)
           inventoryRetries = 0
           data = next
           changing = null

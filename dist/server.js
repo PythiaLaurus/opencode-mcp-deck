@@ -1238,9 +1238,9 @@ var panel_default = `<!doctype html>
         function send(packet) {
           if (window.parent !== window) window.parent.postMessage({ jsonrpc: '2.0', ...packet }, targetOrigin)
         }
-        function fail() {
+        function fail(tool = pending?.tool) {
           const wasInit = !ready
-          const wasInitialInventory = ready && !data && pending?.tool === 'inventory'
+          const wasInitialInventory = ready && !data && tool === 'inventory'
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
@@ -1265,7 +1265,7 @@ var panel_default = `<!doctype html>
           clearRetryTimer()
           const id = ++seq
           const ms = timeoutMs || (method === 'ui/initialize' ? 10000 : 90000)
-          pending = { id, tool, timer: setTimeout(fail, ms) }
+          pending = { id, tool, timer: setTimeout(() => fail(tool), ms) }
           send({ method, id, params })
         }
         function call(name, args, changeCount = 1) {
@@ -1412,19 +1412,40 @@ var panel_default = `<!doctype html>
           if (!hasResizeObserver) resize()
         }
         const search = el('search')
+        let pointerClearTimer = null
+        function clearPointerTimer() {
+          if (pointerClearTimer !== null) {
+            clearTimeout(pointerClearTimer)
+            pointerClearTimer = null
+          }
+        }
         function finishSearch() {
+          clearPointerTimer()
           pointerInList = false
           delete document.documentElement.dataset.editing
           if (document.activeElement === search && typeof search.blur === 'function') search.blur()
           if (!hasResizeObserver) resize()
         }
-        el('list').onpointerdown = () => {
-          pointerInList = true
+        el('rows').onpointerdown = () => {
+          clearPointerTimer()
+          if (document.activeElement === search) pointerInList = true
         }
-        el('list').onpointercancel = () => {
+        el('rows').onpointerup = () => {
+          clearPointerTimer()
+          if (pointerInList) {
+            pointerClearTimer = setTimeout(() => {
+              pointerClearTimer = null
+              pointerInList = false
+            }, 150)
+          }
+        }
+        el('rows').onpointercancel = () => {
+          clearPointerTimer()
           pointerInList = false
         }
         search.onfocus = () => {
+          clearPointerTimer()
+          pointerInList = false
           const root = document.documentElement
           if (root.hasAttribute('data-mobile')) root.dataset.editing = ''
           if (!hasResizeObserver) resize()
@@ -1478,13 +1499,14 @@ var panel_default = `<!doctype html>
             return
           }
           if (!pending || m.id !== pending.id || m.method) return
+          const tool = pending.tool
           clearTimeout(pending.timer)
           pending = null
-          if (m.error || !m.result || m.result.isError) return fail()
+          if (m.error || !m.result || m.result.isError) return fail(tool)
           if (!ready) {
             if (typeof e.origin === 'string' && e.origin && e.origin !== 'null') targetOrigin = e.origin
             context(m.result.hostContext || {})
-            if (!m.result.hostCapabilities?.serverTools) return fail()
+            if (!m.result.hostCapabilities?.serverTools) return fail(tool)
             ready = true
             inventoryRetries = 0
             send({ method: 'ui/notifications/initialized', params: {} })
@@ -1500,7 +1522,7 @@ var panel_default = `<!doctype html>
             !Array.isArray(next.entries) ||
             typeof next.name !== 'string'
           )
-            return fail()
+            return fail(tool)
           inventoryRetries = 0
           data = next
           changing = null
@@ -3959,7 +3981,7 @@ async function editGroups(host, input, change) {
     ...state,
     document: saved,
     mcpServerGroups: { ...state.defaults.mcpServerGroups, ...saved.user.mcpServerGroups }
-  }, undo ? resolvedUndo.token : undefined, undo ? resolvedUndo.depth : undefined);
+  }, resolvedUndo.token, resolvedUndo.depth);
 }
 async function undoGroupRequest(host, input) {
   const token = requireText(input.token, "Undo token");
@@ -4133,6 +4155,8 @@ async function updatePresetRequest(host, input) {
   return apply(host, input, (state) => {
     if (!own2(state.mcpPresets, name))
       throw new Error("MCP preset no longer exists");
+    if (!own2(state.document.user.mcpPresets, name))
+      throw new Error("Configured default presets cannot be updated here; edit the configuration file");
     return { user: { mcpPreset: { operation: "update", name, states } } };
   });
 }
@@ -4142,6 +4166,8 @@ async function renamePresetRequest(host, input) {
   return apply(host, input, (state) => {
     if (!own2(state.mcpPresets, current))
       throw new Error("MCP preset no longer exists");
+    if (!own2(state.document.user.mcpPresets, current))
+      throw new Error("Configured default presets cannot be renamed here; edit the configuration file");
     if (next.toLocaleLowerCase() !== current.toLocaleLowerCase() && Object.keys(state.mcpPresets).some((candidate) => candidate.toLocaleLowerCase() === next.toLocaleLowerCase()))
       throw new Error("A preset with this name already exists");
     return { user: { mcpPreset: { operation: "rename", name: next, previousName: current } } };
@@ -4152,6 +4178,8 @@ async function deletePresetRequest(host, input) {
   return apply(host, input, (state) => {
     if (!own2(state.mcpPresets, name))
       throw new Error("MCP preset no longer exists");
+    if (!own2(state.document.user.mcpPresets, name))
+      throw new Error("Configured default presets cannot be deleted here; edit the configuration file");
     return { user: { mcpPreset: { operation: "delete", name } } };
   });
 }
@@ -4867,7 +4895,7 @@ function installed(entry) {
 function globalInstall(entries) {
   if (!Array.isArray(entries))
     return false;
-  const root = join5(xdgConfigHome(), "opencode");
+  const root = opencodeConfigRoot();
   const paths = new Set([join5(root, "opencode.json"), join5(root, "opencode.jsonc")]);
   let found = false;
   for (const entry of entries) {
@@ -5655,7 +5683,7 @@ async function setupDeckCommand(ctx) {
 
 // src/features/native-mcp-config/server.ts
 import { randomUUID as randomUUID6 } from "crypto";
-import { lstat as lstat2, open as open3, realpath, rename as rename2, unlink as unlink2 } from "fs/promises";
+import { open as open3, realpath, rename as rename2, unlink as unlink2 } from "fs/promises";
 import { basename, dirname, isAbsolute as isAbsolute4, relative, resolve as resolve3, sep } from "path";
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
@@ -7275,7 +7303,8 @@ function isOpenCodeNamedConfig(path) {
   return parentName === ".opencode" || parentName === "opencode";
 }
 function isAncestorConfig(candidate, hostDirectory) {
-  if (!isOpenCodeNamedConfig(candidate))
+  const name = basename(candidate).toLowerCase();
+  if (name !== "opencode.json" && name !== "opencode.jsonc")
     return false;
   let dir = dirname(candidate);
   if (basename(dir).toLowerCase() === ".opencode")
@@ -7361,15 +7390,17 @@ function errnoCode(error) {
 async function resolveAllowedConfigPath(rawPath, hostDirectory, discoveredCanonical) {
   if (!isConfigPath(rawPath))
     throw new Error("The configuration path is not an editable JSON/JSONC file.");
+  const configRoot = opencodeConfigRoot();
   const [canonicalHostDir, canonicalConfigRoot] = await Promise.all([
     realpath(hostDirectory).catch(() => resolve3(hostDirectory)),
-    realpath(opencodeConfigRoot()).catch(() => resolve3(opencodeConfigRoot()))
+    realpath(configRoot).catch(() => resolve3(configRoot))
   ]);
-  const linkInfo = await lstat2(rawPath);
   const canonical = await realpath(rawPath);
   if (!isConfigPath(canonical))
     throw new Error("The configuration path is not an editable JSON/JSONC file.");
-  if (linkInfo.isSymbolicLink() && (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !isInside(canonicalHostDir, canonical))
+  const crossesProject = (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !isInside(canonicalHostDir, canonical);
+  const crossesGlobal = (isInside(configRoot, rawPath) || isInside(canonicalConfigRoot, rawPath)) && !isInside(canonicalConfigRoot, canonical);
+  if (crossesProject || crossesGlobal)
     throw new Error("This configuration source cannot be edited through a cross-scope symlink.");
   const allowed = isInside(canonicalHostDir, canonical) || isInside(canonicalConfigRoot, canonical) || isAncestorConfig(canonical, canonicalHostDir) || discoveredCanonical.has(canonical) && isOpenCodeNamedConfig(canonical);
   if (!allowed)

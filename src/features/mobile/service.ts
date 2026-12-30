@@ -2,7 +2,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { SERVER_PLUGIN_ID } from '../../shared/config/plugin-identity'
-import { xdgConfigHome } from '../../shared/lib/xdg'
+import { opencodeConfigRoot } from '../../shared/lib/xdg'
 import { readRegisteredService } from '../sidebar-settings/server/registered-service'
 
 import { localApi, locationQuery } from './backend'
@@ -31,7 +31,7 @@ function installed(entry: unknown) {
 function globalInstall(entries: unknown) {
   if (!Array.isArray(entries)) return false
 
-  const root = join(xdgConfigHome(), 'opencode')
+  const root = opencodeConfigRoot()
   const paths = new Set([join(root, 'opencode.json'), join(root, 'opencode.jsonc')])
   let found = false
 

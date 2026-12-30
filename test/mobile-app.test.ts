@@ -83,13 +83,26 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
   }
   const script = app.slice(app.indexOf('<script>') + 8, app.indexOf('</script>'))
 
+  const timers: { id: number; fn: () => void; ms: number; cleared: boolean }[] = []
+  let timerSeq = 0
+
   // Only the checked-in panel script runs here; fixtures arrive later via the bridge.
   // oxlint-disable-next-line sonarjs/code-eval
   runInNewContext(script, {
     window,
     document,
-    setTimeout() {},
-    clearTimeout() {},
+    setTimeout(fn: () => void, ms: number) {
+      const id = ++timerSeq
+
+      timers.push({ id, fn, ms, cleared: false })
+
+      return id
+    },
+    clearTimeout(id: number) {
+      const entry = timers.find((item) => item.id === id)
+
+      if (entry) entry.cleared = true
+    },
   })
   const reply = (id: number, result: unknown) => receive({ source: parent, data: { jsonrpc: '2.0', id, result } })
 
@@ -98,8 +111,42 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
     hostCapabilities: { serverTools: {} },
   })
 
-  return { element, reply, styles, dataset, switches, calls }
+  return { element, reply, styles, dataset, switches, calls, timers, document }
 }
+
+test('mobile search blur exits editing mode and initial inventory errors trigger automatic 800ms retry', () => {
+  const { element, reply, dataset, calls, timers, document } = panel('mobile', 480)
+
+  // Initial inventory error schedules an 800ms automatic retry.
+  expect(calls).toEqual([{ name: 'inventory', arguments: {} }])
+  reply(2, { isError: true })
+  const retry = timers.find((entry) => !entry.cleared && entry.ms === 800)
+
+  expect(retry).toBeDefined()
+  retry?.fn()
+  expect(calls).toHaveLength(2)
+  expect(calls[1]).toEqual({ name: 'inventory', arguments: {} })
+
+  reply(3, {
+    structuredContent: {
+      directory: folder,
+      name: 'wsl',
+      token: 'one',
+      entries: [{ name: 'orbit', depth: 0, status: 'connected', action: 'disconnect' }],
+    },
+  })
+
+  // Focusing search enters editing mode; tapping outside rows blurs and exits editing mode.
+  const search = element('search')
+
+  ;(document as unknown as { activeElement?: unknown }).activeElement = search
+  search.onfocus()
+  expect(dataset.editing).toBe('')
+  // Tapping list container (e.g. search bar itself) must not trap blur in editing mode.
+  expect(element('list').onpointerdown).toBeUndefined()
+  search.onblur({ relatedTarget: null })
+  expect(dataset.editing).toBeUndefined()
+})
 
 test('a tap on either switch submits one change directly and keeps the list in place', () => {
   const { element, reply, switches, calls } = panel('mobile', 480)
