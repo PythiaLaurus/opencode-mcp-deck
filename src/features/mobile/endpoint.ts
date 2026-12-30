@@ -21,6 +21,13 @@ function secretsMatch(actual: string | undefined, expected: string) {
   return timingSafeEqual(left, right)
 }
 
+type SessionEntry = {
+  handle: ReturnType<typeof protocol>
+  ui: boolean
+}
+
+const MAX_SESSIONS = 32
+
 // One unpooled transport per Location. The WebView talks only to OpenCode,
 // which supplies the session ID and checks deck_inventory / deck_change.
 export function servePanel(host: Context) {
@@ -33,11 +40,48 @@ export function servePanel(host: Context) {
   const secretHeader = secret
   const ready = () => !stopped && owner && negotiated
   const backend = appController(host, undefined, undefined, ready)
-  const handler = () =>
-    protocol(String(html), backend, (enabled) => {
-      negotiated = enabled
-    })
-  let handle = handler()
+  const uiSessions = new Map<string, SessionEntry>()
+  const plainSessions = new Map<string, SessionEntry>()
+  const createHandler = (onNegotiate?: (enabled: boolean) => void) => protocol(String(html), backend, onNegotiate)
+  let defaultSession: SessionEntry = { handle: createHandler(), ui: false }
+
+  function rememberSession(id: string, entry: SessionEntry) {
+    const bucket = entry.ui ? uiSessions : plainSessions
+
+    bucket.delete(id)
+
+    while (bucket.size >= MAX_SESSIONS) {
+      const oldest = bucket.keys().next().value
+
+      if (oldest === undefined) break
+
+      bucket.delete(oldest)
+    }
+
+    bucket.set(id, entry)
+  }
+
+  function lookupSession(id: string): SessionEntry | undefined {
+    const uiHit = uiSessions.get(id)
+
+    if (uiHit) {
+      uiSessions.delete(id)
+      uiSessions.set(id, uiHit)
+
+      return uiHit
+    }
+
+    const plainHit = plainSessions.get(id)
+
+    if (plainHit) {
+      plainSessions.delete(id)
+      plainSessions.set(id, plainHit)
+
+      return plainHit
+    }
+
+    return undefined
+  }
 
   const transport = createServer((req, res) => {
     void respond(req, res)
@@ -86,20 +130,52 @@ export function servePanel(host: Context) {
       if (packet?.jsonrpc !== '2.0') return fail(400)
 
       if (packet.method === 'initialize' && (typeof packet.id === 'string' || typeof packet.id === 'number')) {
-        const nextHandle = handler()
+        let sessionUi = false
+        const nextHandle = createHandler((enabled) => {
+          sessionUi = enabled
+        })
         const response = await nextHandle(packet)
-
-        handle = nextHandle
 
         if (!response) return fail(202)
 
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+        const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+
+        if ('result' in response) {
+          const sessionId = randomUUID()
+          const entry: SessionEntry = { handle: nextHandle, ui: sessionUi }
+
+          rememberSession(sessionId, entry)
+
+          if (sessionUi) {
+            negotiated = true
+            defaultSession = entry
+          } else if (!negotiated) {
+            defaultSession = entry
+          }
+
+          headers['Mcp-Session-Id'] = sessionId
+        }
+
+        res.writeHead(200, headers)
         res.end(JSON.stringify(response))
 
         return
       }
 
-      const response = await handle(packet)
+      const rawSessionId = req.headers['mcp-session-id']
+      let activeHandle = defaultSession.handle
+
+      if (rawSessionId !== undefined) {
+        if (typeof rawSessionId !== 'string' || !rawSessionId || rawSessionId.length > 128) return fail(400)
+
+        const entry = lookupSession(rawSessionId)
+
+        if (!entry) return fail(404)
+
+        activeHandle = entry.handle
+      }
+
+      const response = await activeHandle(packet)
 
       if (!response) return fail(202)
 
@@ -204,6 +280,10 @@ export function servePanel(host: Context) {
 
   async function dispose() {
     stopped = true
+    negotiated = false
+    uiSessions.clear()
+    plainSessions.clear()
+    defaultSession = { handle: createHandler(), ui: false }
     panelOwners.delete(host)
     backend.dispose()
     await registering?.catch(() => {})

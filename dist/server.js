@@ -825,8 +825,11 @@ var panel_default = `<!doctype html>
         justify-content: space-between;
         gap: 8px;
       }
-      .banner:has(#message:empty) #action[hidden] {
-        display: none;
+      .banner[data-active='true'] {
+        margin-bottom: 8px;
+      }
+      .banner p {
+        margin: 4px 0;
       }
       #action {
         flex: none;
@@ -843,13 +846,6 @@ var panel_default = `<!doctype html>
         align-items: center;
         gap: 6px;
         margin-bottom: 4px;
-      }
-      #done {
-        display: none;
-        flex: none;
-        min-width: 48px;
-        min-height: 48px;
-        color: var(--accent);
       }
       h1 {
         max-height: 4.2em;
@@ -945,9 +941,6 @@ var panel_default = `<!doctype html>
       :root[data-editing] header,
       :root[data-editing] .banner {
         display: none;
-      }
-      :root[data-editing] #done {
-        display: block;
       }
       li {
         min-height: 48px;
@@ -1075,14 +1068,13 @@ var panel_default = `<!doctype html>
           </svg>
         </button>
       </header>
-      <div class="banner">
+      <div class="banner" id="banner">
         <p id="message" role="status" aria-live="polite"></p>
         <button id="action" hidden></button>
       </div>
       <section id="list" hidden>
         <div class="search">
           <input type="search" id="search" enterkeyhint="search" autocomplete="off" />
-          <button id="done"></button>
         </div>
         <ul id="rows"></ul>
         <p id="empty"></p>
@@ -1096,7 +1088,6 @@ var panel_default = `<!doctype html>
           refresh: ['Refresh', '\u5237\u65B0'],
           retry: ['Retry', '\u91CD\u8BD5'],
           retryFailed: ['Retry failed', '\u91CD\u8BD5\u5931\u8D25\u9879'],
-          done: ['Done', '\u5B8C\u6210'],
           server: ['Server', '\u670D\u52A1\u5668'],
           group: ['group', '\u5206\u7EC4'],
           search: ['Search MCP servers or groups', '\u641C\u7D22 MCP \u6216\u5206\u7EC4'],
@@ -1165,7 +1156,6 @@ var panel_default = `<!doctype html>
           const locale = data?.language || hostLocale || 'en'
           lang = /^zh/i.test(locale) ? 1 : 0
           document.documentElement.lang = lang ? 'zh-CN' : 'en'
-          el('done').textContent = t('done')
           const path = data?.directory || ''
           const folder = path.split(/[\\\\/]/).filter(Boolean).at(-1) || path
           const placeholder = folder ? t('searchIn').replace('{{folder}}', () => folder) : t('search')
@@ -1182,18 +1172,23 @@ var panel_default = `<!doctype html>
           }
           el('load').setAttribute('aria-label', t(ready ? 'refresh' : 'retry'))
         }
+        function syncBanner() {
+          el('banner').dataset.active = el('message').textContent || !el('action').hidden ? 'true' : ''
+        }
         function setAction(labelKey, onClick) {
           const button = el('action')
           if (!labelKey || !onClick) {
             button.hidden = true
             button.textContent = ''
             button.onclick = null
+            syncBanner()
             return
           }
           button.hidden = false
           button.disabled = !!pending
           button.textContent = t(labelKey)
           button.onclick = onClick
+          syncBanner()
         }
         function status(key, error = false) {
           const message = el('message')
@@ -1224,8 +1219,6 @@ var panel_default = `<!doctype html>
               call('change', { names: failedNames, action: failedAction, token: data.token }, failedNames.length)
               show()
             })
-          } else if (ready) {
-            setAction('refresh', () => call('inventory', {}))
           } else {
             setAction('', null)
           }
@@ -1488,9 +1481,7 @@ var panel_default = `<!doctype html>
           if (pointerInList) return
           if (!el('list').contains?.(event.relatedTarget)) finishSearch()
         }
-        el('done').onclick = finishSearch
-        search.oninput = (event) => {
-          if (composing || event?.isComposing) return
+        search.oninput = () => {
           filteredClosed.clear()
           el('rows').scrollTop = 0
           if (data) show()
@@ -5290,6 +5281,7 @@ function secretsMatch(actual, expected) {
     return false;
   return timingSafeEqual(left, right);
 }
+var MAX_SESSIONS = 32;
 function servePanel(host) {
   let stopped = false;
   let owner = false;
@@ -5300,10 +5292,36 @@ function servePanel(host) {
   const secretHeader = secret;
   const ready = () => !stopped && owner && negotiated;
   const backend = appController(host, undefined, undefined, ready);
-  const handler = () => protocol(String(panel_default), backend, (enabled) => {
-    negotiated = enabled;
-  });
-  let handle = handler();
+  const uiSessions = new Map;
+  const plainSessions = new Map;
+  const createHandler = (onNegotiate) => protocol(String(panel_default), backend, onNegotiate);
+  let defaultSession = { handle: createHandler(), ui: false };
+  function rememberSession(id, entry) {
+    const bucket = entry.ui ? uiSessions : plainSessions;
+    bucket.delete(id);
+    while (bucket.size >= MAX_SESSIONS) {
+      const oldest = bucket.keys().next().value;
+      if (oldest === undefined)
+        break;
+      bucket.delete(oldest);
+    }
+    bucket.set(id, entry);
+  }
+  function lookupSession(id) {
+    const uiHit = uiSessions.get(id);
+    if (uiHit) {
+      uiSessions.delete(id);
+      uiSessions.set(id, uiHit);
+      return uiHit;
+    }
+    const plainHit = plainSessions.get(id);
+    if (plainHit) {
+      plainSessions.delete(id);
+      plainSessions.set(id, plainHit);
+      return plainHit;
+    }
+    return;
+  }
   const transport = createServer((req, res) => {
     respond(req, res);
   });
@@ -5334,16 +5352,41 @@ function servePanel(host) {
       if (packet?.jsonrpc !== "2.0")
         return fail(400);
       if (packet.method === "initialize" && (typeof packet.id === "string" || typeof packet.id === "number")) {
-        const nextHandle = handler();
+        let sessionUi = false;
+        const nextHandle = createHandler((enabled) => {
+          sessionUi = enabled;
+        });
         const response = await nextHandle(packet);
-        handle = nextHandle;
         if (!response)
           return fail(202);
-        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+        if ("result" in response) {
+          const sessionId = randomUUID4();
+          const entry = { handle: nextHandle, ui: sessionUi };
+          rememberSession(sessionId, entry);
+          if (sessionUi) {
+            negotiated = true;
+            defaultSession = entry;
+          } else if (!negotiated) {
+            defaultSession = entry;
+          }
+          headers["Mcp-Session-Id"] = sessionId;
+        }
+        res.writeHead(200, headers);
         res.end(JSON.stringify(response));
         return;
       }
-      const response = await handle(packet);
+      const rawSessionId = req.headers["mcp-session-id"];
+      let activeHandle = defaultSession.handle;
+      if (rawSessionId !== undefined) {
+        if (typeof rawSessionId !== "string" || !rawSessionId || rawSessionId.length > 128)
+          return fail(400);
+        const entry = lookupSession(rawSessionId);
+        if (!entry)
+          return fail(404);
+        activeHandle = entry.handle;
+      }
+      const response = await activeHandle(packet);
       if (!response)
         return fail(202);
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -5429,6 +5472,10 @@ function servePanel(host) {
   }
   async function dispose() {
     stopped = true;
+    negotiated = false;
+    uiSessions.clear();
+    plainSessions.clear();
+    defaultSession = { handle: createHandler(), ui: false };
     panelOwners.delete(host);
     backend.dispose();
     await registering?.catch(() => {});

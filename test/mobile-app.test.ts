@@ -13,6 +13,7 @@ import {
   sanitize,
   switchable,
 } from '../src/features/mobile/backend'
+import { servePanel } from '../src/features/mobile/endpoint'
 import { BoundedLru } from '../src/features/mobile/lru'
 
 const app = readFileSync('scripts/mobile/panel.html', 'utf8')
@@ -339,21 +340,211 @@ test('mobile panel recovers from init failure, renders inline retry-failed actio
   })
 })
 
-test('mobile search stays compact during composition and preserves the query on Done or Enter', () => {
-  const { element, dataset } = panel('mobile', 480)
+test('mobile search filters live during composition, omits Done button, and preserves the query on Enter or blur', () => {
+  const { element, reply, dataset, document } = panel('mobile', 480)
+
+  expect(app).not.toContain('id="done"')
+  reply(2, {
+    structuredContent: {
+      directory: folder,
+      name: 'Host',
+      token: 'tok-search',
+      entries: [
+        { name: 'alpha-service', depth: 0, status: 'connected', action: 'disconnect' },
+        { name: 'beta-worker', depth: 0, status: 'disabled', action: 'connect' },
+      ],
+    },
+  })
   const search = element('search')
 
+  document.activeElement = search
   search.onfocus()
-  search.value = '服务'
+  search.oncompositionstart()
+  search.value = 'beta'
+  // Live filtering runs immediately even while Android/IME composition is active.
+  search.oninput({ isComposing: true })
+  expect(element('rows').children).toHaveLength(1)
+  const [matchedRow] = element('rows').children
+  const [matchedCopy] = matchedRow.children
+  const [matchedLabel] = matchedCopy.children
+
+  expect(matchedLabel.textContent).toBe('beta-worker')
+  // Pressing Enter while composing keeps compact editing mode open.
   search.onkeydown({ key: 'Enter', isComposing: true })
   expect(dataset.editing).toBeDefined()
+  search.oncompositionend()
   search.onkeydown({ key: 'Enter', isComposing: false })
   expect(dataset.editing).toBeUndefined()
+  expect(search.value).toBe('beta')
+  // Re-focusing and blurring outside exits editing mode without clearing query.
+  document.activeElement = search
   search.onfocus()
   expect(dataset.editing).toBeDefined()
-  element('done').onclick()
+  document.activeElement = null
+  search.onblur({ relatedTarget: null })
   expect(dataset.editing).toBeUndefined()
-  expect(search.value).toBe('服务')
+  expect(search.value).toBe('beta')
+})
+
+test('mobile panel omits duplicate banner Refresh button after init and separates active banners from search', () => {
+  const { element, reply } = panel('mobile', 480)
+
+  expect(app).toContain(".banner[data-active='true']")
+  expect(app).toContain('margin-bottom: 8px;')
+  reply(2, {
+    structuredContent: {
+      directory: folder,
+      name: 'Host',
+      token: 'tok-banner',
+      entries: [{ name: 'alpha', depth: 0, status: 'connected', action: 'disconnect' }],
+    },
+  })
+  expect(element('banner').dataset.active).toBe('')
+  expect(element('action').hidden).toBe(true)
+
+  // Generic post-init request failure shows the error banner without duplicating header #load refresh.
+  element('load').onclick()
+  reply(3, { isError: true })
+  expect(element('message').dataset.key).toBe('unavailable')
+  expect(element('message').dataset.error).toBe('true')
+  expect(element('banner').dataset.active).toBe('true')
+  expect(element('action').hidden).toBe(true)
+  expect(element('load').disabled).toBe(false)
+})
+
+test('servePanel isolates MCP session negotiation so non-UI clients cannot clobber an active UI session', async () => {
+  let registered: { url: string; headers?: Record<string, string> } | undefined
+  const host = {
+    location: { directory: folder },
+    mcp: {
+      async transform(
+        fn: (editor: { get: (name: string) => unknown; set: (name: string, config: any) => void }) => void,
+      ) {
+        fn({
+          get: () => {},
+          set: (_name, config) => {
+            registered = config
+          },
+        })
+
+        return { async dispose() {} }
+      },
+      async list() {
+        return {
+          location: { directory: folder },
+          data: [{ name: 'alpha', status: { status: 'connected' } }],
+        }
+      },
+    },
+    session: {
+      async get({ sessionID }: { sessionID: string }) {
+        return { id: sessionID, location: { directory: folder }, time: {} }
+      },
+    },
+    storage: {
+      async get() {},
+      async set() {},
+      async remove() {},
+      async scan() {
+        return { entries: [] }
+      },
+    },
+  } as any
+
+  const panelEndpoint = servePanel(host)
+
+  try {
+    await panelEndpoint.prepare()
+    expect(registered).toBeDefined()
+    const auth = registered!.headers?.Authorization ?? ''
+    const post = async (body: unknown, sessionId?: string) => {
+      const response = await fetch(registered!.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: auth,
+          ...(sessionId && { 'Mcp-Session-Id': sessionId }),
+        },
+        body: JSON.stringify(body),
+      })
+
+      return {
+        status: response.status,
+        sessionId: response.headers.get('mcp-session-id'),
+        body: response.status === 200 ? await response.json() : undefined,
+      }
+    }
+
+    // 1. Non-UI client first leaves panel unready and exposes no tools.
+    const earlyNonUi = await post({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', capabilities: {} },
+    })
+
+    expect(earlyNonUi.status).toBe(200)
+    expect(earlyNonUi.sessionId).toBeTruthy()
+    expect(panelEndpoint.ready()).toBe(false)
+    expect((await post({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })).body.result.tools).toEqual([])
+
+    // 2. Host negotiates MCP Apps UI capability.
+    const uiInit = await post({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-11-25',
+        capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [mime] } } },
+      },
+    })
+
+    expect(uiInit.status).toBe(200)
+    expect(uiInit.sessionId).toBeTruthy()
+    expect(panelEndpoint.ready()).toBe(true)
+
+    // 3. Burst of non-UI clients (e.g., bridged ACP client) initialize without UI capability.
+    let plainSessionId = ''
+
+    for (let i = 0; i < 40; i++) {
+      const plainInit = await post({
+        jsonrpc: '2.0',
+        id: 10 + i,
+        method: 'initialize',
+        params: { protocolVersion: '2025-11-25', capabilities: {} },
+      })
+
+      expect(plainInit.status).toBe(200)
+      plainSessionId = plainInit.sessionId!
+    }
+
+    // Non-UI session gets empty tools and fails closed on resources/read.
+    const plainTools = await post({ jsonrpc: '2.0', id: 60, method: 'tools/list', params: {} }, plainSessionId)
+
+    expect(plainTools.body.result.tools).toEqual([])
+    const plainRes = await post({ jsonrpc: '2.0', id: 61, method: 'resources/read', params: { uri } }, plainSessionId)
+
+    expect(plainRes.body.error).toBeDefined()
+
+    // Active UI session survives intact (both with its Mcp-Session-Id and without header).
+    expect(panelEndpoint.ready()).toBe(true)
+    const uiResWithId = await post(
+      { jsonrpc: '2.0', id: 62, method: 'resources/read', params: { uri } },
+      uiInit.sessionId!,
+    )
+
+    expect(uiResWithId.body.result.contents[0].uri).toBe(uri)
+    const uiResDefault = await post({ jsonrpc: '2.0', id: 63, method: 'resources/read', params: { uri } })
+
+    expect(uiResDefault.body.result.contents[0].uri).toBe(uri)
+
+    // Unknown Mcp-Session-Id returns 404.
+    const missing = await post({ jsonrpc: '2.0', id: 64, method: 'tools/list', params: {} }, 'unknown-session-id')
+
+    expect(missing.status).toBe(404)
+  } finally {
+    await panelEndpoint.dispose()
+  }
 })
 
 test('desktop can reach the host wheel capture height and keeps its search layout', () => {
