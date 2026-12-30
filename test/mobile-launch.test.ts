@@ -24,9 +24,17 @@ async function host(mode = 'ok') {
   const config: any = {}
   const command: any = {}
   const model: any = { id: '', providerID: 'fixture' }
+  let mobileOption: boolean | undefined
+
+  if (mode === 'early') mobileOption = true
+  else if (mode === 'mobile-off') mobileOption = false
+
   const ctx = {
     location,
-    options: { deckCommand: mode !== 'off', mobile: mode === 'early' ? true : undefined },
+    options: {
+      deckCommand: mode !== 'off',
+      mobile: mobileOption,
+    },
     storage: { get: async () => {}, set: async () => {}, scan: async () => ({ entries: [] }), remove: async () => {} },
     command: {
       list: async () => ({ data: mode === 'taken' ? [{ name: 'deck' }] : [] }),
@@ -108,18 +116,19 @@ async function host(mode = 'ok') {
 }
 
 test('command collisions and opt-out leave the host alone; unsupported, busy or occupied launches submit nothing', async () => {
-  for (const mode of ['off', 'taken', 'collision', 'busy', 'unsupported']) {
+  for (const mode of ['off', 'mobile-off', 'taken', 'collision', 'busy', 'unsupported']) {
     const h = await host(mode)
 
     try {
-      if (mode === 'off' || mode === 'taken') expect(h.command.name).toBeUndefined()
+      if (mode === 'off' || mode === 'mobile-off' || mode === 'taken') expect(h.command.name).toBeUndefined()
       else if (mode === 'unsupported')
         await Promise.resolve(expect(h.execute()).rejects.toThrow(/MCP Deck → MCP Apps \(Experimental\)/u))
       else await Promise.resolve(expect(h.execute()).rejects.toThrow())
 
       expect(h.prompts).toHaveLength(0)
 
-      if (mode !== 'unsupported') expect(h.config.url).toBeUndefined()
+      if (mode === 'off' || mode === 'mobile-off' || mode === 'taken' || mode === 'collision')
+        expect(h.config.url).toBeUndefined()
     } finally {
       await h.dispose?.()
     }
@@ -186,7 +195,7 @@ test('a retired flag leaves negotiated apps usable and unsupported hosts submit 
   }
 })
 
-test('early registration leaves the command available while OpenCode stages MCP transforms', async () => {
+test('default registration prepares deck eagerly while OpenCode stages MCP transforms so historical panels survive reload', async () => {
   const h = await host('early')
 
   try {
@@ -204,7 +213,7 @@ test('the local launcher isolates turns, never forwards history, and only emits 
   const h = await host()
 
   try {
-    expect(h.config.url).toBeUndefined()
+    expect(h.config.url).toBeDefined()
     expect(h.command.name).toBe('deck')
     await h.execute()
     await h.execute()

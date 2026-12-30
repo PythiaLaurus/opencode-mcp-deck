@@ -427,7 +427,7 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
       ),
     )
 
-    if (ctx.options?.mobile === true) await panel.prepare().catch(() => {})
+    await panel.prepare().catch(() => {})
 
     offerLauncher(ctx, (id) => launchPanel(id, true))
 

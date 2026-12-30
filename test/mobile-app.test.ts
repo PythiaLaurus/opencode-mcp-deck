@@ -542,9 +542,105 @@ test('servePanel isolates MCP session negotiation so non-UI clients cannot clobb
     const missing = await post({ jsonrpc: '2.0', id: 64, method: 'tools/list', params: {} }, 'unknown-session-id')
 
     expect(missing.status).toBe(404)
+
+    // Terminating a non-UI session via DELETE returns 204 and leaves the active UI session intact.
+    const delPlain = await fetch(registered!.url, {
+      method: 'DELETE',
+      headers: { Authorization: auth, 'Mcp-Session-Id': plainSessionId },
+    })
+
+    expect(delPlain.status).toBe(204)
+    expect(panelEndpoint.ready()).toBe(true)
+    const uiResAfterPlainDel = await post(
+      { jsonrpc: '2.0', id: 65, method: 'resources/read', params: { uri } },
+      uiInit.sessionId!,
+    )
+
+    expect(uiResAfterPlainDel.body.result.contents[0].uri).toBe(uri)
+
+    // Unknown Mcp-Session-Id on DELETE returns 404.
+    const delUnknown = await fetch(registered!.url, {
+      method: 'DELETE',
+      headers: { Authorization: auth, 'Mcp-Session-Id': 'unknown-session-id' },
+    })
+
+    expect(delUnknown.status).toBe(404)
   } finally {
     await panelEndpoint.dispose()
   }
+})
+
+test('servePanel disposes MCP registration before closing transport so DELETE session termination succeeds cleanly', async () => {
+  let registered: { url: string; headers?: Record<string, string> } | undefined
+  let deleteStatusDuringDispose = 0
+  let uiSessionId = ''
+  const host = {
+    location: { directory: folder },
+    mcp: {
+      async transform(
+        fn: (editor: { get: (name: string) => unknown; set: (name: string, config: any) => void }) => void,
+      ) {
+        fn({
+          get: () => {},
+          set: (_name, config) => {
+            registered = config
+          },
+        })
+
+        return {
+          async dispose() {
+            const response = await fetch(registered!.url, {
+              method: 'DELETE',
+              headers: {
+                Authorization: registered!.headers?.Authorization ?? '',
+                'Mcp-Session-Id': uiSessionId,
+              },
+            })
+
+            deleteStatusDuringDispose = response.status
+          },
+        }
+      },
+      async list() {
+        return { location: { directory: folder }, data: [] }
+      },
+    },
+    session: {
+      async get({ sessionID }: { sessionID: string }) {
+        return { id: sessionID, location: { directory: folder }, time: {} }
+      },
+    },
+    storage: {
+      async get() {},
+      async set() {},
+      async remove() {},
+      async scan() {
+        return { entries: [] }
+      },
+    },
+  } as any
+
+  const panelEndpoint = servePanel(host)
+
+  await panelEndpoint.prepare()
+  const initRes = await fetch(registered!.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: registered!.headers?.Authorization ?? '' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-11-25',
+        capabilities: { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [mime] } } },
+      },
+    }),
+  })
+
+  uiSessionId = initRes.headers.get('mcp-session-id') ?? ''
+  expect(uiSessionId).toBeTruthy()
+  await panelEndpoint.dispose()
+  expect(deleteStatusDuringDispose).toBe(204)
 })
 
 test('desktop can reach the host wheel capture height and keeps its search layout', () => {

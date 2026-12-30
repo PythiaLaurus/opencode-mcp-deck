@@ -5328,12 +5328,59 @@ function servePanel(host) {
   transport.headersTimeout = 15000;
   transport.requestTimeout = 30000;
   transport.on("error", () => {});
+  function handleDelete(req) {
+    if (stopped)
+      return 204;
+    const rawSessionId = req.headers["mcp-session-id"];
+    if (rawSessionId === undefined)
+      return 204;
+    if (typeof rawSessionId !== "string" || !rawSessionId || rawSessionId.length > 128)
+      return 400;
+    const removedUi = uiSessions.delete(rawSessionId);
+    const removedPlain = plainSessions.delete(rawSessionId);
+    if (!removedUi && !removedPlain)
+      return 404;
+    if (removedUi && uiSessions.size === 0) {
+      negotiated = false;
+      defaultSession = { handle: createHandler(), ui: false };
+    }
+    return 204;
+  }
+  async function handleInitialize(packet, res, fail) {
+    let sessionUi = false;
+    const nextHandle = createHandler((enabled) => {
+      sessionUi = enabled;
+    });
+    const response = await nextHandle(packet);
+    if (!response)
+      return fail(202);
+    const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+    if ("result" in response) {
+      const sessionId = randomUUID4();
+      const entry = { handle: nextHandle, ui: sessionUi };
+      rememberSession(sessionId, entry);
+      if (sessionUi) {
+        negotiated = true;
+        defaultSession = entry;
+      } else if (!negotiated) {
+        defaultSession = entry;
+      }
+      headers["Mcp-Session-Id"] = sessionId;
+    }
+    res.writeHead(200, headers);
+    res.end(JSON.stringify(response));
+  }
   async function respond(req, res) {
     const fail = (code, close = false) => {
       res.writeHead(code, close ? { Connection: "close" } : undefined);
       res.end();
     };
-    if (stopped || !owner || req.url !== "/mcp" || req.headers.host !== `127.0.0.1:${req.socket.localPort}` || req.headers.origin !== undefined || !secretsMatch(req.headers.authorization, secretHeader))
+    const authorized = req.url === "/mcp" && req.headers.host === `127.0.0.1:${req.socket.localPort}` && req.headers.origin === undefined && secretsMatch(req.headers.authorization, secretHeader);
+    if (!authorized)
+      return fail(403);
+    if (req.method === "DELETE")
+      return fail(handleDelete(req));
+    if (stopped || !owner)
       return fail(403);
     if (req.method !== "POST")
       return fail(405);
@@ -5352,28 +5399,7 @@ function servePanel(host) {
       if (packet?.jsonrpc !== "2.0")
         return fail(400);
       if (packet.method === "initialize" && (typeof packet.id === "string" || typeof packet.id === "number")) {
-        let sessionUi = false;
-        const nextHandle = createHandler((enabled) => {
-          sessionUi = enabled;
-        });
-        const response = await nextHandle(packet);
-        if (!response)
-          return fail(202);
-        const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
-        if ("result" in response) {
-          const sessionId = randomUUID4();
-          const entry = { handle: nextHandle, ui: sessionUi };
-          rememberSession(sessionId, entry);
-          if (sessionUi) {
-            negotiated = true;
-            defaultSession = entry;
-          } else if (!negotiated) {
-            defaultSession = entry;
-          }
-          headers["Mcp-Session-Id"] = sessionId;
-        }
-        res.writeHead(200, headers);
-        res.end(JSON.stringify(response));
+        await handleInitialize(packet, res, fail);
         return;
       }
       const rawSessionId = req.headers["mcp-session-id"];
@@ -5479,9 +5505,12 @@ function servePanel(host) {
     panelOwners.delete(host);
     backend.dispose();
     await registering?.catch(() => {});
-    transport.close();
-    transport.closeAllConnections();
-    await registration?.dispose();
+    try {
+      await registration?.dispose();
+    } finally {
+      transport.close();
+      transport.closeAllConnections();
+    }
   }
   return { prepare, start, ready, owned: () => owner, dispose };
 }
@@ -5780,8 +5809,7 @@ async function setupDeckCommand(ctx) {
       description: zh ? "MCP Deck \xB7 \u5206\u7EC4\u4E0E\u5F00\u5173" : "MCP Deck",
       execute: ({ sessionID }) => launchPanel(sessionID)
     })));
-    if (ctx.options?.mobile === true)
-      await panel.prepare().catch(() => {});
+    await panel.prepare().catch(() => {});
     offerLauncher(ctx, (id) => launchPanel(id, true));
     return stop;
   } catch (error) {
