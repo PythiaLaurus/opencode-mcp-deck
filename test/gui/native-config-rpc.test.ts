@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -305,12 +305,17 @@ test('native MCP RPC allows sessionless global reads and edits', async () => {
 test('native MCP RPC rejects arbitrary external paths and cross-scope symlinks', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mcp-deck-native-config-boundary-'))
   const outside = await mkdtemp(join(tmpdir(), 'mcp-deck-native-config-outside-'))
+  const opencodeNamedParent = join(outside, 'opencode')
+  const projectUnderOpencode = join(opencodeNamedParent, 'app')
   const secretFile = join(outside, 'other.json')
+  const ancestorPackageJson = join(opencodeNamedParent, 'package.json')
   const linkInProject = join(root, 'opencode.json')
+  const linkDirInProject = join(root, '.opencode')
   let handlers!: Handlers
+  const location = { directory: root }
   const context = {
-    location: { directory: root },
-    session: { get: async () => ({ location: { directory: root } }) },
+    location,
+    session: { get: async () => ({ location }) },
     rpc: {
       register: async (_definition: unknown, value: Handlers) => {
         handlers = value
@@ -321,8 +326,12 @@ test('native MCP RPC rejects arbitrary external paths and cross-scope symlinks',
   } as unknown as Context
   const cleanup = await setupNativeMcpConfigServer(context)
 
+  await mkdir(projectUnderOpencode, { recursive: true })
   await writeFile(secretFile, '{"mcp":{"servers":{"alpha":{"type":"local","disabled":true}}}}')
+  await writeFile(join(outside, 'opencode.json'), '{"mcp":{"servers":{"alpha":{"type":"local","disabled":true}}}}')
+  await writeFile(ancestorPackageJson, '{"mcp":{"servers":{"alpha":{"type":"local","disabled":true}}}}')
   await symlink(secretFile, linkInProject)
+  await symlink(outside, linkDirInProject)
 
   try {
     await expect(
@@ -331,6 +340,21 @@ test('native MCP RPC rejects arbitrary external paths and cross-scope symlinks',
     await expect(
       handlers.preview({ path: linkInProject, server: 'alpha', changes: '{"disabled":false}' }, caller()),
     ).rejects.toThrow('cross-scope symlink')
+    await expect(
+      handlers.preview(
+        { path: join(linkDirInProject, 'opencode.json'), server: 'alpha', changes: '{"disabled":false}' },
+        caller(),
+      ),
+    ).rejects.toThrow('cross-scope symlink')
+
+    // Arbitrary JSON files in an ancestor directory named "opencode" must not be treated as OpenCode config.
+    location.directory = projectUnderOpencode
+    await expect(
+      handlers.preview(
+        { sessionID: 'ses_ancestor', path: ancestorPackageJson, server: 'alpha', changes: '{"disabled":false}' },
+        caller(),
+      ),
+    ).rejects.toThrow('outside the allowed')
   } finally {
     await cleanup()
     await rm(root, { recursive: true, force: true })

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -436,6 +436,42 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const step2 = await call('undoGroup', { token: step1.groupUndo })
 
     expect(step2.mcpGroupPaths).toContain('ZZSync')
+
+    // No-op group edit preserves an existing active undo token and depth.
+    const beforeNoop = await call('setGroup', { ...scoped, server: localAlpha, group: 'ZZSync' })
+    const afterNoop = await call('setGroup', { ...scoped, server: localAlpha, group: 'ZZSync' })
+
+    expect(afterNoop.groupUndo).toBe(beforeNoop.groupUndo)
+    expect(afterNoop.undoDepth).toBe(beforeNoop.undoDepth)
+
+    // Configured-only presets cannot be updated, renamed, or deleted via RPC.
+    await mkdir(join(workspace, '.opencode'), { recursive: true })
+    await writeFile(
+      join(workspace, '.opencode', 'mcp-deck.json'),
+      JSON.stringify({ mcpPresets: { ConfiguredOnly: { alpha: 'enabled' } } }),
+    )
+    const sessionScoped = { ...scoped, sessionID: 'ses_test' }
+
+    await Promise.resolve(
+      expect(
+        call('updatePreset', {
+          ...sessionScoped,
+          name: 'ConfiguredOnly',
+          states: JSON.stringify({ alpha: 'disabled' }),
+        }),
+      ).rejects.toThrow('Configured default presets cannot be updated'),
+    )
+    await Promise.resolve(
+      expect(call('renamePreset', { ...sessionScoped, name: 'ConfiguredOnly', next: 'Other' })).rejects.toThrow(
+        'Configured default presets cannot be renamed',
+      ),
+    )
+    await Promise.resolve(
+      expect(call('deletePreset', { ...sessionScoped, name: 'ConfiguredOnly' })).rejects.toThrow(
+        'Configured default presets cannot be deleted',
+      ),
+    )
+
     await Promise.resolve(
       expect(
         call('updatePreset', { ...scoped, name: 'toString', states: JSON.stringify({ alpha: 'enabled' }) }),

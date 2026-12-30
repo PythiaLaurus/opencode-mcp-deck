@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, open, realpath, rename, unlink } from 'node:fs/promises'
+import { open, realpath, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 import { opencodeConfigRoot } from '../../shared/lib/xdg'
@@ -57,7 +57,9 @@ function isOpenCodeNamedConfig(path: string) {
 }
 
 function isAncestorConfig(candidate: string, hostDirectory: string) {
-  if (!isOpenCodeNamedConfig(candidate)) return false
+  const name = basename(candidate).toLowerCase()
+
+  if (name !== 'opencode.json' && name !== 'opencode.jsonc') return false
 
   let dir = dirname(candidate)
 
@@ -174,20 +176,22 @@ function errnoCode(error: unknown) {
 async function resolveAllowedConfigPath(rawPath: string, hostDirectory: string, discoveredCanonical: Set<string>) {
   if (!isConfigPath(rawPath)) throw new Error('The configuration path is not an editable JSON/JSONC file.')
 
+  const configRoot = opencodeConfigRoot()
   const [canonicalHostDir, canonicalConfigRoot] = await Promise.all([
     realpath(hostDirectory).catch(() => resolve(hostDirectory)),
-    realpath(opencodeConfigRoot()).catch(() => resolve(opencodeConfigRoot())),
+    realpath(configRoot).catch(() => resolve(configRoot)),
   ])
-  const linkInfo = await lstat(rawPath)
   const canonical = await realpath(rawPath)
 
   if (!isConfigPath(canonical)) throw new Error('The configuration path is not an editable JSON/JSONC file.')
 
-  if (
-    linkInfo.isSymbolicLink() &&
-    (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) &&
-    !isInside(canonicalHostDir, canonical)
-  )
+  const crossesProject =
+    (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !isInside(canonicalHostDir, canonical)
+  const crossesGlobal =
+    (isInside(configRoot, rawPath) || isInside(canonicalConfigRoot, rawPath)) &&
+    !isInside(canonicalConfigRoot, canonical)
+
+  if (crossesProject || crossesGlobal)
     throw new Error('This configuration source cannot be edited through a cross-scope symlink.')
 
   const allowed =

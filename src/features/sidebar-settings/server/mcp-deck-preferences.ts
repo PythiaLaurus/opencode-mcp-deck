@@ -485,8 +485,8 @@ async function editGroups(
       document: saved,
       mcpServerGroups: { ...state.defaults.mcpServerGroups, ...saved.user.mcpServerGroups },
     },
-    undo ? resolvedUndo.token : undefined,
-    undo ? resolvedUndo.depth : undefined,
+    resolvedUndo.token,
+    resolvedUndo.depth,
   )
 }
 
@@ -738,6 +738,9 @@ async function updatePresetRequest(host: Context, input: PreferenceInput & { nam
   return apply(host, input, (state) => {
     if (!own(state.mcpPresets, name)) throw new Error('MCP preset no longer exists')
 
+    if (!own(state.document.user.mcpPresets, name))
+      throw new Error('Configured default presets cannot be updated here; edit the configuration file')
+
     return { user: { mcpPreset: { operation: 'update', name, states } } }
   })
 }
@@ -748,6 +751,9 @@ async function renamePresetRequest(host: Context, input: PreferenceInput & { nam
 
   return apply(host, input, (state) => {
     if (!own(state.mcpPresets, current)) throw new Error('MCP preset no longer exists')
+
+    if (!own(state.document.user.mcpPresets, current))
+      throw new Error('Configured default presets cannot be renamed here; edit the configuration file')
 
     if (
       next.toLocaleLowerCase() !== current.toLocaleLowerCase() &&
@@ -764,6 +770,9 @@ async function deletePresetRequest(host: Context, input: PreferenceInput & { nam
 
   return apply(host, input, (state) => {
     if (!own(state.mcpPresets, name)) throw new Error('MCP preset no longer exists')
+
+    if (!own(state.document.user.mcpPresets, name))
+      throw new Error('Configured default presets cannot be deleted here; edit the configuration file')
 
     return { user: { mcpPreset: { operation: 'delete', name } } }
   })
