@@ -3375,7 +3375,7 @@ function xdgConfigHome() {
   return absoluteEnv("XDG_CONFIG_HOME") ?? join2(homedir(), ".config");
 }
 function xdgStateHome() {
-  return absoluteEnv("XDG_STATE_HOME") ?? (process.platform === "win32" ? absoluteEnv("LOCALAPPDATA") : undefined) ?? join2(homedir(), ".local", "state");
+  return absoluteEnv("XDG_STATE_HOME") ?? join2(homedir(), ".local", "state");
 }
 function opencodeConfigRoot() {
   return absoluteEnv("OPENCODE_CONFIG_DIR") ?? join2(xdgConfigHome(), "opencode");

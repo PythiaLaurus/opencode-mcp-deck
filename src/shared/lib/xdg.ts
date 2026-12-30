@@ -12,11 +12,7 @@ export function xdgConfigHome() {
 }
 
 export function xdgStateHome() {
-  return (
-    absoluteEnv('XDG_STATE_HOME') ??
-    (process.platform === 'win32' ? absoluteEnv('LOCALAPPDATA') : undefined) ??
-    join(homedir(), '.local', 'state')
-  )
+  return absoluteEnv('XDG_STATE_HOME') ?? join(homedir(), '.local', 'state')
 }
 
 export function opencodeConfigRoot() {

@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createPreferencesStore } from '../src/entities/preferences/model/store'
+import { opencodeStateRoot, xdgStateHome } from '../src/shared/lib/xdg'
 
 test.each([false, true])(
   'a recovery marker respects the deadline and lock ownership (replaced: %s)',
@@ -407,5 +408,26 @@ test('recovers corrupt, empty and invalid-PID lock files without deadlocking', a
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
+  }
+})
+
+test('opencodeStateRoot uses XDG_STATE_HOME or ~/.local/state even when LOCALAPPDATA is set', () => {
+  const previousState = process.env.XDG_STATE_HOME
+  const previousLocalAppData = process.env.LOCALAPPDATA
+
+  try {
+    delete process.env.XDG_STATE_HOME
+    process.env.LOCALAPPDATA = '/synthetic/localappdata'
+    expect(xdgStateHome()).toBe(join(homedir(), '.local', 'state'))
+    expect(opencodeStateRoot()).toBe(join(homedir(), '.local', 'state', 'opencode'))
+
+    process.env.XDG_STATE_HOME = '/synthetic/xdg-state'
+    expect(opencodeStateRoot()).toBe(join('/synthetic/xdg-state', 'opencode'))
+  } finally {
+    if (previousState === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previousState
+
+    if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA
+    else process.env.LOCALAPPDATA = previousLocalAppData
   }
 })
