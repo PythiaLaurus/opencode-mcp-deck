@@ -4,7 +4,7 @@ const uri = 'ui://deck/panel.html'
 const mimeType = 'text/html;profile=mcp-app'
 const uiExtension = 'io.modelcontextprotocol/ui'
 const empty = { type: 'object', properties: {}, additionalProperties: false }
-const serverVersion = typeof __MCP_DECK_VERSION__ === 'string' ? __MCP_DECK_VERSION__ : '2.2.0'
+const serverVersion = typeof __MCP_DECK_VERSION__ === 'string' ? __MCP_DECK_VERSION__ : '2.3.0'
 const edit = {
   type: 'object',
   properties: {
