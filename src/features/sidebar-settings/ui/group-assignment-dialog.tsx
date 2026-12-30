@@ -1,4 +1,4 @@
-import { normalizeGroupStorageValue } from '../../../entities/preferences'
+import { normalizeGroupStorageValue, parseServerGroupIdentity } from '../../../entities/preferences'
 import { SelectionMenu, useDialogs } from '../../../shared/ui'
 
 import type { TuiPluginApi } from '@opencode-ai/plugin/tui'
@@ -46,7 +46,7 @@ export function GroupAssignmentDialog(props: {
 
             const normalized = normalizeGroupStorageValue(trimmed)
 
-            if (!normalized) throw new Error('This group name is reserved')
+            if (!normalized || parseServerGroupIdentity(normalized)) throw new Error('This group name is reserved')
 
             if (RESERVED_TUI_GROUPS.has(normalized.toLocaleLowerCase())) throw new Error('This group name is reserved')
 

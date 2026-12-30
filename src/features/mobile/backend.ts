@@ -282,12 +282,20 @@ async function applyChanges(params: {
   let latest = expected
   let completed = 0
   const failed: string[] = []
-  let index = 0
 
-  for (const name of changes) {
-    const hasMore = index + 1 < changes.length
+  const recordUnattempted = (fromIndex: number) => {
+    if (isCancelled()) return
 
-    index++
+    for (const remaining of changes.slice(fromIndex)) {
+      const candidate = latest.rows.find((item) => item.name === remaining)
+
+      if (candidate?.status !== status && candidate?.action) failed.push(remaining)
+    }
+  }
+
+  for (let i = 0; i < changes.length; i++) {
+    const name = changes[i]
+    const hasMore = i + 1 < changes.length
 
     if (!current) {
       current = await inspect(session, true)
@@ -301,8 +309,10 @@ async function applyChanges(params: {
       !current.write ||
       !row?.action ||
       (current !== expected && fingerprint(current) !== expectedDigest)
-    )
+    ) {
+      recordUnattempted(i)
       break
+    }
 
     // Cancelling a failed choice can be a preference-only operation.
     if (row.status !== status) {
@@ -332,7 +342,10 @@ async function applyChanges(params: {
         failed.push(name)
 
         // Stop if plugin and loopback inventories diverged; otherwise continue remaining verified siblings.
-        if (!verifiedNext) break
+        if (!verifiedNext) {
+          recordUnattempted(i + 1)
+          break
+        }
 
         current = next
         continue

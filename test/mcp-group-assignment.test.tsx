@@ -138,7 +138,16 @@ test('MCP group assignment rejects reserved and invalid group names in the new-g
     await view.flush()
     expect(typeof capturedConfirm).toBe('function')
 
-    for (const bad of [' '.repeat(3), '/', 'Favorites', 'ungrouped', '@server', '@server/local']) {
+    for (const bad of [
+      ' '.repeat(3),
+      '/',
+      'Favorites',
+      'ungrouped',
+      '@server',
+      '@server/local',
+      '@server/local/work',
+      '@SERVER/local/work',
+    ]) {
       const beforeToasts = toasts.length
 
       capturedConfirm!(bad)

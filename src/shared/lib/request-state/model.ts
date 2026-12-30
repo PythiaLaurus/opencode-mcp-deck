@@ -25,17 +25,49 @@ export function isAbortError(cause: unknown) {
   )
 }
 
+const NON_RETRYABLE_ERROR_TAGS = new Set([
+  'InvalidRequestError',
+  'LocationNotFoundError',
+  'UnauthorizedError',
+  'ForbiddenError',
+  'RpcError',
+  'SchemaError',
+])
+
+function errorStatus(value: { status?: unknown; response?: { status?: unknown }; cause?: unknown }) {
+  if (typeof value.status === 'number') return value.status
+
+  if (typeof value.response?.status === 'number') return value.response.status
+
+  const nested =
+    typeof value.cause === 'object' && value.cause !== null && 'status' in value.cause
+      ? (value.cause as { status?: unknown }).status
+      : undefined
+
+  return typeof nested === 'number' ? nested : undefined
+}
+
 export function isRetryableError(cause: unknown) {
   if (isAbortError(cause)) return false
 
   if (typeof cause !== 'object' || cause === null) return true
 
-  const value = cause as { status?: unknown; response?: { status?: unknown } }
-  const status = typeof value.status === 'number' ? value.status : value.response?.status
+  const value = cause as {
+    status?: unknown
+    response?: { status?: unknown }
+    cause?: unknown
+    _tag?: unknown
+    name?: unknown
+  }
+  const status = errorStatus(value)
 
-  if (typeof status !== 'number') return true
+  if (typeof status === 'number') return status === 408 || status === 425 || status === 429 || status >= 500
 
-  return status === 408 || status === 425 || status === 429 || status >= 500
+  if (typeof value._tag === 'string' && NON_RETRYABLE_ERROR_TAGS.has(value._tag)) return false
+
+  if (typeof value.name === 'string' && NON_RETRYABLE_ERROR_TAGS.has(value.name)) return false
+
+  return true
 }
 
 function requestError(cause: unknown, operation: string, target: string): RequestError {

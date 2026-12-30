@@ -18,13 +18,19 @@ export async function registeredService(makeApi = localApi) {
   return { source, api, registered: url }
 }
 
+function normalizePath(path: string) {
+  const resolved = resolve(path)
+
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 function installed(entry: unknown) {
   const spec = entry && typeof entry === 'object' && 'package' in entry ? entry.package : entry
 
   return (
     typeof spec === 'string' &&
     (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) ||
-      (isAbsolute(spec) && resolve(spec) === resolve(import.meta.dirname, '..')))
+      (isAbsolute(spec) && normalizePath(spec) === normalizePath(resolve(import.meta.dirname, '..'))))
   )
 }
 
@@ -32,7 +38,7 @@ function globalInstall(entries: unknown) {
   if (!Array.isArray(entries)) return false
 
   const root = opencodeConfigRoot()
-  const paths = new Set([join(root, 'opencode.json'), join(root, 'opencode.jsonc')])
+  const paths = new Set([normalizePath(join(root, 'opencode.json')), normalizePath(join(root, 'opencode.jsonc'))])
   let found = false
 
   for (const entry of entries) {
@@ -42,7 +48,13 @@ function globalInstall(entries: unknown) {
 
     const plugins = entry.info.plugins
 
-    if (paths.has(entry.path) && Array.isArray(plugins) && plugins.some((item) => installed(item))) found = true
+    if (
+      typeof entry.path === 'string' &&
+      paths.has(normalizePath(entry.path)) &&
+      Array.isArray(plugins) &&
+      plugins.some((item) => installed(item))
+    )
+      found = true
   }
 
   return found

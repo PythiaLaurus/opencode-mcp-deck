@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 
 import {
   type ConfiguredDefaults,
@@ -50,7 +50,7 @@ async function readSource(
       const retryable = !(error instanceof SyntaxError) && attempt < retries
 
       if (retryable) {
-        await new Promise((resolve) => setTimeout(resolve, PROJECT_READ_RETRY_BASE_MS * 2 ** attempt))
+        await new Promise((done) => setTimeout(done, PROJECT_READ_RETRY_BASE_MS * 2 ** attempt))
         continue
       }
 
@@ -59,6 +59,12 @@ async function readSource(
   }
 
   return undefined
+}
+
+function normalizePathForCompare(path: string) {
+  const resolved = resolve(path)
+
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
 export async function loadConfiguredDefaults(
@@ -72,7 +78,9 @@ export async function loadConfiguredDefaults(
 
   if (api.state.path.config) {
     configRoot =
-      envConfigDir && isAbsolute(envConfigDir) && api.state.path.config === envConfigDir
+      envConfigDir &&
+      isAbsolute(envConfigDir) &&
+      normalizePathForCompare(api.state.path.config) === normalizePathForCompare(envConfigDir)
         ? xdgConfigHome()
         : dirname(api.state.path.config)
   }

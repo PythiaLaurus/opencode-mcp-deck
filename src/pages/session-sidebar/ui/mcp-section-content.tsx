@@ -79,32 +79,31 @@ export function McpSectionContent(props: {
                 return (
                   <Show when={current()}>
                     {(item) => (
-                      <box>
+                      <box gap={props.preferences.rowDensity?.() === 'comfortable' ? 1 : 0}>
                         <Show
                           when={
                             model.grouped() &&
                             (index() === 0 || model.filtered()[index() - 1]?.bucket !== item().bucket)
+                              ? item().bucket
+                              : undefined
                           }
+                          keyed
                         >
-                          <McpGroupHeader
-                            api={props.api}
-                            interaction={props.interaction}
-                            bucket={item().bucket}
-                            count={model.groupNames(item().bucket).length}
-                            status={model.groupStatus(item().bucket)}
-                            disabled={
-                              model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item().bucket)
-                            }
-                            marginTop={index() > 0 ? 1 : 0}
-                            position={{ section: props.navigationSection, row: 9 + index() * 3, column: 0 }}
-                            onToggle={() =>
-                              void props.controller.toggleGroup(
-                                item().bucket,
-                                model.groupNames(item().bucket),
-                                model.target(),
-                              )
-                            }
-                          />
+                          {(bucket) => (
+                            <McpGroupHeader
+                              api={props.api}
+                              interaction={props.interaction}
+                              bucket={bucket}
+                              count={model.groupNames(bucket).length}
+                              status={model.groupStatus(bucket)}
+                              disabled={model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(bucket)}
+                              marginTop={index() > 0 ? 1 : 0}
+                              position={{ section: props.navigationSection, row: 9 + index() * 3, column: 0 }}
+                              onToggle={() =>
+                                void props.controller.toggleGroup(bucket, model.groupNames(bucket), model.target())
+                              }
+                            />
+                          )}
                         </Show>
                         <McpRow
                           item={item()}

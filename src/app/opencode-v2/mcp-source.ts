@@ -54,29 +54,37 @@ export function createV2McpSource(context: Plugin.Context): McpSource {
 
   const RETRYABLE_BACKOFF_MS = 2000
 
+  type Registration = {
+    hidden: () => boolean
+    setHidden: (value: boolean) => void
+    ready: Promise<void>
+    retryAfter: number | undefined
+  }
+
   // Key the check by the host's row, so a later registration with the same
   // name never inherits the ownership of a previous transport.
-  const registrations = new WeakMap<
-    object,
-    { hidden: () => boolean; ready: Promise<void>; retryAfter: () => number | undefined }
-  >()
+  const registrations = new WeakMap<object, Registration>()
 
-  function inspect(target: Target, deck: object) {
+  function probe(target: Target, record: Registration) {
     const locKey = locationKey(target)
-    const [hidden, setHidden] = createSignal(knownOwned.get(locKey) ?? true)
-    let nextRetryAt: number | undefined
+
+    record.retryAfter = undefined
     const ready = owned(target).then((result) => {
+      if (record.ready !== ready) return
+
       if (result.retryable) {
-        if (registrations.get(deck)?.ready === ready) nextRetryAt = Date.now() + RETRYABLE_BACKOFF_MS
+        record.retryAfter = Date.now() + RETRYABLE_BACKOFF_MS
 
         return
       }
 
       knownOwned.set(locKey, result.owned)
-      setHidden(result.owned)
+      record.setHidden(result.owned)
     })
 
-    return { hidden, ready, retryAfter: () => nextRetryAt }
+    record.ready = ready
+
+    return record
   }
 
   function registration(target: Target, items: ReturnType<McpSource['list']>, allowRetry = false) {
@@ -85,12 +93,17 @@ export function createV2McpSource(context: Plugin.Context): McpSource {
     if (!deck) return
 
     let check = registrations.get(deck)
-    const retryAt = check?.retryAfter()
 
-    if (!check || (retryAt !== undefined && (allowRetry || Date.now() >= retryAt))) {
-      check = inspect(target, deck)
+    if (!check) {
+      const [hidden, setHidden] = createSignal(knownOwned.get(locationKey(target)) ?? true)
+
+      check = { hidden, setHidden, ready: Promise.resolve(), retryAfter: undefined }
       registrations.set(deck, check)
+
+      return probe(target, check)
     }
+
+    if (check.retryAfter !== undefined && (allowRetry || Date.now() >= check.retryAfter)) return probe(target, check)
 
     return check
   }

@@ -1,6 +1,7 @@
 import { heapStats } from 'bun:jsc'
 import { expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
+import { createMemo, createRoot } from 'solid-js'
 
 import { createNativeMcpSource } from '../src/app/native/mcp-source'
 import { createV2McpSource } from '../src/app/opencode-v2/mcp-source'
@@ -1558,4 +1559,147 @@ test('native MCP source falls back to directory inventory when workspace-scoped 
   backoffSource.list(target)
   await Bun.sleep(10)
   expect(replacementCalls).toBe(1)
+})
+
+test('reconnect retries transient failures on initial mount and session switch without self-aborting', async () => {
+  let route = { name: 'session', params: { sessionID: 'ses-a' } }
+  const sessions: Record<string, { directory: string }> = {
+    'ses-a': { directory: '/repo-a' },
+    'ses-b': { directory: '/repo-b' },
+  }
+  const attemptsByDir: Record<string, number> = {}
+  const api = {
+    route: {
+      get current() {
+        return route
+      },
+    },
+    state: {
+      path: { worktree: '/repo-a', directory: '/repo-a' },
+      session: { get: (id: string) => sessions[id] },
+      mcp: () => [],
+    },
+    client: {
+      mcp: {
+        status: async (input: { directory?: string }) => {
+          const dir = input.directory ?? ''
+
+          attemptsByDir[dir] = (attemptsByDir[dir] ?? 0) + 1
+
+          if (attemptsByDir[dir] === 1) throw new TypeError(`transient ${dir}`)
+
+          return { data: { wiki: { status: 'connected' } } }
+        },
+      },
+    },
+    ui: { toast: () => {} },
+    lifecycle: { signal: new AbortController().signal },
+  } as unknown as TuiPluginApi
+  const controller = createMcpController(api, () => false, preferences().access)
+
+  // Initial mount: activeTarget is undefined; reconnect must retry instead of self-aborting.
+  const targetA = controller.target()
+
+  await controller.reconnect(targetA)
+  expect(attemptsByDir['/repo-a']).toBe(2)
+  expect(controller.list(targetA).map((item) => item.name)).toEqual(['wiki'])
+  expect(controller.state(targetA).status).toBe('ready')
+
+  // Session switch: activeTarget changes from A to B; reconnect must retry for B without self-aborting.
+  route = { name: 'session', params: { sessionID: 'ses-b' } }
+  const targetB = controller.target()
+
+  await controller.reconnect(targetB)
+  expect(attemptsByDir['/repo-b']).toBe(2)
+  expect(controller.list(targetB).map((item) => item.name)).toEqual(['wiki'])
+  expect(controller.state(targetB).status).toBe('ready')
+})
+
+test('v2 deck ownership check preserves reactive signal across retryable failure and treats declared RpcError as non-owned', async () => {
+  const declaredRpcError = (tag: string, message: string, type?: string) =>
+    Object.defineProperties(new Error(message), {
+      name: { value: tag, configurable: true },
+      _tag: { value: tag, configurable: true },
+      ...(type && { type: { value: type, configurable: true } }),
+    })
+
+  const dirRows = [{ name: 'docs', status: { status: 'connected' as const } }]
+  const deckItem = { name: 'deck', status: { status: 'connected' as const } }
+  const target = { key: locationTargetKey('/repo'), scope: '/repo', routing: { directory: '/repo' } }
+  const signal = new AbortController().signal
+
+  // 1. Reactive memo subscribed during an initial retryable failure updates when a later refresh settles to false.
+  let attempt = 0
+  const retrySource = createV2McpSource({
+    data: {
+      location: {
+        mcp: {
+          server: {
+            list: () => [deckItem, ...dirRows],
+            sync: async () => {},
+            invalidate() {},
+          },
+        },
+      },
+    },
+    client: {
+      rpc: () => ({
+        state: async () => {
+          attempt += 1
+
+          if (attempt === 1) throw declaredRpcError('RpcInternalError', 'rpc internal')
+
+          throw declaredRpcError('RpcError', 'rpc not found', 'rpc.not_found')
+        },
+      }),
+    },
+  } as unknown as Parameters<typeof createV2McpSource>[0])
+
+  await createRoot(async (dispose) => {
+    try {
+      const visibleNames = createMemo(() => retrySource.list(target).map((item) => item.name))
+
+      // Initial read fires attempt 1 (retryable RpcInternalError), keeping deck hidden while backoff is armed.
+      expect(visibleNames()).toEqual(['docs'])
+      await Bun.sleep(0)
+      expect(attempt).toBe(1)
+      expect(visibleNames()).toEqual(['docs'])
+
+      // Subsequent refresh reuses the SAME signal and settles to owned=false on declared RpcError.
+      await retrySource.refresh(target, true, signal)
+      expect(attempt).toBe(2)
+      expect(visibleNames()).toEqual(['deck', 'docs'])
+    } finally {
+      dispose()
+    }
+  })
+
+  // 2. Declared @opencode/client 4xx errors immediately treat deck as non-owned.
+  for (const tag of ['RpcError', 'LocationNotFoundError', 'InvalidRequestError', 'UnauthorizedError'] as const) {
+    const freshDeck = { name: 'deck', status: { status: 'connected' as const } }
+    const directSource = createV2McpSource({
+      data: {
+        location: {
+          mcp: {
+            server: {
+              list: () => [freshDeck, ...dirRows],
+              sync: async () => {},
+              invalidate() {},
+            },
+          },
+        },
+      },
+      client: {
+        rpc: () => ({
+          state: async () => {
+            throw declaredRpcError(tag, tag)
+          },
+        }),
+      },
+    } as unknown as Parameters<typeof createV2McpSource>[0])
+
+    const items = await directSource.refresh(target, true, signal)
+
+    expect(items.map((item) => item.name)).toEqual(['deck', 'docs'])
+  }
 })

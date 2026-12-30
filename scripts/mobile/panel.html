@@ -433,7 +433,8 @@
           changing = null,
           ready = false,
           composing = false,
-          pointerInList = false
+          pointerInList = false,
+          pendingFocusKey = ''
         const hasResizeObserver = typeof ResizeObserver === 'function'
         const t = (key) => (strings[key] || strings.unknown)[lang]
         function clearRetryTimer() {
@@ -528,6 +529,7 @@
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
+          pendingFocusKey = ''
           if (wasInitialInventory && inventoryRetries < 1) {
             inventoryRetries += 1
             clearRetryTimer()
@@ -560,7 +562,7 @@
             for (const toggle of el('rows').querySelectorAll('[role=switch]')) toggle.disabled = true
           }
           status('loading')
-          const timeoutMs = name === 'change' ? Math.min(300000, Math.max(90000, changeCount * 20000)) : 90000
+          const timeoutMs = name === 'change' ? Math.min(600000, Math.max(90000, changeCount * 65000)) : 90000
           request('tools/call', { name, arguments: args }, timeoutMs, name)
         }
         function init() {
@@ -588,6 +590,7 @@
         }
         function change(item) {
           if (!data?.token || pending || !item.action) return
+          pendingFocusKey = document.activeElement?.dataset?.focusKey || ''
           finishSearch()
           const { name, group, action } = item
           changing = item
@@ -597,7 +600,10 @@
         }
         function show() {
           const rows = el('rows')
-          const activeFocusKey = document.activeElement?.dataset?.focusKey || ''
+          const isInSearch = document.activeElement === el('search')
+          const activeFocusKey =
+            document.activeElement?.dataset?.focusKey || (!pending && !isInSearch ? pendingFocusKey : '')
+          if (!pending) pendingFocusKey = ''
           const q = el('search').value.trim().toLowerCase()
           const folded = q ? filteredClosed : collapsed
           const scroll = rows.scrollTop
@@ -692,7 +698,8 @@
           }
           el('empty').textContent = rows.children.length ? '' : t(entries.length === 0 && !q ? 'emptyNone' : 'empty')
           rows.scrollTop = scroll
-          if (restoredFocus && typeof restoredFocus.focus === 'function') restoredFocus.focus()
+          if (restoredFocus && !restoredFocus.disabled && typeof restoredFocus.focus === 'function')
+            restoredFocus.focus()
           if (!hasResizeObserver) resize()
         }
         const search = el('search')
@@ -710,23 +717,37 @@
           if (document.activeElement === search && typeof search.blur === 'function') search.blur()
           if (!hasResizeObserver) resize()
         }
-        el('rows').onpointerdown = () => {
-          clearPointerTimer()
-          if (document.activeElement === search) pointerInList = true
+        function isInteractiveRowTarget(target) {
+          if (!target) return false
+          if (typeof target.closest === 'function')
+            return Boolean(target.closest('button.group:not(:disabled), [role="switch"]:not(:disabled)'))
+          const role = target.role ?? target.getAttribute?.('role')
+          return Boolean(!target.disabled && (target.className === 'group' || role === 'switch'))
         }
-        el('rows').onpointerup = () => {
+        el('rows').onpointerdown = (event) => {
+          clearPointerTimer()
+          pointerInList = document.activeElement === search && isInteractiveRowTarget(event?.target)
+        }
+        const schedulePointerClear = () => {
           clearPointerTimer()
           if (pointerInList) {
             pointerClearTimer = setTimeout(() => {
               pointerClearTimer = null
               pointerInList = false
+              if (document.activeElement !== search && document.documentElement.dataset.editing !== undefined)
+                finishSearch()
             }, 150)
           }
         }
-        el('rows').onpointercancel = () => {
+        const cancelPointerClear = () => {
           clearPointerTimer()
+          const hadPointer = pointerInList
           pointerInList = false
+          if (hadPointer && document.activeElement !== search && document.documentElement.dataset.editing !== undefined)
+            finishSearch()
         }
+        window.addEventListener?.('pointerup', schedulePointerClear)
+        window.addEventListener?.('pointercancel', cancelPointerClear)
         search.onfocus = () => {
           clearPointerTimer()
           pointerInList = false
@@ -748,10 +769,7 @@
         }
         // Keep the tapped row in place between blur and click (including iOS/WebKit where button taps leave relatedTarget null).
         search.onblur = (event) => {
-          if (pointerInList) {
-            pointerInList = false
-            return
-          }
+          if (pointerInList) return
           if (!el('list').contains?.(event.relatedTarget)) finishSearch()
         }
         el('done').onclick = finishSearch

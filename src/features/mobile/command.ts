@@ -244,13 +244,23 @@ export async function setupDeckCommand(ctx: Plugin.Context) {
 
         if (recovered) {
           for (const old of recovered) if (old !== token) await forget(e.sessionID, old)
+
+          if (stopped) return
         }
 
         if (typeof token !== 'string' || (active.get(e.sessionID) !== token && !recovered?.has(token))) return
 
         if (recovered?.has(token)) {
           await forget(e.sessionID, token)
+
+          if (stopped) return
+
           active.set(e.sessionID, token)
+          const release = async () => {
+            if (!stopped) await forget(e.sessionID, token)
+          }
+
+          void ctx.session.wait({ sessionID: e.sessionID }).then(release).catch(release)
         }
 
         e.model = { providerID: e.model.providerID, id: local }

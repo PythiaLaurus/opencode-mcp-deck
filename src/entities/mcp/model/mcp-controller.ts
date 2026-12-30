@@ -365,7 +365,7 @@ export function createMcpModel(
     })
   }
 
-  function setActive(current: McpTarget) {
+  function setActive(current: McpTarget, preserveReconnect?: AbortController) {
     if (isDisposed || activeTarget === current.key) return
 
     const previous = activeTarget
@@ -382,7 +382,8 @@ export function createMcpModel(
     }
 
     activation += 1
-    cancelReconnect()
+
+    if (!preserveReconnect || reconnectController !== preserveReconnect) cancelReconnect()
 
     if (previous) cancelTargetMutations(previous)
 
@@ -643,14 +644,12 @@ export function createMcpModel(
     await changeServer(current, name, action)
   }
 
-  async function activate(current?: McpTarget) {
-    if (isDisposed) return
+  async function activateTarget(resolved: McpTarget, preserveReconnect?: AbortController) {
+    if (isDisposed || target().key !== resolved.key) return
 
-    const resolved = current ?? target()
+    if (!preserveReconnect || reconnectController !== preserveReconnect) cancelReconnect()
 
-    if (target().key !== resolved.key) return
-
-    setActive(resolved)
+    setActive(resolved, preserveReconnect)
     const generation = ++activation
     const hydration = preferences.load()
 
@@ -699,10 +698,18 @@ export function createMcpModel(
     if (!isDisposed && generation === activation && target().key === resolved.key) await refresh(resolved, true)
   }
 
+  function activate(current?: McpTarget) {
+    if (isDisposed) return Promise.resolve()
+
+    return activateTarget(current ?? target())
+  }
+
   function reconnect(current?: McpTarget) {
     if (isDisposed) return Promise.resolve()
 
     const resolved = current ?? target()
+
+    if (target().key !== resolved.key) return Promise.resolve()
 
     cancelReconnect()
     const attempt = new AbortController()
@@ -712,7 +719,7 @@ export function createMcpModel(
 
     lifecycle.signal.addEventListener('abort', onDisposeAbort, { once: true })
 
-    return retryBackgroundRefresh(() => activate(resolved), { signal: attempt.signal }).finally(() => {
+    return retryBackgroundRefresh(() => activateTarget(resolved, attempt), { signal: attempt.signal }).finally(() => {
       lifecycle.signal.removeEventListener('abort', onDisposeAbort)
 
       if (reconnectController === attempt) reconnectController = undefined

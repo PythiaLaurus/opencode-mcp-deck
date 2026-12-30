@@ -309,6 +309,20 @@ test('enableDefaultApps honors OPENCODE_CONFIG_DIR when detecting a global insta
     expect(await f.run()).toEqual([
       { path: '/api/experimental/config', method: 'PATCH', body: { experimental: { mcp_apps: true } } },
     ])
+
+    // Unnormalized OPENCODE_CONFIG_DIR / entry.path variants still match after resolve().
+    process.env.OPENCODE_CONFIG_DIR = `${customConfigDir}/./`
+    const unnormalizedDoc = {
+      type: 'document',
+      path: `${customConfigDir}/sub/../opencode.jsonc`,
+      info: { plugins: ['opencode-mcp-deck@latest'] },
+    }
+
+    f.endpoints.set(`/api/config${f.query}`, [unnormalizedDoc])
+    f.endpoints.set('/api/config', [unnormalizedDoc])
+    expect(await f.run()).toEqual([
+      { path: '/api/experimental/config', method: 'PATCH', body: { experimental: { mcp_apps: true } } },
+    ])
   } finally {
     if (previousConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
     else process.env.OPENCODE_CONFIG_DIR = previousConfigDir

@@ -481,3 +481,85 @@ test('failed MCP rows open the full error from a dedicated information control',
     dialog.renderer.destroy()
   }
 })
+
+test('reassigning a server updates McpGroupHeader descriptor ID and comfortable density preserves header-to-row gap', async () => {
+  let interaction!: SidebarInteraction
+  const [groups, setGroups] = createSignal<Record<string, string>>({ alpha: 'Docs', beta: 'Docs' })
+  const calls: { group: string; names: string[] }[] = []
+
+  function Harness() {
+    const renderer = useRenderer()
+    const api = {
+      renderer,
+      theme: { current: theme },
+      keymap: createDefaultOpenTuiKeymap(renderer),
+      route: { current: { name: 'session' } },
+      ui: { dialog: { open: false }, toast() {} },
+    } as unknown as TuiPluginApi
+
+    interaction = createSidebarInteraction(api)
+    onCleanup(() => interaction.dispose())
+    const controller = {
+      target: () => ({ key: 'test' }),
+      list: () => [
+        { name: 'alpha', status: 'disabled' },
+        { name: 'beta', status: 'connected' },
+      ],
+      state: () => ({ status: 'ready' }),
+      serverState: () => ({ status: 'ready' }),
+      mutating: () => false,
+      toggleGroup: (group: string, names: string[]) => {
+        calls.push({ group, names })
+      },
+    } as unknown as McpController
+    const preferences = {
+      expanded: () => ({ mcp: true }),
+      rowDensity: () => 'comfortable' as const,
+      favoriteMcpServers: () => new Set<string>(),
+      mcpServerGroups: groups,
+    } as unknown as PreferencesController
+
+    return (
+      <box ref={(node: BoxRenderable) => interaction.setContentRoot(node)} focusable>
+        <McpSection api={api} controller={controller} preferences={preferences} interaction={interaction} />
+      </box>
+    )
+  }
+
+  const setup = await testRender(() => <Harness />, { width: 42, height: 20 })
+
+  try {
+    await setup.flush()
+    const lines = setup.captureCharFrame().split('\n')
+    const row = (value: string) => lines.findIndex((line) => line.includes(value))
+
+    // Comfortable density keeps a 1-row gap between group header and first row, as well as between sibling rows.
+    expect(row('alpha') - row('Docs (2)')).toBe(2)
+    expect(row('beta') - row('alpha')).toBe(2)
+    expect(interaction.available().map((item) => item.id)).toContain('opencode-mcp-deck.mcp.group.Docs')
+
+    // Reassign alpha from Docs to Operations while alpha stays the first row in its new bucket.
+    setGroups({ alpha: 'Operations', beta: 'Docs' })
+    await setup.flush()
+
+    const ids = interaction.available().map((item) => item.id)
+
+    expect(ids).toContain('opencode-mcp-deck.mcp.group.Docs')
+    expect(ids).toContain('opencode-mcp-deck.mcp.group.Operations')
+
+    // Reassign beta too so Docs disappears completely and alpha's reused row header only registers Operations.
+    setGroups({ alpha: 'Operations', beta: 'Operations' })
+    await setup.flush()
+
+    const afterIds = interaction.available().map((item) => item.id)
+
+    expect(afterIds).toContain('opencode-mcp-deck.mcp.group.Operations')
+    expect(afterIds).not.toContain('opencode-mcp-deck.mcp.group.Docs')
+
+    interaction.focus(null, 'opencode-mcp-deck.mcp.group.Operations')
+    setup.mockInput.pressEnter()
+    expect(calls).toEqual([{ group: 'Operations', names: ['alpha', 'beta'] }])
+  } finally {
+    setup.renderer.destroy()
+  }
+})

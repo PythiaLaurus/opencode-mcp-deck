@@ -1149,7 +1149,8 @@ var panel_default = `<!doctype html>
           changing = null,
           ready = false,
           composing = false,
-          pointerInList = false
+          pointerInList = false,
+          pendingFocusKey = ''
         const hasResizeObserver = typeof ResizeObserver === 'function'
         const t = (key) => (strings[key] || strings.unknown)[lang]
         function clearRetryTimer() {
@@ -1244,6 +1245,7 @@ var panel_default = `<!doctype html>
           if (pending) clearTimeout(pending.timer)
           pending = null
           changing = null
+          pendingFocusKey = ''
           if (wasInitialInventory && inventoryRetries < 1) {
             inventoryRetries += 1
             clearRetryTimer()
@@ -1276,7 +1278,7 @@ var panel_default = `<!doctype html>
             for (const toggle of el('rows').querySelectorAll('[role=switch]')) toggle.disabled = true
           }
           status('loading')
-          const timeoutMs = name === 'change' ? Math.min(300000, Math.max(90000, changeCount * 20000)) : 90000
+          const timeoutMs = name === 'change' ? Math.min(600000, Math.max(90000, changeCount * 65000)) : 90000
           request('tools/call', { name, arguments: args }, timeoutMs, name)
         }
         function init() {
@@ -1304,6 +1306,7 @@ var panel_default = `<!doctype html>
         }
         function change(item) {
           if (!data?.token || pending || !item.action) return
+          pendingFocusKey = document.activeElement?.dataset?.focusKey || ''
           finishSearch()
           const { name, group, action } = item
           changing = item
@@ -1313,7 +1316,10 @@ var panel_default = `<!doctype html>
         }
         function show() {
           const rows = el('rows')
-          const activeFocusKey = document.activeElement?.dataset?.focusKey || ''
+          const isInSearch = document.activeElement === el('search')
+          const activeFocusKey =
+            document.activeElement?.dataset?.focusKey || (!pending && !isInSearch ? pendingFocusKey : '')
+          if (!pending) pendingFocusKey = ''
           const q = el('search').value.trim().toLowerCase()
           const folded = q ? filteredClosed : collapsed
           const scroll = rows.scrollTop
@@ -1408,7 +1414,8 @@ var panel_default = `<!doctype html>
           }
           el('empty').textContent = rows.children.length ? '' : t(entries.length === 0 && !q ? 'emptyNone' : 'empty')
           rows.scrollTop = scroll
-          if (restoredFocus && typeof restoredFocus.focus === 'function') restoredFocus.focus()
+          if (restoredFocus && !restoredFocus.disabled && typeof restoredFocus.focus === 'function')
+            restoredFocus.focus()
           if (!hasResizeObserver) resize()
         }
         const search = el('search')
@@ -1426,23 +1433,37 @@ var panel_default = `<!doctype html>
           if (document.activeElement === search && typeof search.blur === 'function') search.blur()
           if (!hasResizeObserver) resize()
         }
-        el('rows').onpointerdown = () => {
-          clearPointerTimer()
-          if (document.activeElement === search) pointerInList = true
+        function isInteractiveRowTarget(target) {
+          if (!target) return false
+          if (typeof target.closest === 'function')
+            return Boolean(target.closest('button.group:not(:disabled), [role="switch"]:not(:disabled)'))
+          const role = target.role ?? target.getAttribute?.('role')
+          return Boolean(!target.disabled && (target.className === 'group' || role === 'switch'))
         }
-        el('rows').onpointerup = () => {
+        el('rows').onpointerdown = (event) => {
+          clearPointerTimer()
+          pointerInList = document.activeElement === search && isInteractiveRowTarget(event?.target)
+        }
+        const schedulePointerClear = () => {
           clearPointerTimer()
           if (pointerInList) {
             pointerClearTimer = setTimeout(() => {
               pointerClearTimer = null
               pointerInList = false
+              if (document.activeElement !== search && document.documentElement.dataset.editing !== undefined)
+                finishSearch()
             }, 150)
           }
         }
-        el('rows').onpointercancel = () => {
+        const cancelPointerClear = () => {
           clearPointerTimer()
+          const hadPointer = pointerInList
           pointerInList = false
+          if (hadPointer && document.activeElement !== search && document.documentElement.dataset.editing !== undefined)
+            finishSearch()
         }
+        window.addEventListener?.('pointerup', schedulePointerClear)
+        window.addEventListener?.('pointercancel', cancelPointerClear)
         search.onfocus = () => {
           clearPointerTimer()
           pointerInList = false
@@ -1464,10 +1485,7 @@ var panel_default = `<!doctype html>
         }
         // Keep the tapped row in place between blur and click (including iOS/WebKit where button taps leave relatedTarget null).
         search.onblur = (event) => {
-          if (pointerInList) {
-            pointerInList = false
-            return
-          }
+          if (pointerInList) return
           if (!el('list').contains?.(event.relatedTarget)) finishSearch()
         }
         el('done').onclick = finishSearch
@@ -1915,7 +1933,7 @@ function sharedPath(name) {
   return typeof name === "string" && valid(name) && !parseServerGroupIdentity(name);
 }
 var MAX_GROUP_TRANSITIONS = 256;
-function transitions(raw) {
+function transitions(raw, limit = MAX_GROUP_TRANSITIONS) {
   if (!Array.isArray(raw))
     return [];
   const unique = new Map;
@@ -1933,30 +1951,40 @@ function transitions(raw) {
       ...item.undo && { undo: item.undo }
     });
   }
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-MAX_GROUP_TRANSITIONS);
+  const ordered = [...unique.values()].sort((a, b) => a.id.localeCompare(b.id));
+  if (limit === null)
+    return ordered;
+  return limit <= 0 ? [] : ordered.slice(-limit);
 }
 function recordTransition(document, entry) {
   const edits = transitions([...document.user.mcpGroupEdits ?? [], entry]);
   return { ...document, user: { ...document.user, ...edits.length > 0 && { mcpGroupEdits: edits } } };
 }
 // src/shared/config/contracts.ts
-function trimTrailingSlashes(path) {
-  let end = path.length;
-  while (end > 1 && (path[end - 1] === "/" || path[end - 1] === "\\"))
+function normalizeWorktreePath(path) {
+  const slashes = path.replaceAll("\\", "/");
+  let end = slashes.length;
+  while (end > 1 && slashes[end - 1] === "/")
     end--;
-  return path.slice(0, end);
+  return slashes.slice(0, end);
+}
+function isDriveRoot(path) {
+  return /^[A-Za-z]:\/?$/u.test(path);
 }
 function isWithinWorktree(directory, worktree) {
-  const dir = trimTrailingSlashes(directory);
-  const root = trimTrailingSlashes(worktree);
+  let dir = normalizeWorktreePath(directory);
+  let root = normalizeWorktreePath(worktree);
+  if (/^[A-Za-z]:/u.test(dir) && /^[A-Za-z]:/u.test(root)) {
+    dir = dir.toLowerCase();
+    root = root.toLowerCase();
+  }
   if (dir === root)
     return true;
+  if (!root || root === "/" || isDriveRoot(root))
+    return false;
   if (dir.length <= root.length)
     return false;
-  if (!dir.startsWith(root))
-    return false;
-  const boundary = dir[root.length];
-  return boundary === "/" || boundary === "\\";
+  return dir.startsWith(root) && dir[root.length] === "/";
 }
 function preferencesScope(path) {
   if (path.directory && path.worktree)
@@ -2650,7 +2678,7 @@ function parseGroupLayout(source, server) {
     groups: parseMcpServerGroups(raw.groups),
     paths: parseMcpGroupPaths(raw.paths),
     order: parseMcpGroupOrder(raw.order),
-    ...raw.edits !== undefined && { edits: transitions(raw.edits) },
+    ...raw.edits !== undefined && { edits: transitions(raw.edits, null) },
     rows: parseMcpRowOrder(raw.rows),
     ...raw.afterRow !== undefined && { afterRow: parseGroupAfterRow(raw.afterRow) }
   };
@@ -2674,10 +2702,14 @@ function mergeOrder(local, remote, base) {
     return local;
   return union(local, remote);
 }
+function isEmptyLayout(layout) {
+  return layout.paths.length === 0 && Object.keys(layout.groups).length === 0 && Object.keys(layout.order).length === 0 && layout.rows.length === 0 && (!layout.afterRow || Object.keys(layout.afterRow).length === 0) && (!layout.edits || layout.edits.length === 0);
+}
 function mergeGroupLayouts(local, remote, base, server) {
+  const effectiveBase = base && !isEmptyLayout(base) && (isEmptyLayout(local) && !isEmptyLayout(remote) || isEmptyLayout(remote) && !isEmptyLayout(local)) ? undefined : base;
   const left = new Set(local.paths);
   const right = new Set(remote.paths);
-  const deleted = new Set(base?.paths.filter((path) => !left.has(path) || !right.has(path)));
+  const deleted = new Set(effectiveBase?.paths.filter((path) => !left.has(path) || !right.has(path)));
   const paths = new Set(union(local.paths, remote.paths).filter((path) => ancestors([path]).every((parent) => !deleted.has(parent))));
   const root = serverGroupScopeKey(server);
   const groups = new Map;
@@ -2685,7 +2717,7 @@ function mergeGroupLayouts(local, remote, base, server) {
   for (const key of identities) {
     const a = own(local.groups, key);
     const b = own(remote.groups, key);
-    const unchanged = a === own(base?.groups, key);
+    const unchanged = a === own(effectiveBase?.groups, key);
     const chosen = unchanged ? b : a;
     if (chosen && (chosen === root || paths.has(chosen)))
       groups.set(key, chosen);
@@ -2697,14 +2729,14 @@ function mergeGroupLayouts(local, remote, base, server) {
   for (const parent of parents) {
     if (parent && parent !== root && !paths.has(parent))
       continue;
-    const list = mergeOrder(own(local.order, parent) ?? [], own(remote.order, parent) ?? [], own(base?.order, parent) ?? []).filter((name) => name === root || paths.has(parent ? `${parent}/${name}` : name));
+    const list = mergeOrder(own(local.order, parent) ?? [], own(remote.order, parent) ?? [], own(effectiveBase?.order, parent) ?? []).filter((name) => name === root || paths.has(parent ? `${parent}/${name}` : name));
     if (list.length > 0)
       order.set(parent, list);
   }
   const anchors = new Map;
   for (const path of paths) {
     const a = own(local.afterRow, path);
-    const row = a === own(base?.afterRow, path) ? own(remote.afterRow, path) : a;
+    const row = a === own(effectiveBase?.afterRow, path) ? own(remote.afterRow, path) : a;
     if (row && (row === GROUP_START || (groups.get(row) ?? root) === path.slice(0, path.lastIndexOf("/"))))
       anchors.set(path, row);
   }
@@ -2715,7 +2747,7 @@ function mergeGroupLayouts(local, remote, base, server) {
     paths: ancestors([...paths]),
     order: sorted([...order]),
     ...edits.length > 0 && { edits },
-    rows: mergeOrder(local.rows, remote.rows, base?.rows),
+    rows: mergeOrder(local.rows, remote.rows, effectiveBase?.rows),
     ...anchors.size > 0 && { afterRow: sorted([...anchors]) }
   }), server);
 }
@@ -3137,9 +3169,11 @@ function createPreferencesStore(stateDirectory) {
     return withLock(async () => await read() ?? emptyPreferencesDocument());
   }
   async function snapshot() {
+    await drainWrites();
     return await readSnapshot() ?? lockedLoad();
   }
   async function readOnlySnapshot() {
+    await drainWrites();
     const source = await readSource(file);
     if (source === undefined)
       return emptyPreferencesDocument();
@@ -3148,10 +3182,6 @@ function createPreferencesStore(stateDirectory) {
     } catch {
       return lockedLoad();
     }
-  }
-  async function load() {
-    await drainWrites();
-    return await readSnapshot() ?? lockedLoad();
   }
   return {
     snapshot,
@@ -3165,7 +3195,7 @@ function createPreferencesStore(stateDirectory) {
         return next;
       }));
     },
-    load,
+    load: snapshot,
     update(update) {
       return enqueue(() => withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();
@@ -3770,7 +3800,7 @@ function serializeState(host, state, groupUndo, undoDepth) {
   const active = effectivePreferences(host, state.defaults, state.document, state.scopeKey);
   const selected = state.preferenceScope === "worktree" ? active : effectivePreferences(host, state.defaults, state.document);
   return JSON.stringify({
-    groupUndo,
+    groupUndo: groupUndo ?? null,
     ...undoDepth && undoDepth > 0 && { undoDepth },
     ...panelOwners.has(host) && { ownsDeck: true },
     scopeKey: state.scopeKey ?? "global",
@@ -3892,10 +3922,17 @@ async function groupLayoutRequest(input) {
 async function mergeGroupsRequest(input) {
   const server = requireText(input.server, "Server key");
   const remote = parseGroupLayout(requireText(input.layout, "Group layout"), server);
-  const base = input.base === undefined ? undefined : parseGroupLayout(input.base, server);
+  let base;
+  if (input.base !== undefined) {
+    try {
+      base = parseGroupLayout(input.base, server);
+    } catch {
+      base = undefined;
+    }
+  }
   const store = sharedPreferencesStore(stateRoot());
   const previous = JSON.stringify(groupLayout(await store.readOnlySnapshot(), server));
-  if (previous === input.layout && previous === input.base)
+  if (base && previous === input.layout && previous === input.base)
     return JSON.stringify({ changed: false, layout: previous });
   let changed = false;
   const saved = await store.transform((current) => {
@@ -4599,17 +4636,27 @@ async function applyChanges(params) {
   let latest = expected;
   let completed = 0;
   const failed = [];
-  let index = 0;
-  for (const name of changes) {
-    const hasMore = index + 1 < changes.length;
-    index++;
+  const recordUnattempted = (fromIndex) => {
+    if (isCancelled())
+      return;
+    for (const remaining of changes.slice(fromIndex)) {
+      const candidate = latest.rows.find((item) => item.name === remaining);
+      if (candidate?.status !== status && candidate?.action)
+        failed.push(remaining);
+    }
+  };
+  for (let i = 0;i < changes.length; i++) {
+    const name = changes[i];
+    const hasMore = i + 1 < changes.length;
     if (!current) {
       current = await inspect(session, true);
       latest = current;
     }
     const row = current.rows.find((item) => item.name === name);
-    if (isCancelled() || !current.write || !row?.action || current !== expected && fingerprint(current) !== expectedDigest)
+    if (isCancelled() || !current.write || !row?.action || current !== expected && fingerprint(current) !== expectedDigest) {
+      recordUnattempted(i);
       break;
+    }
     if (row.status !== status) {
       const runWrite = current.write;
       current = undefined;
@@ -4628,8 +4675,10 @@ async function applyChanges(params) {
       }
       if (updated?.status !== status) {
         failed.push(name);
-        if (!verifiedNext)
+        if (!verifiedNext) {
+          recordUnattempted(i + 1);
           break;
+        }
         current = next;
         continue;
       }
@@ -4888,15 +4937,19 @@ async function registeredService(makeApi = localApi) {
   const api = makeApi({ origin: url, password });
   return { source, api, registered: url };
 }
+function normalizePath(path) {
+  const resolved = resolve2(path);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
 function installed(entry) {
   const spec = entry && typeof entry === "object" && "package" in entry ? entry.package : entry;
-  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute2(spec) && resolve2(spec) === resolve2(import.meta.dirname, ".."));
+  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute2(spec) && normalizePath(spec) === normalizePath(resolve2(import.meta.dirname, "..")));
 }
 function globalInstall(entries) {
   if (!Array.isArray(entries))
     return false;
   const root = opencodeConfigRoot();
-  const paths = new Set([join5(root, "opencode.json"), join5(root, "opencode.jsonc")]);
+  const paths = new Set([normalizePath(join5(root, "opencode.json")), normalizePath(join5(root, "opencode.jsonc"))]);
   let found = false;
   for (const entry of entries) {
     if (entry?.type === "directory")
@@ -4904,7 +4957,7 @@ function globalInstall(entries) {
     if (entry?.type !== "document" || !entry.info || entry.info.experimental?.mcp_apps !== undefined)
       return false;
     const plugins = entry.info.plugins;
-    if (paths.has(entry.path) && Array.isArray(plugins) && plugins.some((item) => installed(item)))
+    if (typeof entry.path === "string" && paths.has(normalizePath(entry.path)) && Array.isArray(plugins) && plugins.some((item) => installed(item)))
       found = true;
   }
   return found;
@@ -5571,12 +5624,21 @@ async function setupDeckCommand(ctx) {
         for (const old of recovered)
           if (old !== token)
             await forget(e.sessionID, old);
+        if (stopped)
+          return;
       }
       if (typeof token !== "string" || active.get(e.sessionID) !== token && !recovered?.has(token))
         return;
       if (recovered?.has(token)) {
         await forget(e.sessionID, token);
+        if (stopped)
+          return;
         active.set(e.sessionID, token);
+        const release = async () => {
+          if (!stopped)
+            await forget(e.sessionID, token);
+        };
+        ctx.session.wait({ sessionID: e.sessionID }).then(release).catch(release);
       }
       e.model = { providerID: e.model.providerID, id: local };
     }));
@@ -7299,22 +7361,26 @@ function isOpenCodeNamedConfig(path) {
   const name = basename(path).toLowerCase();
   if (name === "opencode.json" || name === "opencode.jsonc")
     return true;
-  const parentName = basename(dirname(path)).toLowerCase();
-  return parentName === ".opencode" || parentName === "opencode";
+  return basename(dirname(path)).toLowerCase() === ".opencode";
+}
+function samePath(left, right) {
+  const a = resolve3(left);
+  const b = resolve3(right);
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 function isAncestorConfig(candidate, hostDirectory) {
   const name = basename(candidate).toLowerCase();
   if (name !== "opencode.json" && name !== "opencode.jsonc")
     return false;
-  let dir = dirname(candidate);
+  let dir = dirname(resolve3(candidate));
   if (basename(dir).toLowerCase() === ".opencode")
     dir = dirname(dir);
-  return dir === hostDirectory || isInside(dir, hostDirectory);
+  return samePath(dir, hostDirectory) || isInside(dir, hostDirectory);
 }
-function configScope(canonicalPath, canonicalHostDir, canonicalConfigRoot) {
-  if (isInside(canonicalConfigRoot, canonicalPath))
+function configScope(canonicalPath, canonicalHostDir, canonicalConfigRoot, inGlobalRaw = false) {
+  if (inGlobalRaw || isInside(canonicalConfigRoot, canonicalPath) || samePath(canonicalConfigRoot, canonicalPath))
     return "global";
-  if (isInside(canonicalHostDir, canonicalPath))
+  if (isInside(canonicalHostDir, canonicalPath) || samePath(canonicalHostDir, canonicalPath))
     return "project";
   return "shared";
 }
@@ -7387,7 +7453,7 @@ function listServers(entries) {
 function errnoCode(error) {
   return error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
 }
-async function resolveAllowedConfigPath(rawPath, hostDirectory, discoveredCanonical) {
+async function resolveAllowedConfigPath(rawPath, hostDirectory, discoveredCanonical, allowDiscover = false) {
   if (!isConfigPath(rawPath))
     throw new Error("The configuration path is not an editable JSON/JSONC file.");
   const configRoot = opencodeConfigRoot();
@@ -7398,16 +7464,18 @@ async function resolveAllowedConfigPath(rawPath, hostDirectory, discoveredCanoni
   const canonical = await realpath(rawPath);
   if (!isConfigPath(canonical))
     throw new Error("The configuration path is not an editable JSON/JSONC file.");
-  const crossesProject = (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !isInside(canonicalHostDir, canonical);
-  const crossesGlobal = (isInside(configRoot, rawPath) || isInside(canonicalConfigRoot, rawPath)) && !isInside(canonicalConfigRoot, canonical);
+  const inGlobalRaw = isInside(configRoot, rawPath) || isInside(canonicalConfigRoot, rawPath);
+  const inProjectRaw = (isInside(hostDirectory, rawPath) || isInside(canonicalHostDir, rawPath)) && !inGlobalRaw;
+  const crossesProject = inProjectRaw && !isInside(canonicalHostDir, canonical) && !isAncestorConfig(canonical, canonicalHostDir);
+  const crossesGlobal = inGlobalRaw && !isInside(canonicalConfigRoot, canonical) && !isOpenCodeNamedConfig(canonical);
   if (crossesProject || crossesGlobal)
     throw new Error("This configuration source cannot be edited through a cross-scope symlink.");
-  const allowed = isInside(canonicalHostDir, canonical) || isInside(canonicalConfigRoot, canonical) || isAncestorConfig(canonical, canonicalHostDir) || discoveredCanonical.has(canonical) && isOpenCodeNamedConfig(canonical);
+  const allowed = isInside(canonicalHostDir, canonical) || isInside(canonicalConfigRoot, canonical) || inGlobalRaw && isOpenCodeNamedConfig(canonical) || isAncestorConfig(canonical, canonicalHostDir) || (allowDiscover || discoveredCanonical.has(canonical)) && isOpenCodeNamedConfig(canonical);
   if (!allowed)
     throw new Error("This configuration file is outside the allowed OpenCode configuration locations.");
   return {
     canonical,
-    scope: configScope(canonical, canonicalHostDir, canonicalConfigRoot)
+    scope: configScope(canonical, canonicalHostDir, canonicalConfigRoot, inGlobalRaw)
   };
 }
 async function readSource(canonicalPath) {
@@ -7487,7 +7555,7 @@ async function setupNativeMcpConfigServer(host) {
         continue;
       }
       try {
-        const resolved = await resolveAllowedConfigPath(entry.path, host.location.directory, discoveredCanonical);
+        const resolved = await resolveAllowedConfigPath(entry.path, host.location.directory, discoveredCanonical, true);
         const { source } = await readSource(resolved.canonical);
         discoveredCanonical.add(resolved.canonical);
         sources.set(entry.path, { text: source, scope: resolved.scope });

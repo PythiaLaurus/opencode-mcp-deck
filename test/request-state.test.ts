@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { getEventListeners } from 'node:events'
 
-import { createRequestState, retryBackgroundRefresh } from '../src/shared/lib/request-state'
+import { createRequestState, isRetryableError, retryBackgroundRefresh } from '../src/shared/lib/request-state'
 
 test('completed and cancelled retry delays release lifecycle listeners', async () => {
   const lifecycle = new AbortController()
@@ -133,4 +133,50 @@ test('an already-aborted lifecycle signal starts request state terminally closed
   expect(getEventListeners(lifecycle.signal, 'abort')).toHaveLength(0)
   expect(requests.start('target', 'load target', false)).toBeUndefined()
   expect(requests.state('target')).toEqual({ status: 'idle' })
+})
+
+test('isRetryableError classifies @opencode/client declared 4xx, UnexpectedStatus, and retryable server/transport errors', () => {
+  const fakeError = (message: string, props: { name?: string; _tag?: string; reason?: string; cause?: unknown }) => {
+    const error = new Error(message, props.cause === undefined ? undefined : { cause: props.cause })
+
+    for (const [key, value] of Object.entries(props)) {
+      if (key !== 'cause' && value !== undefined) Object.defineProperty(error, key, { value, configurable: true })
+    }
+
+    return error
+  }
+
+  for (const tag of [
+    'RpcError',
+    'LocationNotFoundError',
+    'InvalidRequestError',
+    'UnauthorizedError',
+    'SchemaError',
+  ] as const) {
+    expect(isRetryableError(fakeError(tag, { _tag: tag, name: tag }))).toBe(false)
+    expect(isRetryableError(fakeError(tag, { _tag: tag }))).toBe(false)
+    expect(isRetryableError(fakeError(tag, { name: tag }))).toBe(false)
+  }
+
+  expect(isRetryableError(fakeError('UnexpectedStatus: 404', { name: 'ClientError', cause: { status: 404 } }))).toBe(
+    false,
+  )
+  expect(isRetryableError({ response: { status: 400 } })).toBe(false)
+  expect(isRetryableError({ status: 401 })).toBe(false)
+
+  expect(isRetryableError(fakeError('rpc internal', { _tag: 'RpcInternalError', name: 'RpcInternalError' }))).toBe(true)
+  expect(
+    isRetryableError(
+      fakeError('Transport: fetch failed', {
+        name: 'ClientError',
+        reason: 'Transport',
+        cause: new TypeError('fetch failed'),
+      }),
+    ),
+  ).toBe(true)
+  expect(isRetryableError(fakeError('UnexpectedStatus: 503', { name: 'ClientError', cause: { status: 503 } }))).toBe(
+    true,
+  )
+  expect(isRetryableError({ cause: { status: 429 } })).toBe(true)
+  expect(isRetryableError(new TypeError('offline'))).toBe(true)
 })

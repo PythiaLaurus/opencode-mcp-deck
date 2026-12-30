@@ -11,23 +11,30 @@ import { createElement as _$createElement27 } from "@opentui/solid";
 import { onCleanup as onCleanup10 } from "solid-js";
 
 // src/shared/config/contracts.ts
-function trimTrailingSlashes(path) {
-  let end = path.length;
-  while (end > 1 && (path[end - 1] === "/" || path[end - 1] === "\\"))
+function normalizeWorktreePath(path) {
+  const slashes = path.replaceAll("\\", "/");
+  let end = slashes.length;
+  while (end > 1 && slashes[end - 1] === "/")
     end--;
-  return path.slice(0, end);
+  return slashes.slice(0, end);
+}
+function isDriveRoot(path) {
+  return /^[A-Za-z]:\/?$/u.test(path);
 }
 function isWithinWorktree(directory, worktree) {
-  const dir = trimTrailingSlashes(directory);
-  const root = trimTrailingSlashes(worktree);
+  let dir = normalizeWorktreePath(directory);
+  let root = normalizeWorktreePath(worktree);
+  if (/^[A-Za-z]:/u.test(dir) && /^[A-Za-z]:/u.test(root)) {
+    dir = dir.toLowerCase();
+    root = root.toLowerCase();
+  }
   if (dir === root)
     return true;
+  if (!root || root === "/" || isDriveRoot(root))
+    return false;
   if (dir.length <= root.length)
     return false;
-  if (!dir.startsWith(root))
-    return false;
-  const boundary = dir[root.length];
-  return boundary === "/" || boundary === "\\";
+  return dir.startsWith(root) && dir[root.length] === "/";
 }
 function preferencesScope(path) {
   if (path.directory && path.worktree)
@@ -125,16 +132,36 @@ var idle = { status: "idle" };
 function isAbortError(cause) {
   return typeof DOMException !== "undefined" && cause instanceof DOMException && cause.name === "AbortError" || cause instanceof Error && cause.name === "AbortError" || typeof cause === "object" && cause !== null && "name" in cause && cause.name === "AbortError";
 }
+var NON_RETRYABLE_ERROR_TAGS = new Set([
+  "InvalidRequestError",
+  "LocationNotFoundError",
+  "UnauthorizedError",
+  "ForbiddenError",
+  "RpcError",
+  "SchemaError"
+]);
+function errorStatus(value) {
+  if (typeof value.status === "number")
+    return value.status;
+  if (typeof value.response?.status === "number")
+    return value.response.status;
+  const nested = typeof value.cause === "object" && value.cause !== null && "status" in value.cause ? value.cause.status : undefined;
+  return typeof nested === "number" ? nested : undefined;
+}
 function isRetryableError(cause) {
   if (isAbortError(cause))
     return false;
   if (typeof cause !== "object" || cause === null)
     return true;
   const value = cause;
-  const status = typeof value.status === "number" ? value.status : value.response?.status;
-  if (typeof status !== "number")
-    return true;
-  return status === 408 || status === 425 || status === 429 || status >= 500;
+  const status = errorStatus(value);
+  if (typeof status === "number")
+    return status === 408 || status === 425 || status === 429 || status >= 500;
+  if (typeof value._tag === "string" && NON_RETRYABLE_ERROR_TAGS.has(value._tag))
+    return false;
+  if (typeof value.name === "string" && NON_RETRYABLE_ERROR_TAGS.has(value.name))
+    return false;
+  return true;
 }
 function requestError(cause, operation, target) {
   return {
@@ -591,7 +618,7 @@ function createMcpModel(options, persist, preferences) {
       return { ...values, [current.key]: next };
     });
   }
-  function setActive(current) {
+  function setActive(current, preserveReconnect) {
     if (isDisposed || activeTarget === current.key)
       return;
     const previous = activeTarget;
@@ -605,7 +632,8 @@ function createMcpModel(options, persist, preferences) {
       });
     }
     activation += 1;
-    cancelReconnect();
+    if (!preserveReconnect || reconnectController !== preserveReconnect)
+      cancelReconnect();
     if (previous)
       cancelTargetMutations(previous);
     requests.abortAll();
@@ -805,13 +833,12 @@ function createMcpModel(options, persist, preferences) {
     save(current, name, action === "disconnect");
     await changeServer(current, name, action);
   }
-  async function activate(current) {
-    if (isDisposed)
+  async function activateTarget(resolved, preserveReconnect) {
+    if (isDisposed || target().key !== resolved.key)
       return;
-    const resolved = current ?? target();
-    if (target().key !== resolved.key)
-      return;
-    setActive(resolved);
+    if (!preserveReconnect || reconnectController !== preserveReconnect)
+      cancelReconnect();
+    setActive(resolved, preserveReconnect);
     const generation = ++activation;
     const hydration = preferences.load();
     if (!hydration)
@@ -847,16 +874,23 @@ function createMcpModel(options, persist, preferences) {
     if (!isDisposed && generation === activation && target().key === resolved.key)
       await refresh(resolved, true);
   }
+  function activate(current) {
+    if (isDisposed)
+      return Promise.resolve();
+    return activateTarget(current ?? target());
+  }
   function reconnect(current) {
     if (isDisposed)
       return Promise.resolve();
     const resolved = current ?? target();
+    if (target().key !== resolved.key)
+      return Promise.resolve();
     cancelReconnect();
     const attempt = new AbortController;
     reconnectController = attempt;
     const onDisposeAbort = () => attempt.abort(lifecycle.signal.reason);
     lifecycle.signal.addEventListener("abort", onDisposeAbort, { once: true });
-    return retryBackgroundRefresh(() => activate(resolved), { signal: attempt.signal }).finally(() => {
+    return retryBackgroundRefresh(() => activateTarget(resolved, attempt), { signal: attempt.signal }).finally(() => {
       lifecycle.signal.removeEventListener("abort", onDisposeAbort);
       if (reconnectController === attempt)
         reconnectController = undefined;
@@ -2481,7 +2515,7 @@ function sharedPath(name) {
   return typeof name === "string" && valid(name) && !parseServerGroupIdentity(name);
 }
 var MAX_GROUP_TRANSITIONS = 256;
-function transitions(raw) {
+function transitions(raw, limit = MAX_GROUP_TRANSITIONS) {
   if (!Array.isArray(raw))
     return [];
   const unique = new Map;
@@ -2499,7 +2533,10 @@ function transitions(raw) {
       ...item.undo && { undo: item.undo }
     });
   }
-  return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(-MAX_GROUP_TRANSITIONS);
+  const ordered = [...unique.values()].sort((a, b) => a.id.localeCompare(b.id));
+  if (limit === null)
+    return ordered;
+  return limit <= 0 ? [] : ordered.slice(-limit);
 }
 function recordTransition(document, entry) {
   const edits = transitions([...document.user.mcpGroupEdits ?? [], entry]);
@@ -3288,12 +3325,11 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
       };
       setMcpPresets({ ...configured.mcpPresets, ...actual });
       const name = Object.keys(actual).find((candidate) => candidate.toLocaleLowerCase() === mcpPreset.name.toLocaleLowerCase());
-      const configuredOnly = (presetName) => Object.hasOwn(configured.mcpPresets ?? {}, presetName) && !Object.hasOwn(actual, presetName);
       let isApplied;
       if (mcpPreset.operation === "delete")
         isApplied = !name;
       else if (mcpPreset.operation === "rename") {
-        isApplied = name === mcpPreset.name && (mcpPreset.previousName === mcpPreset.name || !Object.hasOwn(actual, mcpPreset.previousName)) || configuredOnly(mcpPreset.previousName);
+        isApplied = name === mcpPreset.name && (mcpPreset.previousName === mcpPreset.name || !Object.hasOwn(actual, mcpPreset.previousName));
       } else {
         isApplied = Boolean(name) && Object.keys(actual[name]).length === Object.keys(mcpPreset.states).length && Object.entries(mcpPreset.states).every(([server, state]) => actual[name][server] === state);
       }
@@ -3789,9 +3825,11 @@ function createPreferencesStore(stateDirectory) {
     return withLock(async () => await read() ?? emptyPreferencesDocument());
   }
   async function snapshot() {
+    await drainWrites();
     return await readSnapshot() ?? lockedLoad();
   }
   async function readOnlySnapshot() {
+    await drainWrites();
     const source = await readSource(file);
     if (source === undefined)
       return emptyPreferencesDocument();
@@ -3800,10 +3838,6 @@ function createPreferencesStore(stateDirectory) {
     } catch {
       return lockedLoad();
     }
-  }
-  async function load() {
-    await drainWrites();
-    return await readSnapshot() ?? lockedLoad();
   }
   return {
     snapshot,
@@ -3817,7 +3851,7 @@ function createPreferencesStore(stateDirectory) {
         return next;
       }));
     },
-    load,
+    load: snapshot,
     update(update) {
       return enqueue(() => withLock(async () => {
         const current = await read() ?? emptyPreferencesDocument();
@@ -4437,7 +4471,7 @@ function GroupAssignmentDialog(props) {
           if (!trimmed)
             throw new Error("Group name is required");
           const normalized = normalizeGroupStorageValue(trimmed);
-          if (!normalized)
+          if (!normalized || parseServerGroupIdentity(normalized))
             throw new Error("This group name is reserved");
           if (RESERVED_TUI_GROUPS.has(normalized.toLocaleLowerCase()))
             throw new Error("This group name is reserved");
@@ -6340,41 +6374,38 @@ function McpSectionContent(props) {
                       var _el$6 = _$createElement22("box");
                       _$insert21(_el$6, _$createComponent31(Show9, {
                         get when() {
-                          return _$memo16(() => !!model.grouped())() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item().bucket);
+                          return _$memo16(() => !!(model.grouped() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item().bucket)))() ? item().bucket : undefined;
                         },
-                        get children() {
-                          return _$createComponent31(McpGroupHeader, {
-                            get api() {
-                              return props.api;
-                            },
-                            get interaction() {
-                              return props.interaction;
-                            },
-                            get bucket() {
-                              return item().bucket;
-                            },
-                            get count() {
-                              return model.groupNames(item().bucket).length;
-                            },
-                            get status() {
-                              return model.groupStatus(item().bucket);
-                            },
-                            get disabled() {
-                              return model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item().bucket);
-                            },
-                            get marginTop() {
-                              return index() > 0 ? 1 : 0;
-                            },
-                            get position() {
-                              return {
-                                section: props.navigationSection,
-                                row: 9 + index() * 3,
-                                column: 0
-                              };
-                            },
-                            onToggle: () => void props.controller.toggleGroup(item().bucket, model.groupNames(item().bucket), model.target())
-                          });
-                        }
+                        keyed: true,
+                        children: (bucket) => _$createComponent31(McpGroupHeader, {
+                          get api() {
+                            return props.api;
+                          },
+                          get interaction() {
+                            return props.interaction;
+                          },
+                          bucket,
+                          get count() {
+                            return model.groupNames(bucket).length;
+                          },
+                          get status() {
+                            return model.groupStatus(bucket);
+                          },
+                          get disabled() {
+                            return model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(bucket);
+                          },
+                          get marginTop() {
+                            return index() > 0 ? 1 : 0;
+                          },
+                          get position() {
+                            return {
+                              section: props.navigationSection,
+                              row: 9 + index() * 3,
+                              column: 0
+                            };
+                          },
+                          onToggle: () => void props.controller.toggleGroup(bucket, model.groupNames(bucket), model.target())
+                        })
                       }), null);
                       _$insert21(_el$6, _$createComponent31(McpRow, {
                         get item() {
@@ -6406,6 +6437,7 @@ function McpSectionContent(props) {
                         },
                         onToggleFavorite: () => props.preferences.toggleFavoriteMcpServer?.(name)
                       }), null);
+                      _$effect21((_$p) => _$setProp21(_el$6, "gap", props.preferences.rowDensity?.() === "comfortable" ? 1 : 0, _$p));
                       return _el$6;
                     })()
                   });
@@ -6776,7 +6808,7 @@ function PreferencesPersistence(props) {
 }
 // src/app/configured-defaults.ts
 import { readFile as readFile2 } from "fs/promises";
-import { dirname, isAbsolute as isAbsolute2, join as join3 } from "path";
+import { dirname, isAbsolute as isAbsolute2, join as join3, resolve as resolve2 } from "path";
 
 // src/shared/lib/xdg.ts
 import { homedir } from "os";
@@ -6820,7 +6852,7 @@ async function readSource(source, read, retries = 0) {
         return;
       const retryable = !(error instanceof SyntaxError) && attempt < retries;
       if (retryable) {
-        await new Promise((resolve) => setTimeout(resolve, PROJECT_READ_RETRY_BASE_MS * 2 ** attempt));
+        await new Promise((done) => setTimeout(done, PROJECT_READ_RETRY_BASE_MS * 2 ** attempt));
         continue;
       }
       throw new Error(`${source}: ${error instanceof Error ? error.message : "could not be read"}`, { cause: error });
@@ -6828,12 +6860,16 @@ async function readSource(source, read, retries = 0) {
   }
   return;
 }
+function normalizePathForCompare(path) {
+  const resolved = resolve2(path);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
 async function loadConfiguredDefaults(api, options, readProject) {
   const rawConfigDir = process.env.OPENCODE_CONFIG_DIR;
   const envConfigDir = typeof rawConfigDir === "string" ? rawConfigDir.trim() : "";
   let configRoot;
   if (api.state.path.config) {
-    configRoot = envConfigDir && isAbsolute2(envConfigDir) && api.state.path.config === envConfigDir ? xdgConfigHome() : dirname(api.state.path.config);
+    configRoot = envConfigDir && isAbsolute2(envConfigDir) && normalizePathForCompare(api.state.path.config) === normalizePathForCompare(envConfigDir) ? xdgConfigHome() : dirname(api.state.path.config);
   }
   const safe = async (request) => {
     try {
@@ -7435,31 +7471,35 @@ function createV2McpSource(context) {
   }
   const RETRYABLE_BACKOFF_MS = 2000;
   const registrations = new WeakMap;
-  function inspect(target, deck) {
+  function probe(target, record) {
     const locKey = locationKey(target);
-    const [hidden, setHidden] = createSignal16(knownOwned.get(locKey) ?? true);
-    let nextRetryAt;
+    record.retryAfter = undefined;
     const ready = owned(target).then((result) => {
+      if (record.ready !== ready)
+        return;
       if (result.retryable) {
-        if (registrations.get(deck)?.ready === ready)
-          nextRetryAt = Date.now() + RETRYABLE_BACKOFF_MS;
+        record.retryAfter = Date.now() + RETRYABLE_BACKOFF_MS;
         return;
       }
       knownOwned.set(locKey, result.owned);
-      setHidden(result.owned);
+      record.setHidden(result.owned);
     });
-    return { hidden, ready, retryAfter: () => nextRetryAt };
+    record.ready = ready;
+    return record;
   }
   function registration(target, items, allowRetry = false) {
     const deck = items.find((item) => item.name === "deck");
     if (!deck)
       return;
     let check = registrations.get(deck);
-    const retryAt = check?.retryAfter();
-    if (!check || retryAt !== undefined && (allowRetry || Date.now() >= retryAt)) {
-      check = inspect(target, deck);
+    if (!check) {
+      const [hidden, setHidden] = createSignal16(knownOwned.get(locationKey(target)) ?? true);
+      check = { hidden, setHidden, ready: Promise.resolve(), retryAfter: undefined };
       registrations.set(deck, check);
+      return probe(target, check);
     }
+    if (check.retryAfter !== undefined && (allowRetry || Date.now() >= check.retryAfter))
+      return probe(target, check);
     return check;
   }
   function list(target) {

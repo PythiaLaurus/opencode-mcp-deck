@@ -28,9 +28,10 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
   const dataset: Record<string, string> = {}
 
   const switches: any[] = []
+  let activeElement: any = null
 
   function createElement() {
-    const node = {
+    const node: any = {
       dataset: {},
       style: { setProperty() {} },
       value: '',
@@ -46,6 +47,12 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
 
         Object.assign(node, { [name]: value })
       },
+      focus() {
+        activeElement = node
+      },
+      blur() {
+        if (activeElement === node) activeElement = null
+      },
       querySelectorAll: () => switches,
       getBoundingClientRect: () => ({ height: 100 }),
     }
@@ -57,7 +64,12 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
 
     return fields.get(id)
   }
-  let receive!: (event: unknown) => void
+  const windowListeners = new Map<string, ((event: unknown) => void)[]>()
+  const dispatchWindow = (type: string, event: unknown) => {
+    const listeners = windowListeners.get(type) ?? []
+
+    for (const listener of listeners) listener(event)
+  }
   const calls: unknown[] = []
   const parent = {
     postMessage(packet: { method: string; params: unknown }) {
@@ -66,11 +78,20 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
   }
   const window = {
     parent,
-    addEventListener: (_: string, listener: typeof receive) => {
-      receive = listener
+    addEventListener: (type: string, listener: (event: unknown) => void) => {
+      const list = windowListeners.get(type) ?? []
+
+      list.push(listener)
+      windowListeners.set(type, list)
     },
   }
   const document = {
+    get activeElement() {
+      return activeElement
+    },
+    set activeElement(value: unknown) {
+      activeElement = value
+    },
     documentElement: {
       dataset,
       style: { setProperty: (key: string, value: string) => styles.set(key, value) },
@@ -104,14 +125,15 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
       if (entry) entry.cleared = true
     },
   })
-  const reply = (id: number, result: unknown) => receive({ source: parent, data: { jsonrpc: '2.0', id, result } })
+  const reply = (id: number, result: unknown) =>
+    dispatchWindow('message', { source: parent, data: { jsonrpc: '2.0', id, result } })
 
   reply(1, {
     hostContext: { locale: 'zh-CN', platform, containerDimensions: { maxHeight } },
     hostCapabilities: { serverTools: {} },
   })
 
-  return { element, reply, styles, dataset, switches, calls, timers, document }
+  return { element, reply, dispatchWindow, styles, dataset, switches, calls, timers, document }
 }
 
 test('mobile search blur exits editing mode and initial inventory errors trigger automatic 800ms retry', () => {
@@ -1272,4 +1294,194 @@ test('superseded list errors, stale prune results, all-live growth, microtask yi
 
   expect(noYieldResult.verified).toBe(true)
   expect(order[0]).toBe('write')
+})
+
+test('mobile panel exits data-editing on non-button taps and outside pointerup, restores switch focus, and scales change timeout', () => {
+  const { element, reply, dispatchWindow, dataset, switches, timers, document } = panel('mobile', 480)
+  const inventory = {
+    directory: folder,
+    name: 'Host',
+    token: 'tok-1',
+    entries: [
+      {
+        name: 'Tools',
+        depth: 0,
+        group: 'g0',
+        count: 3,
+        connected: 0,
+        checked: false,
+        action: 'connect',
+        changes: ['a', 'b', 'c'],
+      },
+      { name: 'a', depth: 1, status: 'disabled', checked: false, action: 'connect', changes: ['a'] },
+      { name: 'readonly', depth: 1, status: 'connected', checked: true },
+    ],
+  }
+
+  reply(2, { structuredContent: inventory })
+  const search = element('search')
+  const rows = element('rows')
+
+  // 1. Tapping non-button .copy text or disabled switch inside #rows exits data-editing on blur.
+  const [, firstRow] = rows.children as { children: unknown[] }[]
+  const [copyTarget] = firstRow.children
+  const disabledSwitch = switches[2]
+
+  for (const target of [copyTarget, firstRow, disabledSwitch]) {
+    document.activeElement = search
+    search.onfocus()
+    expect(dataset.editing).toBe('')
+    rows.onpointerdown({ target })
+    document.activeElement = null
+    search.onblur({ relatedTarget: null })
+    expect(dataset.editing).toBeUndefined()
+  }
+
+  // 2. Pressing an enabled switch keeps data-editing until click, and releasing outside without click exits after 150ms.
+  const latestTimer = (predicate: (entry: (typeof timers)[number]) => boolean) => {
+    let match: (typeof timers)[number] | undefined
+
+    for (const entry of timers) if (predicate(entry)) match = entry
+
+    return match
+  }
+
+  document.activeElement = search
+  search.onfocus()
+  expect(dataset.editing).toBe('')
+  rows.onpointerdown({ target: switches[1] })
+  document.activeElement = null
+  search.onblur({ relatedTarget: null })
+  expect(dataset.editing).toBe('')
+  dispatchWindow('pointerup', {})
+  const clearTimer = latestTimer((entry) => !entry.cleared && entry.ms === 150)
+
+  expect(clearTimer).toBeDefined()
+  clearTimer?.fn()
+  expect(dataset.editing).toBeUndefined()
+
+  // 3. Pressing an enabled switch and receiving pointercancel after blur exits data-editing cleanly.
+  document.activeElement = search
+  search.onfocus()
+  rows.onpointerdown({ target: switches[1] })
+  document.activeElement = null
+  search.onblur({ relatedTarget: null })
+  expect(dataset.editing).toBe('')
+  dispatchWindow('pointercancel', {})
+  expect(dataset.editing).toBeUndefined()
+
+  // 4. Toggling a focused switch restores keyboard focus once the response re-enables switches, and scales timeout budget.
+  switches[0].focus()
+  expect(document.activeElement).toBe(switches[0])
+  switches[0].onclick()
+  // Simulate browser dropping activeElement when switches are disabled while change is in flight.
+  document.activeElement = null
+  const changeTimer = latestTimer((entry) => !entry.cleared && entry.ms >= 90_000)
+
+  expect(changeTimer?.ms).toBe(3 * 65_000)
+  reply(3, { structuredContent: { ...inventory, token: 'tok-2' } })
+  expect(document.activeElement).toBe(switches[0])
+  expect(switches[0].disabled).toBe(false)
+})
+
+test('mobile backend reports all skipped unattempted siblings in failed on early break so retry-failed recovers them', async () => {
+  // 1. Mid-group external fingerprint change populates failed with every skipped sibling.
+  const rows = Array.from({ length: 4 }, (_, i) => ({
+    name: `svc${i}`,
+    action: 'connect' as const,
+    status: 'disabled',
+  }))
+  let revision = 'v1'
+  let writes = 0
+  const fpBackend = reviews(folder, async () => ({
+    rows: structuredClone(rows),
+    server: 'local',
+    name: 'Host',
+    layout: {},
+    revision,
+    write: async (row) => {
+      writes++
+      Object.assign(
+        rows.find((item) => item.name === row.name)!,
+        { action: 'disconnect', status: 'connected' },
+      )
+
+      if (writes === 1) revision = 'v2'
+    },
+  }))
+  const opened = await fpBackend.list(sid)
+  const partial = await fpBackend.change(sid, {
+    token: opened.token,
+    group: opened.entries[0].group,
+    action: 'connect',
+  })
+
+  expect(partial).toMatchObject({
+    verified: false,
+    completed: 1,
+    total: 4,
+    failed: ['svc1', 'svc2', 'svc3'],
+    failedAction: 'connect',
+  })
+
+  const retried = await fpBackend.change(sid, {
+    token: partial.token,
+    names: partial.failed,
+    action: partial.failedAction,
+  })
+
+  expect(retried).toMatchObject({ verified: true, completed: 3, total: 3 })
+
+  // 2. Divergent non-final readback (!verifiedNext) includes both the failed item and skipped siblings in failed.
+  const divRows = [
+    { name: 'bad', action: 'connect' as const, status: 'disabled' },
+    { name: 'skip1', action: 'connect' as const, status: 'disabled' },
+    { name: 'skip2', action: 'connect' as const, status: 'disabled' },
+  ]
+  let diverge = true
+  const divBackend = reviews(folder, async (_session, verify) => {
+    if (verify && diverge && writes > 0) throw new Error('diverged')
+
+    return {
+      rows: structuredClone(divRows),
+      server: 'local',
+      name: 'Host',
+      layout: {},
+      revision: 'r1',
+      write: async (row) => {
+        writes++
+
+        if (row.name === 'bad' && diverge) throw new Error('connect failed')
+
+        Object.assign(
+          divRows.find((item) => item.name === row.name)!,
+          { action: 'disconnect', status: 'connected' },
+        )
+      },
+    }
+  })
+
+  writes = 0
+  const divOpen = await divBackend.list(sid)
+  const divPartial = await divBackend.change(sid, {
+    token: divOpen.token,
+    group: divOpen.entries[0].group,
+    action: 'connect',
+  })
+
+  expect(divPartial).toMatchObject({
+    verified: false,
+    completed: 0,
+    total: 3,
+    failed: ['bad', 'skip1', 'skip2'],
+    failedAction: 'connect',
+  })
+  diverge = false
+  const divRetried = await divBackend.change(sid, {
+    token: divPartial.token,
+    names: divPartial.failed,
+    action: divPartial.failedAction,
+  })
+
+  expect(divRetried).toMatchObject({ verified: true, completed: 3, total: 3 })
 })

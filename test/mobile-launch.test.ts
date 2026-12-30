@@ -362,3 +362,168 @@ test('a recovered /deck turn after reload restores active token so context compl
     await dispose?.()
   }
 })
+
+test('a recovered /deck turn honors stop during forget and releases active state when session.wait settles after abort', async () => {
+  // 1. Disposing while forget() awaits storage.remove must not re-add the session to active or override the model.
+  const token1 = `deck-${crypto.randomUUID()}`
+  const hooks1: Record<string, (event: any) => unknown> = {}
+  const registration = { dispose: async () => {} }
+  const model1: any = { id: '', providerID: 'fixture' }
+  let releaseRemove!: () => void
+  const removeStarted = new Promise<void>((done) => {
+    const original = done
+
+    releaseRemove = original
+  })
+  let finishRemove!: () => void
+  const removeWait = new Promise<void>((done) => {
+    finishRemove = done
+  })
+  let waitCalls = 0
+  const ctx1 = {
+    location,
+    options: {},
+    storage: {
+      get: async () => {},
+      set: async () => {},
+      scan: async () => ({ entries: [{ key: `panel-launch/${sessionID}/${token1}`, value: true }] }),
+      remove: async () => {
+        releaseRemove()
+        await removeWait
+      },
+    },
+    command: { list: async () => ({ data: [] }), transform: async () => registration },
+    aisdk: {
+      hook: async (name: string, fn: (event: any) => unknown) => {
+        hooks1[name] = fn
+
+        return registration
+      },
+    },
+    model: {
+      transform: async (fn: any) => {
+        fn({
+          provider: { list: () => [{ provider: { id: 'fixture' } }] },
+          get: () => {},
+          update: (_: string, id: string, edit: any) => {
+            model1.id = id
+            edit(model1)
+          },
+        })
+
+        return registration
+      },
+    },
+    session: {
+      hook: async (name: string, fn: (event: any) => unknown) => {
+        hooks1[name] = fn
+
+        return registration
+      },
+      context: async () => [
+        { type: 'assistant', model: model1, content: [{ type: 'tool', name: 'deck_open', id: token1 }] },
+      ],
+      get: async () => ({ id: sessionID, location, time: {} }),
+      prompt: async () => {},
+      wait: () => {
+        waitCalls++
+
+        return new Promise(() => {})
+      },
+    },
+    mcp: { transform: async () => registration, list: async () => ({ data: [] }) },
+  }
+  const dispose1 = await setupDeckCommand(ctx1 as unknown as Context)
+  const route1 = { sessionID, kind: 'primary', model: { providerID: 'fixture', id: 'normal' } }
+  const resolving = hooks1['experimental.model.resolve'](route1)
+
+  await removeStarted
+  await dispose1?.()
+  finishRemove()
+  await resolving
+  expect(route1.model.id).toBe('normal')
+  expect(waitCalls).toBe(0)
+  const afterStopPrompt = { sessionID, delivery: 'steer' }
+
+  hooks1.prompt(afterStopPrompt)
+  expect(afterStopPrompt.delivery).toBe('steer')
+
+  // 2. If a recovered turn aborts before reaching context(), session.wait settling clears active so prompts are not queued forever.
+  const token2 = `deck-${crypto.randomUUID()}`
+  const hooks2: Record<string, (event: any) => unknown> = {}
+  const model2: any = { id: '', providerID: 'fixture' }
+  let settleWait!: () => void
+  const waitPromise = new Promise<void>((done) => {
+    settleWait = done
+  })
+  const ctx2 = {
+    location,
+    options: {},
+    storage: {
+      get: async () => {},
+      set: async () => {},
+      scan: async () => ({ entries: [{ key: `panel-launch/${sessionID}/${token2}`, value: true }] }),
+      remove: async () => {},
+    },
+    command: { list: async () => ({ data: [] }), transform: async () => registration },
+    aisdk: {
+      hook: async (name: string, fn: (event: any) => unknown) => {
+        hooks2[name] = fn
+
+        return registration
+      },
+    },
+    model: {
+      transform: async (fn: any) => {
+        fn({
+          provider: { list: () => [{ provider: { id: 'fixture' } }] },
+          get: () => {},
+          update: (_: string, id: string, edit: any) => {
+            model2.id = id
+            edit(model2)
+          },
+        })
+
+        return registration
+      },
+    },
+    session: {
+      hook: async (name: string, fn: (event: any) => unknown) => {
+        hooks2[name] = fn
+
+        return registration
+      },
+      context: async () => [
+        { type: 'assistant', model: model2, content: [{ type: 'tool', name: 'deck_open', id: token2 }] },
+      ],
+      get: async () => ({ id: sessionID, location, time: {} }),
+      prompt: async () => {},
+      wait: () => waitPromise,
+    },
+    mcp: { transform: async () => registration, list: async () => ({ data: [] }) },
+  }
+  const dispose2 = await setupDeckCommand(ctx2 as unknown as Context)
+
+  try {
+    const route2 = { sessionID, kind: 'primary', model: { providerID: 'fixture', id: 'normal' } }
+
+    await hooks2['experimental.model.resolve'](route2)
+    expect(route2.model.id).toBe(model2.id)
+
+    const queuedPrompt = { sessionID, delivery: 'steer' }
+
+    hooks2.prompt(queuedPrompt)
+    expect(queuedPrompt.delivery).toBe('queue')
+
+    // Turn aborts without invoking hooks2.context; session.wait settles and cleans up active.
+    settleWait()
+    await Bun.sleep(0)
+
+    const normalPrompt = { sessionID, delivery: 'steer' }
+
+    hooks2.prompt(normalPrompt)
+    expect(normalPrompt.delivery).toBe('steer')
+  } finally {
+    await dispose2?.()
+  }
+})
