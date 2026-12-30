@@ -346,6 +346,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
   const errorText = dialog.error ? nativeErrorMessage(dialog.error, t) : info.blocked || errors
   const errorTitle = t(info.blocked || dialog.error ? 'Cannot save yet' : 'Invalid settings')
   const blocked = Boolean(info.blocked)
+  const controlsDisabled = Boolean(blocked || dialog.reloading)
   const poolDefault = t(dialog.type === 'remote' ? 'Default (OpenCode: On)' : 'Default (OpenCode: Off)')
   const timeoutField = (key, editor, label, placeholder) =>
     ui.field({
@@ -355,7 +356,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
       placeholder,
       size: 'small',
       w: 90,
-      disabled: blocked,
+      disabled: controlsDisabled,
     })
 
   return ui.col({ key: 'native-edit', gap: 0, w: 'full', minH: 0, shrink: true }, [
@@ -396,7 +397,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
               key: 'switch',
               label: t('Enable this server'),
               checked: !draft.disabled,
-              disabled: blocked,
+              disabled: controlsDisabled,
               onChange: view.Handler((event) => runtime.updateNativeDraft('disabled', !event?.checked)),
             }),
           ),
@@ -417,7 +418,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
                 { value: 'on', label: t('On') },
                 { value: 'off', label: t('Off') },
               ],
-              disabled: blocked,
+              disabled: controlsDisabled,
               onChange: view.Handler((event) => runtime.updateNativeDraft('codemode', event?.value ?? 'default')),
             }),
           ),
@@ -436,7 +437,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
                 { value: 'on', label: t('On') },
                 { value: 'off', label: t('Off') },
               ],
-              disabled: blocked,
+              disabled: controlsDisabled,
               onChange: view.Handler((event) => runtime.updateNativeDraft('pool', event?.value ?? 'default')),
             }),
           ),
@@ -458,7 +459,7 @@ function renderNativeConfigEdit(view, runtime, ui, info) {
                 { value: 'legacy', label: t('Legacy') },
                 { value: '2026-07-28', label: '2026-07-28' },
               ],
-              disabled: blocked,
+              disabled: controlsDisabled,
               onChange: view.Handler((event) => runtime.updateNativeDraft('protocol', event?.value ?? 'default')),
             }),
           ),

@@ -3,7 +3,37 @@ const { preferencesCall } = require('./rpc')
 const GROUP_EVENT = 'rpc.opencode-mcp-deck.preferences.groupsChanged'
 const CONFLICT_RETRY_MS = [300, 600, 1200, 2400]
 const IDLE_SYNC_INTERVAL_MS = 30_000
+const ECHO_WINDOW_MS = 2000
 const PERSISTENT_ERROR_STATUSES = new Set([401, 403, 404, 405])
+
+function isEmptyGroupLayout(layout) {
+  if (!layout || typeof layout !== 'object' || Array.isArray(layout)) return false
+
+  const paths = Array.isArray(layout.paths) ? layout.paths : null
+  const rows = Array.isArray(layout.rows) ? layout.rows : null
+  const groups =
+    layout.groups && typeof layout.groups === 'object' && !Array.isArray(layout.groups) ? layout.groups : null
+  const order = layout.order && typeof layout.order === 'object' && !Array.isArray(layout.order) ? layout.order : null
+
+  if (!paths || !rows || !groups || !order) return false
+
+  const edits = Array.isArray(layout.edits) ? layout.edits : []
+  const afterRow =
+    layout.afterRow && typeof layout.afterRow === 'object' && !Array.isArray(layout.afterRow) ? layout.afterRow : {}
+
+  return (
+    paths.length === 0 &&
+    rows.length === 0 &&
+    Object.keys(groups).length === 0 &&
+    Object.keys(order).length === 0 &&
+    edits.length === 0 &&
+    Object.keys(afterRow).length === 0
+  )
+}
+
+function pruneEchoes(list, now) {
+  while (list.length > 0 && list[0] < now) list.shift()
+}
 
 // Desktop rejects wildcard subscriptions during remote plugin setup. Keep one
 // connection per visible server and release it when the server disappears.
@@ -114,7 +144,59 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   const conflictAttempts = new Map()
   const retryTimers = new Map()
   const lastPollAt = new Map()
+  const expectedLocalEchoes = []
+  const writingPeers = new Map()
+  const expectedPeerEchoes = new Map()
   let mergingPeers = 0
+  let localEventsDuringMerge = 0
+  let disposed = false
+
+  function currentTime() {
+    return ctx.GetService('System')?.Now?.() ?? Date.now()
+  }
+
+  function consumeExpectedLocalEcho() {
+    pruneEchoes(expectedLocalEchoes, currentTime())
+
+    if (expectedLocalEchoes.length === 0) return false
+
+    expectedLocalEchoes.shift()
+
+    return true
+  }
+
+  function recordExpectedPeerEcho(key) {
+    const now = currentTime()
+    let list = expectedPeerEchoes.get(key)
+
+    if (!list) {
+      list = []
+      expectedPeerEchoes.set(key, list)
+    }
+
+    pruneEchoes(list, now)
+    list.push(now + ECHO_WINDOW_MS)
+  }
+
+  function consumeExpectedPeerEcho(key) {
+    const list = expectedPeerEchoes.get(key)
+
+    if (!list) return false
+
+    pruneEchoes(list, currentTime())
+
+    if (list.length === 0) {
+      expectedPeerEchoes.delete(key)
+
+      return false
+    }
+
+    list.shift()
+
+    if (list.length === 0) expectedPeerEchoes.delete(key)
+
+    return true
+  }
 
   function clearRetryTimer(key) {
     const timer = retryTimers.get(key)
@@ -127,6 +209,9 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
   function scheduleConflictRetry(key) {
     clearRetryTimer(key)
+
+    if (disposed) return
+
     const attempt = conflictAttempts.get(key) ?? 0
 
     if (attempt >= CONFLICT_RETRY_MS.length) return
@@ -135,11 +220,21 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     const timer = setTimeout(() => {
       retryTimers.delete(key)
 
-      if (connected(key)) scheduler.spawn(() => sync(key))
+      if (!disposed && connected(key)) scheduler.spawn(() => sync(key))
     }, CONFLICT_RETRY_MS[attempt])
 
     timer?.unref?.()
     retryTimers.set(key, timer)
+  }
+
+  function syncLocalPeers() {
+    if (disposed) return
+
+    for (const key of peers()) {
+      if (paused.has(key)) continue
+
+      scheduler.spawn(() => sync(key))
+    }
   }
 
   function peers() {
@@ -160,7 +255,69 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     )
   }
 
+  async function mergeRemoteLayout(key, expected, baseline, effectiveBase) {
+    mergingPeers += 1
+    let mergeChanged = false
+
+    try {
+      let merged
+
+      try {
+        merged = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
+          server: key,
+          layout: expected,
+          ...(effectiveBase && { base: effectiveBase }),
+        })
+      } catch (error) {
+        if (!effectiveBase || !/invalid or foreign mcp group layout/iu.test(error?.message ?? '')) throw error
+
+        baseline.Set('')
+        merged = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
+          server: key,
+          layout: expected,
+        })
+      }
+
+      mergeChanged = Boolean(merged?.changed)
+
+      return merged
+    } finally {
+      if (mergeChanged) {
+        if (localEventsDuringMerge > 0) localEventsDuringMerge -= 1
+        else expectedLocalEchoes.push(currentTime() + ECHO_WINDOW_MS)
+      }
+
+      mergingPeers = Math.max(0, mergingPeers - 1)
+
+      if (mergingPeers === 0 && localEventsDuringMerge > 0) {
+        localEventsDuringMerge = 0
+        scheduler.defer(() => syncLocalPeers())
+      }
+    }
+  }
+
+  async function writePeerLayout(key, peer, expected, layout) {
+    writingPeers.set(key, 0)
+    let writeSucceeded = false
+
+    try {
+      const saved = await preferencesCall(server, peer, 'groupLayout', { server: key, expected, layout })
+
+      if (JSON.stringify(saved) !== layout) throw new Error('MCP group sync was not acknowledged')
+
+      writeSucceeded = true
+    } finally {
+      const seen = writingPeers.get(key) ?? 0
+
+      writingPeers.delete(key)
+
+      if (writeSucceeded && seen === 0) recordExpectedPeerEcho(key)
+    }
+  }
+
   async function sync(key) {
+    if (disposed) return
+
     if (running.has(key)) {
       pending.add(key)
 
@@ -186,46 +343,34 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       const baseline = store.Value(`scopedGroupSyncBase:${key}`, '')
       const base = baseline.Get()
       const peer = { serverId: key }
-      const expected = JSON.stringify(await preferencesCall(server, peer, 'groupLayout', { server: key }))
+      const remoteLayout = await preferencesCall(server, peer, 'groupLayout', { server: key })
 
-      if (!connected(key)) return
+      if (disposed || !connected(key)) return
+
+      const expected = JSON.stringify(remoteLayout)
+      const effectiveBase = base && !isEmptyGroupLayout(remoteLayout) ? base : ''
 
       stage = 'merge'
-      mergingPeers += 1
-      let merged
+      const { layout, changed } = await mergeRemoteLayout(key, expected, baseline, effectiveBase)
 
-      try {
-        merged = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
-          server: key,
-          layout: expected,
-          ...(base && { base }),
-        })
-      } finally {
-        mergingPeers = Math.max(0, mergingPeers - 1)
-      }
-
-      const { layout, changed } = merged
-
-      if (!connected(key)) return
+      if (disposed || !connected(key)) return
 
       if (changed) {
         revision.Set(revision.Get() + 1)
-        for (const other of peers()) if (other !== key) scheduler.defer(() => sync(other))
+        for (const other of peers()) if (other !== key && !paused.has(other)) scheduler.defer(() => sync(other))
       }
 
       if (layout !== expected) {
         stage = 'write'
-        const saved = await preferencesCall(server, peer, 'groupLayout', { server: key, expected, layout })
-
-        if (JSON.stringify(saved) !== layout) throw new Error('MCP group sync was not acknowledged')
+        await writePeerLayout(key, peer, expected, layout)
       }
 
-      if (!connected(key)) return
+      if (disposed || !connected(key)) return
 
       paused.delete(key)
       conflictAttempts.delete(key)
       baseline.Set(layout)
-      const now = ctx.GetService('System')?.Now?.() ?? Date.now()
+      const now = currentTime()
 
       lastPollAt.set(key, now)
       times.Set({ ...times.Get(), [key]: now })
@@ -233,7 +378,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       if (request.Get() !== generation) pending.add(key)
     } catch (error) {
-      if (connected(key)) {
+      if (!disposed && connected(key)) {
         mark(key, false, syncError(error, stage))
 
         if (PERSISTENT_ERROR_STATUSES.has(error?.status)) {
@@ -245,24 +390,29 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     } finally {
       running.delete(key)
 
-      if (pending.delete(key) && connected(key)) scheduler.defer(() => sync(key))
+      if (!disposed && pending.delete(key) && connected(key)) scheduler.defer(() => sync(key))
     }
   }
 
   function refresh(force = false) {
+    if (disposed) return
+
     const active = new Set(peers())
     const readyList = new Set(ready.Get())
-    const now = ctx.GetService('System')?.Now?.() ?? Date.now()
+    const now = currentTime()
 
     for (const key of ready.Get()) if (!active.has(key)) mark(key, false)
     for (const key of paused) if (!active.has(key)) paused.delete(key)
     for (const key of retryTimers.keys()) if (!active.has(key)) clearRetryTimer(key)
     for (const key of conflictAttempts.keys()) if (!active.has(key)) conflictAttempts.delete(key)
     for (const key of lastPollAt.keys()) if (!active.has(key)) lastPollAt.delete(key)
+    for (const key of expectedPeerEchoes.keys()) if (!active.has(key)) expectedPeerEchoes.delete(key)
 
     for (const key of active) {
-      if (force) paused.delete(key)
-      else if (paused.has(key) || (readyList.has(key) && now - (lastPollAt.get(key) ?? 0) < IDLE_SYNC_INTERVAL_MS))
+      if (force) {
+        paused.delete(key)
+        conflictAttempts.delete(key)
+      } else if (paused.has(key) || (readyList.has(key) && now - (lastPollAt.get(key) ?? 0) < IDLE_SYNC_INTERVAL_MS))
         continue
 
       scheduler.spawn(() => sync(key))
@@ -273,6 +423,8 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   disabled.Changed.Connect(() => refresh(true))
   request.Changed.Connect(() => refresh(true))
   watchGroupEvents(servers, server, (event, subscribedServer) => {
+    if (disposed) return
+
     const eventServer = typeof event?.serverId === 'string' ? event.serverId : ''
 
     if (eventServer && eventServer !== subscribedServer) return
@@ -280,18 +432,55 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     const targetServer = eventServer || subscribedServer
 
     if (targetServer && targetServer !== 'local') {
+      if (writingPeers.has(targetServer)) {
+        const seen = (writingPeers.get(targetServer) ?? 0) + 1
+
+        writingPeers.set(targetServer, seen)
+
+        if (seen === 1) return
+      } else if (consumeExpectedPeerEcho(targetServer)) {
+        return
+      }
+
       paused.delete(targetServer)
+      conflictAttempts.delete(targetServer)
 
       if (peers().includes(targetServer)) scheduler.spawn(() => sync(targetServer))
 
       return
     }
 
-    if (mergingPeers > 0) return
+    if (mergingPeers > 0) {
+      localEventsDuringMerge += 1
 
-    refresh(true)
+      return
+    }
+
+    if (consumeExpectedLocalEcho()) return
+
+    syncLocalPeers()
   })
-  repeat(() => refresh(false), 5000)
+  const interval = repeat(() => refresh(false), 5000)
+  const signal = scheduler?.signal
+
+  function dispose() {
+    if (disposed) return
+
+    disposed = true
+
+    if (interval !== undefined) clearInterval(interval)
+
+    for (const timer of retryTimers.values()) clearTimeout(timer)
+
+    retryTimers.clear()
+    expectedLocalEchoes.length = 0
+    expectedPeerEchoes.clear()
+    writingPeers.clear()
+  }
+
+  if (signal?.aborted) dispose()
+  else signal?.addEventListener?.('abort', dispose, { once: true })
+
   refresh(true)
 }
 

@@ -3497,11 +3497,26 @@ test('multi-step undo returning prior token does not prematurely fade and server
     for (const frame of scheduled) frame.cb()
     expect(runtime.state.groupUndo).toBe('tok-1')
 
-    // Server reload omitting groupUndo clears the sidebar undo button.
+    // Legacy v2.2.0 server reload omitting groupUndo preserves undo tokens.
     delete (backend as Record<string, unknown>).groupUndo
     delete (backend as Record<string, unknown>).undoDepth
     await runtime.reloadPreferences()
+    expect(runtime.state.groupUndo).toBe('tok-1')
+    expect((runtime.state as unknown as { settingsUndo?: string }).settingsUndo).toBe('tok-1')
+
+    // Current server reload with a newer token updates settingsUndo and clears stale compact groupUndo.
+    Object.assign(backend, { groupUndo: 'tok-3', undoDepth: 2 })
+    await runtime.reloadPreferences()
     expect(runtime.state.groupUndo).toBeUndefined()
+    expect((runtime.state as unknown as { settingsUndo?: string }).settingsUndo).toBe('tok-3')
+    expect((runtime.state as unknown as { undoDepth?: number }).undoDepth).toBe(2)
+
+    // Current server reload with groupUndo: null clears both sidebar and settings undo.
+    Object.assign(backend, { groupUndo: null, undoDepth: 0 })
+    await runtime.reloadPreferences()
+    expect(runtime.state.groupUndo).toBeUndefined()
+    expect((runtime.state as unknown as { settingsUndo?: string }).settingsUndo).toBeUndefined()
+    expect((runtime.state as unknown as { undoDepth?: number }).undoDepth).toBe(0)
   } finally {
     scheduler.delay = delay
   }
@@ -3552,4 +3567,265 @@ test('dismissed native config save updates original for follow-up queued edit an
   await fixture.drain()
   expect(fixture.state.nativeServers[0].fields).toMatchObject({ disabled: true, pool: true })
   expect(fixture.calls.toasts.some((toast) => toast.variant === 'error')).toBe(false)
+})
+
+test('failed group mutation notifies listeners to unfreeze dragDisabled without extra bumps on success', async () => {
+  const editGate = deferred()
+  let failEdit = true
+  const fixture = createFixture({
+    onRpc: async (id, method) => {
+      if (id !== 'opencode-mcp-deck.preferences' || method !== 'setGroup') return
+
+      await editGate.promise
+
+      if (failEdit) return { ok: false, status: 500, json: { message: 'group save failed' } }
+    },
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+
+  const pending = runtime.selectGroup('local', 'alpha', 'Work')
+
+  await fixture.waitFor(() => (runtime.state as unknown as { groupMutating: number }).groupMutating === 1, 'mutating')
+  // Simulate an unrelated notify (e.g. onDragEnd) while groupMutating === 1.
+  runtime.setDragging('mcp-rows')
+  runtime.setDragging('')
+  const versionWhileFrozen = Number(runtime.version().split(':', 1)[0])
+
+  editGate.resolve()
+  expect(await pending).toBe(false)
+  expect((runtime.state as unknown as { groupMutating: number }).groupMutating).toBe(0)
+  expect(Number(runtime.version().split(':', 1)[0])).toBeGreaterThan(versionWhileFrozen)
+
+  failEdit = false
+  const versionBeforeOk = Number(runtime.version().split(':', 1)[0])
+
+  expect(await runtime.selectGroup('local', 'alpha', 'Work')).toBe(true)
+  expect(Number(runtime.version().split(':', 1)[0]) - versionBeforeOk).toBe(1)
+})
+
+test('native config publishes group.loading, surfaces per-server errors, guards reloading races, and reports unconfirmed saves', async () => {
+  let failConfig = false
+  let configGate: ReturnType<typeof deferred> | undefined
+  let saveGate: ReturnType<typeof deferred> | undefined
+  let ignoreSaveWrite = false
+  let remainingConfigBumps = 0
+  const fixture = createFixture({
+    nativeServers: [
+      {
+        name: 'alpha',
+        type: 'local',
+        source: '/synthetic/work/opencode.jsonc',
+        editable: true,
+        fields: { disabled: false, pool: false },
+      },
+    ],
+    onRequest: async (method, path) => {
+      if (method !== 'GET' || path !== '/api/config') return
+
+      if (remainingConfigBumps > 0) {
+        remainingConfigBumps -= 1
+        fixture.signals.configEvent.Fire({ serverId: 'local' })
+      }
+
+      if (configGate) {
+        const gate = configGate
+
+        configGate = undefined
+        await gate.promise
+      }
+
+      if (failConfig) return { ok: false, status: 500, json: { message: 'config read 500' } }
+    },
+    onRpc: async (id, method) => {
+      if (id !== 'opencode-mcp-deck.native-config' || method !== 'save') return
+
+      if (saveGate) {
+        const gate = saveGate
+
+        saveGate = undefined
+        await gate.promise
+      }
+
+      if (ignoreSaveWrite) return { ok: true, json: { output: { file: '/synthetic/work/opencode.jsonc' } } }
+    },
+  })
+  const { runtime } = fixture
+
+  runtime.start()
+  await fixture.drain()
+
+  // 1) Explicit native reload publishes group.loading === true synchronously before settling.
+  const loadGate = deferred()
+
+  configGate = loadGate
+  const refreshPromise = runtime.refreshNativeConfig()
+
+  expect((runtime.state.nativeConfig.groups[0] as unknown as { loading?: boolean }).loading).toBe(true)
+  loadGate.resolve()
+  await refreshPromise
+  expect((runtime.state.nativeConfig.groups[0] as unknown as { loading?: boolean }).loading).toBe(false)
+
+  // 2) Load failure surfaces real group.error in verifyFreshNativeDialog and reloadNativeConfig.
+  runtime.openNativeConfig('local', 'alpha')
+  failConfig = true
+  runtime.updateNativeDraft('disabled', true)
+  await fixture.drain()
+  expect(runtime.state.dialog.nativeConfig.error).toBe('config read 500')
+
+  const reloadFailed = await (runtime as unknown as { reloadNativeConfig: () => Promise<boolean> }).reloadNativeConfig()
+
+  expect(reloadFailed).toBe(false)
+  expect(runtime.state.dialog.nativeConfig.error).toBe('config read 500')
+
+  // 3) In-flight apply started before reloadNativeConfig cannot clobber reloaded fields or error,
+  //    and draft edits are ignored while dialog.reloading is true.
+  failConfig = false
+  await runtime.refreshNativeConfig()
+  runtime.openNativeConfig('local', 'alpha')
+  const blockedSave = deferred()
+
+  saveGate = blockedSave
+  runtime.updateNativeDraft('disabled', true)
+  await fixture.waitFor(() => saveGate === undefined, 'save in flight')
+
+  const reloadGate = deferred()
+
+  configGate = reloadGate
+  fixture.state.nativeServers[0].fields = { disabled: false, pool: true }
+  const reloadPromise = (runtime as unknown as { reloadNativeConfig: () => Promise<boolean> }).reloadNativeConfig()
+
+  expect((runtime.state.dialog.nativeConfig as unknown as { reloading?: boolean }).reloading).toBe(true)
+  runtime.updateNativeDraft('disabled', false)
+  runtime.updateNativeDraft('pool', 'on')
+  expect(runtime.state.dialog.nativeConfig.draft?.disabled).toBe(true)
+  expect(runtime.state.dialog.nativeConfig.draft?.pool).toBe('off')
+
+  reloadGate.resolve()
+  expect(await reloadPromise).toBe(true)
+  expect(runtime.state.dialog.nativeConfig.original).toEqual({ disabled: false, pool: true })
+  expect(runtime.state.dialog.nativeConfig.draft?.pool).toBe('on')
+
+  blockedSave.resolve()
+  await fixture.drain()
+  expect(runtime.state.dialog.nativeConfig.original).toEqual({ disabled: false, pool: true })
+  expect(runtime.state.dialog.nativeConfig.error).toBe('')
+
+  // 4) Unconfirmed save sets a clear error instead of silently clearing dialog.error,
+  //    and config.updated bumps during loadNativeServer skip the 200ms sleep.
+  fixture.state.nativeServers[0].fields = { disabled: false, pool: true }
+  ignoreSaveWrite = true
+  remainingConfigBumps = 30
+  const started = Date.now()
+
+  runtime.updateNativeDraft('pool', 'off')
+  await fixture.drain()
+  remainingConfigBumps = 0
+  expect(Date.now() - started).toBeLessThan(1500)
+  expect(runtime.state.dialog.nativeConfig.error).toBe('Could not refresh native MCP configuration. Try again.')
+})
+
+test('queuePreferencesReload preserves startup retries, retryBulk honors updated desiredMcpStates, preset clears failed disconnect_failed, and Servers.Changed skips offline errored servers', async () => {
+  // 1) queuePreferencesReload must not cancel startup retry loop while !state.prefs && state.prefsLoading.
+  const startupFixture = createFixture({ preferencesFailures: 2 })
+
+  startupFixture.backend.desiredMcpStates = { alpha: 'disabled' }
+  startupFixture.runtime.start()
+  startupFixture.signals.groupEvent.Fire({ serverId: 'local' })
+  await startupFixture.drain()
+  expect(startupFixture.runtime.state.prefs).toBeDefined()
+  expect(startupFixture.runtime.state.prefsError).toBe('')
+  expect(startupFixture.calls.posts.map((post) => `${post.name}:${post.action}`)).toEqual(['alpha:disconnect'])
+
+  // 2) retryBulk checks updated desiredMcpStates when persistMcp is true.
+  let failConnect = true
+  const bulkFixture = createFixture({
+    persistMcp: true,
+    items: [
+      { name: 'alpha', status: 'disabled' },
+      { name: 'beta', status: 'disabled' },
+    ],
+    onRequest: async (method, path) => {
+      if (method === 'POST' && path.endsWith('/connect') && failConnect)
+        return { ok: false, status: 500, json: { message: 'boom' } }
+    },
+  })
+
+  bulkFixture.runtime.start()
+  await bulkFixture.drain()
+  await bulkFixture.runtime.toggleGroup('Local', bulkFixture.runtime.state.mcp.items, 'Local')
+  await bulkFixture.drain()
+  expect(bulkFixture.runtime.state.mcp.bulk?.status).toBe('error')
+
+  // Another client flips alpha back to disabled before retryBulk runs.
+  failConnect = false
+  bulkFixture.backend.desiredMcpStates.alpha = 'disabled'
+  bulkFixture.calls.posts.length = 0
+  await bulkFixture.runtime.retryBulk()
+  await bulkFixture.drain()
+  expect(bulkFixture.calls.posts.map((post) => post.name)).toEqual(['beta'])
+
+  // 3) applyPresetPreview clears stale disconnect_failed transient on host-failed server when preset requests enabled.
+  const presetFixture = createFixture({
+    persistMcp: false,
+    items: [{ name: 'alpha', status: 'failed' }],
+    presets: { EnableAll: { alpha: 'enabled' } },
+    onRequest: async (method, path) => {
+      if (method === 'POST' && path.includes('/alpha/disconnect'))
+        return { ok: false, status: 500, json: { message: 'disconnect failed' } }
+    },
+  })
+
+  presetFixture.runtime.start()
+  await presetFixture.drain()
+  await presetFixture.runtime.toggleServer(presetFixture.runtime.state.mcp.items[0])
+  await presetFixture.drain()
+  expect(presetFixture.runtime.state.mcp.transient.get('alpha')).toBe('disabled')
+  expect(presetFixture.runtime.state.mcp.actionErrors.alpha).toBeTruthy()
+
+  presetFixture.runtime.previewPreset('EnableAll')
+  await presetFixture.drain()
+  await presetFixture.runtime.applyPresetPreview()
+  await presetFixture.drain()
+  expect(presetFixture.runtime.state.mcp.transient.has('alpha')).toBe(false)
+  expect(presetFixture.runtime.state.mcp.actionErrors.alpha).toBeUndefined()
+
+  // 4) Servers.Changed skips offline errored servers until they transition to ready.
+  let failPeerConfig = true
+  const serverList = [
+    { key: 'local', name: 'Local', isLocal: true, current: true, state: 'ready' },
+    { key: 'peer', name: 'Peer', isLocal: false, state: 'failed' },
+  ]
+  const serversFixture = createFixture({
+    servers: serverList,
+    onRequest: async (method, path, _body, requestOptions) => {
+      const key = (requestOptions as { server?: string } | undefined)?.server
+
+      if (method === 'GET' && path === '/api/config' && key === 'peer' && failPeerConfig)
+        return { ok: false, status: 500, json: { message: 'peer offline' } }
+    },
+  })
+
+  serversFixture.runtime.start()
+  await serversFixture.drain()
+  expect(serversFixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'peer')?.error).toBe(
+    'peer offline',
+  )
+
+  serversFixture.calls.requests.length = 0
+  serversFixture.signals.serversChanged.Fire()
+  await serversFixture.drain()
+  expect(
+    serversFixture.calls.requests.filter(
+      (req) => req.path === '/api/config' && (req.options as { server?: string })?.server === 'peer',
+    ),
+  ).toHaveLength(0)
+
+  failPeerConfig = false
+  serverList[1].state = 'ready'
+  serversFixture.signals.serversChanged.Fire()
+  await serversFixture.drain()
+  expect(serversFixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'peer')?.error).toBe('')
 })

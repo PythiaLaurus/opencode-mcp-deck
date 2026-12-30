@@ -45,7 +45,9 @@ function section(ui, t, titleKey, rows, description, cjk = false) {
 }
 
 function busy(runtime) {
-  return Boolean(runtime.state.settings.busy || runtime.state.prefsLoading)
+  const at = runtime.state
+
+  return Boolean(at.settings.busy || at.prefsLoading || at.groupMutating > 0)
 }
 
 function overrideNote(runtime, prefs, key, t) {
@@ -671,7 +673,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
                 help: label,
                 size: 'small',
                 variant: 'ghost-muted',
-                disabled: busy(runtime),
+                disabled: !hoverVisible || busy(runtime),
                 onPress: view.Handler(() => void action(block.path)),
               }),
             ]),
@@ -686,7 +688,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
               help: t('New group in {{group}}', { group: displayPath }),
               size: 'small',
               variant: 'ghost-muted',
-              disabled: busy(runtime),
+              disabled: !hoverVisible || busy(runtime),
               onPress: view.Handler(() => void runtime.promptNewGroup(hoverPath)),
             }),
           ])

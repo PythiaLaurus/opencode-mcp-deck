@@ -13,6 +13,7 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
   const pending = new Set()
   const retries = new Map()
   const retryTimers = new Map()
+  let disposed = false
 
   function clearRetry(key) {
     const timer = retryTimers.get(key)
@@ -34,6 +35,8 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
   function scheduleRetry(key) {
     clearRetry(key)
 
+    if (disposed) return
+
     if (servers.List().every((info) => info.key !== key || info.state !== 'ready')) return
 
     const attempt = retries.get(key) ?? 0
@@ -44,7 +47,7 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
     const timer = setTimeout(() => {
       retryTimers.delete(key)
 
-      if (servers.List().some((info) => info.key === key && info.state === 'ready')) refresh()
+      if (!disposed && servers.List().some((info) => info.key === key && info.state === 'ready')) refresh()
     }, BOOT_RETRY_MS[attempt])
 
     timer?.unref?.()
@@ -52,6 +55,8 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
   }
 
   function refresh() {
+    if (disposed) return
+
     const language = localeLanguage()
     const visible = new Set()
 
@@ -95,7 +100,7 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
         } finally {
           inflight.delete(key)
 
-          if (pending.delete(key)) refresh()
+          if (pending.delete(key) && !disposed) refresh()
         }
       })
     }
@@ -110,7 +115,24 @@ function watchPresentation(ctx, scheduler = task, repeat = setInterval) {
 
   servers.Changed.Connect(refresh)
   i18n.Changed.Connect(refresh)
-  repeat(refresh, 30_000)
+  const interval = repeat(refresh, 30_000)
+  const signal = scheduler?.signal
+
+  function dispose() {
+    if (disposed) return
+
+    disposed = true
+
+    if (interval !== undefined) clearInterval(interval)
+
+    for (const timer of retryTimers.values()) clearTimeout(timer)
+
+    retryTimers.clear()
+  }
+
+  if (signal?.aborted) dispose()
+  else signal?.addEventListener?.('abort', dispose, { once: true })
+
   refresh()
 }
 

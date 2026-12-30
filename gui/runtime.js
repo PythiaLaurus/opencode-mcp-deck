@@ -220,16 +220,22 @@ function nativeServerTarget(info) {
 }
 
 function withLayout(prefs, layout) {
-  return {
+  const next = {
     ...prefs,
     mcpServerGroups: layout.mcpServerGroups,
     mcpGroupPaths: layout.mcpGroupPaths,
     mcpGroupOrder: layout.mcpGroupOrder,
     mcpGroupAfterRow: layout.mcpGroupAfterRow,
     mcpRowOrder: layout.mcpRowOrder,
-    groupUndo: layout.groupUndo,
-    undoDepth: layout.undoDepth,
   }
+
+  if (Object.hasOwn(layout, 'groupUndo')) next.groupUndo = layout.groupUndo
+  else delete next.groupUndo
+
+  if (Object.hasOwn(layout, 'undoDepth')) next.undoDepth = layout.undoDepth
+  else delete next.undoDepth
+
+  return next
 }
 
 function emptyNativeDialog() {
@@ -248,6 +254,7 @@ function emptyNativeDialog() {
     draft: undefined,
     error: '',
     reloading: false,
+    reloadGen: 0,
     targetKey: '',
   }
 }
@@ -364,15 +371,23 @@ function createRuntime(ctx) {
       : undefined
 
     if (prefs) {
-      const undoToken = typeof prefs.groupUndo === 'string' && prefs.groupUndo ? prefs.groupUndo : undefined
-      const fallbackDepth = undoToken ? 1 : 0
+      if (Object.hasOwn(prefs, 'groupUndo')) {
+        const undoToken = typeof prefs.groupUndo === 'string' && prefs.groupUndo ? prefs.groupUndo : undefined
 
-      state.settingsUndo = undoToken
-      state.undoDepth = typeof prefs.undoDepth === 'number' && prefs.undoDepth > 0 ? prefs.undoDepth : fallbackDepth
+        if (undoToken) {
+          state.settingsUndo = undoToken
+          state.undoDepth = typeof prefs.undoDepth === 'number' && prefs.undoDepth > 0 ? prefs.undoDepth : 1
 
-      if (!undoToken) {
-        undoTimerGen++
-        state.groupUndo = undefined
+          if (state.groupUndo && state.groupUndo !== undoToken) {
+            undoTimerGen++
+            state.groupUndo = undefined
+          }
+        } else {
+          undoTimerGen++
+          state.groupUndo = undefined
+          state.settingsUndo = undefined
+          state.undoDepth = 0
+        }
       }
     } else {
       undoTimerGen++
@@ -866,8 +881,20 @@ function createRuntime(ctx) {
       if (visible.has(key)) continue
 
       nativeServerState.delete(key)
+      nativeConfigVersions.delete(key)
+      const waiters = nativeConfigWaiters.get(key)
+
+      if (waiters) {
+        nativeConfigWaiters.delete(key)
+        for (const resolve of waiters) resolve()
+      }
+
       throttler.cancelPending(`native-config-server:${key}`)
       throttler.cancelPending(`native-runtime-server:${key}`)
+    }
+
+    for (const key of nativeConfigVersions.keys()) {
+      if (!visible.has(key)) nativeConfigVersions.delete(key)
     }
 
     return infos.map((info) => ({ info, entry: ensureNativeEntry(info) }))
@@ -1035,14 +1062,16 @@ function createRuntime(ctx) {
 
     throttler.cancelPending(`native-runtime-server:${serverKey}`)
 
+    const run = loadNativeServerEntry(info, entry)
+
+    entry.configPromise = run
+
     if (!quiet) {
+      publishNativeGroups(infos)
       state.nativeConfig.loading = true
       notify()
     }
 
-    const run = loadNativeServerEntry(info, entry)
-
-    entry.configPromise = run
     let committed = await run
 
     for (let hops = 0; !committed && hops < 3; hops++) {
@@ -1142,18 +1171,21 @@ function createRuntime(ctx) {
     state.nativeConfig.loading = true
     state.nativeConfig.error = ''
 
-    if (!quiet) notify()
+    const runs = entries.map(({ info, entry }) => {
+      const run = loadNativeServerEntry(info, entry)
+
+      entry.configPromise = run
+
+      return run
+    })
+
+    if (!quiet) {
+      publishNativeGroups(infos)
+      notify()
+    }
 
     try {
-      const settled = await Promise.all(
-        entries.map(({ info, entry }) => {
-          const run = loadNativeServerEntry(info, entry)
-
-          entry.configPromise = run
-
-          return run
-        }),
-      )
+      const settled = await Promise.all(runs)
       const anyCommitted = settled.some(Boolean)
 
       if (!anyCommitted && fullGen !== nativeFullGeneration) return false
@@ -1221,7 +1253,7 @@ function createRuntime(ctx) {
   }
 
   function queueNativeApply(dialog = state.dialog.nativeConfig, target = nativeTargetForServer(dialog.serverKey)) {
-    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
+    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target || dialog.reloading) return
 
     const snapshot = {
       dialog,
@@ -1251,7 +1283,7 @@ function createRuntime(ctx) {
   }
 
   function scheduleNativeTimeoutApply() {
-    if (nativeSettingEditors) return
+    if (nativeSettingEditors || state.dialog.nativeConfig.reloading) return
 
     clearNativeTimeoutTimer()
     nativeTimeoutTimer = setTimeout(() => {
@@ -1261,7 +1293,7 @@ function createRuntime(ctx) {
   }
 
   function flushNativeTimeoutApply() {
-    if (nativeSettingEditors) return
+    if (nativeSettingEditors || state.dialog.nativeConfig.reloading) return
 
     clearNativeTimeoutTimer()
     queueNativeApply()
@@ -1273,7 +1305,7 @@ function createRuntime(ctx) {
     const dialog = state.dialog.nativeConfig
     const target = nativeTargetForServer(dialog.serverKey)
 
-    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target) return
+    if (dialog.mode !== 'edit' || !dialog.draft || !dialog.original || !target || dialog.reloading) return
 
     const validation = validateNativeDialog(dialog)
 
@@ -1322,6 +1354,7 @@ function createRuntime(ctx) {
       draft: buildNativeDraft(server.fields),
       error: '',
       reloading: false,
+      reloadGen: 0,
       targetKey: targetKey(target),
     }
     notify()
@@ -1347,6 +1380,7 @@ function createRuntime(ctx) {
       if (nativeApplyQueue[i].dialog === dialog) nativeApplyQueue.splice(i, 1)
     }
 
+    dialog.reloadGen = (dialog.reloadGen ?? 0) + 1
     dialog.reloading = true
     notify()
 
@@ -1357,8 +1391,17 @@ function createRuntime(ctx) {
 
       if (state.dialog.nativeConfig !== dialog || !sameNativeTarget(target)) return false
 
+      const group = state.nativeConfig.groups?.find((candidate) => candidate.key === dialog.serverKey)
+
       if (!loaded) {
-        dialog.error = state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.')
+        dialog.error =
+          group?.error || state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.')
+
+        return false
+      }
+
+      if (group?.error) {
+        dialog.error = group.error
 
         return false
       }
@@ -1416,7 +1459,7 @@ function createRuntime(ctx) {
   function updateNativeDraft(field, value) {
     const dialog = state.dialog.nativeConfig
 
-    if (dialog.mode !== 'edit' || !dialog.draft) return
+    if (dialog.mode !== 'edit' || !dialog.draft || dialog.reloading) return
 
     if (!['disabled', 'codemode', 'pool', 'protocol'].includes(field)) return
 
@@ -1448,7 +1491,9 @@ function createRuntime(ctx) {
     return { dialog, blocked: '', validation: validateNativeDialog(dialog) }
   }
 
-  function setNativeDialogError(dialog, target, error) {
+  function setNativeDialogError(dialog, target, error, startReloadGen = dialog.reloadGen ?? 0) {
+    if ((dialog.reloadGen ?? 0) !== startReloadGen) return
+
     if (state.dialog.nativeConfig !== dialog) {
       Toast.Show({
         title: t('Native MCP configuration'),
@@ -1475,19 +1520,28 @@ function createRuntime(ctx) {
     return fresh ? { group, fresh } : undefined
   }
 
-  async function verifyFreshNativeDialog(dialog, target) {
+  async function verifyFreshNativeDialog(dialog, target, startReloadGen = dialog.reloadGen ?? 0) {
     const loaded = state.nativeConfig.error
       ? await loadNativeConfig(true)
       : await loadNativeServer(target.serverId, true)
 
-    if (!sameNativeTarget(target)) return
+    if (!sameNativeTarget(target) || (dialog.reloadGen ?? 0) !== startReloadGen) return
+
+    const group = state.nativeConfig.groups?.find((candidate) => candidate.key === dialog.serverKey)
 
     if (!loaded) {
       setNativeDialogError(
         dialog,
         target,
-        state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.'),
+        group?.error || state.nativeConfig.error || t('Could not refresh native MCP configuration. Try again.'),
+        startReloadGen,
       )
+
+      return
+    }
+
+    if (group?.error) {
+      setNativeDialogError(dialog, target, group.error, startReloadGen)
 
       return
     }
@@ -1504,6 +1558,7 @@ function createRuntime(ctx) {
         dialog,
         target,
         t('Native MCP configuration changed. Reload latest values or reopen this editor.'),
+        startReloadGen,
       )
 
       return
@@ -1512,46 +1567,65 @@ function createRuntime(ctx) {
     return { fresh: current.fresh, signature: nativeConfigSignature(current.group.servers) }
   }
 
-  async function waitForSavedNativeServer(dialog, target, previousSignature) {
+  async function waitForSavedNativeServer(dialog, target, previousSignature, startReloadGen = dialog.reloadGen ?? 0) {
     for (let attempt = 0; attempt < NATIVE_SAVE_POLL_ATTEMPTS; attempt++) {
+      if ((dialog.reloadGen ?? 0) !== startReloadGen) return { fresh: undefined, confirmed: false }
+
+      const versionBefore = nativeConfigVersions.get(target.serverId) ?? 0
       const refreshed = state.nativeConfig.error
         ? await loadNativeConfig(true)
         : await loadNativeServer(target.serverId, true)
 
-      if (!sameNativeTarget(target)) return { fresh: undefined, confirmed: false }
+      if (!sameNativeTarget(target) || (dialog.reloadGen ?? 0) !== startReloadGen)
+        return { fresh: undefined, confirmed: false }
 
       const current = freshNativeServer(dialog)
 
       if (refreshed && current && nativeConfigSignature(current.group.servers) !== previousSignature)
         return { fresh: current.fresh, confirmed: true }
 
-      if (attempt < NATIVE_SAVE_POLL_ATTEMPTS - 1)
+      if (attempt < NATIVE_SAVE_POLL_ATTEMPTS - 1) {
+        if ((nativeConfigVersions.get(target.serverId) ?? 0) !== versionBefore) continue
+
         await waitNativeConfigBumpOrDelay(target.serverId, NATIVE_SAVE_POLL_INTERVAL_MS)
+      }
     }
 
     return { fresh: freshNativeServer(dialog)?.fresh, confirmed: false }
   }
 
-  function applySavedNativeServer(dialog, target, result) {
-    if (!sameNativeTarget(target)) return
+  function applySavedNativeServer(dialog, target, result, startReloadGen = dialog.reloadGen ?? 0) {
+    if (!sameNativeTarget(target) || (dialog.reloadGen ?? 0) !== startReloadGen) return
 
     if (result?.confirmed && result.fresh) {
       dialog.original = structuredClone(result.fresh.fields || {})
       dialog.explicit = structuredClone(result.fresh.explicitFields || result.fresh.fields || {})
       dialog.type = result.fresh.type || dialog.type
+
+      if (state.dialog.nativeConfig !== dialog) return
+
+      dialog.error = ''
+      notify()
+
+      return
     }
 
-    if (state.dialog.nativeConfig !== dialog) return
-
-    dialog.error = ''
-    notify()
+    setNativeDialogError(dialog, target, t('Could not refresh native MCP configuration. Try again.'), startReloadGen)
   }
 
   async function applyNativeDialog(dialog, target, draft = dialog.draft, timeoutText = currentNativeTimeoutText()) {
-    if (dialog.mode !== 'edit' || !draft || !dialog.original || !sameNativeTarget(target)) return false
+    const startReloadGen = dialog.reloadGen ?? 0
+
+    if (dialog.mode !== 'edit' || !draft || !dialog.original || !sameNativeTarget(target) || dialog.reloading)
+      return false
 
     if (!canWrite()) {
-      setNativeDialogError(dialog, target, t('This OpenCode server does not allow configuration changes.'))
+      setNativeDialogError(
+        dialog,
+        target,
+        t('This OpenCode server does not allow configuration changes.'),
+        startReloadGen,
+      )
 
       return false
     }
@@ -1561,7 +1635,7 @@ function createRuntime(ctx) {
     if (validation.errors.length > 0) return false
 
     if (validation.changes.length === 0) {
-      if (state.dialog.nativeConfig === dialog && dialog.error) {
+      if (state.dialog.nativeConfig === dialog && (dialog.reloadGen ?? 0) === startReloadGen && dialog.error) {
         dialog.error = ''
         notify()
       }
@@ -1570,9 +1644,9 @@ function createRuntime(ctx) {
     }
 
     try {
-      const checked = await verifyFreshNativeDialog(dialog, target)
+      const checked = await verifyFreshNativeDialog(dialog, target, startReloadGen)
 
-      if (!checked) return false
+      if (!checked || (dialog.reloadGen ?? 0) !== startReloadGen) return false
 
       const preview = await nativeConfigCall(
         Server,
@@ -1587,6 +1661,8 @@ function createRuntime(ctx) {
         false,
         t,
       )
+
+      if ((dialog.reloadGen ?? 0) !== startReloadGen) return false
 
       if (typeof preview?.token !== 'string' || !preview.token)
         throw new Error(t('Native MCP configuration response was invalid.'))
@@ -1603,17 +1679,19 @@ function createRuntime(ctx) {
         t,
       )
 
-      const savedResult = await waitForSavedNativeServer(dialog, target, checked.signature)
+      const savedResult = await waitForSavedNativeServer(dialog, target, checked.signature, startReloadGen)
 
-      if (!sameNativeTarget(target)) return false
+      if (!sameNativeTarget(target) || (dialog.reloadGen ?? 0) !== startReloadGen) return false
 
       if (state.target && state.target.serverId === target.serverId) await loadMcpOnly(state.target)
 
-      applySavedNativeServer(dialog, target, savedResult)
+      if ((dialog.reloadGen ?? 0) !== startReloadGen) return false
 
-      return true
+      applySavedNativeServer(dialog, target, savedResult, startReloadGen)
+
+      return Boolean(savedResult?.confirmed)
     } catch (error) {
-      setNativeDialogError(dialog, target, errorMessage(error, t))
+      setNativeDialogError(dialog, target, errorMessage(error, t), startReloadGen)
 
       return false
     }
@@ -1854,6 +1932,9 @@ function createRuntime(ctx) {
   }
 
   function queuePreferencesReload() {
+    // Do not cancel an in-flight startup preferences retry loop.
+    if (!state.prefs && state.prefsLoading) return
+
     const target = state.target
     const selGen = selectionGeneration
     const scope = state.preferenceScope
@@ -1861,7 +1942,7 @@ function createRuntime(ctx) {
     const key = `prefs:${JSON.stringify([owner, targetKey(target), scope, selGen])}`
 
     throttler.queue(key, async () => {
-      if (!samePrefsSelection(selGen, target, scope)) return
+      if (!samePrefsSelection(selGen, target, scope) || (!state.prefs && state.prefsLoading)) return
 
       await reloadPreferences({ quiet: Boolean(state.prefs) })
     })
@@ -2300,6 +2381,12 @@ function createRuntime(ctx) {
 
       const desired = change.action === 'connect' ? 'enabled' : 'disabled'
 
+      if (state.prefs?.persistMcp) {
+        const persisted = ownValue(state.prefs.desiredMcpStates, change.name)
+
+        if (persisted && persisted !== desired) return false
+      }
+
       return mcpRestoreAction(current.status, desired) === change.action
     })
 
@@ -2431,8 +2518,12 @@ function createRuntime(ctx) {
         if (changeNames.has(item.name)) continue
 
         const desired = ownValue(info.preset, item.name)
+        const staleTransient = state.mcp.transient.get(item.name)
 
-        if (desired && mcpRestoreAction(item.status, desired) === undefined) {
+        if (
+          desired &&
+          (mcpRestoreAction(item.status, desired) === undefined || (staleTransient && staleTransient !== desired))
+        ) {
           state.mcp.transient.delete(item.name)
           clearFailure(item.name)
         }
@@ -2762,6 +2853,8 @@ function createRuntime(ctx) {
 
   async function changeGroups(target, method, input, selGen = selectionGeneration) {
     state.groupMutating++
+    let succeeded = false
+
     try {
       const prefs = await preferenceRequest(target, method, input, true, selGen)
 
@@ -2798,10 +2891,13 @@ function createRuntime(ctx) {
       }
 
       groupSync?.changed()
+      succeeded = true
 
       return prefs
     } finally {
       state.groupMutating = Math.max(0, state.groupMutating - 1)
+
+      if (!succeeded) notify()
     }
   }
 
@@ -2840,7 +2936,11 @@ function createRuntime(ctx) {
         selGen,
       )
 
-      if (!samePrefsSelection(selGen, target, scope)) return false
+      if (!samePrefsSelection(selGen, target, scope)) {
+        notify()
+
+        return false
+      }
 
       prefsGeneration++
       state.prefsLoading = false
@@ -2911,7 +3011,11 @@ function createRuntime(ctx) {
     try {
       const prefs = await changeGroups(target, method, { ...contextFor(target, scope), ...input }, selGen)
 
-      if (!commitPrefs(selGen, target, scope, prefs)) return false
+      if (!commitPrefs(selGen, target, scope, prefs)) {
+        notify()
+
+        return false
+      }
 
       if (method === 'moveGroup' && input.group && input.destination)
         migrateCollapsedGroups(input.group, input.destination)
@@ -2963,7 +3067,7 @@ function createRuntime(ctx) {
   }
 
   async function promptNewGroup(parentPath = '', rename = '') {
-    if (state.settings.busy) return false
+    if (state.settings.busy || state.groupMutating > 0) return false
 
     const target = state.target
     const selGen = selectionGeneration
@@ -3032,7 +3136,11 @@ function createRuntime(ctx) {
           selGen,
         )
 
-        if (!commitPrefs(selGen, target, scope, prefs)) return false
+        if (!commitPrefs(selGen, target, scope, prefs)) {
+          notify()
+
+          return false
+        }
 
         state.hoveredGroup = parent
         notify()
@@ -3224,7 +3332,11 @@ function createRuntime(ctx) {
         selGen,
       )
 
-      if (!commitPrefs(selGen, target, scope, prefs)) return false
+      if (!commitPrefs(selGen, target, scope, prefs)) {
+        notify()
+
+        return false
+      }
 
       state.hoveredGroup = ''
       notify()
@@ -3246,6 +3358,8 @@ function createRuntime(ctx) {
   }
 
   async function deleteGroup(path) {
+    if (state.settings.busy || state.groupMutating > 0) return false
+
     const group = normalizeGroupStorageValue(path)
 
     if (!group) return false
@@ -3288,7 +3402,11 @@ function createRuntime(ctx) {
         selGen,
       )
 
-      if (!commitPrefs(selGen, target, scope, prefs)) return false
+      if (!commitPrefs(selGen, target, scope, prefs)) {
+        notify()
+
+        return false
+      }
 
       const prefixCheck = (value) => {
         const normalized = groupPathKey(value)
@@ -3410,9 +3528,9 @@ function createRuntime(ctx) {
 
       for (const { info, entry } of entries) {
         const prevState = previousStates.get(info.key)
+        const ready = !info.state || info.state === 'ready'
         const needsLoad =
-          (!entry.loaded && !entry.configPending) ||
-          Boolean(entry.error) ||
+          (ready && ((!entry.loaded && !entry.configPending) || Boolean(entry.error))) ||
           (prevState !== info.state && info.state === 'ready')
 
         if (needsLoad) throttler.queue(`native-config-server:${info.key}`, () => loadNativeServer(info.key, true))

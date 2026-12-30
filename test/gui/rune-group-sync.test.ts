@@ -598,3 +598,230 @@ test('group sync pauses persistent auth/404 errors and avoids redundant fan-out 
   expect(rpcCalls.some((call) => call.server === 'peer-b')).toBe(true)
   expect(rpcCalls.some((call) => call.server === 'peer-a')).toBe(false)
 })
+
+test('group sync protects against corrupt baselines and empty remotes, handles SSE echoes and concurrent local edits, and cleans up on abort', async () => {
+  const listeners = {
+    servers: new Set<() => void>(),
+    events: new Map<string, Set<(event: unknown) => void>>(),
+  }
+  const { values, store } = syncStore()
+  const serversList = [
+    { key: 'local', isLocal: true, state: 'ready' },
+    { key: 'peer-a', isLocal: false, state: 'ready' },
+    { key: 'peer-b', isLocal: false, state: 'ready' },
+  ]
+  const workLayout = JSON.stringify({ scoped: true, groups: {}, paths: ['Work'], order: {}, rows: [] })
+  const emptyLayout = JSON.stringify({ scoped: true, groups: {}, paths: [], order: {}, rows: [] })
+  const peerLayouts = new Map<string, string>([['peer-b', emptyLayout]])
+  const mergeInputs: Record<string, string>[] = []
+  const rpcCalls: { server?: string; method: string; input: Record<string, string> }[] = []
+  let now = 1_700_000_000_000
+  const failPeerA = true
+  let mergeChanged = false
+  let mergeResultLayout = workLayout
+  let onMergeHook: (() => Promise<void>) | undefined
+  let onWriteHook: (() => void) | undefined
+  let corruptBaseOnce = false
+  let conflictCount = 0
+  let clearedInterval: unknown
+  const fakeInterval = { id: 'sync-interval' } as unknown as ReturnType<typeof setInterval>
+  const originalClearInterval = globalThis.clearInterval
+  const ac = new AbortController()
+
+  // Seed non-empty baseline for peer-b while remote peer-b is completely empty (fresh wipe).
+  values.set('scopedGroupSyncBase:peer-b', workLayout)
+
+  const queued: (() => Promise<void>)[] = []
+  const drain = async () => {
+    while (queued.length > 0) await queued.shift()?.()
+  }
+  const emit = (serverKey: string, payload: unknown = {}) => {
+    const callbacks = listeners.events.get(serverKey)
+
+    if (!callbacks) return
+
+    for (const cb of callbacks) cb(payload)
+  }
+
+  const ctx = {
+    GetService: (name: string) => {
+      if (name === 'Servers')
+        return {
+          List: () => serversList,
+          Changed: { Connect: (cb: () => void) => void listeners.servers.add(cb) },
+        }
+
+      if (name === 'Store') return store
+
+      if (name === 'System') return { Now: () => now }
+
+      return {
+        OnEvent: (_event: string, opts?: { server?: string }) => ({
+          Connect: (cb: (event: unknown) => void) => {
+            const key = opts?.server ?? '*'
+            const set = listeners.events.get(key) ?? new Set()
+
+            set.add(cb)
+            listeners.events.set(key, set)
+
+            return { Disconnect: () => void set.delete(cb) }
+          },
+        }),
+        RpcAsync: async (_id: string, method: string, input: Record<string, string>, opts?: { server?: string }) => {
+          rpcCalls.push({ server: opts?.server, method, input })
+
+          if (opts?.server === 'peer-a' && failPeerA) return { ok: false, status: 403, json: { message: 'Forbidden' } }
+
+          if (method === 'mergeGroups') {
+            mergeInputs.push({ ...input })
+
+            if (onMergeHook) {
+              const hook = onMergeHook
+
+              onMergeHook = undefined
+              await hook()
+            }
+
+            if (corruptBaseOnce && input.base) {
+              corruptBaseOnce = false
+
+              return { ok: false, status: 400, json: { message: 'Invalid or foreign MCP group layout' } }
+            }
+
+            return {
+              ok: true,
+              status: 200,
+              json: { output: JSON.stringify({ layout: mergeResultLayout, changed: mergeChanged }) },
+            }
+          }
+
+          if (method === 'groupLayout' && input.layout === undefined) {
+            return {
+              ok: true,
+              status: 200,
+              json: { output: peerLayouts.get(opts?.server ?? '') ?? emptyLayout },
+            }
+          }
+
+          if (method === 'groupLayout' && input.layout !== undefined) {
+            if (conflictCount > 0) {
+              conflictCount -= 1
+
+              return { ok: false, status: 409, json: { message: 'MCP groups changed during sync' } }
+            }
+
+            peerLayouts.set(opts?.server ?? '', input.layout)
+            onWriteHook?.()
+
+            return { ok: true, status: 200, json: { output: input.layout } }
+          }
+
+          return { ok: false, status: 500 }
+        },
+      }
+    },
+  }
+
+  globalThis.clearInterval = (id?: ReturnType<typeof setInterval>) => {
+    clearedInterval = id
+    originalClearInterval(id)
+  }
+
+  try {
+    startGroupSync(
+      ctx,
+      {
+        spawn: (fn: () => Promise<void>) => queued.push(fn),
+        defer: (fn: () => Promise<void>) => queued.push(fn),
+        signal: ac.signal,
+      },
+      () => fakeInterval,
+    )
+
+    // 1) Empty remote peer-b with non-empty baseline omits `base` so local layout is preserved,
+    //    and peer-a is paused on 403.
+    await drain()
+    expect(mergeInputs).toHaveLength(1)
+    expect(mergeInputs[0].base).toBeUndefined()
+    expect(peerLayouts.get('peer-b')).toBe(workLayout)
+    expect(values.get('scopedGroupSyncBase:peer-b')).toBe(workLayout)
+
+    // 2) Self-echo from peer-b's write does NOT trigger a redundant sync round-trip.
+    rpcCalls.length = 0
+    emit('peer-b')
+    await drain()
+    expect(rpcCalls).toHaveLength(0)
+
+    // 3) Next genuine peer-b edit DOES sync; if baseline is corrupt, client clears baseline and retries once without base.
+    const teamLayout = JSON.stringify({ scoped: true, groups: {}, paths: ['Team'], order: {}, rows: [] })
+
+    peerLayouts.set('peer-b', teamLayout)
+    mergeResultLayout = teamLayout
+    mergeChanged = true
+    corruptBaseOnce = true
+    mergeInputs.length = 0
+    rpcCalls.length = 0
+    emit('peer-b')
+    await drain()
+    expect(mergeInputs).toHaveLength(2)
+    expect(mergeInputs[0].base).toBe(workLayout)
+    expect(mergeInputs[1].base).toBeUndefined()
+    expect(values.get('scopedGroupSyncBase:peer-b')).toBe(teamLayout)
+    // Fan-out on changed:true skips paused peer-a.
+    expect(rpcCalls.some((call) => call.server === 'peer-a')).toBe(false)
+
+    // 4) Delayed async local SSE echo from our own mergeGroups(changed: true) is suppressed and does NOT unpause peer-a.
+    rpcCalls.length = 0
+    emit('local', { serverId: 'local' })
+    await drain()
+    expect(rpcCalls).toHaveLength(0)
+
+    // 5) Genuine local edit arriving DURING mergeGroups(changed: false) is not dropped and skips paused peer-a.
+    mergeChanged = false
+    rpcCalls.length = 0
+    onMergeHook = async () => {
+      emit('local', { serverId: 'local' })
+    }
+    emit('peer-b')
+    await drain()
+    // First sync from peer-b + follow-up non-unpausing sync triggered by concurrent local event = 2 peer-b reads, 0 peer-a.
+    expect(rpcCalls.filter((call) => call.server === 'peer-b' && call.method === 'groupLayout')).toHaveLength(2)
+    expect(rpcCalls.some((call) => call.server === 'peer-a')).toBe(false)
+
+    // 6) In-flight peer write echo arriving during write does not cause redundant sync.
+    const nextLayout = JSON.stringify({ scoped: true, groups: {}, paths: ['Next'], order: {}, rows: [] })
+
+    mergeResultLayout = nextLayout
+    onWriteHook = () => {
+      emit('peer-b', { serverId: 'peer-b' })
+    }
+    rpcCalls.length = 0
+    emit('local', { serverId: 'local' })
+    await drain()
+    expect(rpcCalls.filter((call) => call.server === 'peer-b' && call.method === 'groupLayout')).toHaveLength(2)
+    onWriteHook = undefined
+
+    // 7) Exhausting conflict retries resets on explicit refresh(true), and abort clears interval & retry timers.
+    now += 60_000
+    mergeResultLayout = workLayout
+    conflictCount = 10
+    for (let attempt = 0; attempt < 5; attempt++) {
+      emit('local', { serverId: 'local' })
+      await drain()
+    }
+    // Explicit refresh(true) via servers.Changed resets conflictAttempts so a conflict schedules a timer again.
+    conflictCount = 1
+    for (const cb of listeners.servers) cb()
+    await drain()
+
+    // Abort clears interval and pending conflict retry timers, preventing further work.
+    ac.abort()
+    expect(clearedInterval).toBe(fakeInterval)
+    rpcCalls.length = 0
+    emit('local', { serverId: 'local' })
+    await drain()
+    expect(rpcCalls).toHaveLength(0)
+  } finally {
+    globalThis.clearInterval = originalClearInterval
+  }
+})

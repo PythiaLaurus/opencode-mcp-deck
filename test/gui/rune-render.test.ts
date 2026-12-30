@@ -1191,8 +1191,12 @@ test('MCP group plus buttons create groups at the section and hovered subgroup l
   expect(created).toEqual([''])
 
   const hiddenAdd = find(page, (node) => node.type === 'iconButton' && node.props.label === 'New group in Work')!
+  const hiddenRename = find(page, (node) => node.type === 'button' && node.props.label === 'Rename Work')!
+  const hiddenDelete = find(page, (node) => node.type === 'button' && node.props.label === 'Delete Work')!
 
-  expect(hiddenAdd.props.disabled).toBe(false)
+  expect(hiddenAdd.props.disabled).toBe(true)
+  expect(hiddenRename.props.disabled).toBe(true)
+  expect(hiddenDelete.props.disabled).toBe(true)
   expect(find(page, (node) => node.props.key === 'add-slot')?.props.opacity).toBe(0)
 
   runtime.state.hoveredGroup = 'Work/Core'
@@ -2607,4 +2611,55 @@ test('Phase 3 Desktop UX: native Reload latest, remote no-gui command, empty ser
   expect(copyCmdBtn.props.text).toBe('Copy command')
   ;(copyCmdBtn.props.onPress as () => void)()
   expect(copied).toEqual(['opencode plugin add "opencode-mcp-deck@^0.0.1-no-gui"'])
+})
+
+test('native config dialog disables controls while reloading and settings disables group controls during groupMutating', () => {
+  const ui = createUi()
+  const runtime = baseRuntime()
+
+  Object.assign(runtime.state.dialog.nativeConfig, {
+    mode: 'edit',
+    serverKey: 'local',
+    server: 'alpha',
+    serverName: 'WSL',
+    serverLabel: 'Local',
+    serverIsLocal: true,
+    source: '/synthetic/opencode.jsonc',
+    scope: 'global',
+    type: 'local',
+    original: {},
+    draft: { disabled: false, codemode: 'default', pool: 'default', protocol: 'default' },
+    error: 'Native MCP configuration changed. Reload latest values or reopen this editor.',
+    reloading: true,
+    targetKey: 'local',
+  })
+  runtime.nativeConfigDialogState = () => ({
+    dialog: runtime.state.dialog.nativeConfig,
+    blocked: '',
+    validation: { patch: {}, changes: [], errors: [] },
+  })
+  Object.assign(runtime, { reloadNativeConfig: async () => true })
+
+  const dialog = renderNativeConfigDialog(view, runtime, ui)
+
+  expect(find(dialog, (node) => node.type === 'switch')?.props.disabled).toBe(true)
+  expect(findAll(dialog, (node) => node.type === 'select').every((node) => node.props.disabled === true)).toBe(true)
+  expect(findAll(dialog, (node) => node.type === 'field').every((node) => node.props.disabled === true)).toBe(true)
+  expect(find(dialog, (node) => node.type === 'button' && node.props.key === 'reload-latest')?.props.disabled).toBe(
+    true,
+  )
+
+  // Settings group actions disable while groupMutating > 0 even when hovered.
+  runtime.state.hoveredGroup = 'Core'
+  Object.assign(runtime.state, { groupMutating: 1 })
+  const page = renderSettingsPage(view, runtime, ui)
+
+  expect(find(page, (node) => node.type === 'button' && node.props.key === 'rename-group')?.props.disabled).toBe(true)
+  expect(find(page, (node) => node.type === 'button' && node.props.key === 'delete-group')?.props.disabled).toBe(true)
+  expect(
+    find(page, (node) => node.type === 'iconButton' && node.props.label === 'New group in Core')?.props.disabled,
+  ).toBe(true)
+  expect(find(page, (node) => node.type === 'iconButton' && node.props.label === 'New MCP group')?.props.disabled).toBe(
+    true,
+  )
 })
