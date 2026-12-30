@@ -196,6 +196,8 @@ function composeNativeServers(configured, runtimeItems) {
 }
 
 function buildNativeGroup(entry) {
+  const runtimeItems = entry.ownsDeck ? entry.runtimeItems.filter((item) => item.name !== 'deck') : entry.runtimeItems
+
   return {
     key: entry.info.key,
     name: entry.info.name,
@@ -204,7 +206,7 @@ function buildNativeGroup(entry) {
     loading: Boolean(entry.configPending),
     mcpApps: entry.mcpApps,
     error: entry.error,
-    servers: entry.error ? [] : composeNativeServers(entry.configured, entry.runtimeItems),
+    servers: entry.error ? [] : composeNativeServers(entry.configured, runtimeItems),
     warnings: entry.error ? [] : entry.warnings,
   }
 }
@@ -848,6 +850,7 @@ function createRuntime(ctx) {
         runtimeGen: 0,
         mcpAppsGen: 0,
         configPending: false,
+        ownsDeck: false,
         configured: [],
         runtimeItems: [],
         warnings: [],
@@ -1003,6 +1006,7 @@ function createRuntime(ctx) {
       if (!result || !Array.isArray(result.servers))
         throw new Error(t('Native MCP configuration response was invalid.'))
 
+      entry.ownsDeck = Boolean(result.ownsDeck)
       entry.configured = result.servers
       entry.warnings = Array.isArray(result.warnings) ? result.warnings.map(String) : []
 
@@ -1114,6 +1118,13 @@ function createRuntime(ctx) {
       const items = normalizeMcpItems(await mcpList(Server, target, t))
 
       if (nativeServerState.get(serverKey) !== entry || runtimeGen !== entry.runtimeGen) return false
+
+      if (
+        !entry.ownsDeck &&
+        items.some((item) => item.name === 'deck') &&
+        entry.runtimeItems.every((item) => item.name !== 'deck')
+      )
+        return loadNativeServer(serverKey, true)
 
       entry.runtimeItems = items
 

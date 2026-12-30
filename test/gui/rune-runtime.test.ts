@@ -3829,3 +3829,57 @@ test('queuePreferencesReload preserves startup retries, retryBulk honors updated
   await serversFixture.drain()
   expect(serversFixture.runtime.state.nativeConfig.groups.find((group) => group.key === 'peer')?.error).toBe('')
 })
+
+test('Desktop Settings native MCP groups hide Deck-owned internal deck transport while keeping user-owned deck', async () => {
+  const owned = createFixture({
+    items: [
+      { name: 'alpha', status: { status: 'connected' } },
+      { name: 'deck', status: { status: 'connected' } },
+    ],
+    onRpc: async (id, method) => {
+      if (id !== 'opencode-mcp-deck.native-config' || method !== 'state') return
+
+      return {
+        ok: true,
+        status: 200,
+        json: {
+          output: JSON.stringify({
+            servers: [
+              {
+                name: 'alpha',
+                type: 'local',
+                source: '/synthetic/work/opencode.jsonc',
+                scope: 'global',
+                editable: true,
+                fields: {},
+                explicitFields: {},
+              },
+            ],
+            warnings: [],
+            ownsDeck: true,
+          }),
+        },
+      }
+    },
+  })
+
+  owned.runtime.start()
+  await owned.drain()
+  expect(owned.runtime.state.nativeConfig.groups[0].servers.map((server: { name: string }) => server.name)).toEqual([
+    'alpha',
+  ])
+
+  const external = createFixture({
+    items: [
+      { name: 'alpha', status: { status: 'connected' } },
+      { name: 'deck', status: { status: 'connected' } },
+    ],
+  })
+
+  external.runtime.start()
+  await external.drain()
+  expect(external.runtime.state.nativeConfig.groups[0].servers.map((server: { name: string }) => server.name)).toEqual([
+    'alpha',
+    'deck',
+  ])
+})

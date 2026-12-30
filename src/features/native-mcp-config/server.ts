@@ -3,6 +3,7 @@ import { open, realpath, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 import { opencodeConfigRoot } from '../../shared/lib/xdg'
+import { panelOwners } from '../sidebar-settings/server/desktop'
 
 import { inspectNativeMcpServer, parseNativeMcpPatch, patchNativeMcpConfig, sanitizeNativeMcpFields } from './model'
 import { NativeMcpConfigRpc } from './rpc'
@@ -391,7 +392,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
 
     signal.throwIfAborted()
 
-    return JSON.stringify({ servers, warnings })
+    return JSON.stringify({ servers, warnings, ...(panelOwners.has(host) && { ownsDeck: true }) })
   }
 
   async function previewRequest(

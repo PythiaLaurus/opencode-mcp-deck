@@ -7737,7 +7737,7 @@ async function setupNativeMcpConfigServer(host) {
       servers.push(base);
     }
     signal.throwIfAborted();
-    return JSON.stringify({ servers, warnings });
+    return JSON.stringify({ servers, warnings, ...panelOwners.has(host) && { ownsDeck: true } });
   }
   async function previewRequest(input, signal) {
     const sessionID = optionalSessionID(input.sessionID);
