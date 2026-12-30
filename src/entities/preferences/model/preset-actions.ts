@@ -32,14 +32,18 @@ export function createPreferencePresetActions(input: {
     },
     updateMcpPreset(name: string, states: Record<string, DesiredMcpState>) {
       input.requireHydration()
+      const presets = input.mcpPresets()
 
-      if (!input.mcpPresets()[name]) return false
+      if (!Object.hasOwn(presets, name)) return false
+
+      if (input.isConfiguredOnlyPreset?.(name))
+        throw new Error('Configured default presets cannot be updated here; edit the configuration file')
 
       if (Object.keys(states).length === 0) throw new Error('There are no MCP servers to save')
 
       const preset = { ...states }
 
-      input.persistMcpPresets({ ...input.mcpPresets(), [name]: preset }, { operation: 'update', name, states: preset })
+      input.persistMcpPresets({ ...presets, [name]: preset }, { operation: 'update', name, states: preset })
 
       return true
     },

@@ -52,18 +52,22 @@ export function createV2McpSource(context: Plugin.Context): McpSource {
     }
   }
 
+  const RETRYABLE_BACKOFF_MS = 2000
+
   // Key the check by the host's row, so a later registration with the same
   // name never inherits the ownership of a previous transport.
-  const registrations = new WeakMap<object, { hidden: () => boolean; ready: Promise<void> }>()
+  const registrations = new WeakMap<
+    object,
+    { hidden: () => boolean; ready: Promise<void>; retryAfter: () => number | undefined }
+  >()
 
   function inspect(target: Target, deck: object) {
     const locKey = locationKey(target)
     const [hidden, setHidden] = createSignal(knownOwned.get(locKey) ?? true)
+    let nextRetryAt: number | undefined
     const ready = owned(target).then((result) => {
       if (result.retryable) {
-        if (registrations.get(deck)?.ready === ready) registrations.delete(deck)
-
-        setHidden(true)
+        if (registrations.get(deck)?.ready === ready) nextRetryAt = Date.now() + RETRYABLE_BACKOFF_MS
 
         return
       }
@@ -72,17 +76,18 @@ export function createV2McpSource(context: Plugin.Context): McpSource {
       setHidden(result.owned)
     })
 
-    return { hidden, ready }
+    return { hidden, ready, retryAfter: () => nextRetryAt }
   }
 
-  function registration(target: Target, items: ReturnType<McpSource['list']>) {
+  function registration(target: Target, items: ReturnType<McpSource['list']>, allowRetry = false) {
     const deck = items.find((item) => item.name === 'deck')
 
     if (!deck) return
 
     let check = registrations.get(deck)
+    const retryAt = check?.retryAfter()
 
-    if (!check) {
+    if (!check || (retryAt !== undefined && (allowRetry || Date.now() >= retryAt))) {
       check = inspect(target, deck)
       registrations.set(deck, check)
     }
@@ -101,7 +106,7 @@ export function createV2McpSource(context: Plugin.Context): McpSource {
     internal: (target, name) => name === 'deck' && !!registration(target, source.list(target))?.hidden(),
     async refresh(target, force, signal) {
       const items = await source.refresh(target, force, signal)
-      const check = registration(target, items)
+      const check = registration(target, items, true)
 
       if (check) await raceWithSignal(check.ready, signal)
 

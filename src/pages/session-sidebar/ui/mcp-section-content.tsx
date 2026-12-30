@@ -79,7 +79,7 @@ export function McpSectionContent(props: {
                 return (
                   <Show when={current()}>
                     {(item) => (
-                      <>
+                      <box>
                         <Show
                           when={
                             model.grouped() &&
@@ -123,7 +123,7 @@ export function McpSectionContent(props: {
                           }
                           onToggleFavorite={() => props.preferences.toggleFavoriteMcpServer?.(name)}
                         />
-                      </>
+                      </box>
                     )}
                   </Show>
                 )

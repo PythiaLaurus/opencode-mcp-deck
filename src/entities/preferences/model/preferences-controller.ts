@@ -300,7 +300,7 @@ export function createPreferencesModel(
         else if (mcpPreset.operation === 'rename') {
           isApplied =
             (name === mcpPreset.name &&
-              (mcpPreset.previousName === mcpPreset.name || !actual[mcpPreset.previousName])) ||
+              (mcpPreset.previousName === mcpPreset.name || !Object.hasOwn(actual, mcpPreset.previousName))) ||
             configuredOnly(mcpPreset.previousName)
         } else {
           isApplied =

@@ -143,4 +143,8 @@ test('preferences controller filters @server groups, exposes activeWorktreeLabel
 
   expect(() => controller.deleteMcpPreset('Builtin')).toThrow('Configured default presets cannot be deleted')
   expect(() => controller.renameMcpPreset('Builtin', 'Custom')).toThrow('Configured default presets cannot be renamed')
+  expect(() => controller.updateMcpPreset('Builtin', { docs: 'disabled' })).toThrow(
+    'Configured default presets cannot be updated',
+  )
+  expect(controller.updateMcpPreset('toString', { docs: 'enabled' })).toBe(false)
 })

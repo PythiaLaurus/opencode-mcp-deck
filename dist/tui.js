@@ -2284,12 +2284,15 @@ function createPreferencePresetActions(input) {
     },
     updateMcpPreset(name, states) {
       input.requireHydration();
-      if (!input.mcpPresets()[name])
+      const presets = input.mcpPresets();
+      if (!Object.hasOwn(presets, name))
         return false;
+      if (input.isConfiguredOnlyPreset?.(name))
+        throw new Error("Configured default presets cannot be updated here; edit the configuration file");
       if (Object.keys(states).length === 0)
         throw new Error("There are no MCP servers to save");
       const preset = { ...states };
-      input.persistMcpPresets({ ...input.mcpPresets(), [name]: preset }, { operation: "update", name, states: preset });
+      input.persistMcpPresets({ ...presets, [name]: preset }, { operation: "update", name, states: preset });
       return true;
     },
     renameMcpPreset(current, value) {
@@ -3290,7 +3293,7 @@ function createPreferencesModel(ports, defaults, store, configured = {}) {
       if (mcpPreset.operation === "delete")
         isApplied = !name;
       else if (mcpPreset.operation === "rename") {
-        isApplied = name === mcpPreset.name && (mcpPreset.previousName === mcpPreset.name || !actual[mcpPreset.previousName]) || configuredOnly(mcpPreset.previousName);
+        isApplied = name === mcpPreset.name && (mcpPreset.previousName === mcpPreset.name || !Object.hasOwn(actual, mcpPreset.previousName)) || configuredOnly(mcpPreset.previousName);
       } else {
         isApplied = Boolean(name) && Object.keys(actual[name]).length === Object.keys(mcpPreset.states).length && Object.entries(mcpPreset.states).every(([server, state]) => actual[name][server] === state);
       }
@@ -6333,73 +6336,78 @@ function McpSectionContent(props) {
                     get when() {
                       return current();
                     },
-                    children: (item) => [_$createComponent31(Show9, {
-                      get when() {
-                        return _$memo16(() => !!model.grouped())() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item().bucket);
-                      },
-                      get children() {
-                        return _$createComponent31(McpGroupHeader, {
-                          get api() {
-                            return props.api;
-                          },
-                          get interaction() {
-                            return props.interaction;
-                          },
-                          get bucket() {
-                            return item().bucket;
-                          },
-                          get count() {
-                            return model.groupNames(item().bucket).length;
-                          },
-                          get status() {
-                            return model.groupStatus(item().bucket);
-                          },
-                          get disabled() {
-                            return model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item().bucket);
-                          },
-                          get marginTop() {
-                            return index() > 0 ? 1 : 0;
-                          },
-                          get position() {
-                            return {
-                              section: props.navigationSection,
-                              row: 9 + index() * 3,
-                              column: 0
-                            };
-                          },
-                          onToggle: () => void props.controller.toggleGroup(item().bucket, model.groupNames(item().bucket), model.target())
-                        });
-                      }
-                    }), _$createComponent31(McpRow, {
-                      get item() {
-                        return item();
-                      },
-                      get position() {
-                        return {
-                          section: props.navigationSection,
-                          row: 10 + index() * 3,
-                          column: 0
-                        };
-                      },
-                      get state() {
-                        return props.controller.serverState(name, model.target());
-                      },
-                      get disabled() {
-                        return model.bulkRunning() || !model.canChange(mcpToggleAction2(item().status));
-                      },
-                      onToggle: () => void props.controller.toggle(name).catch(() => {}),
-                      onRetry: () => void props.controller.retryServer(name, model.target())?.catch(() => {}),
-                      get favorite() {
-                        return model.favorites().has(name);
-                      },
-                      get favoriteDisabled() {
-                        return props.preferences.ready?.() === false;
-                      },
-                      get separator() {
-                        return _$memo16(() => !!(!model.grouped() && index() > 0 && model.favorites().has(model.filtered()[index() - 1].name)))() && !model.favorites().has(name);
-                      },
-                      onToggleFavorite: () => props.preferences.toggleFavoriteMcpServer?.(name)
-                    })]
+                    children: (item) => (() => {
+                      var _el$6 = _$createElement22("box");
+                      _$insert21(_el$6, _$createComponent31(Show9, {
+                        get when() {
+                          return _$memo16(() => !!model.grouped())() && (index() === 0 || model.filtered()[index() - 1]?.bucket !== item().bucket);
+                        },
+                        get children() {
+                          return _$createComponent31(McpGroupHeader, {
+                            get api() {
+                              return props.api;
+                            },
+                            get interaction() {
+                              return props.interaction;
+                            },
+                            get bucket() {
+                              return item().bucket;
+                            },
+                            get count() {
+                              return model.groupNames(item().bucket).length;
+                            },
+                            get status() {
+                              return model.groupStatus(item().bucket);
+                            },
+                            get disabled() {
+                              return model.bulkRunning() || model.mutationRunning() || !model.canChangeGroup(item().bucket);
+                            },
+                            get marginTop() {
+                              return index() > 0 ? 1 : 0;
+                            },
+                            get position() {
+                              return {
+                                section: props.navigationSection,
+                                row: 9 + index() * 3,
+                                column: 0
+                              };
+                            },
+                            onToggle: () => void props.controller.toggleGroup(item().bucket, model.groupNames(item().bucket), model.target())
+                          });
+                        }
+                      }), null);
+                      _$insert21(_el$6, _$createComponent31(McpRow, {
+                        get item() {
+                          return item();
+                        },
+                        get position() {
+                          return {
+                            section: props.navigationSection,
+                            row: 10 + index() * 3,
+                            column: 0
+                          };
+                        },
+                        get state() {
+                          return props.controller.serverState(name, model.target());
+                        },
+                        get disabled() {
+                          return model.bulkRunning() || !model.canChange(mcpToggleAction2(item().status));
+                        },
+                        onToggle: () => void props.controller.toggle(name).catch(() => {}),
+                        onRetry: () => void props.controller.retryServer(name, model.target())?.catch(() => {}),
+                        get favorite() {
+                          return model.favorites().has(name);
+                        },
+                        get favoriteDisabled() {
+                          return props.preferences.ready?.() === false;
+                        },
+                        get separator() {
+                          return _$memo16(() => !!(!model.grouped() && index() > 0 && model.favorites().has(model.filtered()[index() - 1].name)))() && !model.favorites().has(name);
+                        },
+                        onToggleFavorite: () => props.preferences.toggleFavoriteMcpServer?.(name)
+                      }), null);
+                      return _el$6;
+                    })()
                   });
                 }
               });
@@ -7425,28 +7433,30 @@ function createV2McpSource(context) {
       return { owned: false };
     }
   }
+  const RETRYABLE_BACKOFF_MS = 2000;
   const registrations = new WeakMap;
   function inspect(target, deck) {
     const locKey = locationKey(target);
     const [hidden, setHidden] = createSignal16(knownOwned.get(locKey) ?? true);
+    let nextRetryAt;
     const ready = owned(target).then((result) => {
       if (result.retryable) {
         if (registrations.get(deck)?.ready === ready)
-          registrations.delete(deck);
-        setHidden(true);
+          nextRetryAt = Date.now() + RETRYABLE_BACKOFF_MS;
         return;
       }
       knownOwned.set(locKey, result.owned);
       setHidden(result.owned);
     });
-    return { hidden, ready };
+    return { hidden, ready, retryAfter: () => nextRetryAt };
   }
-  function registration(target, items) {
+  function registration(target, items, allowRetry = false) {
     const deck = items.find((item) => item.name === "deck");
     if (!deck)
       return;
     let check = registrations.get(deck);
-    if (!check) {
+    const retryAt = check?.retryAfter();
+    if (!check || retryAt !== undefined && (allowRetry || Date.now() >= retryAt)) {
       check = inspect(target, deck);
       registrations.set(deck, check);
     }
@@ -7461,7 +7471,7 @@ function createV2McpSource(context) {
     internal: (target, name) => name === "deck" && !!registration(target, source.list(target))?.hidden(),
     async refresh(target, force, signal) {
       const items = await source.refresh(target, force, signal);
-      const check = registration(target, items);
+      const check = registration(target, items, true);
       if (check)
         await raceWithSignal(check.ready, signal);
       signal.throwIfAborted();

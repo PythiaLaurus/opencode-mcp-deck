@@ -1497,4 +1497,65 @@ test('native MCP source falls back to directory inventory when workspace-scoped 
   const second = await v2Source.refresh(target, true, signal)
 
   expect(second.map((item) => item.name)).toEqual(['deck', 'docs'])
+
+  // A subsequent retryable error on a new deck row does not spin in a tight loop when list() re-runs.
+  const nextDeck = { name: 'deck', status: { status: 'connected' as const } }
+  let probeCalls = 0
+  const stableSource = createV2McpSource({
+    data: {
+      location: {
+        mcp: {
+          server: {
+            list: () => [nextDeck, ...dirRows],
+            sync: async () => {},
+            invalidate() {},
+          },
+        },
+      },
+    },
+    client: {
+      rpc: () => ({
+        state: async () => {
+          probeCalls += 1
+
+          if (probeCalls === 1) throw Object.assign(new Error('not found'), { status: 404 })
+
+          throw Object.assign(new Error('temporarily unavailable'), { status: 503 })
+        },
+      }),
+    },
+  } as unknown as Parameters<typeof createV2McpSource>[0])
+
+  await stableSource.refresh(target, true, signal)
+  // Trigger a fresh row object after knownOwned became false.
+  const replacementDeck = { name: 'deck', status: { status: 'connected' as const } }
+  let replacementCalls = 0
+  const backoffSource = createV2McpSource({
+    data: {
+      location: {
+        mcp: {
+          server: {
+            list: () => [replacementDeck, ...dirRows],
+            sync: async () => {},
+            invalidate() {},
+          },
+        },
+      },
+    },
+    client: {
+      rpc: () => ({
+        state: async () => {
+          replacementCalls += 1
+          throw Object.assign(new Error('temporarily unavailable'), { status: 503 })
+        },
+      }),
+    },
+  } as unknown as Parameters<typeof createV2McpSource>[0])
+
+  await backoffSource.refresh(target, true, signal)
+  // Calling list() repeatedly during the backoff window must not fire additional RPCs.
+  backoffSource.list(target)
+  backoffSource.list(target)
+  await Bun.sleep(10)
+  expect(replacementCalls).toBe(1)
 })
