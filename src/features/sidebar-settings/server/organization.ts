@@ -3,8 +3,10 @@ import {
   GROUP_START,
   type PreferencesDocument,
   builtInPreferences,
+  hasScopedStateForServer,
   parseDesiredMcpStates,
   resolvePreferences,
+  scopedMcpIdentity,
   sharedPreferencesStore,
 } from '../../../entities/preferences/server'
 import { pluginConfig } from '../../../shared/config'
@@ -12,6 +14,7 @@ import { pluginConfig } from '../../../shared/config'
 import { readServerConfiguredDefaults } from './configured-defaults'
 import { desktopPresentation } from './desktop'
 import { readRegisteredService, stateRoot } from './registered-service'
+import { findLegacySelfKey, resolveServerIdentity, resolveWorktreeEntry } from './server-identity'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -302,13 +305,18 @@ function extractOrganizationDefaults(
   configuredDefaults: Awaited<ReturnType<typeof readServerConfiguredDefaults>>['defaults'],
   document: PreferencesDocument,
   server: string,
+  ownServerId: string,
   directory: string,
   requested: ReadonlySet<string>,
 ) {
   if (requested.size === 0) return []
 
   const scopeKey = server === 'local' ? directory : JSON.stringify([server, directory])
-  const worktreeDocument = Object.hasOwn(document.worktrees, scopeKey) ? document.worktrees[scopeKey] : undefined
+  let worktreeDocument: PreferencesDocument['worktrees'][string] | undefined
+
+  if (server === ownServerId) worktreeDocument = resolveWorktreeEntry(document, scopeKey, ownServerId)
+  else if (Object.hasOwn(document.worktrees, scopeKey)) worktreeDocument = document.worktrees[scopeKey]
+
   const active = resolvePreferences({
     builtIns: builtInPreferences(pluginConfig(host.options)),
     pluginOptions: configuredDefaults,
@@ -371,7 +379,22 @@ export async function organizationRequest(
 
   const mcpServerGroups = { ...configuredDefaults.mcpServerGroups, ...document.user.mcpServerGroups }
   const mcpPresets = { ...configuredDefaults.mcpPresets, ...document.user.mcpPresets }
-  const { server } = await desktopPresentation(host, registered, mcpServerGroups)
+  const ownServerId = await resolveServerIdentity(stateRoot(), document)
+  const { server: desktopServer } = await desktopPresentation(host, registered, mcpServerGroups)
+
+  let server = desktopServer
+
+  if (
+    hasScopedStateForServer(document.user, ownServerId) ||
+    Object.keys(mcpServerGroups).some((key) => scopedMcpIdentity(key)?.[0] === ownServerId)
+  ) {
+    server = ownServerId
+  } else if (
+    !hasScopedStateForServer(document.user, desktopServer) &&
+    Object.keys(mcpServerGroups).every((key) => scopedMcpIdentity(key)?.[0] !== desktopServer)
+  ) {
+    server = findLegacySelfKey(document, ownServerId, { desktopServer, registeredUrl: registered }) ?? desktopServer
+  }
 
   signal?.throwIfAborted()
 
@@ -382,7 +405,7 @@ export async function organizationRequest(
     defaults:
       directory === undefined
         ? []
-        : extractOrganizationDefaults(host, configuredDefaults, document, server, directory, requested),
+        : extractOrganizationDefaults(host, configuredDefaults, document, server, ownServerId, directory, requested),
   }
 
   return JSON.stringify(result)

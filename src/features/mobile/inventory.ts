@@ -162,10 +162,13 @@ function isDefinitiveSessionMissing(error: unknown, sessionID: string) {
   return false
 }
 
+type SessionPreferencesResult = Omit<Awaited<ReturnType<typeof readSessionPreferences>>, 'serverId' | 'resolveServer'> &
+  Partial<Pick<Awaited<ReturnType<typeof readSessionPreferences>>, 'serverId' | 'resolveServer'>>
+
 export function appController(
   host: Context,
   makeApi = localApi,
-  preferences = readSessionPreferences,
+  preferences: (host: Context, sessionID: string) => Promise<SessionPreferencesResult> = readSessionPreferences,
   active = () => true,
 ) {
   const directory = host.location.directory
@@ -206,8 +209,10 @@ export function appController(
     async (sessionID, verify) => {
       await check(sessionID)
       const { access, readonlyReason } = await scope(host, makeApi)
-      const { layout, choices, remember } = await preferences(host, sessionID)
+      const pref = await preferences(host, sessionID)
+      const { layout, choices, remember } = pref
       const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
+      const server = pref.resolveServer ? pref.resolveServer(display.server, access?.registered) : display.server
       const listing = await host.mcp.list()
 
       if (listing.location.directory !== directory) throw new Error('Location changed')
@@ -223,8 +228,8 @@ export function appController(
       return {
         rows,
         layout,
-        server: display.server,
-        desired: choices(display.server),
+        server,
+        desired: choices(server),
         name: display.name,
         language: display.language,
         ...(readonlyReason && { readonlyReason }),
@@ -235,7 +240,7 @@ export function appController(
           verify && access
             ? async (names, action) => {
                 await check(sessionID)
-                await remember(display.server, names, action)
+                await remember(server, names, action)
               }
             : undefined,
         write: access

@@ -24,5 +24,7 @@ export async function readRegisteredService(root = stateRoot()) {
 
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw new Error('Not the registered OpenCode service')
 
-  return { source, url: service.url, password: service.password }
+  const id = typeof service.id === 'string' && /^[a-zA-Z0-9._-]{1,128}$/u.test(service.id) ? service.id : undefined
+
+  return { source, url: service.url, password: service.password, ...(id && { id }) }
 }

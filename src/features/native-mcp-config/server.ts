@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { open, realpath, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
+import { emptyPreferencesDocument, sharedPreferencesStore } from '../../entities/preferences/server'
 import { opencodeConfigRoot } from '../../shared/lib/xdg'
 import { panelOwners } from '../sidebar-settings/server/desktop'
+import { stateRoot } from '../sidebar-settings/server/registered-service'
+import { resolveServerIdentity } from '../sidebar-settings/server/server-identity'
 
 import { inspectNativeMcpServer, parseNativeMcpPatch, patchNativeMcpConfig, sanitizeNativeMcpFields } from './model'
 import { NativeMcpConfigRpc } from './rpc'
@@ -392,7 +395,15 @@ export async function setupNativeMcpConfigServer(host: Context) {
 
     signal.throwIfAborted()
 
-    return JSON.stringify({ servers, warnings, ...(panelOwners.has(host) && { ownsDeck: true }) })
+    const root = stateRoot()
+    const serverId = await resolveServerIdentity(
+      root,
+      await sharedPreferencesStore(root)
+        .readOnlySnapshot()
+        .catch(() => emptyPreferencesDocument()),
+    )
+
+    return JSON.stringify({ serverId, servers, warnings, ...(panelOwners.has(host) && { ownsDeck: true }) })
   }
 
   async function previewRequest(

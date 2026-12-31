@@ -138,6 +138,8 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   const server = ctx.GetService('Server')
   const store = ctx.GetService('Store')
   const { disabled, enabled, ready, request, revision, times, mark } = groupSyncControls(store)
+  const serverIds = store.Memory('serverCanonicalIds', {})
+  const resolvedPeerIds = new Map()
   const running = new Set()
   const pending = new Set()
   const paused = new Set()
@@ -150,6 +152,44 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   let mergingPeers = 0
   let localEventsDuringMerge = 0
   let disposed = false
+
+  function recordCanonicalId(transportKey, id) {
+    if (typeof transportKey !== 'string' || !transportKey || typeof id !== 'string' || !id) return
+
+    resolvedPeerIds.set(transportKey, id)
+    const current = serverIds.Get()
+
+    if (current?.[transportKey] !== id) serverIds.Set({ ...current, [transportKey]: id })
+  }
+
+  async function resolvePeerIdentity(key) {
+    const shared = serverIds.Get()?.[key]
+
+    if (typeof shared === 'string' && shared) {
+      resolvedPeerIds.set(key, shared)
+
+      return { server: shared, canonical: true }
+    }
+
+    if (resolvedPeerIds.has(key)) {
+      const cached = resolvedPeerIds.get(key)
+
+      return cached ? { server: cached, canonical: true } : { server: key, canonical: false }
+    }
+
+    const peerState = await preferencesCall(server, { serverId: key }, 'state', {})
+    const id = typeof peerState?.serverId === 'string' && peerState.serverId.trim() ? peerState.serverId.trim() : ''
+
+    if (id) {
+      recordCanonicalId(key, id)
+
+      return { server: id, canonical: true }
+    }
+
+    resolvedPeerIds.set(key, '')
+
+    return { server: key, canonical: false }
+  }
 
   function currentTime() {
     return ctx.GetService('System')?.Now?.() ?? Date.now()
@@ -255,16 +295,18 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     )
   }
 
-  async function mergeRemoteLayout(key, expected, baseline, effectiveBase) {
+  async function mergeRemoteLayout(key, canonicalServer, canonical, expected, baseline, effectiveBase) {
     mergingPeers += 1
     let mergeChanged = false
+    const legacy = canonical && canonicalServer !== key ? { legacyServer: key } : {}
 
     try {
       let merged
 
       try {
         merged = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
-          server: key,
+          server: canonicalServer,
+          ...legacy,
           layout: expected,
           ...(effectiveBase && { base: effectiveBase }),
         })
@@ -273,7 +315,8 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
         baseline.Set('')
         merged = await preferencesCall(server, { serverId: 'local' }, 'mergeGroups', {
-          server: key,
+          server: canonicalServer,
+          ...legacy,
           layout: expected,
         })
       }
@@ -296,12 +339,18 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     }
   }
 
-  async function writePeerLayout(key, peer, expected, layout) {
+  async function writePeerLayout(key, canonicalServer, canonical, peer, expected, layout) {
     writingPeers.set(key, 0)
     let writeSucceeded = false
+    const legacy = canonical && canonicalServer !== key ? { legacyServer: key } : {}
 
     try {
-      const saved = await preferencesCall(server, peer, 'groupLayout', { server: key, expected, layout })
+      const saved = await preferencesCall(server, peer, 'groupLayout', {
+        server: canonicalServer,
+        ...legacy,
+        expected,
+        layout,
+      })
 
       if (JSON.stringify(saved) !== layout) throw new Error('MCP group sync was not acknowledged')
 
@@ -315,13 +364,24 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     }
   }
 
-  function clearOtherPeerBaselines(exceptKey) {
+  function clearOtherPeerBaselines(exceptKey, exceptCanonical) {
     const known = new Set([...servers.List().map((info) => info.key), ...Object.keys(times.Get()), ...disabled.Get()])
+    const knownIds = serverIds.Get() ?? {}
 
     for (const other of known) {
       if (!other || other === 'local' || other === exceptKey) continue
 
       store.Value(`scopedGroupSyncBase:${other}`, '').Set('')
+      const otherCanonical = knownIds[other] || resolvedPeerIds.get(other)
+
+      if (otherCanonical && otherCanonical !== exceptCanonical)
+        store.Value(`serverGroupSyncBase:${otherCanonical}`, '').Set('')
+    }
+
+    for (const [transport, id] of Object.entries(knownIds)) {
+      if (!id || transport === 'local' || transport === exceptKey || id === exceptCanonical) continue
+
+      store.Value(`serverGroupSyncBase:${id}`, '').Set('')
     }
   }
 
@@ -368,12 +428,25 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     running.add(key)
 
     try {
+      const { server: canonicalServer, canonical } = await resolvePeerIdentity(key)
+
+      if (disposed || !connected(key)) return
+
       // Old snapshots also contained inferred TUI assignments. Missing entries
       // after an upgrade are not evidence that someone deleted a shared group.
-      const baseline = store.Value(`scopedGroupSyncBase:${key}`, '')
+      // Canonical server-owned IDs use a dedicated baseline namespace so stale
+      // client-local keys from before migration never mask recovered groups.
+      const baseline = store.Value(
+        canonical ? `serverGroupSyncBase:${canonicalServer}` : `scopedGroupSyncBase:${key}`,
+        '',
+      )
       const base = baseline.Get()
       const peer = { serverId: key }
-      const remoteLayout = await preferencesCall(server, peer, 'groupLayout', { server: key })
+      const legacy = canonical && canonicalServer !== key ? { legacyServer: key } : {}
+      const remoteLayout = await preferencesCall(server, peer, 'groupLayout', {
+        server: canonicalServer,
+        ...legacy,
+      })
 
       if (disposed || !connected(key)) return
 
@@ -381,9 +454,16 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       const effectiveBase = base && !isEmptyGroupLayout(remoteLayout) ? base : ''
 
       stage = 'merge'
-      const { layout, changed, localWasEmpty } = await mergeRemoteLayout(key, expected, baseline, effectiveBase)
+      const { layout, changed, localWasEmpty } = await mergeRemoteLayout(
+        key,
+        canonicalServer,
+        canonical,
+        expected,
+        baseline,
+        effectiveBase,
+      )
 
-      if (localWasEmpty) clearOtherPeerBaselines(key)
+      if (localWasEmpty) clearOtherPeerBaselines(key, canonical ? canonicalServer : '')
 
       if (disposed || !connected(key)) return
 
@@ -394,7 +474,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       if (layout !== expected) {
         stage = 'write'
-        await writePeerLayout(key, peer, expected, layout)
+        await writePeerLayout(key, canonicalServer, canonical, peer, expected, layout)
       }
 
       if (disposed || !connected(key)) return
@@ -431,11 +511,14 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     for (const key of conflictAttempts.keys()) if (!active.has(key)) conflictAttempts.delete(key)
     for (const key of lastPollAt.keys()) if (!active.has(key)) lastPollAt.delete(key)
     for (const key of expectedPeerEchoes.keys()) if (!active.has(key)) expectedPeerEchoes.delete(key)
+    for (const key of resolvedPeerIds.keys()) if (!active.has(key)) resolvedPeerIds.delete(key)
 
     for (const key of active) {
       if (force) {
         paused.delete(key)
         conflictAttempts.delete(key)
+
+        if (resolvedPeerIds.get(key) === '') resolvedPeerIds.delete(key)
       } else if (paused.has(key) || (readyList.has(key) && now - (lastPollAt.get(key) ?? 0) < IDLE_SYNC_INTERVAL_MS))
         continue
 

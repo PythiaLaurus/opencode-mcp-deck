@@ -289,7 +289,7 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   list[1].state = 'ready'
   listeners[0]()
   await drain()
-  expect(calls).toEqual(['wsl:groupLayout', 'local:mergeGroups', 'wsl:groupLayout'])
+  expect(calls).toEqual(['wsl:state', 'wsl:groupLayout', 'local:mergeGroups', 'wsl:groupLayout'])
   expect(values.has('scopedGroupSyncBase:wsl')).toBe(false)
   expect(values.get('groupSyncReasons')).toEqual({ wsl: 'Layout changed. Retrying…' })
   reject = false
@@ -304,7 +304,7 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   controls.setEnabled(server, false)
   await drain()
   expect(values.get('groupSyncReady')).toEqual([])
-  expect(calls).toHaveLength(6)
+  expect(calls).toHaveLength(8)
   expect([...subscriptions]).toEqual(['local', server])
   list.pop()
   for (const notify of listeners) notify()
@@ -312,10 +312,10 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
   list.push({ key: server, isLocal: false, state: 'ready' })
   for (const notify of listeners) notify()
   await drain()
-  expect(calls).toHaveLength(6)
+  expect(calls).toHaveLength(8)
   controls.setEnabled(server, true)
   await drain()
-  expect(calls.slice(6)).toEqual(['wsl:groupLayout', 'local:mergeGroups'])
+  expect(calls.slice(8)).toEqual(['wsl:state', 'wsl:groupLayout', 'local:mergeGroups'])
   expect(values.get('scopedGroupSyncBase:wsl')).toBe(layout)
   expect(values.get('groupSyncReady')).toEqual([server])
 })
@@ -672,6 +672,10 @@ test('group sync protects against corrupt baselines and empty remotes, handles S
 
           if (opts?.server === 'peer-a' && failPeerA) return { ok: false, status: 403, json: { message: 'Forbidden' } }
 
+          if (method === 'state') {
+            return { ok: true, status: 200, json: { output: JSON.stringify({}) } }
+          }
+
           if (method === 'mergeGroups') {
             mergeInputs.push({ ...input })
 
@@ -894,6 +898,10 @@ test('startGroupSync retries transient HTTP 400 rpc.unavailable without pausing 
                 return { ok: true, status: 200, json: { output: workLayout } }
               }
 
+              if (method === 'state') {
+                return { ok: true, status: 200, json: { output: JSON.stringify({}) } }
+              }
+
               if (method === 'mergeGroups') {
                 mergeAttempts += 1
 
@@ -1030,6 +1038,10 @@ test('startGroupSync clears stale baselines for offline peers when local recover
                 return { ok: true, status: 200, json: { output: options?.server === ubuntu ? ubuLayout : wslLayout } }
               }
 
+              if (method === 'state') {
+                return { ok: true, status: 200, json: { output: JSON.stringify({}) } }
+              }
+
               if (method === 'mergeGroups') {
                 mergeCalls.push({ server: input.server, base: input.base })
 
@@ -1088,6 +1100,190 @@ test('startGroupSync clears stale baselines for offline peers when local recover
     expect(ubuntuMerge?.base).toBeUndefined()
     expect(values.get(`scopedGroupSyncBase:${ubuntu}`)).toBe(ubuLayout)
     ac.abort()
+  } finally {
+    globalThis.clearInterval = originalClearInterval
+  }
+})
+
+test('two Desktops with distinct client transport keys converge via the remote server canonical serverId', async () => {
+  const canonicalId = 'srv:3b7422de-a5bc-4215-8321-84200edc93f4'
+  const winTransport = 'http://127.0.0.1:49375'
+  const macTransport = 'ssh:e45d3a9b-1c50-4c75-82c6-4e5173b33e8d'
+  let remoteDoc = emptyPreferencesDocument()
+
+  remoteDoc.user = {
+    serverId: canonicalId,
+    mcpServerGroupPaths: ['main'],
+    mcpServerGroups: { [JSON.stringify([canonicalId, 'browse'])]: 'main' },
+  }
+
+  let macDoc = emptyPreferencesDocument()
+
+  macDoc.user = { mcpServerGroupPaths: ['main'] }
+
+  const macValues = new Map<string, unknown>([
+    [`scopedGroupSyncBase:${macTransport}`, JSON.stringify(groupLayout(emptyPreferencesDocument(), macTransport))],
+  ])
+  const makeStore = (values: Map<string, unknown>) => ({
+    Value: (key: string, fallback: unknown) => ({
+      Get: () => (values.has(key) ? values.get(key) : fallback),
+      Set: (value: unknown) => values.set(key, value),
+      Changed: { Connect: () => ({ Disconnect() {} }) },
+    }),
+    Memory: (key: string, fallback: unknown) => ({
+      Get: () => (values.has(key) ? values.get(key) : fallback),
+      Set: (value: unknown) => values.set(key, value),
+      Changed: { Connect: () => ({ Disconnect() {} }) },
+    }),
+  })
+  const makeCoordinator = (
+    transport: string,
+    values: Map<string, unknown>,
+    getLocal: () => typeof macDoc,
+    setLocal: (d: typeof macDoc) => void,
+  ) => {
+    const queued: (() => Promise<void>)[] = []
+    const ac = new AbortController()
+    const mergeInputs: Record<string, string>[] = []
+    const ctx = {
+      GetService(name: string) {
+        if (name === 'Store') return makeStore(values)
+
+        if (name === 'Servers')
+          return {
+            List: () => [
+              { key: 'local', isLocal: true, state: 'ready' },
+              { key: transport, isLocal: false, state: 'ready' },
+            ],
+            Changed: { Connect: () => ({ Disconnect() {} }) },
+          }
+
+        if (name === 'Server')
+          return {
+            OnEvent: () => ({ Connect: () => ({ Disconnect() {} }) }),
+            RpcAsync: async (
+              _id: string,
+              method: string,
+              input: Record<string, string>,
+              opts?: { server?: string },
+            ) => {
+              if (method === 'state') {
+                return {
+                  ok: true,
+                  status: 200,
+                  json: {
+                    output: JSON.stringify({ serverId: opts?.server === transport ? canonicalId : 'srv:desktop' }),
+                  },
+                }
+              }
+
+              if (method === 'groupLayout' && opts?.server === transport) {
+                if (input.layout === undefined) {
+                  return {
+                    ok: true,
+                    status: 200,
+                    json: { output: JSON.stringify(groupLayout(remoteDoc, input.server)) },
+                  }
+                }
+
+                remoteDoc = applyGroupLayout(remoteDoc, input.server, parseGroupLayout(input.layout, input.server))
+
+                return { ok: true, status: 200, json: { output: JSON.stringify(groupLayout(remoteDoc, input.server)) } }
+              }
+
+              if (method === 'mergeGroups' && opts?.server === 'local') {
+                mergeInputs.push({ ...input })
+                const local = getLocal()
+                const merged = mergeGroupLayouts(
+                  groupLayout(local, input.server),
+                  parseGroupLayout(input.layout, input.server),
+                  input.base ? parseGroupLayout(input.base, input.server) : undefined,
+                  input.server,
+                )
+                const next = applyGroupLayout(local, input.server, merged)
+                const changed = next !== local
+
+                setLocal(next)
+
+                return {
+                  ok: true,
+                  status: 200,
+                  json: {
+                    output: JSON.stringify({ changed, layout: JSON.stringify(groupLayout(next, input.server)) }),
+                  },
+                }
+              }
+
+              return { ok: false, status: 500 }
+            },
+          }
+
+        return { Now: () => 1_700_000_000_000 }
+      },
+    }
+
+    startGroupSync(
+      ctx,
+      {
+        signal: ac.signal,
+        spawn: (fn: () => Promise<void>) => queued.push(fn),
+        defer: (fn: () => Promise<void>) => queued.push(fn),
+      },
+      () => 1,
+    )
+
+    return {
+      mergeInputs,
+      drain: async () => {
+        while (queued.length > 0) await queued.shift()!()
+      },
+      stop: () => ac.abort(),
+    }
+  }
+
+  let winDoc = emptyPreferencesDocument()
+
+  winDoc.user = {
+    mcpServerGroupPaths: ['main'],
+    mcpServerGroups: { [JSON.stringify([canonicalId, 'browse'])]: 'main' },
+  }
+  const winValues = new Map<string, unknown>()
+  const originalClearInterval = globalThis.clearInterval
+
+  globalThis.clearInterval = () => {}
+  try {
+    const mac = makeCoordinator(
+      macTransport,
+      macValues,
+      () => macDoc,
+      (d) => (macDoc = d),
+    )
+    const win = makeCoordinator(
+      winTransport,
+      winValues,
+      () => winDoc,
+      (d) => (winDoc = d),
+    )
+
+    await mac.drain()
+    await win.drain()
+
+    // Mac ignored stale scopedGroupSyncBase:<macTransport> and synced under canonicalId.
+    expect(macDoc.user.mcpServerGroups).toEqual({ [JSON.stringify([canonicalId, 'browse'])]: 'main' })
+    expect(macValues.get(`serverGroupSyncBase:${canonicalId}`)).toBe(
+      JSON.stringify(groupLayout(remoteDoc, canonicalId)),
+    )
+    expect(mac.mergeInputs[0]).toMatchObject({ server: canonicalId, legacyServer: macTransport })
+
+    // Windows converged cleanly with the exact same canonical layout and baseline key.
+    expect(winDoc.user.mcpServerGroups).toEqual({ [JSON.stringify([canonicalId, 'browse'])]: 'main' })
+    expect(winValues.get(`serverGroupSyncBase:${canonicalId}`)).toBe(
+      JSON.stringify(groupLayout(remoteDoc, canonicalId)),
+    )
+    expect(win.mergeInputs[0]).toMatchObject({ server: canonicalId, legacyServer: winTransport })
+
+    mac.stop()
+    win.stop()
   } finally {
     globalThis.clearInterval = originalClearInterval
   }

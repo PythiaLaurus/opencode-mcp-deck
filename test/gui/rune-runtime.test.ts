@@ -3982,3 +3982,96 @@ test('quiet preferences reload and native config reload retry OpenCode 400 rpc.u
   expect(fixture.calls.toasts.filter((toast) => toast.variant === 'error')).toHaveLength(1)
   expect(fixture.calls.toasts.at(-1)?.description).toContain('Invalid preferences request')
 })
+
+test('GUI separates transport keys from canonical serverId across panel, settings, organization and native config', async () => {
+  const transportKey = 'ssh:mac-random-uuid'
+  const canonicalId = 'srv:3b7422de-a5bc-4215-8321-84200edc93f4'
+  const setGroupCalls: Record<string, unknown>[] = []
+  const fixture = createFixture({
+    servers: [
+      { key: 'local', name: 'Mac', isLocal: true, current: false },
+      { key: transportKey, name: 'WSL', isLocal: false, current: true },
+    ],
+    session: { id: 'ses_remote', serverId: transportKey, directory: '/home/dev/repo' },
+    items: [{ name: 'browse', status: 'connected' }],
+    nativeByServer: {
+      local: { entries: [], servers: [] },
+      [transportKey]: {
+        entries: [],
+        servers: [
+          {
+            name: 'browse',
+            type: 'local',
+            source: '/home/dev/.config/opencode/opencode.jsonc',
+            editable: true,
+            fields: { pool: true },
+          },
+        ],
+      },
+    },
+    onRpc: async (id, method, input, requestOptions) => {
+      const serverKey = (requestOptions as { server?: string } | undefined)?.server ?? 'local'
+
+      if (id === 'opencode-mcp-deck.native-config' && method === 'state') {
+        const sid = serverKey === transportKey ? canonicalId : 'srv:mac-local'
+        const servers = serverKey === transportKey ? fixture.state.nativeByServer[transportKey].servers : []
+
+        return { ok: true, json: { output: JSON.stringify({ serverId: sid, servers, warnings: [] }) } }
+      }
+
+      if (id === 'opencode-mcp-deck.preferences' && method === 'state') {
+        const sid = serverKey === transportKey ? canonicalId : 'srv:mac-local'
+
+        return {
+          ok: true,
+          json: {
+            output: JSON.stringify({
+              ...structuredClone(fixture.backend),
+              serverId: sid,
+              mcpGroupPaths: ['main'],
+              mcpServerGroups: { [JSON.stringify([canonicalId, 'browse'])]: 'main' },
+            }),
+          },
+        }
+      }
+
+      if (id === 'opencode-mcp-deck.preferences' && method === 'setGroup') {
+        setGroupCalls.push({ ...input, targetServer: serverKey })
+
+        return {
+          ok: true,
+          json: {
+            output: JSON.stringify({
+              ...structuredClone(fixture.backend),
+              serverId: canonicalId,
+              mcpGroupPaths: ['main', 'work'],
+              mcpServerGroups: { [String(input.server)]: String(input.group ?? '') },
+            }),
+          },
+        }
+      }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+
+  expect(fixture.runtime.canonicalServerId(transportKey)).toBe(canonicalId)
+  expect(fixture.runtime.panelView().buckets.map((bucket: { name: string }) => bucket.name)).toEqual(['main'])
+  expect(fixture.runtime.organizationSource()).toMatchObject({ status: 'ready', serverId: canonicalId })
+
+  // Native config editor still addresses the OpenCode server by transportKey.
+  fixture.runtime.openNativeConfig(transportKey, 'browse')
+  expect(fixture.runtime.state.dialog.nativeConfig.mode).toBe('edit')
+  expect(fixture.runtime.state.dialog.nativeConfig.serverKey).toBe(transportKey)
+
+  // Group edits store under canonicalId and route the RPC via transportKey.
+  await fixture.runtime.selectGroup(canonicalId, 'browse', 'work')
+  expect(setGroupCalls).toHaveLength(1)
+  expect(setGroupCalls[0]).toMatchObject({
+    targetServer: transportKey,
+    server: JSON.stringify([canonicalId, 'browse']),
+    legacyServer: transportKey,
+    group: 'work',
+  })
+})

@@ -196,11 +196,12 @@ function composeNativeServers(configured, runtimeItems) {
   return servers
 }
 
-function buildNativeGroup(entry) {
+function buildNativeGroup(entry, serverId = '') {
   const runtimeItems = entry.ownsDeck ? entry.runtimeItems.filter((item) => item.name !== 'deck') : entry.runtimeItems
 
   return {
     key: entry.info.key,
+    ...(serverId && { serverId }),
     name: entry.info.name,
     label: entry.info.label,
     isLocal: entry.info.isLocal,
@@ -210,6 +211,75 @@ function buildNativeGroup(entry) {
     servers: entry.error ? [] : composeNativeServers(entry.configured, runtimeItems),
     warnings: entry.error ? [] : entry.warnings,
   }
+}
+
+function hasScopedKeyInPrefs(prefs, serverKey) {
+  if (!prefs || !serverKey) return false
+
+  const prefix = `[${JSON.stringify(serverKey)},`
+  const scopeRoot = serverGroupScopeKey(serverKey)
+  const groupKeys = Object.keys(prefs.mcpServerGroups ?? {})
+  const groupPaths = prefs.mcpGroupPaths ?? []
+  const orderEntries = Object.entries(prefs.mcpGroupOrder ?? {})
+  const rowOrder = prefs.mcpRowOrder ?? []
+  const anchorEntries = Object.entries(prefs.mcpGroupAfterRow ?? {})
+
+  for (const key of groupKeys) {
+    if (key.startsWith(prefix)) return true
+  }
+
+  for (const path of groupPaths) {
+    if (parseServerGroupIdentity(path)?.serverKey === serverKey) return true
+  }
+
+  for (const [parent, list] of orderEntries) {
+    if (parseServerGroupIdentity(parent)?.serverKey === serverKey) return true
+
+    if (
+      Array.isArray(list) &&
+      list.some((name) => name === scopeRoot || parseServerGroupIdentity(name)?.serverKey === serverKey)
+    )
+      return true
+  }
+
+  for (const key of rowOrder) {
+    if (typeof key === 'string' && key.startsWith(prefix)) return true
+  }
+
+  for (const [path, row] of anchorEntries) {
+    if (parseServerGroupIdentity(path)?.serverKey === serverKey) return true
+
+    if (typeof row === 'string' && row.startsWith(prefix)) return true
+  }
+
+  return false
+}
+
+function hasAnyNonCanonicalScopedKey(prefs) {
+  if (!prefs) return false
+
+  const groupKeys = Object.keys(prefs.mcpServerGroups ?? {})
+
+  for (const key of groupKeys) {
+    if (!key.startsWith('[')) continue
+
+    try {
+      const pair = JSON.parse(key)
+
+      if (
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        typeof pair[0] === 'string' &&
+        pair[0] &&
+        !pair[0].startsWith('srv:')
+      )
+        return true
+    } catch {
+      // Ignore unscoped keys.
+    }
+  }
+
+  return false
 }
 
 function nativeServerTarget(info) {
@@ -274,6 +344,9 @@ function createRuntime(ctx) {
   const I18n = ctx.GetService('I18n')
   const t = createTranslator(I18n)
   const groupSync = ctx.services?.Store && groupSyncControls(ctx.services.Store)
+  const serverCanonicalIds = ctx.services?.Store?.Memory('serverCanonicalIds', {})
+  const localCanonicalIds = new Map()
+  const selfMigratedKeys = new Set()
   const changed = ctx.CreateSignal()
   const filterEditor = ctx.CreateEditor('')
   const groupSearchEditor = ctx.CreateEditor('')
@@ -367,6 +440,109 @@ function createRuntime(ctx) {
     return sameSelection(selGen, target) && state.preferenceScope === scope
   }
 
+  function readCanonicalIds() {
+    return serverCanonicalIds ? serverCanonicalIds.Get() : Object.fromEntries(localCanonicalIds)
+  }
+
+  function canonicalServerId(transportKey) {
+    if (!transportKey) return ''
+
+    const map = readCanonicalIds()
+    const id = map && Object.hasOwn(map, transportKey) ? map[transportKey] : ''
+
+    return typeof id === 'string' && id ? id : transportKey
+  }
+
+  function transportKeyFor(serverKey) {
+    if (!serverKey) return ''
+
+    if (Servers.List().some((entry) => entry.key === serverKey)) return serverKey
+
+    const entries = Object.entries(readCanonicalIds() ?? {})
+
+    for (const [transport, id] of entries) {
+      if (id === serverKey) return transport
+    }
+
+    return serverKey
+  }
+
+  function layoutOwnerTransport(target) {
+    if (target) return target.serverId
+
+    if (nativeTargetForServer('local')) return 'local'
+
+    return homeServer || ''
+  }
+
+  function recordServerIdentity(transportKey, id) {
+    if (typeof transportKey !== 'string' || !transportKey || typeof id !== 'string' || !id.trim()) return false
+
+    const trimmed = id.trim()
+
+    if (serverCanonicalIds) {
+      const current = serverCanonicalIds.Get()
+
+      if (current?.[transportKey] === trimmed) return false
+
+      serverCanonicalIds.Set({ ...current, [transportKey]: trimmed })
+    } else {
+      if (localCanonicalIds.get(transportKey) === trimmed) return false
+
+      localCanonicalIds.set(transportKey, trimmed)
+    }
+
+    const entry = nativeServerState.get(transportKey)
+
+    if (entry?.group) {
+      entry.group = buildNativeGroup(entry, canonicalServerId(transportKey))
+      publishNativeGroups()
+    }
+
+    return true
+  }
+
+  function maybeMigrateSelfLayout(prefs, target) {
+    if (!prefs || !canWrite()) return
+
+    const ownerTransport = layoutOwnerTransport(target)
+
+    if (!ownerTransport) return
+
+    const ownerCanonical = canonicalServerId(ownerTransport)
+
+    if (!ownerCanonical || ownerCanonical === ownerTransport) return
+
+    const hasOwnLegacy = hasScopedKeyInPrefs(prefs, ownerTransport)
+    const hasRemoteSingleLegacy =
+      ownerTransport !== 'local' &&
+      !target?.isLocal &&
+      !hasScopedKeyInPrefs(prefs, ownerCanonical) &&
+      hasAnyNonCanonicalScopedKey(prefs)
+
+    if (!hasOwnLegacy && !hasRemoteSingleLegacy) return
+
+    const migrationKey = `${ownerTransport}->${ownerCanonical}`
+
+    if (selfMigratedKeys.has(migrationKey)) return
+
+    selfMigratedKeys.add(migrationKey)
+    task.spawn(async () => {
+      try {
+        await preferencesCall(
+          Server,
+          { serverId: ownerTransport },
+          'groupLayout',
+          { server: ownerCanonical, legacyServer: ownerTransport },
+          t,
+        )
+        queuePreferencesReload()
+      } catch {
+        selfMigratedKeys.delete(migrationKey)
+      }
+    })
+  }
+
   function recordLoadedPrefs(prefs, target = state.target, scope = state.preferenceScope) {
     state.prefs = prefs
     loadedPrefsMeta = prefs
@@ -374,6 +550,8 @@ function createRuntime(ctx) {
       : undefined
 
     if (prefs) {
+      maybeMigrateSelfLayout(prefs, target)
+
       if (Object.hasOwn(prefs, 'groupUndo')) {
         const undoToken = typeof prefs.groupUndo === 'string' && prefs.groupUndo ? prefs.groupUndo : undefined
 
@@ -412,9 +590,16 @@ function createRuntime(ctx) {
   }
 
   function serverTitleForGroup(serverKey) {
-    const group = state.nativeConfig.groups?.find((candidate) => candidate.key === serverKey)
+    const group = state.nativeConfig.groups?.find(
+      (candidate) => candidate.serverId === serverKey || candidate.key === serverKey,
+    )
 
-    return String(group?.name || serverKey)
+    if (group?.name) return String(group.name)
+
+    const transport = transportKeyFor(serverKey)
+    const info = Servers.List().find((candidate) => candidate.key === transport)
+
+    return String(info?.name || serverKey)
   }
 
   function displayGroupPath(path) {
@@ -477,7 +662,17 @@ function createRuntime(ctx) {
     const serverId = homeServer
     const local = !target && serverId && serverId !== 'local' && nativeTargetForServer('local')
 
-    if (!local) return preferencesCall(Server, target, method, input, t)
+    if (!local) {
+      const result = await preferencesCall(Server, target, method, input, t)
+
+      if (typeof result?.serverId === 'string' && result.serverId) {
+        const transport = target?.serverId ?? homeServer ?? 'local'
+
+        recordServerIdentity(transport, result.serverId)
+      }
+
+      return result
+    }
 
     if (method === 'state') {
       const [prefs, layout] = await Promise.all([
@@ -485,10 +680,17 @@ function createRuntime(ctx) {
         preferencesCall(Server, local, method, input, t),
       ])
 
+      if (typeof prefs?.serverId === 'string' && prefs.serverId) recordServerIdentity(serverId, prefs.serverId)
+
+      if (typeof layout?.serverId === 'string' && layout.serverId) recordServerIdentity('local', layout.serverId)
+
       return withLayout(prefs, layout)
     }
 
     const result = await preferencesCall(Server, layoutEdit ? local : { serverId }, method, input, t)
+
+    if (typeof result?.serverId === 'string' && result.serverId)
+      recordServerIdentity(layoutEdit ? 'local' : serverId, result.serverId)
 
     if (serverId !== homeServer || selGen !== selectionGeneration || !state.prefs)
       throw new Error(t('Session or server changed. Try again.'))
@@ -873,7 +1075,7 @@ function createRuntime(ctx) {
     entry.info = normalized
     entry.lastState = info.state
 
-    if (changedInfo && entry.group) entry.group = buildNativeGroup(entry)
+    if (changedInfo && entry.group) entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
 
     return entry
   }
@@ -975,7 +1177,7 @@ function createRuntime(ctx) {
 
     entry.configPending = true
 
-    if (entry.group) entry.group = buildNativeGroup(entry)
+    if (entry.group) entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
 
     state.nativeConfig.loading = true
 
@@ -1007,6 +1209,8 @@ function createRuntime(ctx) {
       if (!result || !Array.isArray(result.servers))
         throw new Error(t('Native MCP configuration response was invalid.'))
 
+      if (typeof result.serverId === 'string' && result.serverId) recordServerIdentity(info.key, result.serverId)
+
       entry.ownsDeck = Boolean(result.ownsDeck)
       entry.configured = result.servers
       entry.warnings = Array.isArray(result.warnings) ? result.warnings.map(String) : []
@@ -1021,7 +1225,7 @@ function createRuntime(ctx) {
       }
 
       entry.configPending = false
-      entry.group = buildNativeGroup(entry)
+      entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
 
       return true
     } catch (error) {
@@ -1048,14 +1252,14 @@ function createRuntime(ctx) {
       entry.error = errorMessage(error, t)
       entry.loaded = true
       entry.configPending = false
-      entry.group = buildNativeGroup(entry)
+      entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
 
       return true
     } finally {
       if (nativeServerState.get(info.key) === entry && configGen === entry.configGen) {
         entry.configPending = false
 
-        if (entry.group && entry.group.loading) entry.group = buildNativeGroup(entry)
+        if (entry.group && entry.group.loading) entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
       }
     }
   }
@@ -1133,7 +1337,7 @@ function createRuntime(ctx) {
       entry.runtimeItems = items
 
       if (entry.loaded && !entry.error) {
-        entry.group = buildNativeGroup(entry)
+        entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
         publishNativeGroups()
         notify()
       }
@@ -2938,7 +3142,13 @@ function createRuntime(ctx) {
     const target = state.target
     const selGen = selectionGeneration
     const scope = state.preferenceScope
-    const key = mcpGroupPreferenceKey(serverKey, name)
+    const canonical = canonicalServerId(serverKey)
+    const transport = transportKeyFor(canonical)
+    const ownerTransport = layoutOwnerTransport(target)
+    const ownerSupportsCanonical = Boolean(ownerTransport && canonicalServerId(ownerTransport) !== ownerTransport)
+    const legacyServer =
+      ownerSupportsCanonical && transport && transport !== canonical ? { legacyServer: transport } : {}
+    const key = mcpGroupPreferenceKey(canonical, name)
 
     try {
       const prefs = await changeGroups(
@@ -2949,6 +3159,7 @@ function createRuntime(ctx) {
           ...(afterRow && { afterRow }),
           ...contextFor(target, scope),
           server: key,
+          ...legacyServer,
           ...(group && { group }),
         },
         selGen,
@@ -2965,7 +3176,7 @@ function createRuntime(ctx) {
       state.prefsError = ''
       state.hoveredGroup = ''
 
-      if (serverKey === target?.serverId) applyPanelMembership(prefs, name)
+      if (canonical === canonicalServerId(target?.serverId)) applyPanelMembership(prefs, name)
       else recordLoadedPrefs(prefs, target, scope)
 
       notify()
@@ -2987,8 +3198,10 @@ function createRuntime(ctx) {
       const serverGroups = state.nativeConfig?.groups ?? []
 
       return (
-        serverGroups.some((group) => group.key === parsed.serverKey) ||
-        Servers.List().some((server) => server.key === parsed.serverKey)
+        serverGroups.some((group) => group.serverId === parsed.serverKey || group.key === parsed.serverKey) ||
+        Servers.List().some(
+          (server) => canonicalServerId(server.key) === parsed.serverKey || server.key === parsed.serverKey,
+        )
       )
     }
 
@@ -3231,15 +3444,18 @@ function createRuntime(ctx) {
 
     for (const group of state.nativeConfig.groups) {
       const servers = group.servers ?? []
+      const groupServerKey = group.serverId || group.key
 
-      for (const item of servers) rows.push({ serverKey: group.key, serverTitle: group.name, name: item.name })
+      for (const item of servers) rows.push({ serverKey: groupServerKey, serverTitle: group.name, name: item.name })
     }
 
     if (state.target) {
+      const targetServerKey = canonicalServerId(state.target.serverId)
+
       for (const item of state.mcp.items)
         rows.push({
-          serverKey: state.target.serverId,
-          serverTitle: serverTitleForGroup(state.target.serverId),
+          serverKey: targetServerKey,
+          serverTitle: serverTitleForGroup(targetServerKey),
           name: item.name,
         })
     }
@@ -3319,9 +3535,9 @@ function createRuntime(ctx) {
       const roots = order[''] ?? []
 
       for (const root of roots) if (parseServerGroupIdentity(root)) paths.add(root)
-      for (const info of Servers.List()) paths.add(serverGroupScopeKey(info.key))
+      for (const info of Servers.List()) paths.add(serverGroupScopeKey(canonicalServerId(info.key)))
 
-      if (state.target) paths.add(serverGroupScopeKey(state.target.serverId))
+      if (state.target) paths.add(serverGroupScopeKey(canonicalServerId(state.target.serverId)))
     }
 
     const siblings = sortedChildSegments(paths, parentPath, order)
@@ -3455,11 +3671,16 @@ function createRuntime(ctx) {
   function panelView() {
     const prefs = state.prefs
     const target = state.target
-    const serverKey = target?.serverId ?? ''
+    const transportKey = target?.serverId ?? ''
+    const canonical = canonicalServerId(transportKey)
+    const serverKey =
+      canonical !== transportKey && !hasScopedKeyInPrefs(prefs, canonical) && hasScopedKeyInPrefs(prefs, transportKey)
+        ? transportKey
+        : canonical
     let defaultGroup = t('Ungrouped')
 
     if (target) {
-      const info = Servers.List().find((entry) => entry.key === serverKey)
+      const info = Servers.List().find((entry) => entry.key === transportKey)
 
       if (info?.name) defaultGroup = info.name
       else if (info?.isLocal ?? target.isLocal) defaultGroup = t('Local')
@@ -3511,6 +3732,14 @@ function createRuntime(ctx) {
     groupSync?.times.Changed.Connect(notify)
     groupSync?.reasons.Changed.Connect(notify)
     groupSync?.revision.Changed.Connect(() => queuePreferencesReload())
+    serverCanonicalIds?.Changed.Connect(() => {
+      for (const entry of nativeServerState.values()) {
+        if (entry.group) entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
+      }
+
+      publishNativeGroups()
+      notify()
+    })
     watchGroupEvents(Servers, Server, (event, subscribedServer) => {
       const rawServerId = typeof event?.serverId === 'string' && event.serverId ? event.serverId : ''
 
@@ -3693,8 +3922,17 @@ function createRuntime(ctx) {
 
       if (!info) return { status: 'unavailable' }
 
+      const canonical = canonicalServerId(serverId)
+      const effectiveServerId =
+        canonical !== serverId &&
+        state.prefs &&
+        !hasScopedKeyInPrefs(state.prefs, canonical) &&
+        hasScopedKeyInPrefs(state.prefs, serverId)
+          ? serverId
+          : canonical
       const identityKey = JSON.stringify([
         serverId,
+        effectiveServerId,
         targetKey(state.target),
         state.preferenceScope,
         selectionGeneration,
@@ -3729,12 +3967,13 @@ function createRuntime(ctx) {
       return {
         status: 'ready',
         identityKey,
-        serverId,
+        serverId: effectiveServerId,
         label,
         fallbackQualifier,
         prefs: state.prefs,
       }
     },
+    canonicalServerId,
     start,
     checkSettingsServer,
     syncTarget,

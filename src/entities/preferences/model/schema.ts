@@ -46,6 +46,7 @@ export type PreferencesDocument = {
   global: ScopedPreferences
   worktrees: Record<string, ScopedPreferences>
   user: {
+    serverId?: string
     mcpPresets?: McpPresets
     favoriteMcpServers?: string[]
     mcpServerGroups?: McpServerGroups
@@ -280,6 +281,22 @@ function parseWorktrees(value: unknown) {
   return Object.fromEntries(worktrees)
 }
 
+export function parseServerId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return
+
+  const trimmed = value.trim()
+
+  if (
+    !trimmed ||
+    trimmed !== value ||
+    trimmed.length > 256 ||
+    /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}\s/?#@]/u.test(trimmed)
+  )
+    return
+
+  return trimmed
+}
+
 export function parsePreferencesDocument(value: unknown): PreferencesDocument {
   const input = record(value)
 
@@ -291,6 +308,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
   const globalMcp = parseDesiredMcpStates(globalInput?.mcp)
   const worktrees = parseWorktrees(input.worktrees)
   const userInput = record(input.user)
+  const serverId = parseServerId(userInput?.serverId)
   const mcpPresets = parseMcpPresets(userInput?.mcpPresets)
   const favoriteMcpServers = parseStringList(userInput?.favoriteMcpServers)
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups)
@@ -308,6 +326,7 @@ export function parsePreferencesDocument(value: unknown): PreferencesDocument {
     },
     worktrees,
     user: {
+      ...(serverId && { serverId }),
       ...(Object.keys(mcpPresets).length > 0 && { mcpPresets }),
       ...(favoriteMcpServers?.length && { favoriteMcpServers }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups }),

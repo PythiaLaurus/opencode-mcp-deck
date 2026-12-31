@@ -14,9 +14,11 @@ export {
   parseGroupLayout,
   applyGroupLayout,
   mergeGroupLayouts,
+  migrateServerKey,
   isEmptyLayout,
   isEmptyGroupUser,
   hasScopedStateForServer,
+  scopedServerKeys,
 } from './model/group-sync'
 export {
   GROUP_START,
@@ -31,6 +33,12 @@ export {
   validGroupOrderName,
 } from './model/group-assignments'
 export { normalizePresetName } from './model/preset-name'
-export { type PreferencesDocument, parseDesiredMcpStates, resolvePreferences } from './model/schema'
+export {
+  type PreferencesDocument,
+  emptyPreferencesDocument,
+  parseDesiredMcpStates,
+  parseServerId,
+  resolvePreferences,
+} from './model/schema'
 export type { PreferenceTarget, PreferencesUpdate } from './model/updates'
 export { createPreferencesStore, sharedPreferencesStore } from './model/store'

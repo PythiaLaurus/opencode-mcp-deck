@@ -207,6 +207,176 @@ export function hasScopedStateForServer(user: PreferencesDocument['user'], serve
   )
 }
 
+export function scopedServerKeys(user: PreferencesDocument['user']) {
+  const keys = new Set<string>()
+  const add = (key: string | undefined) => {
+    if (key) keys.add(key)
+  }
+  const groupEntries = Object.entries(user.mcpServerGroups ?? {})
+  const groupPaths = user.mcpServerGroupPaths ?? []
+  const orderEntries = Object.entries(user.mcpServerGroupOrder ?? {})
+  const rowOrder = user.mcpRowOrder ?? []
+  const anchorEntries = Object.entries(user.mcpGroupAfterRow ?? {})
+
+  for (const [key, value] of groupEntries) {
+    add(scopedMcpIdentity(key)?.[0])
+    add(parseServerGroupIdentity(value)?.serverKey)
+  }
+
+  for (const path of groupPaths) add(parseServerGroupIdentity(path)?.serverKey)
+
+  for (const [parent, list] of orderEntries) {
+    add(parseServerGroupIdentity(parent)?.serverKey)
+    for (const name of list) add(parseServerGroupIdentity(name)?.serverKey)
+  }
+
+  for (const key of rowOrder) add(scopedMcpIdentity(key)?.[0])
+
+  for (const [path, row] of anchorEntries) {
+    add(parseServerGroupIdentity(path)?.serverKey)
+    add(scopedMcpIdentity(row)?.[0])
+  }
+
+  return keys
+}
+
+function rewriteServerPath(value: string, fromKey: string, toRoot: string) {
+  const parsed = parseServerGroupIdentity(value)
+
+  if (!parsed || parsed.serverKey !== fromKey) return value
+
+  return parsed.segments.length > 0 ? [toRoot, ...parsed.segments].join('/') : toRoot
+}
+
+function rewriteScopedKey(key: string, fromKey: string, toKey: string) {
+  const identity = scopedMcpIdentity(key)
+
+  if (!identity || identity[0] !== fromKey) return key
+
+  return JSON.stringify([toKey, identity[1]])
+}
+
+function migrateServerOrder(
+  order: Record<string, string[]> | undefined,
+  fromKey: string,
+  fromRoot: string,
+  toRoot: string,
+) {
+  if (!order) return
+
+  const next = new Map<string, string[]>()
+
+  for (const [parent, list] of Object.entries(order)) {
+    const mappedParent = rewriteServerPath(parent, fromKey, toRoot)
+    const mappedList = list.map((name) => (name === fromRoot ? toRoot : rewriteServerPath(name, fromKey, toRoot)))
+    const existing = next.get(mappedParent)
+
+    next.set(mappedParent, existing ? union(existing, mappedList) : union(mappedList, []))
+  }
+
+  return Object.fromEntries(next)
+}
+
+function migrateServerWorktrees(worktrees: PreferencesDocument['worktrees'], fromKey: string, toKey: string) {
+  if (fromKey === 'local') return worktrees
+
+  const entries = Object.entries(worktrees)
+  let changed = false
+  const next = new Map<string, PreferencesDocument['worktrees'][string]>()
+
+  for (const [key, value] of entries) {
+    const identity = scopedMcpIdentity(key)
+
+    if (!identity || identity[0] !== fromKey) {
+      next.set(key, value)
+      continue
+    }
+
+    const mapped = JSON.stringify([toKey, identity[1]])
+
+    changed = true
+
+    if (!Object.hasOwn(worktrees, mapped) && !next.has(mapped)) next.set(mapped, value)
+  }
+
+  return changed ? Object.fromEntries(next) : worktrees
+}
+
+function migrateServerAssignments(rawGroups: [string, string][], fromKey: string, toKey: string, toRoot: string) {
+  const groups = new Map<string, string>()
+
+  for (const [key, value] of rawGroups) {
+    if (scopedMcpIdentity(key)?.[0] !== fromKey) groups.set(key, value)
+  }
+
+  for (const [key, value] of rawGroups) {
+    if (scopedMcpIdentity(key)?.[0] !== fromKey) continue
+
+    const mappedKey = rewriteScopedKey(key, fromKey, toKey)
+
+    if (!groups.has(mappedKey)) groups.set(mappedKey, rewriteServerPath(value, fromKey, toRoot))
+  }
+
+  return groups
+}
+
+function migrateServerAnchors(rawAnchors: [string, string][], fromKey: string, toKey: string, toRoot: string) {
+  const anchors = new Map<string, string>()
+  const matchesFrom = (path: string, row: string) =>
+    parseServerGroupIdentity(path)?.serverKey === fromKey || scopedMcpIdentity(row)?.[0] === fromKey
+
+  for (const [path, row] of rawAnchors) {
+    if (!matchesFrom(path, row)) anchors.set(path, row)
+  }
+
+  for (const [path, row] of rawAnchors) {
+    if (!matchesFrom(path, row)) continue
+
+    const mappedPath = rewriteServerPath(path, fromKey, toRoot)
+    const mappedRow = row === GROUP_START ? GROUP_START : rewriteScopedKey(row, fromKey, toKey)
+
+    if (!anchors.has(mappedPath)) anchors.set(mappedPath, mappedRow)
+  }
+
+  return anchors
+}
+
+// Re-key a single server's scoped layout and remote worktree overrides without
+// touching other servers or name-only TUI entries. Existing canonical entries win.
+export function migrateServerKey(document: PreferencesDocument, fromKey: string, toKey: string): PreferencesDocument {
+  if (!fromKey || !toKey || fromKey === toKey) return document
+
+  const worktrees = migrateServerWorktrees(document.worktrees, fromKey, toKey)
+
+  if (!hasScopedStateForServer(document.user, fromKey)) {
+    return worktrees === document.worktrees ? document : { ...document, worktrees }
+  }
+
+  const fromRoot = serverGroupScopeKey(fromKey)
+  const toRoot = serverGroupScopeKey(toKey)
+  const { user } = document
+  const groups = migrateServerAssignments(Object.entries(user.mcpServerGroups ?? {}), fromKey, toKey, toRoot)
+  const paths = user.mcpServerGroupPaths
+    ? parseMcpGroupPaths(user.mcpServerGroupPaths.map((path) => rewriteServerPath(path, fromKey, toRoot)))
+    : undefined
+  const order = migrateServerOrder(user.mcpServerGroupOrder, fromKey, fromRoot, toRoot)
+  const rows = user.mcpRowOrder
+    ? parseMcpRowOrder(user.mcpRowOrder.map((key) => rewriteScopedKey(key, fromKey, toKey)))
+    : undefined
+  const anchors = migrateServerAnchors(Object.entries(user.mcpGroupAfterRow ?? {}), fromKey, toKey, toRoot)
+
+  const nextUser: PreferencesDocument['user'] = {
+    ...user,
+    ...(groups.size > 0 && { mcpServerGroups: Object.fromEntries(groups) }),
+    ...(paths && paths.length > 0 && { mcpServerGroupPaths: paths }),
+    ...(order && Object.keys(order).length > 0 && { mcpServerGroupOrder: order }),
+    ...(rows && rows.length > 0 && { mcpRowOrder: rows }),
+    ...(anchors.size > 0 && { mcpGroupAfterRow: Object.fromEntries(anchors) }),
+  }
+
+  return { ...document, worktrees, user: nextUser }
+}
+
 export function mergeGroupLayouts(local: Layout, remote: Layout, base: Layout | undefined, server: string): Layout {
   // Ignore a stale non-empty baseline when one side is completely empty
   // (missing/reset file with no deletion history) while the other has groups.

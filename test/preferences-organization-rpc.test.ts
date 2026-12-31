@@ -759,3 +759,48 @@ test('organization stays within cold (<200ms) and warm (<100ms) latency budgets 
     await f.dispose()
   }
 })
+
+test('organization stays stable under canonical serverId even when a second Desktop overwrites desktopPresentation', async () => {
+  const f = await createFixture()
+
+  try {
+    const canonicalId = 'srv:a7a1bb6c-c5a8-4764-85b1-883d89b0610d'
+    const remoteDir = '/workspace/ubuntu'
+
+    await f.writePreferences({
+      global: { behavior: { persistMcp: true } },
+      worktrees: {
+        [JSON.stringify([canonicalId, remoteDir])]: { mcp: { browse: 'enabled', thunderbird: 'disabled' } },
+      },
+      user: {
+        serverId: canonicalId,
+        mcpServerGroupPaths: ['main'],
+        mcpServerGroups: {
+          [JSON.stringify([canonicalId, 'browse'])]: 'main',
+          [JSON.stringify([canonicalId, 'thunderbird'])]: 'main',
+        },
+      },
+    })
+
+    // A second Desktop connects with a completely different client-local SSH UUID.
+    await f.call('desktopPresentation', {
+      server: 'ssh:d6a14847-4c74-469a-b092-d6dfb9e6865f',
+      name: 'ubuntu-mac',
+      language: 'zh',
+    })
+
+    const snapshot = await f.organization(remoteDir, ['browse', 'thunderbird'])
+
+    expect(snapshot.rows).toEqual([
+      { path: 'main' },
+      { path: 'main', name: 'browse' },
+      { path: 'main', name: 'thunderbird' },
+    ])
+    expect(snapshot.defaults).toEqual([
+      { name: 'browse', enabled: true },
+      { name: 'thunderbird', enabled: false },
+    ])
+  } finally {
+    await f.dispose()
+  }
+})

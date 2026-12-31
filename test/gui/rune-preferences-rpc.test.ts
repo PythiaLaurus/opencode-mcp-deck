@@ -739,3 +739,182 @@ test('concurrent multi-peer mergeGroups after an empty local preferences reset n
     await rm(sandbox, { recursive: true, force: true })
   }
 })
+
+test('canonical serverId derives from service.json, self-migrates remote single legacy keys, and isolates coordinator peer migrations', async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'mcp-deck-canonical-id-'))
+  const workspace = join(sandbox, 'workspace')
+  const stateHome = join(sandbox, 'state')
+  const configHome = join(sandbox, 'config')
+  const home = join(sandbox, 'home')
+  const previous = {
+    HOME: process.env.HOME,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    XDG_STATE_HOME: process.env.XDG_STATE_HOME,
+  }
+
+  await Promise.all([
+    mkdir(workspace, { recursive: true }),
+    mkdir(join(configHome, 'opencode'), { recursive: true }),
+    mkdir(join(stateHome, 'opencode', 'opencode-mcp-deck'), { recursive: true }),
+    mkdir(home, { recursive: true }),
+  ])
+  process.env.HOME = home
+  process.env.XDG_CONFIG_HOME = configHome
+  process.env.XDG_STATE_HOME = stateHome
+
+  const serviceUuid = 'a7a1bb6c-c5a8-4764-85b1-883d89b0610d'
+  const expectedServerId = `srv:${serviceUuid}`
+
+  await writeFile(
+    join(stateHome, 'opencode', 'service.json'),
+    JSON.stringify({ id: serviceUuid, pid: process.pid, url: 'http://127.0.0.1:49374', password: 'secret' }),
+  )
+
+  const winUbuKey = 'ssh:68e13c4e-09f9-4040-8370-0f9d4071f8ec'
+  const macUbuKey = 'ssh:d6a14847-4c74-469a-b092-d6dfb9e6865f'
+  const prefsPath = join(stateHome, 'opencode', 'opencode-mcp-deck', 'preferences.json')
+
+  await writeFile(
+    prefsPath,
+    JSON.stringify({
+      global: {},
+      worktrees: {
+        [JSON.stringify([winUbuKey, '/srv/app'])]: { behavior: { persistMcp: true }, mcp: { browse: 'enabled' } },
+      },
+      user: {
+        mcpServerGroupPaths: ['main', `@server/${encodeURIComponent(winUbuKey)}/Tools`],
+        mcpServerGroups: {
+          tuiOnly: 'LegacyTui',
+          [JSON.stringify([winUbuKey, 'browse'])]: 'main',
+          [JSON.stringify([winUbuKey, 'cua-driver'])]: `@server/${encodeURIComponent(winUbuKey)}/Tools`,
+        },
+      },
+    }),
+  )
+
+  const storage = new Map<string, unknown>([
+    ['desktop.presentation', { server: macUbuKey, name: 'ubuntu', language: 'zh' }],
+  ])
+  const handlers: Record<string, Handler> = {}
+  const host = {
+    location: { directory: workspace },
+    options: {},
+    storage: {
+      get: async (key: string) => storage.get(key),
+      set: async (key: string, value: unknown) => {
+        storage.set(key, value)
+      },
+    },
+    rpc: {
+      register: async (_definition: unknown, value: Record<string, Handler>) => {
+        Object.assign(handlers, value)
+
+        return { events: { emit: async () => {} }, dispose: async () => {} }
+      },
+    },
+  } as unknown as Plugin.Context
+  const signal = new AbortController().signal
+  const dispose = await setupMcpDeckPreferencesServer(host)
+
+  try {
+    const initial = JSON.parse(await handlers.state({}, { signal })) as { serverId: string }
+
+    expect(initial.serverId).toBe(expectedServerId)
+
+    // Even when Mac overwrote desktop.presentation with macUbuKey, requesting groupLayout under
+    // canonical expectedServerId self-migrates Ubuntu's single legacy key (winUbuKey) without data loss.
+    const layout = JSON.parse(
+      await handlers.groupLayout({ server: expectedServerId, legacyServer: macUbuKey }, { signal }),
+    ) as { groups: Record<string, string>; paths: string[] }
+
+    expect(layout.groups).toEqual({
+      [JSON.stringify([expectedServerId, 'browse'])]: 'main',
+      [JSON.stringify([expectedServerId, 'cua-driver'])]: `@server/${encodeURIComponent(expectedServerId)}/Tools`,
+    })
+    expect(layout.paths).toContain(`@server/${encodeURIComponent(expectedServerId)}/Tools`)
+
+    const diskAfterSelf = JSON.parse(await readFile(prefsPath, 'utf8')) as {
+      user: { serverId?: string; mcpServerGroups: Record<string, string> }
+      worktrees: Record<string, { mcp?: Record<string, string> }>
+    }
+
+    expect(diskAfterSelf.user.serverId).toBe(expectedServerId)
+    expect(diskAfterSelf.user.mcpServerGroups.tuiOnly).toBe('LegacyTui')
+    expect(diskAfterSelf.worktrees[JSON.stringify([expectedServerId, '/srv/app'])]?.mcp).toEqual({ browse: 'enabled' })
+
+    // Persisted user.serverId stays immutable even if service.json changes later.
+    await writeFile(
+      join(stateHome, 'opencode', 'service.json'),
+      JSON.stringify({ id: 'different-id', pid: process.pid, url: 'http://127.0.0.1:49374', password: 'secret' }),
+    )
+    expect(JSON.parse(await handlers.state({}, { signal })).serverId).toBe(expectedServerId)
+
+    // Multi-server coordinator migration: mergeGroups migrates ONLY legacyServer for the synced peer
+    // and never steals remote keys when local has 0 local MCPs.
+    const wslLegacy = 'http://127.0.0.1:49375'
+    const wslCanonical = 'srv:3b7422de-a5bc-4215-8321-84200edc93f4'
+    const offlineLegacy = 'ssh:offline-peer'
+
+    storage.set('desktop.presentation', { server: 'local', name: 'win', language: 'zh' })
+    await writeFile(
+      prefsPath,
+      JSON.stringify({
+        global: {},
+        worktrees: {},
+        user: {
+          mcpServerGroupPaths: ['main'],
+          mcpServerGroups: {
+            tuiOnly: 'LegacyTui',
+            [JSON.stringify([wslLegacy, 'browse'])]: 'main',
+            [JSON.stringify([offlineLegacy, 'alpha'])]: 'main',
+          },
+        },
+      }),
+    )
+
+    // Requesting local's own canonical layout with legacyServer: 'local' must NOT steal remote peers.
+    const localOwnId = JSON.parse(await handlers.state({}, { signal })).serverId as string
+    const localOwnLayout = JSON.parse(
+      await handlers.groupLayout({ server: localOwnId, legacyServer: 'local' }, { signal }),
+    ) as { groups: Record<string, string> }
+
+    expect(localOwnLayout.groups).toEqual({})
+
+    const wslRemote = emptyPreferencesDocument()
+
+    wslRemote.user = {
+      mcpServerGroupPaths: ['main'],
+      mcpServerGroups: { [JSON.stringify([wslCanonical, 'browse'])]: 'main' },
+    }
+    const mergedRaw = await handlers.mergeGroups(
+      { server: wslCanonical, legacyServer: wslLegacy, layout: JSON.stringify(groupLayout(wslRemote, wslCanonical)) },
+      { signal },
+    )
+    const merged = JSON.parse(mergedRaw) as { changed: boolean; layout: string }
+
+    expect(merged.changed).toBe(true)
+    expect(JSON.parse(merged.layout).groups).toEqual({ [JSON.stringify([wslCanonical, 'browse'])]: 'main' })
+
+    const diskAfterCoord = JSON.parse(await readFile(prefsPath, 'utf8')) as {
+      user: { serverId?: string; mcpServerGroups: Record<string, string> }
+    }
+
+    expect(diskAfterCoord.user.mcpServerGroups[JSON.stringify([wslCanonical, 'browse'])]).toBe('main')
+    expect(diskAfterCoord.user.mcpServerGroups[JSON.stringify([wslLegacy, 'browse'])]).toBeUndefined()
+    expect(diskAfterCoord.user.mcpServerGroups[JSON.stringify([offlineLegacy, 'alpha'])]).toBe('main')
+    expect(diskAfterCoord.user.mcpServerGroups.tuiOnly).toBe('LegacyTui')
+  } finally {
+    await dispose()
+
+    if (previous.HOME === undefined) delete process.env.HOME
+    else process.env.HOME = previous.HOME
+
+    if (previous.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = previous.XDG_CONFIG_HOME
+
+    if (previous.XDG_STATE_HOME === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previous.XDG_STATE_HOME
+
+    await rm(sandbox, { recursive: true, force: true })
+  }
+})

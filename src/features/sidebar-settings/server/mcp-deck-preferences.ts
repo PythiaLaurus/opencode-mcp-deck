@@ -19,6 +19,7 @@ import {
   knownPaths,
   layoutKey,
   mergeGroupLayouts,
+  migrateServerKey,
   moveGroup,
   normalizeMcpGroupPath,
   normalizePresetName,
@@ -37,9 +38,16 @@ import { pluginConfig } from '../../../shared/config'
 import { McpDeckBasePreferencesRpc, McpDeckPreferencesRpc } from '../rpc'
 
 import { readServerConfiguredDefaults } from './configured-defaults'
-import { panelOwners, saveDesktop } from './desktop'
+import { panelOwners, readDesktopServer, saveDesktop } from './desktop'
 import { type OrganizationInput, organizationRequest } from './organization'
-import { stateRoot } from './registered-service'
+import { readRegisteredService, stateRoot } from './registered-service'
+import {
+  canonicalWorktreeScopeKey,
+  findLegacySelfKey,
+  resolveServerIdentity,
+  resolveWorktreeEntry,
+  withServerId,
+} from './server-identity'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
 
@@ -110,11 +118,14 @@ async function readState(host: Context, input: PreferenceInput, mode: 'load' | '
   await verifySession(host, input)
   const { scopeKey, activeTarget, preferenceScope } = scopeOf(input)
   const { defaults, warnings } = await readServerConfiguredDefaults(host, Boolean(input.sessionID))
-  const store = sharedPreferencesStore(stateRoot())
+  const root = stateRoot()
+  const store = sharedPreferencesStore(root)
   const document = await loadDocument(store, mode)
+  const serverId = await resolveServerIdentity(root, document)
 
   return {
     store,
+    serverId,
     document,
     defaults,
     warnings,
@@ -131,24 +142,53 @@ function effectivePreferences(
   defaults: PreferenceState['defaults'],
   document: PreferencesDocument,
   scopeKey?: string,
+  serverId?: string,
 ) {
+  let worktree: PreferencesDocument['worktrees'][string] | undefined
+
+  if (scopeKey)
+    worktree = serverId ? resolveWorktreeEntry(document, scopeKey, serverId) : own(document.worktrees, scopeKey)
+
   return resolvePreferences({
     builtIns: builtInPreferences(pluginConfig(host.options)),
     pluginOptions: defaults,
     global: scopedValues(document.global),
-    worktree: scopedValues(scopeKey ? own(document.worktrees, scopeKey) : undefined),
+    worktree: scopedValues(worktree),
   })
 }
 
 export async function readSessionPreferences(host: Context, sessionID: string) {
-  const { document, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, 'readonly')
+  const { document, serverId, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, 'readonly')
   const { mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow } = document.user
   const directory = host.location.directory
 
   const scope = (server: string) => (server === 'local' ? directory : JSON.stringify([server, directory]))
 
+  function resolveServer(desktopServer: string, registeredUrl?: string) {
+    if (
+      hasScopedStateForServer(document.user, serverId) ||
+      Object.keys(mcpServerGroups).some((key) => scopedMcpIdentity(key)?.[0] === serverId)
+    )
+      return serverId
+
+    if (
+      desktopServer &&
+      (hasScopedStateForServer(document.user, desktopServer) ||
+        Object.keys(mcpServerGroups).some((key) => scopedMcpIdentity(key)?.[0] === desktopServer))
+    )
+      return desktopServer
+
+    return findLegacySelfKey(document, serverId, { desktopServer, registeredUrl }) ?? desktopServer
+  }
+
   function choices(server: string) {
-    const active = effectivePreferences(host, defaults, document, scope(server))
+    const active = effectivePreferences(
+      host,
+      defaults,
+      document,
+      scope(server),
+      server === serverId ? serverId : undefined,
+    )
 
     return active.behavior.persistMcp ? active.desiredMcpStates : undefined
   }
@@ -162,7 +202,7 @@ export async function readSessionPreferences(host: Context, sessionID: string) {
     await store.transform((current) => {
       if (layoutKey(current) !== layoutKey(document)) throw new Error('MCP groups changed during sync')
 
-      const active = effectivePreferences(host, defaults, current, key)
+      const active = effectivePreferences(host, defaults, current, key, server === serverId ? serverId : undefined)
 
       if (
         active.behavior.persistMcp !== Boolean(previous) ||
@@ -172,23 +212,34 @@ export async function readSessionPreferences(host: Context, sessionID: string) {
 
       if (!active.behavior.persistMcp) return current
 
-      return applyPreferencesUpdate(current, {
+      const updated = applyPreferencesUpdate(current, {
         target: { kind: 'worktree', key },
         mcp: { states: Object.fromEntries(names.map((name) => [name, desired])) },
       })
+
+      return withServerId(updated, serverId)
     })
   }
 
-  return { layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow }, choices, remember }
+  return {
+    serverId,
+    resolveServer,
+    layout: { mcpServerGroups, mcpRowOrder, mcpServerGroupOrder, mcpGroupAfterRow },
+    choices,
+    remember,
+  }
 }
 
 function serializeState(host: Context, state: PreferenceState, groupUndo?: string, undoDepth?: number) {
-  const worktreeDocument = state.scopeKey ? own(state.document.worktrees, state.scopeKey) : undefined
-  const active = effectivePreferences(host, state.defaults, state.document, state.scopeKey)
+  const worktreeDocument = state.scopeKey
+    ? resolveWorktreeEntry(state.document, state.scopeKey, state.serverId)
+    : undefined
+  const active = effectivePreferences(host, state.defaults, state.document, state.scopeKey, state.serverId)
   const selected =
     state.preferenceScope === 'worktree' ? active : effectivePreferences(host, state.defaults, state.document)
 
   return JSON.stringify({
+    serverId: state.serverId,
     groupUndo: groupUndo ?? null,
     ...(undoDepth && undoDepth > 0 && { undoDepth }),
     ...(panelOwners.has(host) && { ownsDeck: true }),
@@ -261,31 +312,54 @@ async function apply(
   await verifySession(host, input)
   const { scopeKey, activeTarget, preferenceScope } = scopeOf(input)
   const { defaults, warnings } = await readServerConfiguredDefaults(host, Boolean(input.sessionID))
-  const store = sharedPreferencesStore(stateRoot())
+  const root = stateRoot()
+  const store = sharedPreferencesStore(root)
+  const initialServerId = await resolveServerIdentity(root, await store.readOnlySnapshot())
 
   const saved = await store.transform((current) => {
+    const serverId = current.user.serverId ?? initialServerId
+    const canonicalScope = scopeKey ? canonicalWorktreeScopeKey(scopeKey, serverId) : undefined
+    const canonicalTarget: PreferenceTarget = canonicalScope
+      ? ({ kind: 'worktree', key: canonicalScope } as const)
+      : activeTarget
+    let working = current
+
+    if (scopeKey && canonicalScope && scopeKey !== canonicalScope && Object.hasOwn(current.worktrees, scopeKey)) {
+      const worktrees = { ...current.worktrees }
+
+      if (!Object.hasOwn(worktrees, canonicalScope)) worktrees[canonicalScope] = worktrees[scopeKey]
+
+      delete worktrees[scopeKey]
+      working = { ...current, worktrees }
+    }
+
     const state: PreferenceState = {
       store,
-      document: current,
+      serverId,
+      document: working,
       defaults,
       warnings,
-      scopeKey,
-      activeTarget,
+      scopeKey: canonicalScope,
+      activeTarget: canonicalTarget,
       preferenceScope,
-      mcpPresets: { ...defaults.mcpPresets, ...current.user.mcpPresets },
-      mcpServerGroups: { ...defaults.mcpServerGroups, ...current.user.mcpServerGroups },
+      mcpPresets: { ...defaults.mcpPresets, ...working.user.mcpPresets },
+      mcpServerGroups: { ...defaults.mcpServerGroups, ...working.user.mcpServerGroups },
     }
     const change = build(state, input)
 
-    return change ? applyPreferencesUpdate(current, change) : current
+    if (!change) return current
+
+    return withServerId(applyPreferencesUpdate(working, change), serverId)
   })
 
+  const serverId = saved.user.serverId ?? initialServerId
   const { token, depth } = activeUndoFor(saved)
 
   return serializeState(
     host,
     {
       store,
+      serverId,
       document: saved,
       defaults,
       warnings,
@@ -322,23 +396,82 @@ function requireText(value: unknown, label: string) {
   return value
 }
 
-type GroupSyncInput = { server?: string; expected?: string; base?: string; layout?: string }
+type GroupSyncInput = { server?: string; legacyServer?: string; expected?: string; base?: string; layout?: string }
 
-async function groupLayoutRequest(input: GroupSyncInput) {
+function optionalLegacyServer(value: unknown, server: string) {
+  if (typeof value !== 'string') return
+
+  const trimmed = value.trim()
+
+  return trimmed && trimmed !== server ? trimmed : undefined
+}
+
+async function selfMigrationContext(host: Context, root: string) {
+  const [desktopServer, registeredUrl] = await Promise.all([
+    readDesktopServer(host),
+    readRegisteredService(root)
+      .then((service) => service.url)
+      .catch((): string | undefined => undefined),
+  ])
+
+  return { desktopServer, registeredUrl }
+}
+
+async function groupLayoutRequest(host: Context, input: GroupSyncInput) {
   const server = requireText(input.server, 'Server key')
-  const store = sharedPreferencesStore(stateRoot())
+  const legacyServer = optionalLegacyServer(input.legacyServer, server)
+  const root = stateRoot()
+  const store = sharedPreferencesStore(root)
+  const currentSnapshot = await store.readOnlySnapshot()
+  const ownServerId = await resolveServerIdentity(root, currentSnapshot)
 
-  if (input.layout === undefined && input.expected === undefined)
-    return JSON.stringify(groupLayout(await store.readOnlySnapshot(), server))
+  if (input.layout === undefined && input.expected === undefined) {
+    if (server === ownServerId) {
+      const migrationContext = await selfMigrationContext(host, root)
+      const legacy = findLegacySelfKey(currentSnapshot, ownServerId, {
+        explicitLegacy: legacyServer,
+        ...migrationContext,
+      })
+
+      if (legacy) {
+        const migrated = await store.transform((current) => {
+          const targetId = current.user.serverId ?? ownServerId
+          const key = findLegacySelfKey(current, targetId, { explicitLegacy: legacyServer, ...migrationContext })
+
+          if (!key) return current
+
+          const next = migrateServerKey(current, key, targetId)
+
+          return next === current ? current : withServerId(next, targetId)
+        })
+
+        return JSON.stringify(groupLayout(migrated, server))
+      }
+    }
+
+    return JSON.stringify(groupLayout(currentSnapshot, server))
+  }
 
   const expected = parseGroupLayout(requireText(input.expected, 'Previous layout'), server)
   const layout = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
+  const migrationContext = server === ownServerId ? await selfMigrationContext(host, root) : undefined
 
   const saved = await store.transform((current) => {
-    if (JSON.stringify(groupLayout(current, server)) !== JSON.stringify(expected))
+    const targetId = current.user.serverId ?? ownServerId
+    let working = current
+
+    if (server === targetId && migrationContext) {
+      const key = findLegacySelfKey(current, targetId, { explicitLegacy: legacyServer, ...migrationContext })
+
+      if (key) working = migrateServerKey(current, key, targetId)
+    }
+
+    if (JSON.stringify(groupLayout(working, server)) !== JSON.stringify(expected))
       throw new Error('MCP groups changed during sync')
 
-    return applyGroupLayout(current, server, layout)
+    const next = applyGroupLayout(working, server, layout)
+
+    return next === current ? current : withServerId(next, targetId)
   })
 
   return JSON.stringify(groupLayout(saved, server))
@@ -350,6 +483,7 @@ const emptyRecoveryPeersByRoot = new Map<string, Set<string>>()
 
 async function mergeGroupsRequest(input: GroupSyncInput) {
   const server = requireText(input.server, 'Server key')
+  const legacyServer = optionalLegacyServer(input.legacyServer, server)
   const remote = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
   let base: ReturnType<typeof parseGroupLayout> | undefined
 
@@ -363,18 +497,26 @@ async function mergeGroupsRequest(input: GroupSyncInput) {
 
   const rootKey = resolve(stateRoot())
   const store = sharedPreferencesStore(rootKey)
-  const previous = JSON.stringify(groupLayout(await store.readOnlySnapshot(), server))
+  const initialSnapshot = await store.readOnlySnapshot()
+  const ownServerId = await resolveServerIdentity(rootKey, initialSnapshot)
+  const needsMigration = Boolean(legacyServer && hasScopedStateForServer(initialSnapshot.user, legacyServer))
+  const previous = JSON.stringify(groupLayout(initialSnapshot, server))
 
-  if (base && previous === input.layout && previous === input.base)
+  if (!needsMigration && base && previous === input.layout && previous === input.base)
     return JSON.stringify({ changed: false, layout: previous })
 
   const status = { changed: false, localWasEmpty: false }
 
   const saved = await store.transform((current) => {
+    const targetId = current.user.serverId ?? ownServerId
+    const working =
+      legacyServer && hasScopedStateForServer(current.user, legacyServer)
+        ? migrateServerKey(current, legacyServer, server)
+        : current
     let effectiveBase = base
     let recoveredPeers = emptyRecoveryPeersByRoot.get(rootKey)
 
-    if (isEmptyGroupUser(current.user) && !isEmptyLayout(remote)) {
+    if (isEmptyGroupUser(working.user) && !isEmptyLayout(remote)) {
       status.localWasEmpty = true
       effectiveBase = undefined
       recoveredPeers = new Set([server])
@@ -382,14 +524,15 @@ async function mergeGroupsRequest(input: GroupSyncInput) {
     } else if (recoveredPeers && !recoveredPeers.has(server)) {
       recoveredPeers.add(server)
 
-      if (!hasScopedStateForServer(current.user, server)) {
+      if (!hasScopedStateForServer(working.user, server)) {
         status.localWasEmpty = true
         effectiveBase = undefined
       }
     }
 
-    const layout = mergeGroupLayouts(groupLayout(current, server), remote, effectiveBase, server)
-    const next = applyGroupLayout(current, server, layout)
+    const layout = mergeGroupLayouts(groupLayout(working, server), remote, effectiveBase, server)
+    const applied = applyGroupLayout(working, server, layout)
+    const next = applied === current ? current : withServerId(applied, targetId)
 
     status.changed = next !== current
 
@@ -450,10 +593,16 @@ async function editGroups(
   let undo: UndoEntry | undefined
 
   const saved = await state.store.transform((current) => {
-    const command = input as { group?: string; destination?: string; server?: string }
+    const command = input as { group?: string; destination?: string; server?: string; legacyServer?: string }
+    const targetIdentity = command.server ? scopedMcpIdentity(command.server)?.[0] : undefined
+    const legacyServer = targetIdentity ? optionalLegacyServer(command.legacyServer, targetIdentity) : undefined
+    const working =
+      legacyServer && targetIdentity && hasScopedStateForServer(current.user, legacyServer)
+        ? migrateServerKey(current, legacyServer, targetIdentity)
+        : current
     const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : ''
     const defaults = Object.keys(state.defaults.mcpServerGroups ?? {})
-    const assignments = new Map(Object.entries(current.user.mcpServerGroups ?? {}))
+    const assignments = new Map(Object.entries(working.user.mcpServerGroups ?? {}))
 
     for (const key of defaults) {
       const path = own(state.defaults.mcpServerGroups, key)
@@ -470,8 +619,8 @@ async function editGroups(
     const previousKey = layoutKey(current)
     let next = change({
       ...state,
-      document: { ...current, user: { ...current.user, mcpServerGroups: Object.fromEntries(assignments) } },
-      mcpServerGroups: { ...state.defaults.mcpServerGroups, ...current.user.mcpServerGroups },
+      document: { ...working, user: { ...working.user, mcpServerGroups: Object.fromEntries(assignments) } },
+      mcpServerGroups: { ...state.defaults.mcpServerGroups, ...working.user.mcpServerGroups },
     })
 
     // A deliberate return to the server must override a configured assignment
@@ -505,7 +654,7 @@ async function editGroups(
       undo = { before: groupFields(current.user), expected, transition, previousToken: prior.token }
     }
 
-    return next
+    return next === current ? current : withServerId(next, current.user.serverId ?? state.serverId)
   })
   const token = randomUUID()
 
@@ -835,8 +984,8 @@ async function setDesiredMcpStateRequest(
 
   if (input.state !== 'enabled' && input.state !== 'disabled') throw new Error('Invalid MCP desired state')
 
-  return apply(host, input, () => ({
-    target: targetForScope(scope),
+  return apply(host, input, (state) => ({
+    target: targetForScope(canonicalWorktreeScopeKey(scope, state.serverId)),
     mcp: { name: server, state: input.state },
   }))
 }
@@ -845,8 +994,8 @@ async function setDesiredMcpStatesRequest(host: Context, input: PreferenceInput 
   const scope = requireText(input.scope, 'Preference scope')
   const states = parseDesiredMcpStates(presetStates(requireText(input.states, 'Preset states')))
 
-  return apply(host, input, () => ({
-    target: targetForScope(scope),
+  return apply(host, input, (state) => ({
+    target: targetForScope(canonicalWorktreeScopeKey(scope, state.serverId)),
     mcp: { states },
   }))
 }
@@ -865,7 +1014,9 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
     groupLayout: (input: unknown) => {
       const request = input as GroupSyncInput
 
-      return request.layout === undefined ? groupLayoutRequest(request) : changed(groupLayoutRequest(request))
+      return request.layout === undefined
+        ? groupLayoutRequest(host, request)
+        : changed(groupLayoutRequest(host, request))
     },
     mergeGroups: (input: unknown) =>
       changed(mergeGroupsRequest(input as GroupSyncInput), (output) => JSON.parse(output).changed),

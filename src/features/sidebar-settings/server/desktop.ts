@@ -55,6 +55,12 @@ function initialServer(registered?: string, assignments?: Record<string, string>
   return keys.some((id) => id.startsWith(prefix)) ? registered : 'local'
 }
 
+export async function readDesktopServer(host: Context) {
+  const desktop = parse(await host.storage?.get(key).catch(() => {}))
+
+  return desktop?.server
+}
+
 export async function desktopPresentation(host: Context, registered?: string, assignments?: Record<string, string>) {
   const desktop = parse(await host.storage?.get(key).catch(() => {}))
   const server = desktop?.server || initialServer(registered, assignments)

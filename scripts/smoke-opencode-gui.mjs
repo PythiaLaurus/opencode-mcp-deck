@@ -764,10 +764,137 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
       remoteServer.workspace,
     )
 
+    assert.ok(
+      typeof remoteAfterSync.serverId === 'string' && remoteAfterSync.serverId.startsWith('srv:'),
+      `Remote server did not expose a canonical srv: serverId: ${JSON.stringify(remoteAfterSync)}`,
+    )
+    const canonicalRemoteDocs = JSON.stringify([remoteAfterSync.serverId, 'docs'])
+
     assert.equal(
-      remoteAfterSync.mcpServerGroups[remoteScopedDocs],
+      remoteAfterSync.mcpServerGroups[canonicalRemoteDocs],
       'main',
       `Remote server lost 'main' assignment after real 2-server group sync: ${JSON.stringify(remoteAfterSync.mcpServerGroups)}`,
+    )
+    const localAfterSync = await localServer.rpc(
+      'opencode-mcp-deck.preferences',
+      'state',
+      { directory: localServer.workspace },
+      localServer.workspace,
+    )
+
+    assert.equal(
+      localAfterSync.mcpServerGroups[canonicalRemoteDocs],
+      'main',
+      `Local coordinator did not migrate legacy transport key to canonical serverId: ${JSON.stringify(localAfterSync.mcpServerGroups)}`,
+    )
+    assert.equal(
+      localAfterSync.mcpServerGroups[remoteScopedDocs],
+      undefined,
+      `Legacy transport key was left behind on coordinator after migration: ${JSON.stringify(localAfterSync.mcpServerGroups)}`,
+    )
+
+    // Real second-Desktop convergence E2E: another Desktop with a DIFFERENT client-local SSH transport key
+    // connects to the SAME remoteServer and must immediately receive 'docs' -> 'main' under the canonical serverId.
+    const secondTransport = 'ssh:second-desktop-client-uuid'
+    const secondServerList = [
+      { key: 'local', name: 'local-peer', isLocal: true, current: true, state: 'ready' },
+      { key: secondTransport, name: 'remote-peer', isLocal: false, current: false, state: 'ready' },
+    ]
+    const secondServersService = {
+      List: () => secondServerList,
+      Current: () => 'local',
+      Changed: createSignal(),
+    }
+    const secondServerService = {
+      CanWrite: () => true,
+      Connected: createSignal(),
+      OnEvent: (_name, options) => {
+        const key = options?.server ?? 'local'
+
+        if (secondServerList.every((entry) => entry.key !== key)) throw new Error('Unlisted server')
+
+        return createSignal()
+      },
+      RequestAsync: (method, path, body, options) =>
+        serverService.RequestAsync(method, path, body, {
+          ...options,
+          server: options?.server === secondTransport ? 'remote' : options?.server,
+        }),
+      RpcAsync: (id, method, input, options) =>
+        serverService.RpcAsync(id, method, input, {
+          ...options,
+          server: options?.server === secondTransport ? 'remote' : options?.server,
+        }),
+    }
+    const secondStoreValues = new Map()
+    const secondStoreService = {
+      Value: (key, fallback) => ({
+        Get: () => (secondStoreValues.has(key) ? secondStoreValues.get(key) : fallback),
+        Set: (val) => {
+          secondStoreValues.set(key, val)
+        },
+        Changed: createSignal(),
+      }),
+      Memory: (key, fallback) => ({
+        Get: () => (secondStoreValues.has(key) ? secondStoreValues.get(key) : fallback),
+        Set: (val) => {
+          secondStoreValues.set(key, val)
+        },
+        Changed: createSignal(),
+      }),
+    }
+    const secondAbort = new AbortController()
+    const secondTasks = []
+
+    startGroupSync(
+      {
+        GetService(name) {
+          if (name === 'Store') return secondStoreService
+
+          if (name === 'Servers') return secondServersService
+
+          if (name === 'Server') return secondServerService
+
+          return { Now: () => Date.now() }
+        },
+      },
+      {
+        signal: secondAbort.signal,
+        spawn: (fn) => {
+          secondTasks.push(Promise.try(fn))
+        },
+        defer: (fn) => {
+          secondTasks.push(Promise.try(fn))
+        },
+      },
+      () => 0,
+    )
+
+    const secondDeadline = Date.now() + 10_000
+
+    while (Date.now() < secondDeadline) {
+      const batch = [...secondTasks]
+
+      secondTasks.length = 0
+
+      if (batch.length > 0) await Promise.allSettled(batch)
+
+      if ((secondStoreValues.get('groupSyncReady') ?? []).includes(secondTransport)) break
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+
+    secondAbort.abort()
+    assert.ok(
+      (secondStoreValues.get('groupSyncReady') ?? []).includes(secondTransport),
+      `Second Desktop with distinct transport key did not converge: reasons=${JSON.stringify(secondStoreValues.get('groupSyncReasons'))}`,
+    )
+    const secondBaseline = JSON.parse(secondStoreValues.get(`serverGroupSyncBase:${remoteAfterSync.serverId}`) ?? '{}')
+
+    assert.equal(
+      secondBaseline.groups?.[canonicalRemoteDocs],
+      'main',
+      `Second Desktop did not converge to canonical remote group assignment: ${JSON.stringify(secondBaseline)}`,
     )
   } finally {
     if (previousTask === undefined) Reflect.deleteProperty(globalThis, 'task')

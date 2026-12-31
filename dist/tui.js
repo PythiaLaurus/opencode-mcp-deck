@@ -2701,6 +2701,14 @@ function parseWorktrees(value) {
   }
   return Object.fromEntries(worktrees);
 }
+function parseServerId(value) {
+  if (typeof value !== "string")
+    return;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed !== value || trimmed.length > 256 || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}\s/?#@]/u.test(trimmed))
+    return;
+  return trimmed;
+}
 function parsePreferencesDocument(value) {
   const input = record(value);
   if (!input)
@@ -2711,6 +2719,7 @@ function parsePreferencesDocument(value) {
   const globalMcp = parseDesiredMcpStates(globalInput?.mcp);
   const worktrees = parseWorktrees(input.worktrees);
   const userInput = record(input.user);
+  const serverId = parseServerId(userInput?.serverId);
   const mcpPresets = parseMcpPresets(userInput?.mcpPresets);
   const favoriteMcpServers = parseStringList(userInput?.favoriteMcpServers);
   const mcpServerGroups = parseMcpServerGroups(userInput?.mcpServerGroups);
@@ -2727,6 +2736,7 @@ function parsePreferencesDocument(value) {
     },
     worktrees,
     user: {
+      ...serverId && { serverId },
       ...Object.keys(mcpPresets).length > 0 && { mcpPresets },
       ...favoriteMcpServers?.length && { favoriteMcpServers },
       ...Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups },
@@ -3097,6 +3107,7 @@ function applyPreferencesUpdate(current, update) {
   return {
     ...updateScopes(current, update),
     user: {
+      ...current.user.serverId && { serverId: current.user.serverId },
       ...Object.keys(parsedMcpPresets).length > 0 && { mcpPresets: parsedMcpPresets },
       ...favoriteMcpServers.size > 0 && { favoriteMcpServers: [...favoriteMcpServers].sort() },
       ...Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) },
@@ -7312,11 +7323,11 @@ var basePreferencesMethods = {
   },
   state: { input: preferencesInput(), output: preferencesOutput },
   groupLayout: {
-    input: preferencesInput({ server: text, expected: text, layout: text }),
+    input: preferencesInput({ server: text, legacyServer: text, expected: text, layout: text }),
     output: preferencesOutput
   },
   mergeGroups: {
-    input: preferencesInput({ server: text, base: text, layout: text }),
+    input: preferencesInput({ server: text, legacyServer: text, base: text, layout: text }),
     output: preferencesOutput
   },
   moveGroup: {
@@ -7333,6 +7344,7 @@ var basePreferencesMethods = {
   setGroup: {
     input: preferencesInput({
       server: text,
+      legacyServer: text,
       order: text,
       afterRow: text,
       group: { type: "string", minLength: 1, maxLength: 1e6 }

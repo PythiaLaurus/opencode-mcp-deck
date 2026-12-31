@@ -137,7 +137,7 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
           text: t('Edit'),
           label: t('Edit {{name}} native MCP settings', { name: row.name }),
           disabled: disabledEdit,
-          onPress: view.Handler(() => runtime.openNativeConfig(row.serverKey, row.name)),
+          onPress: view.Handler(() => runtime.openNativeConfig(row.transportKey || row.serverKey, row.name)),
         }),
       ]),
     ].filter(Boolean),
@@ -145,13 +145,19 @@ function renderGroupControl(view, ui, runtime, row, showServer) {
 }
 
 function createGroupRow(options) {
-  const override = resolveMcpGroup(options.assignments, options.serverKey, options.name)
+  const transportKey = options.transportKey || options.serverKey
+  const override =
+    resolveMcpGroup(options.assignments, options.serverKey, options.name) ||
+    (transportKey && transportKey !== options.serverKey
+      ? resolveMcpGroup(options.assignments, transportKey, options.name)
+      : '')
   const parsed = parseServerGroupIdentity(override)
   const displayOverride = parsed ? [options.serverTitle, parsed.relative].filter(Boolean).join('/') : override
 
   return {
     kind: 'server',
     serverKey: options.serverKey,
+    transportKey,
     serverTitle: options.serverTitle,
     serverMeta: options.serverMeta,
     serverLoading: options.serverLoading,
@@ -188,14 +194,16 @@ function buildServerEntry(group, context) {
 
   for (const warning of groupWarnings) context.warnings.add(nativeErrorMessage(String(warning), context.t))
 
-  const serverKey = String(group.key || group.name || '')
+  const transportKey = String(group.key || group.name || '')
 
-  if (!serverKey) return
+  if (!transportKey) return
 
+  const serverKey = String(group.serverId || transportKey)
   const title = String(group.name || group.key)
   const meta = String(group.label || '').trim() || context.t(group.isLocal ? 'Local' : 'Remote')
   const base = {
     serverKey,
+    transportKey,
     serverTitle: title,
     serverMeta: meta,
     serverLoading: typeof group.loading === 'boolean' ? group.loading : undefined,
@@ -214,13 +222,14 @@ function buildServerEntry(group, context) {
       fields: server.fields,
     }),
   )
-  const activeForServer = context.activeTarget?.serverId === serverKey ? context.activeItems : []
+  const activeForServer = context.activeTarget?.serverId === transportKey ? context.activeItems : []
   const allRows = [...rows, ...runtimeOnlyRows(rows, activeForServer, base)].sort((left, right) =>
     left.name.localeCompare(right.name),
   )
 
   return {
     serverKey,
+    transportKey,
     title,
     meta,
     error: group.error ? String(group.error) : '',
@@ -229,11 +238,13 @@ function buildServerEntry(group, context) {
   }
 }
 
-function buildFallbackEntry(activeTarget, activeItems, assignments, t) {
-  const serverKey = String(activeTarget.serverId || '')
+function buildFallbackEntry(activeTarget, activeItems, assignments, t, canonicalId) {
+  const transportKey = String(activeTarget.serverId || '')
+  const serverKey = String(canonicalId || transportKey)
   const base = {
     serverKey,
-    serverTitle: activeTarget.isLocal ? t('Local') : serverKey,
+    transportKey,
+    serverTitle: activeTarget.isLocal ? t('Local') : transportKey,
     serverMeta: t(activeTarget.isLocal ? 'Local' : 'Remote'),
     assignments,
   }
@@ -249,7 +260,15 @@ function buildFallbackEntry(activeTarget, activeItems, assignments, t) {
       }),
     )
 
-  return { serverKey, title: base.serverTitle, meta: base.serverMeta, error: '', empty: rows.length === 0, rows }
+  return {
+    serverKey,
+    transportKey,
+    title: base.serverTitle,
+    meta: base.serverMeta,
+    error: '',
+    empty: rows.length === 0,
+    rows,
+  }
 }
 
 function ensureCustomGroupNode(root, segments, explicit = false) {
@@ -342,7 +361,7 @@ function filteredServerEntries(runtime, prefs, options, context) {
 
     if (!entry) continue
 
-    seenServers.add(entry.serverKey)
+    seenServers.add(entry.transportKey || entry.serverKey)
 
     if (entry.error) {
       if (!query || matchesFilter(query, entry.title, entry.meta)) serverEntries.push(entry)
@@ -364,7 +383,13 @@ function filteredServerEntries(runtime, prefs, options, context) {
     !seenServers.has(activeTarget.serverId) &&
     (!serverFilter || activeTarget.serverId === serverFilter)
   ) {
-    const entry = buildFallbackEntry(activeTarget, activeItems, context.assignments, runtime.t)
+    const entry = buildFallbackEntry(
+      activeTarget,
+      activeItems,
+      context.assignments,
+      runtime.t,
+      runtime.canonicalServerId?.(activeTarget.serverId),
+    )
     const rows = entry.rows.filter((row) => rowMatchesQuery(row, query))
 
     if (!query || rows.length > 0 || matchesFilter(query, entry.title, entry.meta))
@@ -441,6 +466,7 @@ function serverGroupBlock(entry, state, defaults, orderMap, query, compare) {
       key: ['server-group-block', entry.serverKey].join('-'),
       kind: 'server',
       serverKey: entry.serverKey,
+      transportKey: entry.transportKey || entry.serverKey,
       path: scopeRoot,
       displayPath: entry.title,
       title: entry.title,
@@ -470,6 +496,7 @@ function serverGroupBlock(entry, state, defaults, orderMap, query, compare) {
     key: ['server-group-block', entry.serverKey].join('-'),
     kind: 'server',
     serverKey: entry.serverKey,
+    transportKey: entry.transportKey || entry.serverKey,
     path: scopeRoot,
     displayPath: entry.title,
     title: entry.title,
@@ -577,7 +604,7 @@ function renderGroupBlock(view, ui, runtime, block, depth = block.depth ?? 0) {
           onPress: view.Handler(
             () =>
               void (runtime.retryNativeServer
-                ? runtime.retryNativeServer(block.serverKey)
+                ? runtime.retryNativeServer(block.transportKey || block.serverKey)
                 : runtime.refreshNativeConfig()),
           ),
         }),

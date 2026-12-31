@@ -39,11 +39,11 @@ var basePreferencesMethods = {
   },
   state: { input: preferencesInput(), output: preferencesOutput },
   groupLayout: {
-    input: preferencesInput({ server: text, expected: text, layout: text }),
+    input: preferencesInput({ server: text, legacyServer: text, expected: text, layout: text }),
     output: preferencesOutput
   },
   mergeGroups: {
-    input: preferencesInput({ server: text, base: text, layout: text }),
+    input: preferencesInput({ server: text, legacyServer: text, base: text, layout: text }),
     output: preferencesOutput
   },
   moveGroup: {
@@ -60,6 +60,7 @@ var basePreferencesMethods = {
   setGroup: {
     input: preferencesInput({
       server: text,
+      legacyServer: text,
       order: text,
       afterRow: text,
       group: { type: "string", minLength: 1, maxLength: 1e6 }

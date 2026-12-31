@@ -172,13 +172,19 @@ function groupServer(block) {
   return block.serverKey || parseServerGroupIdentity(block.path)?.serverKey || ''
 }
 
+function targetServerKey(runtime) {
+  const raw = runtime.state.target?.serverId
+
+  return runtime.canonicalServerId ? runtime.canonicalServerId(raw) : raw
+}
+
 function dropOnHeading(runtime, block, data, placement) {
   const server = groupServer(block)
   const group = block.kind === 'server' ? '' : block.path
   const first = firstRow(block)
 
   if (placement !== 'inside' && first && !runtime.state.collapsedGroups?.includes(block.path)) {
-    const anchor = mcpGroupPreferenceKey(first.serverKey || runtime.state.target?.serverId, first.name)
+    const anchor = mcpGroupPreferenceKey(first.serverKey || targetServerKey(runtime), first.name)
 
     if (anchor === data) return
 
@@ -316,7 +322,7 @@ function groupContents(runtime, block, renderRows, renderChild) {
   for (const [index, row] of rows.entries()) {
     if (byRow.size === 0) break
 
-    const key = mcpGroupPreferenceKey(row.serverKey || runtime.state.target?.serverId, row.name)
+    const key = mcpGroupPreferenceKey(row.serverKey || targetServerKey(runtime), row.name)
     const nested = byRow.get(key)
 
     if (!nested) continue
@@ -368,8 +374,7 @@ function groupRowDrop(view, ui, runtime, block, anchor, node) {
 
   const key = `nest-after-${anchor}`
   const first = firstRow(block)
-  const leading =
-    first && anchor === mcpGroupPreferenceKey(first.serverKey || runtime.state.target?.serverId, first.name)
+  const leading = first && anchor === mcpGroupPreferenceKey(first.serverKey || targetServerKey(runtime), first.name)
   const active = dropTarget === key || (leading && dropTarget === firstSlot(block))
   const hint = runtime.t('Subgroup of {{group}}', { group: block.title ?? block.name })
 

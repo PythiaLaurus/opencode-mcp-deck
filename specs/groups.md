@@ -2,7 +2,11 @@
 
 ## Identity and ordering
 
-Use the pair `[serverKey, mcpName]` to identify a row. Only an exact match assigns an MCP to a custom group. Otherwise place it in its own server group, even if a name-only TUI entry or a matching name on another server exists. Use the server key for an automatic group, even if two servers or a custom group share its display name. Mark automatic groups with a server badge, hide empty ones, and allow reordering but no deletion.
+Each OpenCode server owns an immutable canonical `serverId` (`user.serverId` in `preferences.json`, derived deterministically as `srv:<id>` from `service.json` when available or generated once as `srv:<uuid>` and persisted on first write). Keep this canonical identity separate from OpenCode Desktop's client-local transport keys (`local`, `http://...`, `ssh:<uuid>`): route OpenCode HTTP, RPC and SSE calls by transport key, and store group assignments, server-scoped groups, row order, row anchors and remote folder overrides under the server's canonical `serverId` (falling back to the transport key only for older peers that do not advertise `serverId`).
+
+Use the pair `[serverId, mcpName]` to identify a row. Only an exact match assigns an MCP to a custom group. Otherwise place it in its own server group, even if a name-only TUI entry or a matching name on another server exists. Use the canonical server identity for an automatic group, even if two servers or a custom group share its display name. Mark automatic groups with a server badge, hide empty ones, and allow reordering but no deletion.
+
+Migrate legacy client-local keys automatically without data loss: a remote server projects and migrates its own legacy key onto its canonical `serverId` on first canonical sync, and a multi-server Desktop coordinator migrates only the explicitly matched peer's legacy key (`legacyServer`) so offline peers' entries and name-only TUI entries remain untouched. Mobile `/deck` and the `organization` RPC resolve groups from the server's canonical `serverId` when available, so `desktop.presentation` supplies only display label and language and multiple Desktops connecting to the same server cannot clobber its groups.
 
 Keep name-only assignments in the TUI. Never use them to create Desktop or Mobile groups, edit them in Desktop Settings, rewrite them during Desktop edits or promote them to server assignments during sync.
 

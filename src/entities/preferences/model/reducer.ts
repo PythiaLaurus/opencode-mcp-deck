@@ -446,6 +446,7 @@ export function applyPreferencesUpdate(current: PreferencesDocument, update: Pre
   return {
     ...updateScopes(current, update),
     user: {
+      ...(current.user.serverId && { serverId: current.user.serverId }),
       ...(Object.keys(parsedMcpPresets).length > 0 && { mcpPresets: parsedMcpPresets }),
       ...(favoriteMcpServers.size > 0 && { favoriteMcpServers: [...favoriteMcpServers].sort() }),
       ...(Object.keys(mcpServerGroups).length > 0 && { mcpServerGroups: parseMcpServerGroups(mcpServerGroups) }),

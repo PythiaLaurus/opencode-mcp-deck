@@ -79,7 +79,7 @@ function renderRow(view, ui, runtime, item, node) {
   const { action, checked, result } = panelSwitch(at, item)
   const switchDisabled =
     !runtime.canWrite() || !at.prefs || at.prefsLoading || !action || at.mcp.saving || at.mcp.mutating > 0 || pending
-  const serverKey = at.target?.serverId
+  const serverKey = runtime.canonicalServerId ? runtime.canonicalServerId(at.target?.serverId) : at.target?.serverId
   const row = ui.row(
     { key: item.name, w: 'full', hoverGroup: true, gap: 4, align: 'center', py: 2, pl: 18 },
     [
