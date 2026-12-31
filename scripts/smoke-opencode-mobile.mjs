@@ -20,6 +20,8 @@ for (const variant of variants) assert.ok(['full', 'no-gui'].includes(variant))
 const endpoint = process.env.MCP_DECK_HOST_ENDPOINT ?? 'latest'
 const hostVersion = smokeHostVersion('v2', endpoint)
 const isWindows = process.platform === 'win32'
+const windowsTar = join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'tar.exe')
+const tarBin = isWindows && existsSync(windowsTar) ? windowsTar : 'tar'
 // oxlint-disable-next-line sonarjs/publicly-writable-directories -- mkdtemp creates an isolated temporary smoke directory.
 const tempRoot = process.env.TMPDIR ?? tmpdir()
 const rawArtifacts = await mkdtemp(join(tempRoot, 'mcp-deck-mobile-smoke-'))
@@ -555,7 +557,7 @@ async function runVariant(variant, binary, archive) {
     await mkdir(join(baseDir, directory), { recursive: true })
   }
 
-  run('tar', ['-xzf', archive, '-C', installed, '--strip-components=1'])
+  run(tarBin, ['-xzf', archive, '-C', installed, '--strip-components=1'])
 
   const password = randomBytes(24).toString('base64url')
   const credentials = Buffer.from(`opencode:${password}`).toString('base64')

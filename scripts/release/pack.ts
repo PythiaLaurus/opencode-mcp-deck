@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
@@ -15,7 +16,8 @@ const output = resolve(destination)
 const staging = join(output, 'staging')
 
 const npm = Bun.which('npm')
-const tar = Bun.which('tar')
+const windowsTar = join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'tar.exe')
+const tar = process.platform === 'win32' && existsSync(windowsTar) ? windowsTar : Bun.which('tar')
 
 assert.ok(npm && tar)
 type PackResult = { name: string; filename: string; version: string; files: { path: string }[] }
