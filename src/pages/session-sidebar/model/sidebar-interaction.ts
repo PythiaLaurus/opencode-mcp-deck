@@ -1,5 +1,5 @@
 import { type MouseEvent, type Renderable, ScrollBoxRenderable } from '@opentui/core'
-import { createSignal } from 'solid-js'
+import { createSignal, getOwner, runWithOwner } from 'solid-js'
 
 import { FOCUS_COMMAND, PLUGIN_ID } from '../../../shared/config'
 
@@ -334,20 +334,24 @@ export function createSidebarInteraction(
   function registerFilter(input: Renderable, id: string, onLeave: () => void) {
     let unregister: (() => void) | undefined
     let isActive = true
+    const owner = getOwner()
 
     queueMicrotask(() => {
       if (!isActive || isDisposed || input.isDestroyed) return
 
       const command = `${id}.leave-filter`
+      const install = () =>
+        api.keymap.registerLayer({
+          target: input,
+          targetMode: 'focus',
+          priority: 200,
+          commands: [{ name: command, run: onLeave }],
+          bindings: [{ key: 'escape', cmd: command }],
+        })
 
-      unregister = api.keymap.registerLayer({
-        target: input,
-        targetMode: 'focus',
-        priority: 200,
-        commands: [{ name: command, run: onLeave }],
-        bindings: [{ key: 'escape', cmd: command }],
-      })
-      filterLayers.add(unregister)
+      unregister = owner ? runWithOwner(owner, install) : install()
+
+      if (unregister) filterLayers.add(unregister)
     })
 
     return () => {
@@ -438,9 +442,13 @@ export function createSidebarInteraction(
 
   function setContentRoot(root: Renderable | undefined) {
     contentRoot = root
+    const owner = root ? getOwner() : null
+
     queueMicrotask(() => {
-      if (root) installTargetedLayer(root)
-      else if (targetedRoot && targetedRoot !== contentRoot) {
+      if (root) {
+        if (owner) runWithOwner(owner, () => installTargetedLayer(root))
+        else installTargetedLayer(root)
+      } else if (targetedRoot && targetedRoot !== contentRoot) {
         unregisterTargeted?.()
         unregisterTargeted = undefined
         targetedRoot = undefined

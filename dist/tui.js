@@ -4914,7 +4914,7 @@ function matchesFilter(query, ...values) {
 }
 // src/pages/session-sidebar/model/sidebar-interaction.ts
 import { ScrollBoxRenderable } from "@opentui/core";
-import { createSignal as createSignal7 } from "solid-js";
+import { createSignal as createSignal7, getOwner, runWithOwner } from "solid-js";
 function position(descriptor) {
   return typeof descriptor.position === "function" ? descriptor.position() : descriptor.position;
 }
@@ -5149,18 +5149,21 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
   function registerFilter(input, id, onLeave) {
     let unregister;
     let isActive = true;
+    const owner = getOwner();
     queueMicrotask(() => {
       if (!isActive || isDisposed || input.isDestroyed)
         return;
       const command = `${id}.leave-filter`;
-      unregister = api.keymap.registerLayer({
+      const install = () => api.keymap.registerLayer({
         target: input,
         targetMode: "focus",
         priority: 200,
         commands: [{ name: command, run: onLeave }],
         bindings: [{ key: "escape", cmd: command }]
       });
-      filterLayers.add(unregister);
+      unregister = owner ? runWithOwner(owner, install) : install();
+      if (unregister)
+        filterLayers.add(unregister);
     });
     return () => {
       isActive = false;
@@ -5241,10 +5244,14 @@ function createSidebarInteraction(api, showHelp = () => {}, sections) {
   }
   function setContentRoot(root) {
     contentRoot = root;
+    const owner = root ? getOwner() : null;
     queueMicrotask(() => {
-      if (root)
-        installTargetedLayer(root);
-      else if (targetedRoot && targetedRoot !== contentRoot) {
+      if (root) {
+        if (owner)
+          runWithOwner(owner, () => installTargetedLayer(root));
+        else
+          installTargetedLayer(root);
+      } else if (targetedRoot && targetedRoot !== contentRoot) {
         unregisterTargeted?.();
         unregisterTargeted = undefined;
         targetedRoot = undefined;
@@ -6949,7 +6956,7 @@ function createV2EventAdapter(context) {
 }
 
 // src/app/opencode-v2/keymap-adapter.tsx
-import { createRoot, createSignal as createSignal14, getOwner } from "solid-js";
+import { createRoot, createSignal as createSignal14, getOwner as getOwner2 } from "solid-js";
 
 // src/app/opencode-v2/keymap-commands.ts
 function enabled(value) {
@@ -7007,7 +7014,7 @@ function createV2Keymap(context) {
   const keymap = {
     registerLayer(layer) {
       const id = ++sequence;
-      const owner = getOwner();
+      const owner = getOwner2();
       const [active, setActive] = createSignal14(true);
       let isActive = true;
       const install = () => {
@@ -7019,14 +7026,18 @@ function createV2Keymap(context) {
           commands: v2LayerCommands(id, layer, () => isActive && enabled(layer.enabled), run, context.keymap.dispatch)
         }));
       };
-      const release = createRoot((cleanup) => {
+      let release;
+      if (owner)
+        release = createRoot((cleanup) => {
+          install();
+          return cleanup;
+        }, owner);
+      else
         install();
-        return cleanup;
-      }, owner ?? undefined);
       const dispose = () => {
         isActive = false;
         setActive(false);
-        release();
+        release?.();
       };
       cleanups.add(dispose);
       return () => {

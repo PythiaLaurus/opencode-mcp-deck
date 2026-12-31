@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { onCleanup } from 'solid-js'
+import { createContext, createRoot, getOwner, onCleanup, runWithOwner, useContext } from 'solid-js'
 
 import { createOpenCodeV2Api } from '../src/app/opencode-v2/adapter'
 
@@ -124,11 +124,13 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     location: { directory: '/workspace' },
   }
   let context!: Plugin.Context
+  const KeymapContext = createContext<boolean>()
 
   function Harness() {
     const renderer = useRenderer()
     const originalOn = renderer.on.bind(renderer)
     const layers = new Set<() => { commands?: { id?: string; run(): unknown }[] }>()
+    const hostOwner = getOwner()
 
     context = {
       options: {},
@@ -179,8 +181,19 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
       markdown: {},
       keymap: {
         layer: (factory: any) => {
-          layers.add(factory)
-          onCleanup(() => layers.delete(factory))
+          const currentOwner = getOwner()
+
+          createRoot(
+            (dispose) => {
+              if (!useContext(KeymapContext)) throw new Error('Keymap.Provider is missing')
+
+              layers.add(factory)
+              onCleanup(() => layers.delete(factory))
+
+              if (currentOwner) runWithOwner(currentOwner, () => onCleanup(dispose))
+            },
+            currentOwner ?? hostOwner ?? undefined,
+          )
         },
         dispatch: (id: string) => {
           ;[...layers]
@@ -218,7 +231,14 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
     return <box />
   }
 
-  const bootstrap = await testRender(() => <Harness />, { width: 50, height: 40 })
+  const bootstrap = await testRender(
+    () => (
+      <KeymapContext.Provider value={true}>
+        <Harness />
+      </KeymapContext.Provider>
+    ),
+    { width: 50, height: 40 },
+  )
   let app: Awaited<ReturnType<typeof testRender>> | undefined
   let sidebar: Awaited<ReturnType<typeof testRender>> | undefined
 
@@ -236,7 +256,10 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
 
     const appClaim = claims.find((claim) => claim.append === 'app')!
 
-    app = await testRender(() => appClaim.render({ sessionID: session.id }), { width: 50, height: 40 })
+    app = await testRender(
+      () => <KeymapContext.Provider value={true}>{appClaim.render({ sessionID: session.id })}</KeymapContext.Provider>,
+      { width: 50, height: 40 },
+    )
     await app.flush()
     dialogShows = 0
     bootstrap.renderer.stdin.emit('data', Buffer.from('\u{1B}[44;5u'))
@@ -245,7 +268,12 @@ test('the packaged plugin mounts through the OpenCode 2.x contract', async () =>
 
     const sidebarClaim = claims.find((claim) => claim.replace === 'sidebar.content')!
 
-    sidebar = await testRender(() => sidebarClaim.render({ sessionID: session.id }), { width: 50, height: 40 })
+    sidebar = await testRender(
+      () => (
+        <KeymapContext.Provider value={true}>{sidebarClaim.render({ sessionID: session.id })}</KeymapContext.Provider>
+      ),
+      { width: 50, height: 40 },
+    )
     await sidebar.flush()
     await Bun.sleep(20)
     await sidebar.flush()

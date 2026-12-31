@@ -62,16 +62,20 @@ export function createV2Keymap(context: Plugin.Context) {
           ),
         }))
       }
-      const release = createRoot((cleanup) => {
-        install()
+      let release: (() => void) | undefined
 
-        return cleanup
-      }, owner ?? undefined)
+      if (owner)
+        release = createRoot((cleanup) => {
+          install()
+
+          return cleanup
+        }, owner)
+      else install()
 
       const dispose = () => {
         isActive = false
         setActive(false)
-        release()
+        release?.()
       }
 
       cleanups.add(dispose)
