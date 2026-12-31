@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.1] - 2026-12-31
+
+### Desktop
+
+- Preserve group assignments across all remote servers when recovering from a blank or reset local preferences file, clearing stale baselines for concurrent and offline peers instead of returning their MCPs to server groups.
+- Retry transient `RPC is unavailable` (HTTP 400) responses during plugin reloads and idle directory wakeups across background preference reloads, native MCP configuration reloads and group sync without showing false error toasts, while still surfacing genuine validation errors immediately.
+
 ## [2.3.0] - 2026-12-31
 
 ### Desktop
