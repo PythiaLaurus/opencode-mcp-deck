@@ -91,7 +91,6 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install -y expect
       - run: |
           bun run build
           latest=$(node scripts/published-host.mjs v2)
@@ -135,3 +134,49 @@ jobs:
           if [[ "$(node scripts/host-versions.mjs v2 minimum)" != "$latest" ]]; then
             MCP_DECK_HOST_ENDPOINT=latest MCP_DECK_HOST_VERSION="$latest" node scripts/smoke-opencode-gui.mjs
           fi
+
+  mobile-smoke:
+    name: Mobile MCP App (2.x)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Verify /deck MCP App transport, live switching and headless Chromium UI
+        run: |
+          bun run build
+          latest=$(node scripts/published-host.mjs v2)
+          MCP_DECK_HOST_ENDPOINT=latest MCP_DECK_HOST_VERSION="$latest" MCP_DECK_REQUIRE_BROWSER=1 node scripts/smoke-opencode-mobile.mjs
+
+  cross-platform:
+    name: Cross-platform (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - name: Verify packaged server, multi-server GUI runtime and Mobile MCP App
+        shell: bash
+        run: |
+          latest=$(node scripts/published-host.mjs v2)
+          MCP_DECK_VARIANT=full MCP_DECK_HOST_ENDPOINT=latest MCP_DECK_HOST_VERSION="$latest" node scripts/smoke-opencode-gui.mjs
+          MCP_DECK_VARIANT=full MCP_DECK_HOST_ENDPOINT=latest MCP_DECK_HOST_VERSION="$latest" MCP_DECK_REQUIRE_BROWSER=1 node scripts/smoke-opencode-mobile.mjs

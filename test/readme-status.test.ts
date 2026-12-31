@@ -48,6 +48,8 @@ test('coverage reports stay in read-only CI without an external upload job or sk
     'headless-contracts',
     'corner-font',
     'desktop-smoke',
+    'mobile-smoke',
+    'cross-platform',
   ]) {
     expect(workflow.jobs[name].if).toBeUndefined()
     expect(workflow.jobs[name].permissions?.['id-token']).toBeUndefined()

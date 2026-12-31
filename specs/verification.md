@@ -1,6 +1,6 @@
 # Verification
 
-Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle size and formatting. For packaging or host changes, inspect `npm pack --dry-run --json --ignore-scripts` and exercise the installed entry points. `bun run test:e2e:gui` checks the full archive in an isolated OpenCode server. Run `MCP_DECK_VARIANT=no-gui bun run test:e2e:gui` to verify the same MCP RPCs without a GUI manifest.
+Run `bun run check` for the build, core and GUI tests, type checks, lint, bundle size and formatting. For packaging or host changes, inspect `npm pack --dry-run --json --ignore-scripts` and exercise the installed entry points. `bun run test:e2e:gui` checks the full archive, native MCP configuration RPCs and live multi-server GUI runtime in isolated OpenCode servers. Run `MCP_DECK_VARIANT=no-gui bun run test:e2e:gui` to verify the same MCP RPCs without a GUI manifest. Run `bun run test:e2e:mobile` to verify the `/deck` MCP App transport, concurrent inventory reads, live switching, Location eviction recovery and headless browser panel interactions.
 
 For release preparation, package and upgrade checks, required live review, publication and recovery, follow `specs/release.md`.
 

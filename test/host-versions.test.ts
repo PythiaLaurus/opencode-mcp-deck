@@ -39,7 +39,9 @@ test('package admits both stable host endpoints and rejects other major lines', 
 test('the release ruleset names stay independent of SDK upgrades', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
 
-  expect(requiredContexts()).toHaveLength(7)
+  expect(requiredContexts()).toHaveLength(10)
   expect(workflow).toContain(`name: ${requiredContexts().find((context) => context.startsWith('OpenCode 1.x'))}`)
   expect(workflow).toContain(`name: ${requiredContexts().find((context) => context.startsWith('OpenCode 2.x'))}`)
+  expect(workflow).toContain('name: Mobile MCP App (2.x)')
+  expect(workflow).toContain('name: Cross-platform (${{ matrix.os }})')
 })

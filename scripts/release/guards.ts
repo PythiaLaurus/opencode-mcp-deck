@@ -54,6 +54,9 @@ export function requiredContexts() {
     'corner-font',
     'Packaged MCP Deck (full)',
     'Packaged MCP Deck (no-gui)',
+    'Mobile MCP App (2.x)',
+    'Cross-platform (windows-latest)',
+    'Cross-platform (macos-latest)',
   ]
 }
 
