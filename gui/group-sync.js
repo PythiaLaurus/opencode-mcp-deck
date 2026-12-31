@@ -1,4 +1,4 @@
-const { preferencesCall } = require('./rpc')
+const { isTransientRpcUnavailable, preferencesCall } = require('./rpc')
 
 const GROUP_EVENT = 'rpc.opencode-mcp-deck.preferences.groupsChanged'
 const CONFLICT_RETRY_MS = [300, 600, 1200, 2400]
@@ -315,6 +315,36 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     }
   }
 
+  function clearOtherPeerBaselines(exceptKey) {
+    const known = new Set([...servers.List().map((info) => info.key), ...Object.keys(times.Get()), ...disabled.Get()])
+
+    for (const other of known) {
+      if (!other || other === 'local' || other === exceptKey) continue
+
+      store.Value(`scopedGroupSyncBase:${other}`, '').Set('')
+    }
+  }
+
+  function handleSyncError(key, stage, error) {
+    if (disposed || !connected(key)) return
+
+    if (isTransientRpcUnavailable(error) && (conflictAttempts.get(key) ?? 0) < CONFLICT_RETRY_MS.length) {
+      if (!ready.Get().includes(key)) mark(key, false, syncError(error, stage))
+
+      scheduleConflictRetry(key)
+
+      return
+    }
+
+    mark(key, false, syncError(error, stage))
+
+    if (PERSISTENT_ERROR_STATUSES.has(error?.status)) {
+      paused.add(key)
+    } else if (error?.status === 409 || /changed during sync/iu.test(error?.message ?? '')) {
+      scheduleConflictRetry(key)
+    }
+  }
+
   async function sync(key) {
     if (disposed) return
 
@@ -351,7 +381,9 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       const effectiveBase = base && !isEmptyGroupLayout(remoteLayout) ? base : ''
 
       stage = 'merge'
-      const { layout, changed } = await mergeRemoteLayout(key, expected, baseline, effectiveBase)
+      const { layout, changed, localWasEmpty } = await mergeRemoteLayout(key, expected, baseline, effectiveBase)
+
+      if (localWasEmpty) clearOtherPeerBaselines(key)
 
       if (disposed || !connected(key)) return
 
@@ -378,15 +410,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
       if (request.Get() !== generation) pending.add(key)
     } catch (error) {
-      if (!disposed && connected(key)) {
-        mark(key, false, syncError(error, stage))
-
-        if (PERSISTENT_ERROR_STATUSES.has(error?.status)) {
-          paused.add(key)
-        } else if (error?.status === 409 || /changed during sync/iu.test(error?.message ?? '')) {
-          scheduleConflictRetry(key)
-        }
-      }
+      handleSyncError(key, stage, error)
     } finally {
       running.delete(key)
 

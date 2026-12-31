@@ -160,7 +160,7 @@ function mergeOrder(local: string[], remote: string[], base?: string[]) {
   return union(local, remote)
 }
 
-function isEmptyLayout(layout: Layout) {
+export function isEmptyLayout(layout: Layout) {
   return (
     layout.paths.length === 0 &&
     Object.keys(layout.groups).length === 0 &&
@@ -168,6 +168,42 @@ function isEmptyLayout(layout: Layout) {
     layout.rows.length === 0 &&
     (!layout.afterRow || Object.keys(layout.afterRow).length === 0) &&
     (!layout.edits || layout.edits.length === 0)
+  )
+}
+
+export function isEmptyGroupUser(user: PreferencesDocument['user']) {
+  const hasScopedAssignments = Object.keys(user.mcpServerGroups ?? {}).some((key) => scopedMcpIdentity(key))
+
+  return (
+    !hasScopedAssignments &&
+    (user.mcpServerGroupPaths?.length ?? 0) === 0 &&
+    Object.keys(user.mcpServerGroupOrder ?? {}).length === 0 &&
+    (user.mcpRowOrder?.length ?? 0) === 0 &&
+    Object.keys(user.mcpGroupAfterRow ?? {}).length === 0 &&
+    (user.mcpGroupEdits?.length ?? 0) === 0
+  )
+}
+
+export function hasScopedStateForServer(user: PreferencesDocument['user'], server: string) {
+  const root = serverGroupScopeKey(server)
+
+  if (Object.keys(user.mcpServerGroups ?? {}).some((key) => scopedMcpIdentity(key)?.[0] === server)) return true
+
+  if ((user.mcpRowOrder ?? []).some((key) => scopedMcpIdentity(key)?.[0] === server)) return true
+
+  if ((user.mcpServerGroupPaths ?? []).some((path) => parseServerGroupIdentity(path)?.serverKey === server)) return true
+
+  if (
+    Object.entries(user.mcpServerGroupOrder ?? {}).some(
+      ([parent, list]) =>
+        parseServerGroupIdentity(parent)?.serverKey === server ||
+        list.some((name) => name === root || parseServerGroupIdentity(name)?.serverKey === server),
+    )
+  )
+    return true
+
+  return Object.entries(user.mcpGroupAfterRow ?? {}).some(
+    ([path, row]) => parseServerGroupIdentity(path)?.serverKey === server || scopedMcpIdentity(row)?.[0] === server,
   )
 }
 

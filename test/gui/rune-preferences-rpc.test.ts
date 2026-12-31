@@ -606,3 +606,136 @@ test('parseGroupLayout accepts pre-upgrade layouts with more than 256 edits whil
 
   expect(loadedDoc.user.mcpGroupEdits).toHaveLength(256)
 })
+
+test('concurrent multi-peer mergeGroups after an empty local preferences reset never demotes peer #2 assignments to @server/', async () => {
+  const sandbox = await mkdtemp(join(tmpdir(), 'mcp-deck-multipeer-recovery-'))
+  const workspace = join(sandbox, 'workspace')
+  const stateHome = join(sandbox, 'state')
+  const configHome = join(sandbox, 'config')
+  const home = join(sandbox, 'home')
+  const previous = {
+    HOME: process.env.HOME,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    XDG_STATE_HOME: process.env.XDG_STATE_HOME,
+  }
+
+  await Promise.all([
+    mkdir(workspace, { recursive: true }),
+    mkdir(join(configHome, 'opencode'), { recursive: true }),
+    mkdir(join(stateHome, 'opencode'), { recursive: true }),
+    mkdir(home, { recursive: true }),
+  ])
+  process.env.HOME = home
+  process.env.XDG_CONFIG_HOME = configHome
+  process.env.XDG_STATE_HOME = stateHome
+
+  const handlers: Record<string, Handler> = {}
+  const host = {
+    location: { directory: workspace },
+    options: {},
+    rpc: {
+      register: async (_definition: unknown, value: Record<string, Handler>) => {
+        Object.assign(handlers, value)
+
+        return { events: { emit: async () => {} }, dispose: async () => {} }
+      },
+    },
+  } as unknown as Parameters<typeof setupMcpDeckPreferencesServer>[0]
+  const dispose = await setupMcpDeckPreferencesServer(host)
+
+  try {
+    const wsl = 'http://127.0.0.1:49375'
+    const ubuntu = 'ssh:68e13c4e-09f9-4040-8370-0f9d4071f8ec'
+    const wslDoc = emptyPreferencesDocument()
+
+    wslDoc.user = {
+      mcpServerGroupPaths: ['main', 'roadside', 'wj'],
+      mcpServerGroups: {
+        [JSON.stringify([wsl, 'browse'])]: 'main',
+        [JSON.stringify([wsl, 'cua-driver'])]: 'main',
+        [JSON.stringify([wsl, 'thunderbird'])]: 'main',
+        [JSON.stringify([wsl, 'cua-roadside'])]: 'roadside',
+        [JSON.stringify([wsl, 'cua-wj'])]: 'wj',
+      },
+    }
+    const ubuDoc = emptyPreferencesDocument()
+
+    ubuDoc.user = {
+      mcpServerGroupPaths: ['main', 'roadside', 'wj'],
+      mcpServerGroups: {
+        [JSON.stringify([ubuntu, 'browse'])]: 'main',
+        [JSON.stringify([ubuntu, 'cua-driver'])]: 'main',
+        [JSON.stringify([ubuntu, 'thunderbird'])]: 'main',
+      },
+    }
+
+    const wslLayout = JSON.stringify(groupLayout(wslDoc, wsl))
+    const ubuLayout = JSON.stringify(groupLayout(ubuDoc, ubuntu))
+    const signal = new AbortController().signal
+
+    // Both peers sync concurrently against an empty Desktop preferences file while carrying stale non-empty baselines.
+    const [wslResultRaw, ubuResultRaw] = await Promise.all([
+      handlers.mergeGroups({ server: wsl, layout: wslLayout, base: wslLayout }, { signal }),
+      handlers.mergeGroups({ server: ubuntu, layout: ubuLayout, base: ubuLayout }, { signal }),
+    ])
+    const wslResult = JSON.parse(wslResultRaw) as { changed: boolean; layout: string; localWasEmpty?: boolean }
+    const ubuResult = JSON.parse(ubuResultRaw) as { changed: boolean; layout: string; localWasEmpty?: boolean }
+
+    expect(wslResult.localWasEmpty).toBe(true)
+    expect(ubuResult.localWasEmpty).toBe(true)
+
+    const mergedUbu = JSON.parse(ubuResult.layout) as { groups: Record<string, string>; paths: string[] }
+
+    expect(mergedUbu.paths).toEqual(['main', 'roadside', 'wj'])
+    expect(mergedUbu.groups).toEqual({
+      [JSON.stringify([ubuntu, 'browse'])]: 'main',
+      [JSON.stringify([ubuntu, 'cua-driver'])]: 'main',
+      [JSON.stringify([ubuntu, 'thunderbird'])]: 'main',
+    })
+
+    // Verify persisted preferences on disk kept BOTH WSL and Ubuntu in main without any @server/ demotion.
+    const persisted = JSON.parse(
+      await readFile(join(stateHome, 'opencode', 'opencode-mcp-deck', 'preferences.json'), 'utf8'),
+    ) as { user: { mcpServerGroups: Record<string, string> } }
+
+    expect(persisted.user.mcpServerGroups[JSON.stringify([wsl, 'browse'])]).toBe('main')
+    expect(persisted.user.mcpServerGroups[JSON.stringify([ubuntu, 'browse'])]).toBe('main')
+    expect(persisted.user.mcpServerGroups[JSON.stringify([ubuntu, 'cua-driver'])]).toBe('main')
+    expect(persisted.user.mcpServerGroups[JSON.stringify([ubuntu, 'thunderbird'])]).toBe('main')
+
+    // After recovery, a deliberate return-to-server on Ubuntu still propagates normally.
+    const deliberateReturn = emptyPreferencesDocument()
+
+    deliberateReturn.user = {
+      mcpServerGroupPaths: ['main', 'roadside', 'wj'],
+      mcpServerGroups: {
+        [JSON.stringify([ubuntu, 'cua-driver'])]: 'main',
+        [JSON.stringify([ubuntu, 'thunderbird'])]: 'main',
+      },
+    }
+    const returnedRaw = await handlers.mergeGroups(
+      { server: ubuntu, layout: JSON.stringify(groupLayout(deliberateReturn, ubuntu)), base: ubuResult.layout },
+      { signal },
+    )
+    const returned = JSON.parse(returnedRaw) as { layout: string; localWasEmpty?: boolean }
+
+    expect(returned.localWasEmpty).toBeUndefined()
+    expect(JSON.parse(returned.layout).groups[JSON.stringify([ubuntu, 'browse'])]).toBe(
+      `@server/${encodeURIComponent(ubuntu)}`,
+    )
+    expect(JSON.parse(returned.layout).groups[JSON.stringify([ubuntu, 'cua-driver'])]).toBe('main')
+  } finally {
+    await dispose()
+
+    if (previous.HOME === undefined) delete process.env.HOME
+    else process.env.HOME = previous.HOME
+
+    if (previous.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = previous.XDG_CONFIG_HOME
+
+    if (previous.XDG_STATE_HOME === undefined) delete process.env.XDG_STATE_HOME
+    else process.env.XDG_STATE_HOME = previous.XDG_STATE_HOME
+
+    await rm(sandbox, { recursive: true, force: true })
+  }
+})

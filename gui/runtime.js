@@ -31,6 +31,7 @@ const { groupSyncControls, watchGroupEvents, watchServerEvents } = require('./gr
 const { createTranslator } = require('./i18n')
 const {
   errorMessage,
+  isTransientRpcUnavailable,
   mcpChange,
   mcpList,
   nativeConfigCall,
@@ -40,9 +41,9 @@ const {
 
 const MAX_PREFERENCES_RETRIES = 4
 const PREFERENCES_RETRY_BASE_SECONDS = 0.08
-const MAX_QUIET_PREFS_RETRIES = 2
+const MAX_QUIET_PREFS_RETRIES = 4
 const QUIET_PREFS_RETRY_STATUSES = new Set([0, 408, 429, 502, 503, 504])
-const MAX_NATIVE_RETRIES = 3
+const MAX_NATIVE_RETRIES = 4
 const NATIVE_RETRY_BASE_SECONDS = 0.08
 const NATIVE_BOOT_RETRY_STATUSES = new Set([0, 404, 408, 429, 502, 503, 504])
 const NATIVE_SAVE_POLL_ATTEMPTS = 15
@@ -1026,7 +1027,10 @@ function createRuntime(ctx) {
     } catch (error) {
       if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
 
-      if (!entry.loaded && attempt < MAX_NATIVE_RETRIES && NATIVE_BOOT_RETRY_STATUSES.has(error?.status ?? 0)) {
+      const retryableNativeBoot =
+        (!entry.loaded && NATIVE_BOOT_RETRY_STATUSES.has(error?.status ?? 0)) || isTransientRpcUnavailable(error)
+
+      if (attempt < MAX_NATIVE_RETRIES && retryableNativeBoot) {
         const delayMs = Math.round(NATIVE_RETRY_BASE_SECONDS * 2 ** attempt * 1000)
 
         await new Promise((resolve) => setTimeout(resolve, delayMs))
@@ -1911,7 +1915,10 @@ function createRuntime(ctx) {
       if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
 
       if (quiet) {
-        if (attempt < MAX_QUIET_PREFS_RETRIES && QUIET_PREFS_RETRY_STATUSES.has(error?.status ?? 0)) {
+        if (
+          attempt < MAX_QUIET_PREFS_RETRIES &&
+          (QUIET_PREFS_RETRY_STATUSES.has(error?.status ?? 0) || isTransientRpcUnavailable(error))
+        ) {
           const delayMs = Math.round(PREFERENCES_RETRY_BASE_SECONDS * 2 ** attempt * 1000)
 
           await new Promise((resolve) => setTimeout(resolve, delayMs))

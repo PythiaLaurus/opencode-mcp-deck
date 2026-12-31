@@ -491,8 +491,8 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
 
   try {
     const serverEntries = [
-      { key: 'local', name: 'local', isLocal: true, current: true },
-      { key: 'remote', name: 'remote-peer', isLocal: false, current: false },
+      { key: 'local', name: 'local', isLocal: true, current: true, state: 'ready' },
+      { key: 'remote', name: 'remote-peer', isLocal: false, current: false, state: 'ready' },
     ]
     const sessionRes = await localServer.request('POST', '/api/session', { title: 'MCP Deck live GUI smoke' })
 
@@ -561,6 +561,7 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
       Has: (key) => Object.hasOwn(catalogs[localeId] ?? {}, key) || Object.hasOwn(en, key),
       T: (key, args) => formatMessage((catalogs[localeId] ?? en)[key] ?? en[key] ?? key, args),
     }
+    const toasts = []
     const services = {
       Server: serverService,
       Servers: serversService,
@@ -574,7 +575,11 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
         ConfirmAsync: async () => false,
         PromptAsync: async () => null,
       },
-      Toast: { Show: noop },
+      Toast: {
+        Show: (toast) => {
+          toasts.push(toast)
+        },
+      },
       Theme: { IsDark: () => true, Changed: createSignal() },
       I18n: i18nService,
     }
@@ -647,6 +652,123 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
       assert.ok(settingsRec.texts.includes('docs'), `Settings render (${nextLocale}) missing 'docs'`)
       assert.ok(!settingsRec.texts.includes('deck'), `Settings render (${nextLocale}) leaked internal 'deck'`)
     }
+
+    // Real OpenCode 2.7 location eviction + immediate GUI runtime reload without pre-warming:
+    // verifies gui/runtime.js absorbs transient HTTP 400 rpc.unavailable during plugin reboot with zero error toasts.
+    if (expectOwnsDeck) {
+      toasts.length = 0
+      const evicted = await localServer.request(
+        'DELETE',
+        `/api/debug/location?directory=${encodeURIComponent(localServer.workspace)}`,
+      )
+
+      if (evicted.status === 200 || evicted.status === 204) {
+        const [prefsReloaded, nativeReloaded] = await Promise.all([
+          runtime.reloadPreferences({ quiet: true }),
+          runtime.loadNativeConfig(true),
+        ])
+
+        assert.equal(prefsReloaded, true, 'Quiet preferences reload failed after real OpenCode location eviction')
+        assert.equal(nativeReloaded, true, 'Native config reload failed after real OpenCode location eviction')
+        const errorToasts = toasts.filter((toast) => toast?.variant === 'error')
+
+        assert.equal(
+          errorToasts.length,
+          0,
+          `Unexpected error toast(s) after location eviction wakeup: ${JSON.stringify(errorToasts)}`,
+        )
+      }
+    }
+
+    // Real 2-server group sync E2E: assign remote 'docs' into 'main', sync local <-> remote via startGroupSync,
+    // and assert 'main' is preserved on both servers without demotion to @server/remote.
+    const { startGroupSync } = loadGui('./group-sync.js')
+    const storeValues = new Map()
+    const syncStoreService = {
+      Value: (key, fallback) => ({
+        Get: () => (storeValues.has(key) ? storeValues.get(key) : fallback),
+        Set: (val) => {
+          storeValues.set(key, val)
+        },
+        Changed: createSignal(),
+      }),
+      Memory: (key, fallback) => ({
+        Get: () => (storeValues.has(key) ? storeValues.get(key) : fallback),
+        Set: (val) => {
+          storeValues.set(key, val)
+        },
+        Changed: createSignal(),
+      }),
+    }
+    const syncAbort = new AbortController()
+    const remoteScopedDocs = JSON.stringify(['remote', 'docs'])
+    const setGroupRes = await localServer.rpc(
+      'opencode-mcp-deck.preferences',
+      'setGroup',
+      { server: remoteScopedDocs, group: 'main' },
+      localServer.workspace,
+    )
+
+    assert.equal(setGroupRes.mcpServerGroups[remoteScopedDocs], 'main')
+
+    const syncTasks = []
+    const syncCtx = {
+      GetService(name) {
+        if (name === 'Store') return syncStoreService
+
+        if (name === 'Servers') return serversService
+
+        if (name === 'Server') return serverService
+
+        return { Now: () => Date.now() }
+      },
+    }
+
+    startGroupSync(
+      syncCtx,
+      {
+        signal: syncAbort.signal,
+        spawn: (fn) => {
+          syncTasks.push(Promise.try(fn))
+        },
+        defer: (fn) => {
+          syncTasks.push(Promise.try(fn))
+        },
+      },
+      () => 0,
+    )
+
+    const syncDeadline = Date.now() + 10_000
+
+    while (Date.now() < syncDeadline) {
+      const batch = [...syncTasks]
+
+      syncTasks.length = 0
+
+      if (batch.length > 0) await Promise.allSettled(batch)
+
+      if ((storeValues.get('groupSyncReady') ?? []).includes('remote')) break
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+
+    syncAbort.abort()
+    assert.ok(
+      (storeValues.get('groupSyncReady') ?? []).includes('remote'),
+      `Real 2-server group sync did not converge: reasons=${JSON.stringify(storeValues.get('groupSyncReasons'))}`,
+    )
+    const remoteAfterSync = await remoteServer.rpc(
+      'opencode-mcp-deck.preferences',
+      'state',
+      { directory: remoteServer.workspace },
+      remoteServer.workspace,
+    )
+
+    assert.equal(
+      remoteAfterSync.mcpServerGroups[remoteScopedDocs],
+      'main',
+      `Remote server lost 'main' assignment after real 2-server group sync: ${JSON.stringify(remoteAfterSync.mcpServerGroups)}`,
+    )
   } finally {
     if (previousTask === undefined) Reflect.deleteProperty(globalThis, 'task')
     else Object.assign(globalThis, { task: previousTask })

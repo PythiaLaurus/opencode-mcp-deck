@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 
 import {
   type GroupTransition,
@@ -12,6 +13,9 @@ import {
   groupFields,
   groupLayout,
   groupPathKey,
+  hasScopedStateForServer,
+  isEmptyGroupUser,
+  isEmptyLayout,
   knownPaths,
   layoutKey,
   mergeGroupLayouts,
@@ -340,6 +344,10 @@ async function groupLayoutRequest(input: GroupSyncInput) {
   return JSON.stringify(groupLayout(saved, server))
 }
 
+// Tracks peers that have completed a first-sync recovery after an empty local preferences file
+// so concurrent or subsequent peers cannot have their assignments wiped by stale client baselines.
+const emptyRecoveryPeersByRoot = new Map<string, Set<string>>()
+
 async function mergeGroupsRequest(input: GroupSyncInput) {
   const server = requireText(input.server, 'Server key')
   const remote = parseGroupLayout(requireText(input.layout, 'Group layout'), server)
@@ -353,24 +361,46 @@ async function mergeGroupsRequest(input: GroupSyncInput) {
     }
   }
 
-  const store = sharedPreferencesStore(stateRoot())
+  const rootKey = resolve(stateRoot())
+  const store = sharedPreferencesStore(rootKey)
   const previous = JSON.stringify(groupLayout(await store.readOnlySnapshot(), server))
 
   if (base && previous === input.layout && previous === input.base)
     return JSON.stringify({ changed: false, layout: previous })
 
-  let changed = false
+  const status = { changed: false, localWasEmpty: false }
 
   const saved = await store.transform((current) => {
-    const layout = mergeGroupLayouts(groupLayout(current, server), remote, base, server)
+    let effectiveBase = base
+    let recoveredPeers = emptyRecoveryPeersByRoot.get(rootKey)
+
+    if (isEmptyGroupUser(current.user) && !isEmptyLayout(remote)) {
+      status.localWasEmpty = true
+      effectiveBase = undefined
+      recoveredPeers = new Set([server])
+      emptyRecoveryPeersByRoot.set(rootKey, recoveredPeers)
+    } else if (recoveredPeers && !recoveredPeers.has(server)) {
+      recoveredPeers.add(server)
+
+      if (!hasScopedStateForServer(current.user, server)) {
+        status.localWasEmpty = true
+        effectiveBase = undefined
+      }
+    }
+
+    const layout = mergeGroupLayouts(groupLayout(current, server), remote, effectiveBase, server)
     const next = applyGroupLayout(current, server, layout)
 
-    changed = next !== current
+    status.changed = next !== current
 
     return next
   })
 
-  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server)) })
+  return JSON.stringify({
+    changed: status.changed,
+    layout: JSON.stringify(groupLayout(saved, server)),
+    ...(status.localWasEmpty && { localWasEmpty: true }),
+  })
 }
 
 async function stateRequest(host: Context, input: PreferenceInput) {

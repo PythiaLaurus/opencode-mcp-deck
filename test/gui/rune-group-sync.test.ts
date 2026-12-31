@@ -825,3 +825,270 @@ test('group sync protects against corrupt baselines and empty remotes, handles S
     globalThis.clearInterval = originalClearInterval
   }
 })
+
+test('startGroupSync retries transient HTTP 400 rpc.unavailable without pausing the peer or flashing stale errors', async () => {
+  const { values, store } = syncStore()
+  const serverList = [
+    { key: 'local', isLocal: true, state: 'ready' },
+    { key: 'ubuntu', isLocal: false, state: 'ready' },
+  ]
+  const workLayout = JSON.stringify({ scoped: true, groups: {}, paths: ['main'], order: {}, rows: [] })
+  let readAttempts = 0
+  let mergeAttempts = 0
+  const ac = new AbortController()
+  const originalClearInterval = globalThis.clearInterval
+  const originalSetTimeout = globalThis.setTimeout
+  const timers: (() => void)[] = []
+
+  globalThis.setTimeout = ((fn: () => void) => {
+    timers.push(fn)
+
+    return { unref() {} } as unknown as ReturnType<typeof setTimeout>
+  }) as typeof setTimeout
+  globalThis.clearInterval = () => {}
+
+  try {
+    let settled: Promise<void> = Promise.resolve()
+    const scheduler = {
+      signal: ac.signal,
+      spawn(fn: () => Promise<void> | void) {
+        settled = settled.then(async () => {
+          await fn()
+        })
+      },
+      defer(fn: () => Promise<void> | void) {
+        settled = settled.then(async () => {
+          await fn()
+        })
+      },
+    }
+    const ctx = {
+      GetService(name: string) {
+        if (name === 'Store') return store
+
+        if (name === 'Servers')
+          return {
+            List: () => serverList,
+            Changed: { Connect: () => ({ Disconnect() {} }) },
+          }
+
+        if (name === 'Server')
+          return {
+            OnEvent: () => ({ Connect: () => ({ Disconnect() {} }) }),
+            async RpcAsync(_id: string, method: string, _input: unknown, options?: { server?: string }) {
+              if (method === 'groupLayout' && options?.server === 'ubuntu') {
+                readAttempts += 1
+
+                if (readAttempts === 1) {
+                  return {
+                    ok: false,
+                    status: 400,
+                    json: {
+                      _tag: 'RpcError',
+                      type: 'rpc.unavailable',
+                      message: 'RPC is unavailable: opencode-mcp-deck.preferences',
+                    },
+                  }
+                }
+
+                return { ok: true, status: 200, json: { output: workLayout } }
+              }
+
+              if (method === 'mergeGroups') {
+                mergeAttempts += 1
+
+                if (mergeAttempts === 1) {
+                  return {
+                    ok: false,
+                    status: 400,
+                    json: {
+                      _tag: 'RpcError',
+                      type: 'rpc.unavailable',
+                      message: 'RPC is unavailable: opencode-mcp-deck.preferences',
+                    },
+                  }
+                }
+
+                return {
+                  ok: true,
+                  status: 200,
+                  json: { output: JSON.stringify({ changed: false, layout: workLayout }) },
+                }
+              }
+
+              return { ok: true, status: 200, json: { output: workLayout } }
+            },
+          }
+
+        return { Now: () => 1_700_000_000_000 }
+      },
+    }
+
+    startGroupSync(ctx, scheduler, () => 1)
+    await settled
+    // First attempt failed at groupLayout with 400 rpc.unavailable -> scheduled retry.
+    expect(readAttempts).toBe(1)
+    expect(timers).toHaveLength(1)
+
+    // Run retry #1 -> groupLayout succeeds, mergeGroups fails with 400 rpc.unavailable -> schedules retry #2.
+    timers.shift()!()
+    await settled
+    expect(readAttempts).toBe(2)
+    expect(mergeAttempts).toBe(1)
+    expect(timers).toHaveLength(1)
+
+    // Run retry #2 -> both succeed and peer converges to ready with empty error reason.
+    timers.shift()!()
+    await settled
+    expect(readAttempts).toBe(3)
+    expect(mergeAttempts).toBe(2)
+    expect(values.get('groupSyncReady')).toEqual(['ubuntu'])
+    expect((values.get('groupSyncReasons') as Record<string, string>)?.ubuntu ?? '').toBe('')
+    ac.abort()
+  } finally {
+    globalThis.setTimeout = originalSetTimeout
+    globalThis.clearInterval = originalClearInterval
+  }
+})
+
+test('startGroupSync clears stale baselines for offline peers when local recovers from an empty preferences file', async () => {
+  const { values, store } = syncStore()
+  const wsl = 'http://127.0.0.1:49375'
+  const ubuntu = 'ssh:68e13c4e-09f9-4040-8370-0f9d4071f8ec'
+  const wslBrowse = JSON.stringify([wsl, 'browse'])
+  const ubuBrowse = JSON.stringify([ubuntu, 'browse'])
+  const wslLayout = JSON.stringify({
+    scoped: true,
+    groups: { [wslBrowse]: 'main' },
+    paths: ['main'],
+    order: {},
+    rows: [],
+  })
+  const ubuLayout = JSON.stringify({
+    scoped: true,
+    groups: { [ubuBrowse]: 'main' },
+    paths: ['main'],
+    order: {},
+    rows: [],
+  })
+
+  // Both peers previously synced, so Desktop Store still holds non-empty baselines for both.
+  values.set('groupSyncDisabledPeers', [])
+  values.set(`scopedGroupSyncBase:${wsl}`, wslLayout)
+  values.set(`scopedGroupSyncBase:${ubuntu}`, ubuLayout)
+  values.set('groupSyncTimes', { [wsl]: 1000, [ubuntu]: 1000 })
+
+  const serverList = [
+    { key: 'local', isLocal: true, state: 'ready' },
+    { key: wsl, isLocal: false, state: 'ready' },
+    { key: ubuntu, isLocal: false, state: 'offline' },
+  ]
+  const mergeCalls: { server?: string; base?: string }[] = []
+  const serversChanged: (() => void)[] = []
+  const ac = new AbortController()
+  const originalClearInterval = globalThis.clearInterval
+
+  globalThis.clearInterval = () => {}
+
+  try {
+    let settled: Promise<void> = Promise.resolve()
+    const scheduler = {
+      signal: ac.signal,
+      spawn(fn: () => Promise<void> | void) {
+        settled = settled.then(async () => {
+          await fn()
+        })
+      },
+      defer(fn: () => Promise<void> | void) {
+        settled = settled.then(async () => {
+          await fn()
+        })
+      },
+    }
+    const ctx = {
+      GetService(name: string) {
+        if (name === 'Store') return store
+
+        if (name === 'Servers')
+          return {
+            List: () => serverList,
+            Changed: {
+              Connect: (cb: () => void) => ({ Disconnect: () => serversChanged.splice(serversChanged.indexOf(cb), 1) }),
+            },
+          }
+
+        if (name === 'Server')
+          return {
+            OnEvent: () => ({ Connect: () => ({ Disconnect() {} }) }),
+            async RpcAsync(
+              _id: string,
+              method: string,
+              input: { server?: string; base?: string },
+              options?: { server?: string },
+            ) {
+              if (method === 'groupLayout') {
+                return { ok: true, status: 200, json: { output: options?.server === ubuntu ? ubuLayout : wslLayout } }
+              }
+
+              if (method === 'mergeGroups') {
+                mergeCalls.push({ server: input.server, base: input.base })
+
+                if (input.server === wsl) {
+                  return {
+                    ok: true,
+                    status: 200,
+                    json: { output: JSON.stringify({ changed: true, layout: wslLayout, localWasEmpty: true }) },
+                  }
+                }
+
+                return { ok: true, status: 200, json: { output: JSON.stringify({ changed: true, layout: ubuLayout }) } }
+              }
+
+              return { ok: true, status: 200, json: { output: ubuLayout } }
+            },
+          }
+
+        return { Now: () => 1_700_000_000_000 }
+      },
+    }
+
+    // Intercept Servers.Changed.Connect so we can bring ubuntu online after wsl recovers local.
+    const origGet = ctx.GetService.bind(ctx)
+
+    ctx.GetService = (name: string) => {
+      if (name === 'Servers')
+        return {
+          List: () => serverList,
+          Changed: {
+            Connect(cb: () => void) {
+              serversChanged.push(cb)
+
+              return { Disconnect() {} }
+            },
+          },
+        }
+
+      return origGet(name)
+    }
+
+    startGroupSync(ctx, scheduler, () => 1)
+    await settled
+
+    // When wsl recovered the empty local preferences file, ubuntu's stale baseline was cleared immediately.
+    expect(values.get(`scopedGroupSyncBase:${wsl}`)).toBe(wslLayout)
+    expect(values.get(`scopedGroupSyncBase:${ubuntu}`)).toBe('')
+
+    // Later (even after restart), ubuntu comes online and merges WITHOUT its stale baseline -> main is preserved.
+    serverList[2].state = 'ready'
+    for (const cb of serversChanged) cb()
+    await settled
+    const ubuntuMerge = mergeCalls.find((call) => call.server === ubuntu)
+
+    expect(ubuntuMerge).toBeDefined()
+    expect(ubuntuMerge?.base).toBeUndefined()
+    expect(values.get(`scopedGroupSyncBase:${ubuntu}`)).toBe(ubuLayout)
+    ac.abort()
+  } finally {
+    globalThis.clearInterval = originalClearInterval
+  }
+})

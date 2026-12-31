@@ -1730,6 +1730,7 @@ import { setTimeout as delay3 } from "timers/promises";
 
 // src/features/sidebar-settings/server/mcp-deck-preferences.ts
 import { randomUUID as randomUUID2 } from "crypto";
+import { resolve as resolve2 } from "path";
 
 // src/entities/preferences/model/group-assignments.ts
 function normalizeMcpGroupPath(value) {
@@ -2745,6 +2746,22 @@ function mergeOrder(local, remote, base) {
 }
 function isEmptyLayout(layout) {
   return layout.paths.length === 0 && Object.keys(layout.groups).length === 0 && Object.keys(layout.order).length === 0 && layout.rows.length === 0 && (!layout.afterRow || Object.keys(layout.afterRow).length === 0) && (!layout.edits || layout.edits.length === 0);
+}
+function isEmptyGroupUser(user) {
+  const hasScopedAssignments = Object.keys(user.mcpServerGroups ?? {}).some((key) => scopedMcpIdentity(key));
+  return !hasScopedAssignments && (user.mcpServerGroupPaths?.length ?? 0) === 0 && Object.keys(user.mcpServerGroupOrder ?? {}).length === 0 && (user.mcpRowOrder?.length ?? 0) === 0 && Object.keys(user.mcpGroupAfterRow ?? {}).length === 0 && (user.mcpGroupEdits?.length ?? 0) === 0;
+}
+function hasScopedStateForServer(user, server) {
+  const root = serverGroupScopeKey(server);
+  if (Object.keys(user.mcpServerGroups ?? {}).some((key) => scopedMcpIdentity(key)?.[0] === server))
+    return true;
+  if ((user.mcpRowOrder ?? []).some((key) => scopedMcpIdentity(key)?.[0] === server))
+    return true;
+  if ((user.mcpServerGroupPaths ?? []).some((path) => parseServerGroupIdentity(path)?.serverKey === server))
+    return true;
+  if (Object.entries(user.mcpServerGroupOrder ?? {}).some(([parent, list]) => parseServerGroupIdentity(parent)?.serverKey === server || list.some((name) => name === root || parseServerGroupIdentity(name)?.serverKey === server)))
+    return true;
+  return Object.entries(user.mcpGroupAfterRow ?? {}).some(([path, row]) => parseServerGroupIdentity(path)?.serverKey === server || scopedMcpIdentity(row)?.[0] === server);
 }
 function mergeGroupLayouts(local, remote, base, server) {
   const effectiveBase = base && !isEmptyLayout(base) && (isEmptyLayout(local) && !isEmptyLayout(remote) || isEmptyLayout(remote) && !isEmptyLayout(local)) ? undefined : base;
@@ -3969,6 +3986,7 @@ async function groupLayoutRequest(input) {
   });
   return JSON.stringify(groupLayout(saved, server));
 }
+var emptyRecoveryPeersByRoot = new Map;
 async function mergeGroupsRequest(input) {
   const server = requireText(input.server, "Server key");
   const remote = parseGroupLayout(requireText(input.layout, "Group layout"), server);
@@ -3980,18 +3998,37 @@ async function mergeGroupsRequest(input) {
       base = undefined;
     }
   }
-  const store = sharedPreferencesStore(stateRoot());
+  const rootKey = resolve2(stateRoot());
+  const store = sharedPreferencesStore(rootKey);
   const previous = JSON.stringify(groupLayout(await store.readOnlySnapshot(), server));
   if (base && previous === input.layout && previous === input.base)
     return JSON.stringify({ changed: false, layout: previous });
-  let changed = false;
+  const status = { changed: false, localWasEmpty: false };
   const saved = await store.transform((current) => {
-    const layout = mergeGroupLayouts(groupLayout(current, server), remote, base, server);
+    let effectiveBase = base;
+    let recoveredPeers = emptyRecoveryPeersByRoot.get(rootKey);
+    if (isEmptyGroupUser(current.user) && !isEmptyLayout(remote)) {
+      status.localWasEmpty = true;
+      effectiveBase = undefined;
+      recoveredPeers = new Set([server]);
+      emptyRecoveryPeersByRoot.set(rootKey, recoveredPeers);
+    } else if (recoveredPeers && !recoveredPeers.has(server)) {
+      recoveredPeers.add(server);
+      if (!hasScopedStateForServer(current.user, server)) {
+        status.localWasEmpty = true;
+        effectiveBase = undefined;
+      }
+    }
+    const layout = mergeGroupLayouts(groupLayout(current, server), remote, effectiveBase, server);
     const next = applyGroupLayout(current, server, layout);
-    changed = next !== current;
+    status.changed = next !== current;
     return next;
   });
-  return JSON.stringify({ changed, layout: JSON.stringify(groupLayout(saved, server)) });
+  return JSON.stringify({
+    changed: status.changed,
+    layout: JSON.stringify(groupLayout(saved, server)),
+    ...status.localWasEmpty && { localWasEmpty: true }
+  });
 }
 async function stateRequest(host, input) {
   return snapshot(host, input);
@@ -4988,7 +5025,7 @@ function reviews(directory, inspect, options = {}) {
 }
 
 // src/features/mobile/service.ts
-import { isAbsolute as isAbsolute2, join as join5, resolve as resolve2 } from "path";
+import { isAbsolute as isAbsolute2, join as join5, resolve as resolve3 } from "path";
 import { setTimeout as delay2 } from "timers/promises";
 async function registeredService(makeApi = localApi) {
   const { source, url, password } = await readRegisteredService();
@@ -4996,12 +5033,12 @@ async function registeredService(makeApi = localApi) {
   return { source, api, registered: url };
 }
 function normalizePath(path) {
-  const resolved = resolve2(path);
+  const resolved = resolve3(path);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 function installed(entry) {
   const spec = entry && typeof entry === "object" && "package" in entry ? entry.package : entry;
-  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute2(spec) && normalizePath(spec) === normalizePath(resolve2(import.meta.dirname, "..")));
+  return typeof spec === "string" && (/^opencode-mcp-deck(?:@[^/]+)?$/u.test(spec) || isAbsolute2(spec) && normalizePath(spec) === normalizePath(resolve3(import.meta.dirname, "..")));
 }
 function globalInstall(entries) {
   if (!Array.isArray(entries))
@@ -5888,7 +5925,7 @@ async function setupDeckCommand(ctx) {
 // src/features/native-mcp-config/server.ts
 import { randomUUID as randomUUID6 } from "crypto";
 import { open as open3, realpath, rename as rename2, unlink as unlink2 } from "fs/promises";
-import { basename, dirname, isAbsolute as isAbsolute4, relative, resolve as resolve3, sep } from "path";
+import { basename, dirname, isAbsolute as isAbsolute4, relative, resolve as resolve4, sep } from "path";
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
 function createScanner(text, ignoreTrivia = false) {
@@ -7496,7 +7533,7 @@ function isConfigPath(path) {
   return isAbsolute4(path) && !path.includes("\x00") && /\.jsonc?$/iu.test(path);
 }
 function isInside(parent, child) {
-  const target = relative(resolve3(parent), resolve3(child));
+  const target = relative(resolve4(parent), resolve4(child));
   return target.length > 0 && target !== ".." && !target.startsWith(`..${sep}`) && !isAbsolute4(target);
 }
 function isOpenCodeNamedConfig(path) {
@@ -7506,15 +7543,15 @@ function isOpenCodeNamedConfig(path) {
   return basename(dirname(path)).toLowerCase() === ".opencode";
 }
 function samePath(left, right) {
-  const a = resolve3(left);
-  const b = resolve3(right);
+  const a = resolve4(left);
+  const b = resolve4(right);
   return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 function isAncestorConfig(candidate, hostDirectory) {
   const name = basename(candidate).toLowerCase();
   if (name !== "opencode.json" && name !== "opencode.jsonc")
     return false;
-  let dir = dirname(resolve3(candidate));
+  let dir = dirname(resolve4(candidate));
   if (basename(dir).toLowerCase() === ".opencode")
     dir = dirname(dir);
   return samePath(dir, hostDirectory) || isInside(dir, hostDirectory);
@@ -7600,8 +7637,8 @@ async function resolveAllowedConfigPath(rawPath, hostDirectory, discoveredCanoni
     throw new Error("The configuration path is not an editable JSON/JSONC file.");
   const configRoot = opencodeConfigRoot();
   const [canonicalHostDir, canonicalConfigRoot] = await Promise.all([
-    realpath(hostDirectory).catch(() => resolve3(hostDirectory)),
-    realpath(configRoot).catch(() => resolve3(configRoot))
+    realpath(hostDirectory).catch(() => resolve4(hostDirectory)),
+    realpath(configRoot).catch(() => resolve4(configRoot))
   ]);
   const canonical = await realpath(rawPath);
   if (!isConfigPath(canonical))

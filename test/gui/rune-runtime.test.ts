@@ -3883,3 +3883,102 @@ test('Desktop Settings native MCP groups hide Deck-owned internal deck transport
     'deck',
   ])
 })
+
+test('quiet preferences reload and native config reload retry OpenCode 400 rpc.unavailable without false toasts, while non-unavailable 400 fails immediately', async () => {
+  let prefsReloadFailures = 0
+  let prefsReloadCalls = 0
+  let nativeReloadFailures = 0
+  let nativeReloadCalls = 0
+  let validationCalls = 0
+  let mode: 'idle' | 'unavailable' | 'invalid_input' = 'idle'
+  const fixture = createFixture({
+    nativeServers: [
+      {
+        name: 'alpha',
+        type: 'local',
+        source: '/synthetic/work/opencode.jsonc',
+        editable: true,
+        fields: { disabled: false },
+      },
+    ],
+    onRpc: async (id, method) => {
+      if (id === 'opencode-mcp-deck.preferences' && method === 'state') {
+        if (mode === 'unavailable') {
+          prefsReloadCalls += 1
+
+          if (prefsReloadFailures < 2) {
+            prefsReloadFailures += 1
+
+            return {
+              ok: false,
+              status: 400,
+              json: {
+                _tag: 'RpcError',
+                type: 'rpc.unavailable',
+                message: 'RPC is unavailable: opencode-mcp-deck.preferences',
+              },
+            }
+          }
+        } else if (mode === 'invalid_input') {
+          validationCalls += 1
+
+          return {
+            ok: false,
+            status: 400,
+            json: {
+              _tag: 'RpcError',
+              type: 'rpc.invalid_input',
+              message: 'Invalid preferences request',
+            },
+          }
+        }
+      }
+
+      if (id === 'opencode-mcp-deck.native-config' && method === 'state' && mode === 'unavailable') {
+        nativeReloadCalls += 1
+
+        if (nativeReloadFailures < 2) {
+          nativeReloadFailures += 1
+
+          return {
+            ok: false,
+            status: 400,
+            json: {
+              _tag: 'RpcError',
+              type: 'rpc.unavailable',
+              message: 'RPC is unavailable: opencode-mcp-deck.native-config',
+            },
+          }
+        }
+      }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(fixture.runtime.state.prefs).toBeTruthy()
+  expect(fixture.runtime.state.nativeConfig.groups[0].error).toBe('')
+
+  // Simulate plugin hot reload / location eviction wakeup returning HTTP 400 rpc.unavailable after already loaded.
+  mode = 'unavailable'
+  const [prefsOk, nativeOk] = await Promise.all([
+    fixture.runtime.reloadPreferences({ quiet: true }),
+    fixture.runtime.loadNativeConfig(true),
+  ])
+
+  expect(prefsOk).toBe(true)
+  expect(nativeOk).toBe(true)
+  expect(prefsReloadCalls).toBe(3)
+  expect(nativeReloadCalls).toBe(3)
+  expect(fixture.runtime.state.nativeConfig.groups[0].error).toBe('')
+  expect(fixture.calls.toasts.filter((toast) => toast.variant === 'error')).toHaveLength(0)
+
+  // Genuine HTTP 400 validation errors must NOT retry and must still surface to the user.
+  mode = 'invalid_input'
+  const invalidOk = await fixture.runtime.reloadPreferences({ quiet: true })
+
+  expect(invalidOk).toBe(false)
+  expect(validationCalls).toBe(1)
+  expect(fixture.calls.toasts.filter((toast) => toast.variant === 'error')).toHaveLength(1)
+  expect(fixture.calls.toasts.at(-1)?.description).toContain('Invalid preferences request')
+})
