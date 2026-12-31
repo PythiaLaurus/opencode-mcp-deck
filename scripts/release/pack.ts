@@ -23,7 +23,11 @@ type PackResult = { name: string; filename: string; version: string; files: { pa
 function pack(cwd: string): PackResult {
   // npm 11 returns an array; npm 12 keys each result by package name.
   const results = JSON.parse(
-    execFileSync(npm!, ['pack', '--ignore-scripts', '--pack-destination', output, '--json'], { cwd, encoding: 'utf8' }),
+    execFileSync(npm!, ['pack', '--ignore-scripts', '--pack-destination', output, '--json'], {
+      cwd,
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    }),
   ) as PackResult[] | Record<string, PackResult>
   const packages = Object.values(results)
 

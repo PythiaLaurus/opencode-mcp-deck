@@ -211,14 +211,14 @@ test('single Release launch orders all stages without environments, reviews or o
 
 test('all repository paths retain the sole designated code owner', () => {
   const rules = readFileSync('.github/CODEOWNERS', 'utf8')
-    .split('\n')
+    .split(/\r?\n/u)
     .filter((line) => line.trim() && !line.startsWith('#'))
 
   expect(rules).toEqual(['* @PythiaLaurus'])
 })
 
 test('submitted reviews retain full read-only PR-associated CI without skipped required jobs', () => {
-  const source = readFileSync('.github/workflows/ci.yml', 'utf8')
+  const source = readFileSync('.github/workflows/ci.yml', 'utf8').replaceAll('\r\n', '\n')
 
   expect(source).toContain('pull_request_review:\n    types: [submitted]')
   expect(source).not.toContain('github.event.review.state')

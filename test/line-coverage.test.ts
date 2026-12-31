@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { mergeLineCoverage, parseLineCoverage, summarizeLineCoverage } from '../scripts/lib/line-coverage'
 
@@ -54,12 +55,15 @@ test('the coverage command writes a real union summary and GitHub job summary', 
     await Bun.write(join(directory, 'coverage/tui/lcov.info'), report('src/shared.ts', 'DA:1,1\nDA:2,0'))
     await Bun.write(join(directory, 'coverage/gui/lcov.info'), report('src/shared.ts', 'DA:1,0\nDA:2,1\nDA:3,0'))
     const summaryPath = join(directory, 'job-summary.md')
-    const child = Bun.spawn([process.execPath, new URL('../scripts/coverage-summary.ts', import.meta.url).pathname], {
-      cwd: directory,
-      env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
+    const child = Bun.spawn(
+      [process.execPath, fileURLToPath(new URL('../scripts/coverage-summary.ts', import.meta.url))],
+      {
+        cwd: directory,
+        env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    )
     const [exit, stdout, stderr] = await Promise.all([
       child.exited,
       new Response(child.stdout).text(),

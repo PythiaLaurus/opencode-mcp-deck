@@ -622,7 +622,8 @@ test('organization enforces isolation, privacy, zero caller-path filesystem acce
     ])
 
     // Fresh stateHome has no preferences.json yet; organization must not create directories or lock files.
-    const fresh = await f.organization(callerDir, ['alpha'])
+    const callerScopeDir = callerDir.startsWith('/') ? callerDir : `/${callerDir.replaceAll('\\', '/')}`
+    const fresh = await f.organization(callerScopeDir, ['alpha'])
 
     expect(fresh).toEqual({
       version: 1,

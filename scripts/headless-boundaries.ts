@@ -25,11 +25,14 @@ export const HEADLESS_ENTRIES = [
   'src/shared/lib/lifecycle/index.ts',
 ]
 
+const relativePath = (file: string) => relative(process.cwd(), file).replaceAll('\\', '/')
+
 export function headlessViolations(entries = HEADLESS_ENTRIES, overrides: Record<string, string> = {}) {
   const pending = entries.map((entry) => resolve(entry))
   const visited = new Set<string>()
   const violations: string[] = []
-  const sourceFor = (file: string) => overrides[relative(process.cwd(), file)] ?? readFileSync(file, 'utf8')
+  const sourceFor = (file: string) =>
+    overrides[relativePath(file)] ?? overrides[relative(process.cwd(), file)] ?? readFileSync(file, 'utf8')
 
   while (pending.length > 0) {
     const file = pending.pop()!
@@ -53,7 +56,7 @@ export function headlessViolations(entries = HEADLESS_ENTRIES, overrides: Record
 
         if (!target) throw new Error(`Unresolved headless dependency: ${file} -> ${specifier}`)
 
-        if (/\/(?:ui|server)\//u.test(target))
+        if (/[\\/](?:ui|server)[\\/]/u.test(target))
           violations.push(`${relative(process.cwd(), file)}: presentation/IO ${specifier}`)
 
         if (invalidLayerImport(file, target))

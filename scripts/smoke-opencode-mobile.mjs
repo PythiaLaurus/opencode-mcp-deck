@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +21,9 @@ const endpoint = process.env.MCP_DECK_HOST_ENDPOINT ?? 'latest'
 const hostVersion = smokeHostVersion('v2', endpoint)
 const isWindows = process.platform === 'win32'
 // oxlint-disable-next-line sonarjs/publicly-writable-directories -- mkdtemp creates an isolated temporary smoke directory.
-const artifacts = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'mcp-deck-mobile-smoke-'))
+const tempRoot = process.env.TMPDIR ?? tmpdir()
+const rawArtifacts = await mkdtemp(join(tempRoot, 'mcp-deck-mobile-smoke-'))
+const artifacts = await realpath(rawArtifacts)
 const keepArtifacts = process.env.MCP_DECK_SMOKE_KEEP_ARTIFACTS === '1'
 const mcpFixture = join(root, 'scripts', 'smoke-mcp-server.mjs')
 const requireBrowser = process.env.MCP_DECK_REQUIRE_BROWSER === '1' || process.env.CI === 'true'
