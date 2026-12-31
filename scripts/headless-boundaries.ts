@@ -70,8 +70,11 @@ export function headlessViolations(entries = HEADLESS_ENTRIES, overrides: Record
   const options = { noResolve: true, noLib: true, types: [], target: ts.ScriptTarget.ES2022 }
   const host = ts.createCompilerHost(options)
 
-  host.getSourceFile = (file, version) =>
-    visited.has(file) ? ts.createSourceFile(file, sourceFor(file), version, true) : undefined
+  host.getSourceFile = (file, version) => {
+    const canonical = resolve(file)
+
+    return visited.has(canonical) ? ts.createSourceFile(file, sourceFor(canonical), version, true) : undefined
+  }
   const program = ts.createProgram([...visited], options, host)
   const checker = program.getTypeChecker()
 
@@ -80,7 +83,7 @@ export function headlessViolations(entries = HEADLESS_ENTRIES, overrides: Record
       if (ts.isIdentifier(node) && FORBIDDEN_GLOBAL.test(node.text)) {
         const symbol = checker.getSymbolAtLocation(node)
         const declaredLocally = symbol?.declarations?.some((declaration) =>
-          visited.has(declaration.getSourceFile().fileName),
+          visited.has(resolve(declaration.getSourceFile().fileName)),
         )
 
         if (!declaredLocally) violations.push(`${relative(process.cwd(), file.fileName)}: platform global ${node.text}`)

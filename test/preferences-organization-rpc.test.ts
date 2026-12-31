@@ -653,7 +653,7 @@ test('organization enforces isolation, privacy, zero caller-path filesystem acce
     let failure = ''
 
     try {
-      await f.organization(callerDir, ['alpha'])
+      await f.organization(callerScopeDir, ['alpha'])
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error)
     }
