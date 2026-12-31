@@ -155,7 +155,7 @@ function audit(file: string, text: string) {
 
 test('Desktop translation calls and static RPC errors have catalog entries', () => {
   const files = [
-    ...new Bun.Glob('gui/**/*.js').scanSync('.'),
+    ...[...new Bun.Glob('gui/**/*.js').scanSync('.')].map((file) => file.replaceAll('\\', '/')),
     'src/features/native-mcp-config/server.ts',
     'src/features/native-mcp-config/model/config.ts',
     'src/features/sidebar-settings/server/mcp-deck-preferences.ts',
