@@ -2907,12 +2907,39 @@ var LOCK_TIMEOUT_MS = 3000;
 var CORRUPT_LOCK_GRACE_MS = 250;
 var ORPHAN_CLEANUP_AGE_MS = 1e4;
 var BACKOFF_MS = [10, 15, 25, 40, 50];
+var WINDOWS_TRANSIENT_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+var WINDOWS_RETRY_DELAYS_MS = [5, 10, 20, 40];
 var sharedStores = new Map;
 function errno(error, code) {
   return error instanceof Error && "code" in error && error.code === code;
 }
+function isWindowsTransientError(error) {
+  return process.platform === "win32" && error instanceof Error && "code" in error && typeof error.code === "string" && WINDOWS_TRANSIENT_CODES.has(error.code);
+}
 function delay(milliseconds) {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
+}
+async function retryWindowsTransient(operation) {
+  for (let attempt = 0;; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isWindowsTransientError(error) || attempt >= WINDOWS_RETRY_DELAYS_MS.length)
+        throw error;
+      await delay(WINDOWS_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+async function unlinkIfPresent(path, ignoreWindowsContention = false) {
+  try {
+    await retryWindowsTransient(() => unlink(path));
+  } catch (error) {
+    if (errno(error, "ENOENT"))
+      return;
+    if (ignoreWindowsContention && isWindowsTransientError(error))
+      return;
+    throw error;
+  }
 }
 function isValidPid(pid) {
   return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0;
@@ -2924,7 +2951,7 @@ function createPreferencesStore(stateDirectory) {
   let writes = Promise.resolve();
   let pendingWrites = 0;
   async function inspectLock() {
-    const info = await lstat(lock).catch((error) => {
+    const info = await retryWindowsTransient(() => lstat(lock)).catch((error) => {
       if (errno(error, "ENOENT"))
         return;
       throw error;
@@ -2933,7 +2960,7 @@ function createPreferencesStore(stateDirectory) {
       return { kind: "missing" };
     if (!info.isFile())
       return { kind: "corrupt", mtimeMs: info.mtimeMs };
-    const source = await readFile(lock, "utf8").catch((error) => {
+    const source = await retryWindowsTransient(() => readFile(lock, "utf8")).catch((error) => {
       if (errno(error, "ENOENT"))
         return;
       if (errno(error, "EISDIR"))
@@ -2970,13 +2997,16 @@ function createPreferencesStore(stateDirectory) {
   async function moveLockToTombstone(suffix) {
     const tombstone = `${lock}.${suffix}.${randomUUID()}`;
     try {
-      await rename(lock, tombstone);
+      await retryWindowsTransient(() => rename(lock, tombstone));
     } catch (error) {
       if (errno(error, "ENOENT"))
         return false;
       throw error;
     }
-    await rm(tombstone, { recursive: true, force: true });
+    await retryWindowsTransient(() => rm(tombstone, { recursive: true, force: true })).catch((error) => {
+      if (!isWindowsTransientError(error))
+        throw error;
+    });
     return true;
   }
   async function liveRecoveryMarkers(prefix = "preferences.lock.recover.") {
@@ -2998,10 +3028,7 @@ function createPreferencesStore(stateDirectory) {
       if (isValidPid(markerOwner?.pid) && processIsAlive(markerOwner.pid))
         markers.push(path);
       else
-        await unlink(path).catch((error) => {
-          if (!errno(error, "ENOENT"))
-            throw error;
-        });
+        await unlinkIfPresent(path, true);
     }
     return markers.sort();
   }
@@ -3015,7 +3042,7 @@ function createPreferencesStore(stateDirectory) {
     const candidate = `${recovery}.candidate`;
     await writeFile(candidate, JSON.stringify({ token: owner.token, pid: process.pid }), { flag: "wx", mode: 384 });
     try {
-      await rename(candidate, recovery);
+      await retryWindowsTransient(() => rename(candidate, recovery));
       await delay(10);
       const liveMarkers = await liveRecoveryMarkers(prefix);
       if (liveMarkers[0] !== recovery)
@@ -3025,14 +3052,8 @@ function createPreferencesStore(stateDirectory) {
         return false;
       return moveLockToTombstone("stale");
     } finally {
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
-      await unlink(recovery).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
+      await unlinkIfPresent(candidate, true);
+      await unlinkIfPresent(recovery, true);
     }
   }
   async function reapCorruptLock(mtimeMs) {
@@ -3046,7 +3067,7 @@ function createPreferencesStore(stateDirectory) {
     const candidate = `${recovery}.candidate`;
     await writeFile(candidate, JSON.stringify({ token: "corrupt", pid: process.pid }), { flag: "wx", mode: 384 });
     try {
-      await rename(candidate, recovery);
+      await retryWindowsTransient(() => rename(candidate, recovery));
       await delay(10);
       const liveMarkers = await liveRecoveryMarkers(prefix);
       if (liveMarkers[0] !== recovery)
@@ -3056,14 +3077,8 @@ function createPreferencesStore(stateDirectory) {
         return false;
       return moveLockToTombstone("corrupt");
     } finally {
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
-      await unlink(recovery).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
+      await unlinkIfPresent(candidate, true);
+      await unlinkIfPresent(recovery, true);
     }
   }
   async function tryAcquireLock(token, candidate, deadline) {
@@ -3135,10 +3150,7 @@ function createPreferencesStore(stateDirectory) {
         await delay(Math.min(base + jitter, remaining));
       }
     } finally {
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
+      await unlinkIfPresent(candidate, true);
     }
   }
   async function withLock(operation) {
@@ -3150,7 +3162,7 @@ function createPreferencesStore(stateDirectory) {
     }
   }
   async function readSource(path) {
-    return readFile(path, "utf8").catch((error) => {
+    return retryWindowsTransient(() => readFile(path, "utf8")).catch((error) => {
       if (errno(error, "ENOENT"))
         return;
       throw error;
@@ -3186,12 +3198,9 @@ function createPreferencesStore(stateDirectory) {
     try {
       await writeFile(temporary, `${JSON.stringify(value)}
 `, { mode: 384 });
-      await rename(temporary, file);
+      await retryWindowsTransient(() => rename(temporary, file));
     } finally {
-      await unlink(temporary).catch((error) => {
-        if (!errno(error, "ENOENT"))
-          throw error;
-      });
+      await unlinkIfPresent(temporary, true);
     }
   }
   function enqueue(operation) {
