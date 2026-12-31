@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.4.0] - 2026-12-31
+
+### Desktop
+
+- Identify each OpenCode server by a persistent server-owned `serverId` rather than client-local URLs or SSH UUIDs so multiple Desktop machines share and synchronize the same MCP groups for remote servers.
+- Automatically migrate legacy client-local group assignments, server-scoped groups, ordering and remote folder overrides to each server's canonical identity without losing data or altering name-only TUI assignments, while keeping compatibility with older peers during rolling upgrades.
+
+### Both packages
+
+- Anchor Mobile `/deck`, the read-only `organization` RPC and remote folder remembered connection settings to each server's canonical identity so connecting additional Desktop clients cannot overwrite or hide server groups.
+
 ## [2.3.1] - 2026-12-31
 
 ### Desktop

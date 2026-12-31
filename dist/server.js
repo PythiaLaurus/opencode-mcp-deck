@@ -1326,7 +1326,7 @@ var panel_default = `<!doctype html>
           el('load').disabled = true
           status('loading')
           request('ui/initialize', {
-            appInfo: { name: 'MCP Deck', version: '2.3.1' },
+            appInfo: { name: 'MCP Deck', version: '2.4.0' },
             appCapabilities: {},
             protocolVersion: '2026-01-26',
           })
@@ -1608,7 +1608,7 @@ var uri = "ui://deck/panel.html";
 var mimeType = "text/html;profile=mcp-app";
 var uiExtension = "io.modelcontextprotocol/ui";
 var empty = { type: "object", properties: {}, additionalProperties: false };
-var serverVersion = "2.3.1";
+var serverVersion = "2.4.0";
 var edit = {
   type: "object",
   properties: {
