@@ -23,6 +23,8 @@ const LOCK_TIMEOUT_MS = 3000
 const CORRUPT_LOCK_GRACE_MS = 250
 const ORPHAN_CLEANUP_AGE_MS = 10_000
 const BACKOFF_MS = [10, 15, 25, 40, 50] as const
+const WINDOWS_TRANSIENT_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const WINDOWS_RETRY_DELAYS_MS = [5, 10, 20, 40] as const
 
 export type ExtendedPreferencesStore = PreferencesStore & {
   snapshot(): Promise<PreferencesDocument>
@@ -36,8 +38,42 @@ function errno(error: unknown, code: string) {
   return error instanceof Error && 'code' in error && error.code === code
 }
 
+function isWindowsTransientError(error: unknown) {
+  return (
+    process.platform === 'win32' &&
+    error instanceof Error &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    WINDOWS_TRANSIENT_CODES.has(error.code)
+  )
+}
+
 function delay(milliseconds: number) {
   return new Promise<void>((resolveDelay) => setTimeout(resolveDelay, milliseconds))
+}
+
+async function retryWindowsTransient<Value>(operation: () => Promise<Value>): Promise<Value> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation()
+    } catch (error) {
+      if (!isWindowsTransientError(error) || attempt >= WINDOWS_RETRY_DELAYS_MS.length) throw error
+
+      await delay(WINDOWS_RETRY_DELAYS_MS[attempt])
+    }
+  }
+}
+
+async function unlinkIfPresent(path: string, ignoreWindowsContention = false) {
+  try {
+    await retryWindowsTransient(() => unlink(path))
+  } catch (error) {
+    if (errno(error, 'ENOENT')) return
+
+    if (ignoreWindowsContention && isWindowsTransientError(error)) return
+
+    throw error
+  }
 }
 
 function isValidPid(pid: unknown): pid is number {
@@ -52,7 +88,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
   let pendingWrites = 0
 
   async function inspectLock(): Promise<LockReadResult> {
-    const info = await lstat(lock).catch((error) => {
+    const info = await retryWindowsTransient(() => lstat(lock)).catch((error) => {
       if (errno(error, 'ENOENT')) return
 
       throw error
@@ -62,7 +98,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
 
     if (!info.isFile()) return { kind: 'corrupt', mtimeMs: info.mtimeMs }
 
-    const source = await readFile(lock, 'utf8').catch((error) => {
+    const source = await retryWindowsTransient(() => readFile(lock, 'utf8')).catch((error) => {
       if (errno(error, 'ENOENT')) return
 
       if (errno(error, 'EISDIR')) return null
@@ -108,13 +144,15 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
     const tombstone = `${lock}.${suffix}.${randomUUID()}`
 
     try {
-      await rename(lock, tombstone)
+      await retryWindowsTransient(() => rename(lock, tombstone))
     } catch (error) {
       if (errno(error, 'ENOENT')) return false
 
       throw error
     }
-    await rm(tombstone, { recursive: true, force: true })
+    await retryWindowsTransient(() => rm(tombstone, { recursive: true, force: true })).catch((error) => {
+      if (!isWindowsTransientError(error)) throw error
+    })
 
     return true
   }
@@ -149,10 +187,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
         .catch(() => {})
 
       if (isValidPid(markerOwner?.pid) && processIsAlive(markerOwner.pid)) markers.push(path)
-      else
-        await unlink(path).catch((error) => {
-          if (!errno(error, 'ENOENT')) throw error
-        })
+      else await unlinkIfPresent(path, true)
     }
 
     return markers.sort()
@@ -173,7 +208,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
 
     await writeFile(candidate, JSON.stringify({ token: owner.token, pid: process.pid }), { flag: 'wx', mode: 0o600 })
     try {
-      await rename(candidate, recovery)
+      await retryWindowsTransient(() => rename(candidate, recovery))
       await delay(10)
 
       const liveMarkers = await liveRecoveryMarkers(prefix)
@@ -186,12 +221,8 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
 
       return moveLockToTombstone('stale')
     } finally {
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, 'ENOENT')) throw error
-      })
-      await unlink(recovery).catch((error) => {
-        if (!errno(error, 'ENOENT')) throw error
-      })
+      await unlinkIfPresent(candidate, true)
+      await unlinkIfPresent(recovery, true)
     }
   }
 
@@ -211,7 +242,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
 
     await writeFile(candidate, JSON.stringify({ token: 'corrupt', pid: process.pid }), { flag: 'wx', mode: 0o600 })
     try {
-      await rename(candidate, recovery)
+      await retryWindowsTransient(() => rename(candidate, recovery))
       await delay(10)
 
       const liveMarkers = await liveRecoveryMarkers(prefix)
@@ -224,12 +255,8 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
 
       return moveLockToTombstone('corrupt')
     } finally {
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, 'ENOENT')) throw error
-      })
-      await unlink(recovery).catch((error) => {
-        if (!errno(error, 'ENOENT')) throw error
-      })
+      await unlinkIfPresent(candidate, true)
+      await unlinkIfPresent(recovery, true)
     }
   }
 
@@ -319,9 +346,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
         await delay(Math.min(base + jitter, remaining))
       }
     } finally {
-      await unlink(candidate).catch((error) => {
-        if (!errno(error, 'ENOENT')) throw error
-      })
+      await unlinkIfPresent(candidate, true)
     }
   }
 
@@ -336,7 +361,7 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
   }
 
   async function readSource(path: string) {
-    return readFile(path, 'utf8').catch((error) => {
+    return retryWindowsTransient(() => readFile(path, 'utf8')).catch((error) => {
       if (errno(error, 'ENOENT')) return
 
       throw error
@@ -378,11 +403,9 @@ export function createPreferencesStore(stateDirectory: string): ExtendedPreferen
 
     try {
       await writeFile(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600 })
-      await rename(temporary, file)
+      await retryWindowsTransient(() => rename(temporary, file))
     } finally {
-      await unlink(temporary).catch((error) => {
-        if (!errno(error, 'ENOENT')) throw error
-      })
+      await unlinkIfPresent(temporary, true)
     }
   }
 
