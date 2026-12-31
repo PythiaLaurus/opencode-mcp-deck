@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.3.0] - 2026-12-31
+
+### Desktop
+
+- Wrap group MCP counts in rounded pill badges in the sidebar and Settings.
+- Hide the Deck-owned internal `deck` MCP transport from native MCP groups in Settings while keeping user-defined servers named `deck` visible and editable.
+- Harden multi-server group synchronization against empty-side overwrites, duplicate echoes and reconnection races, while keeping multi-step undo and drag controls responsive after failed mutations.
+- Retry transient startup preference reads and isolate concurrent native MCP configuration reloads and saves.
+
+### OpenCode Mobile
+
+- Filter `/deck` search results live as you type and remove the misleading Done button from the search field.
+- Prepare the embedded `/deck` transport at startup and recover cleanly from server eviction instead of returning HTTP 404 on refresh.
+- Support multiple `/deck` panels in the same session without interrupting one another, refresh stale switches automatically and show visible automatic retry progress with backoff when host requests fail.
+- Keep error banners clear of the search input and avoid redundant refresh controls during failures.
+
+### Both packages
+
+- Fix OpenCode 2.x TUI keymap registration when installing Deck keymap layers outside a reactive root, and add bounded backoff for reconnect retries.
+- Keep OpenCode state consistently under `~/.local/state` on Windows, handle Windows drive roots and path casing in folder scopes, and retry transient Windows file-sharing errors during preference lock recovery and atomic writes.
+- Strengthen native MCP configuration symlink boundaries, preset validation and concurrent preference store locking.
+
 ## [2.2.0] - 2026-12-28
 
 ### Desktop
