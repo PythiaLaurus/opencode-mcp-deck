@@ -26,6 +26,7 @@ const root = '@server/wsl'
 const a = JSON.stringify([server, 'a'])
 const b = JSON.stringify([server, 'b'])
 const other = JSON.stringify(['local', 'a'])
+const legacyState = { mcpServerGroups: {}, mcpGroupPaths: [], mcpRowOrder: [], persistMcp: true }
 const empty = groupLayout(emptyPreferencesDocument(), server)
 
 test('initial merge isolates server identities and preserves hidden rows, empty groups and private settings', () => {
@@ -254,6 +255,8 @@ test('the Desktop coordinator only advances the baseline after acknowledgement a
       },
       RpcAsync: async (_id: string, method: string, input: Record<string, string>, target: { server: string }) => {
         calls.push(`${target.server}:${method}`)
+
+        if (method === 'state') return { ok: true, json: JSON.stringify(legacyState) }
 
         if (method === 'mergeGroups') {
           const local = emptyPreferencesDocument()
@@ -545,6 +548,8 @@ test('group sync pauses persistent auth/404 errors and avoids redundant fan-out 
 
           if (opts?.server === 'peer-a') return { ok: false, status: 403, json: { message: 'Forbidden' } }
 
+          if (method === 'state') return { ok: true, json: JSON.stringify(legacyState) }
+
           if (method === 'groupLayout')
             return {
               ok: true,
@@ -673,7 +678,7 @@ test('group sync protects against corrupt baselines and empty remotes, handles S
           if (opts?.server === 'peer-a' && failPeerA) return { ok: false, status: 403, json: { message: 'Forbidden' } }
 
           if (method === 'state') {
-            return { ok: true, status: 200, json: { output: JSON.stringify({}) } }
+            return { ok: true, status: 200, json: { output: JSON.stringify(legacyState) } }
           }
 
           if (method === 'mergeGroups') {
@@ -899,7 +904,7 @@ test('startGroupSync retries transient HTTP 400 rpc.unavailable without pausing 
               }
 
               if (method === 'state') {
-                return { ok: true, status: 200, json: { output: JSON.stringify({}) } }
+                return { ok: true, status: 200, json: { output: JSON.stringify(legacyState) } }
               }
 
               if (method === 'mergeGroups') {
@@ -1039,7 +1044,7 @@ test('startGroupSync clears stale baselines for offline peers when local recover
               }
 
               if (method === 'state') {
-                return { ok: true, status: 200, json: { output: JSON.stringify({}) } }
+                return { ok: true, status: 200, json: { output: JSON.stringify(legacyState) } }
               }
 
               if (method === 'mergeGroups') {
@@ -1172,7 +1177,10 @@ test('two Desktops with distinct client transport keys converge via the remote s
                   ok: true,
                   status: 200,
                   json: {
-                    output: JSON.stringify({ serverId: opts?.server === transport ? canonicalId : 'srv:desktop' }),
+                    output: JSON.stringify({
+                      ...legacyState,
+                      serverId: opts?.server === transport ? canonicalId : 'srv:desktop',
+                    }),
                   },
                 }
               }
@@ -1313,7 +1321,7 @@ test('canonical recovery survives a new coordinator, serializes aliases and chec
         async RpcAsync(_rpc: string, method: string, input: Record<string, string>, target: { server: string }) {
           const reply = (value: unknown) => ({ ok: true, json: { output: JSON.stringify(value) } })
 
-          if (method === 'state') return reply({ serverId: target.server === 'local' ? localId : id })
+          if (method === 'state') return reply({ ...legacyState, serverId: target.server === 'local' ? localId : id })
 
           if (method === 'groupLayout') {
             inFlight++

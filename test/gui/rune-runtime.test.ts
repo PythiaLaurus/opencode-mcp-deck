@@ -4249,3 +4249,44 @@ test('self migration retries a replaced location and verifies the new preference
   expect(attempts).toBe(2)
   expect(fixture.calls.rpc.filter((c) => c.method === 'state' && c.id.endsWith('preferences'))).toHaveLength(2)
 })
+
+test('incomplete preference snapshots and transient empty inventory never replace valid data', async () => {
+  let faults = 0
+  let empty = false
+  const f = createFixture({
+    onRpc: async (id, method) => {
+      if (!(id.endsWith('preferences') && method === 'state' && faults > 0)) {
+        return
+      }
+
+      faults--
+
+      return { ok: true, json: { output: faults ? '{}' : '{' } }
+    },
+    onRequest: async (method, path) => {
+      if (!(method === 'GET' && path === '/api/mcp' && empty)) {
+        return
+      }
+
+      empty = false
+
+      return { ok: true, json: { data: [] } }
+    },
+  })
+
+  f.backend.mcpGroupPaths = ['Work']
+  f.runtime.start()
+  await f.drain()
+  faults = 2
+  empty = true
+  const refresh = f.runtime.refreshAll()
+
+  await f.waitFor(() => !empty)
+  expect(f.runtime.state.mcp.items).toHaveLength(2)
+  expect(f.runtime.state.prefs?.mcpGroupPaths).toEqual(['Work'])
+  await refresh
+  await f.drain()
+  expect(faults).toBe(0)
+  expect(f.runtime.state.prefs?.mcpGroupPaths).toEqual(['Work'])
+  expect(f.runtime.state.mcp.items).toHaveLength(2)
+})

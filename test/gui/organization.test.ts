@@ -166,7 +166,11 @@ function createWindowFixture(opts: RuntimeFixtureOptions = {}) {
         const key = target?.server || routed?.serverId || currentServer
 
         if (pluginId === 'opencode-mcp-deck.preferences' && method === 'state') {
-          return { ok: true, status: 200, json: { output: JSON.stringify(await prefsFactory(key)) } }
+          return {
+            ok: true,
+            status: 200,
+            json: { output: JSON.stringify({ mcpGroupPaths: [], mcpRowOrder: [], ...(await prefsFactory(key)) }) },
+          }
         }
 
         return { ok: true, status: 200, json: { output: JSON.stringify({ groups: [], servers: [], warnings: [] }) } }

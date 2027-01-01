@@ -108,12 +108,32 @@ async function preferencesCall(Server, target, method, input, localize = t) {
 
   const output = response.json?.output ?? response.json
 
-  if (typeof output !== 'string') throw new Error(localize('MCP Deck preferences response was invalid.'))
+  const invalid = () =>
+    Object.assign(new Error(localize('MCP Deck preferences response was invalid.')), { status: 502 })
 
-  const value = JSON.parse(output)
+  if (typeof output !== 'string') throw invalid()
 
-  if (method === 'state' && (!value || typeof value !== 'object' || Array.isArray(value)))
-    throw rpcError({ status: 502 }, localize)
+  let value
+
+  try {
+    value = JSON.parse(output)
+  } catch {
+    throw invalid()
+  }
+
+  if (method === 'state') {
+    const groups = value?.mcpServerGroups
+
+    if (
+      !groups ||
+      typeof groups !== 'object' ||
+      Array.isArray(groups) ||
+      !Array.isArray(value.mcpGroupPaths) ||
+      !Array.isArray(value.mcpRowOrder) ||
+      typeof value.persistMcp !== 'boolean'
+    )
+      throw invalid()
+  }
 
   return value
 }
