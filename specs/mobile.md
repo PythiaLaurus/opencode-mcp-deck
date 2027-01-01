@@ -40,6 +40,8 @@ Use the Desktop `buildPanelView` tree, saved assignments, scoped server override
 
 Match the Desktop search placeholder and accessible label: `Search in {{folder}}` / `在 {{folder}} 中搜索`. Use the last directory component, ignoring trailing slashes of either kind. Preserve a root path and use the generic sidebar search label for an empty path.
 
+Apply the host's valid `--color-background-primary` color to both the document and body on initialization and theme updates. Fall back to `#161616` in dark mode and white in light mode. Do not apply arbitrary host CSS.
+
 Use 15 px list text and the [Android OpenCodeSwitch](https://github.com/anomalyco/opencode-mobile/blob/34e14353b5925e324426523cb4be295436eaab98/android/core/src/main/kotlin/ai/opencode/core/ui/OpenCodeFormControls.kt) proportions: a 40 × 24 px rounded track, 18 px thumb and 48 px touch target. Use flat, borderless tracks and thumbs, OpenCode blue when on, neutral gray when off and reduced opacity when disabled. Retain keyboard focus indicators.
 
 On mobile, report the full height of the list. [Android](https://github.com/anomalyco/opencode-mobile/blob/34e14353b5925e324426523cb4be295436eaab98/android/feature/media/src/main/kotlin/ai/opencode/feature/media/mcpapp/McpAppView.kt) limits the WebView to 480 dp and checks its scroll range before keeping a drag. Let that view scroll the whole panel, including the heading and search. While typing, filter results live and keep the field at the top of a compact, stable preview. The keyboard search action or blurring the field restores the full filtered list. Respect text composition when handling Enter. Tapping a result should finish editing and submit the change without reopening the keyboard.

@@ -95,7 +95,10 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
     },
     documentElement: {
       dataset,
-      style: { setProperty: (key: string, value: string) => styles.set(key, value) },
+      style: {
+        setProperty: (key: string, value: string) => styles.set(key, value),
+        removeProperty: (key: string) => styles.delete(key),
+      },
       toggleAttribute: (key: string, on: boolean) => attributes.set(key, on),
       hasAttribute: (key: string) => attributes.get(key),
     },
@@ -111,6 +114,7 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
   // Only the checked-in panel script runs here; fixtures arrive later via the bridge.
   // oxlint-disable-next-line sonarjs/code-eval
   runInNewContext(script, {
+    CSS: { supports: (prop: string, value: string) => prop === 'color' && value.startsWith('#') },
     window,
     document,
     setTimeout(fn: () => void, ms: number) {
@@ -144,7 +148,26 @@ function panel(platform: 'mobile' | 'desktop', maxHeight: number) {
     return match
   }
 
-  return { element, reply, replyError, dispatchWindow, styles, dataset, switches, calls, timers, latestTimer, document }
+  const context = (params: unknown) =>
+    dispatchWindow('message', {
+      source: parent,
+      data: { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params },
+    })
+
+  return {
+    element,
+    reply,
+    replyError,
+    dispatchWindow,
+    styles,
+    dataset,
+    switches,
+    calls,
+    timers,
+    latestTimer,
+    document,
+    context,
+  }
 }
 
 test('mobile search blur exits editing mode and inventory errors trigger bounded visible jittered retries', () => {
@@ -1877,4 +1900,21 @@ test('mobile backend reports all skipped unattempted siblings in failed on early
   })
 
   expect(divRetried).toMatchObject({ verified: true, completed: 3, total: 3 })
+})
+
+test('embedded backgrounds follow the host without inheriting stale or invalid CSS', () => {
+  const { context, styles, dataset } = panel('mobile', 480)
+  const key = '--color-background-primary'
+
+  context({ theme: 'dark', styles: { variables: { [key]: '#191919' } } })
+  expect(dataset.theme).toBe('dark')
+  expect(styles.get(key)).toBe('#191919')
+  context({ locale: 'en' })
+  expect(styles.get(key)).toBe('#191919')
+  context({ theme: 'light' })
+  expect(styles.has(key)).toBe(false)
+  context({ styles: { variables: { [key]: 'url(invalid)' } } })
+  expect(styles.has(key)).toBe(false)
+  expect(app).toContain('--fallback-bg: #161616')
+  expect(app).toMatch(/html,\s*body\s*\{\s*background-color: var\(--color-background-primary/u)
 })

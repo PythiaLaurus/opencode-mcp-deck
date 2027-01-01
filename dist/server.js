@@ -735,6 +735,7 @@ var panel_default = `<!doctype html>
     <style>
       :root {
         color-scheme: light dark;
+        --fallback-bg: #fff;
         --text: #373737;
         --weak: #707070;
         --strong: #171717;
@@ -748,6 +749,7 @@ var panel_default = `<!doctype html>
       }
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme='light']) {
+          --fallback-bg: #161616;
           --text: #dedede;
           --weak: #aaa;
           --strong: #f5f5f5;
@@ -774,6 +776,7 @@ var panel_default = `<!doctype html>
       }
       :root[data-theme='dark'] {
         color-scheme: dark;
+        --fallback-bg: #161616;
         --text: #dedede;
         --weak: #aaa;
         --strong: #f5f5f5;
@@ -801,6 +804,10 @@ var panel_default = `<!doctype html>
       }
       [hidden] {
         display: none !important;
+      }
+      html,
+      body {
+        background-color: var(--color-background-primary, var(--fallback-bg));
       }
       body {
         margin: 0;
@@ -1165,7 +1172,15 @@ var panel_default = `<!doctype html>
           }
         }
         function context(c) {
-          if (c.theme) document.documentElement.dataset.theme = c.theme
+          const root = document.documentElement
+          const variable = '--color-background-primary'
+          const background = c.styles?.variables?.[variable]
+          if (c.styles || (c.theme && root.dataset.theme !== c.theme)) {
+            if (typeof background === 'string' && !/url\\(|var\\(/i.test(background) && CSS.supports('color', background))
+              root.style.setProperty(variable, background)
+            else root.style.removeProperty(variable)
+          }
+          if (c.theme) root.dataset.theme = c.theme
           if (typeof c.locale === 'string' && c.locale) hostLocale = c.locale
           const locale = data?.language || hostLocale || 'en'
           lang = /^zh/i.test(locale) ? 1 : 0
