@@ -33,6 +33,8 @@ const { createTranslator } = require('./i18n')
 const {
   errorMessage,
   isTransientRpcUnavailable,
+  retryRead,
+  diagnostic,
   mcpChange,
   mcpList,
   nativeConfigCall,
@@ -41,11 +43,9 @@ const {
 } = require('./rpc')
 
 const MAX_PREFERENCES_RETRIES = 4
-const PREFERENCES_RETRY_BASE_SECONDS = 0.08
-const MAX_QUIET_PREFS_RETRIES = 4
-const QUIET_PREFS_RETRY_STATUSES = new Set([0, 408, 429, 502, 503, 504])
+const PREFERENCES_RETRY_BASE_SECONDS = 0.12
 const MAX_NATIVE_RETRIES = 4
-const NATIVE_RETRY_BASE_SECONDS = 0.08
+const NATIVE_RETRY_BASE_SECONDS = 0.12
 const NATIVE_BOOT_RETRY_STATUSES = new Set([0, 404, 408, 429, 502, 503, 504])
 const NATIVE_SAVE_POLL_ATTEMPTS = 15
 const NATIVE_SAVE_POLL_INTERVAL_MS = 200
@@ -392,6 +392,7 @@ function emptyNativeDialog() {
 }
 
 function createRuntime(ctx) {
+  const { signal } = task
   const Sessions = ctx.GetService('Sessions')
   const Tabs = ctx.GetService('Tabs')
   const Servers = ctx.GetService('Servers')
@@ -494,7 +495,7 @@ function createRuntime(ctx) {
   }
 
   function sameSelection(selGen, target) {
-    return selGen === selectionGeneration && sameTarget(target)
+    return !signal?.aborted && selGen === selectionGeneration && sameTarget(target)
   }
 
   function samePrefsSelection(selGen, target, scope) {
@@ -602,31 +603,45 @@ function createRuntime(ctx) {
 
     if (!hasOwnLegacy && !hasRemoteLegacy) return
 
-    const migrationKey = `${ownerTransport}->${ownerCanonical}`
+    const sel = selectionGeneration
+    const epoch = connections
+    const migrationKey = JSON.stringify([ownerTransport, ownerCanonical, sel, epoch])
 
     if (selfMigratedKeys.has(migrationKey)) return
+
+    const current = () =>
+      sameSelection(sel, target) &&
+      epoch === connections &&
+      canonicalServerId(ownerTransport) === ownerCanonical &&
+      canWrite()
 
     selfMigratedKeys.add(migrationKey)
     task.spawn(async () => {
       try {
-        const migrated = await preferencesCall(
-          Server,
-          { serverId: ownerTransport },
-          'groupLayout',
-          { server: ownerCanonical, legacyServer: ownerTransport },
-          t,
+        if (!current()) return
+
+        const migrated = await retryRead('migration', current, () =>
+          preferencesCall(
+            Server,
+            { serverId: ownerTransport },
+            'groupLayout',
+            { server: ownerCanonical, legacyServer: ownerTransport },
+            t,
+          ),
         )
 
         if (
-          (!known || !hasScopedKeyInPrefs(prefs, ownerCanonical)) &&
+          current() &&
           migrated?.scoped &&
-          (Object.keys(migrated.groups ?? {}).length > 0 ||
-            migrated.rows?.length ||
-            migrated.paths?.some((path) => parseServerGroupIdentity(path)?.serverKey === ownerCanonical))
-        )
-          queuePreferencesReload()
+          Array.isArray(migrated.rows) &&
+          Array.isArray(migrated.paths) &&
+          migrated.groups
+        ) {
+          // Keep the guard through the verification read, including a no-op on ambiguous data.
+          await reloadPreferences({ quiet: true })
+        }
       } catch {
-        // Keep the loaded snapshot usable. A later load retries migration.
+        // The next snapshot can retry after recovery.
       } finally {
         selfMigratedKeys.delete(migrationKey)
       }
@@ -757,7 +772,10 @@ function createRuntime(ctx) {
     if (!local) {
       const result = await preferencesCall(Server, target, method, input, t)
 
-      if (epoch === connections && (method === 'state' || result?.serverId))
+      if (method === 'state' && epoch !== connections)
+        throw Object.assign(new Error(t('Session or server changed. Try again.')), { type: 'location.replaced' })
+
+      if (epoch === connections && selGen === selectionGeneration && (method === 'state' || result?.serverId))
         recordServerIdentity(target?.serverId ?? serverId ?? 'local', result?.serverId)
 
       return result
@@ -769,7 +787,10 @@ function createRuntime(ctx) {
         preferencesCall(Server, local, method, input, t),
       ])
 
-      if (epoch === connections) {
+      if (epoch !== connections)
+        throw Object.assign(new Error(t('Session or server changed. Try again.')), { type: 'location.replaced' })
+
+      if (selGen === selectionGeneration) {
         recordServerIdentity(serverId, prefs?.serverId)
         recordServerIdentity('local', layout?.serverId)
       }
@@ -1004,6 +1025,25 @@ function createRuntime(ctx) {
     if (state.mcp.retry.length === 0 && state.mcp.bulk?.status === 'error') state.mcp.bulk = undefined
   }
 
+  function readInventory(target, selGen, generation) {
+    let confirmEmpty = state.mcp.loadedKey === targetKey(target) && state.mcp.items.length > 0
+
+    return retryRead(
+      'inventory',
+      () => generation === mcpGeneration && sameSelection(selGen, target),
+      async () => {
+        const items = await mcpList(Server, target, t)
+
+        if (confirmEmpty && items.length === 0) {
+          confirmEmpty = false
+          throw Object.assign(new Error(t('Request failed ({{status}})', { status: 502 })), { status: 502 })
+        }
+
+        return items
+      },
+    )
+  }
+
   async function loadMcpOnly(target, refreshPreferences = false) {
     if (!target || !sameTarget(target)) return false
 
@@ -1013,7 +1053,7 @@ function createRuntime(ctx) {
     state.mcp.loading = true
 
     try {
-      const items = normalizeMcpItems(await mcpList(Server, target, t))
+      const items = normalizeMcpItems(await readInventory(target, selGen, myMcpGen))
 
       if (myMcpGen !== mcpGeneration || !sameSelection(selGen, target)) return false
 
@@ -1284,7 +1324,7 @@ function createRuntime(ctx) {
         readMcpApps(info.key),
       ])
 
-      if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
+      if (signal?.aborted || nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
 
       mcpApps = flagResult.status === 'fulfilled' ? flagResult.value : undefined
 
@@ -1300,7 +1340,7 @@ function createRuntime(ctx) {
         t,
       )
 
-      if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
+      if (signal?.aborted || nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
 
       if (!result || !Array.isArray(result.servers))
         throw new Error(t('Native MCP configuration response was invalid.'))
@@ -1317,7 +1357,9 @@ function createRuntime(ctx) {
       entry.loaded = true
 
       if (runtimeGen === entry.runtimeGen) {
-        entry.runtimeItems = itemsResult.status === 'fulfilled' ? normalizeMcpItems(itemsResult.value) : []
+        if (itemsResult.status === 'rejected') throw itemsResult.reason
+
+        entry.runtimeItems = normalizeMcpItems(itemsResult.value)
       }
 
       entry.configPending = false
@@ -1325,7 +1367,7 @@ function createRuntime(ctx) {
 
       return true
     } catch (error) {
-      if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
+      if (signal?.aborted || nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
 
       const retryableNativeBoot =
         (!entry.loaded && NATIVE_BOOT_RETRY_STATUSES.has(error?.status ?? 0)) || isTransientRpcUnavailable(error)
@@ -1335,13 +1377,10 @@ function createRuntime(ctx) {
 
         await new Promise((resolve) => setTimeout(resolve, delayMs))
 
-        if (nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
+        if (signal?.aborted || nativeServerState.get(info.key) !== entry || configGen !== entry.configGen) return false
 
         return loadNativeServerEntry(info, entry, attempt + 1)
       }
-
-      entry.configured = []
-      entry.warnings = []
 
       if (entry.mcpAppsGen === startAppsGen) entry.mcpApps = mcpApps
 
@@ -1419,7 +1458,13 @@ function createRuntime(ctx) {
     const target = nativeServerTarget(info)
 
     try {
-      const items = normalizeMcpItems(await mcpList(Server, target, t))
+      const items = normalizeMcpItems(
+        await retryRead(
+          'native inventory',
+          () => nativeServerState.get(serverKey) === entry && runtimeGen === entry.runtimeGen,
+          () => mcpList(Server, target, t),
+        ),
+      )
 
       if (nativeServerState.get(serverKey) !== entry || runtimeGen !== entry.runtimeGen) return false
 
@@ -2054,8 +2099,12 @@ function createRuntime(ctx) {
   }
 
   function applyLoadAllPrefs(target, selGen, generation, myPrefsGen, scope, attempt, options, prefsResult) {
+    if (prefsResult.status === 'rejected' || attempt)
+      diagnostic('startup preferences', attempt, options.started, prefsResult.reason)
+
     const retryingPreferences =
       prefsResult.status === 'rejected' &&
+      isTransientRpcUnavailable(prefsResult.reason) &&
       schedulePreferencesRetry(target, selGen, generation, myPrefsGen, scope, attempt, options)
 
     state.prefsLoading = retryingPreferences
@@ -2100,6 +2149,8 @@ function createRuntime(ctx) {
     const scope = state.preferenceScope
     const attempt = options.preferencesAttempt ?? 0
 
+    options.started ??= Date.now()
+
     if (!preferencesOnly) throttler.cancelPendingPrefix('mcp:')
 
     throttler.cancelPendingPrefix('prefs:')
@@ -2117,7 +2168,7 @@ function createRuntime(ctx) {
 
     if (!preferencesOnly) {
       // OpenCode can defer the transform that establishes ownership until the first MCP list.
-      const mcpPromise = target ? mcpList(Server, target, t) : Promise.resolve([])
+      const mcpPromise = target ? readInventory(target, selGen, myMcpGen) : Promise.resolve([])
 
       ;[mcpResult] = await Promise.allSettled([mcpPromise])
 
@@ -2191,9 +2242,9 @@ function createRuntime(ctx) {
     const target = state.target
     const selGen = selectionGeneration
     const scope = state.preferenceScope
+    const restoreStartup = !state.prefs && state.prefsLoading && target && state.mcp.loadedKey === targetKey(target)
     const generation = ++prefsGeneration
     const quiet = Boolean(options.quiet && state.prefs)
-    const attempt = options.attempt ?? 0
 
     if (!quiet) {
       state.prefsLoading = true
@@ -2202,7 +2253,11 @@ function createRuntime(ctx) {
     }
 
     try {
-      const prefs = await preferenceRequest(target, 'state', contextFor(target, scope), false, selGen)
+      const prefs = await retryRead(
+        'preferences',
+        () => generation === prefsGeneration && samePrefsSelection(selGen, target, scope),
+        () => preferenceRequest(target, 'state', contextFor(target, scope), false, selGen),
+      )
 
       if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
 
@@ -2210,24 +2265,13 @@ function createRuntime(ctx) {
       state.prefsError = ''
       showWarnings(prefs.warnings)
 
+      if (restoreStartup) await restoreDesired(loadGeneration, selGen, target, prefs, state.mcp.items)
+
       return true
     } catch (error) {
       if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
 
       if (quiet) {
-        if (
-          attempt < MAX_QUIET_PREFS_RETRIES &&
-          (QUIET_PREFS_RETRY_STATUSES.has(error?.status ?? 0) || isTransientRpcUnavailable(error))
-        ) {
-          const delayMs = Math.round(PREFERENCES_RETRY_BASE_SECONDS * 2 ** attempt * 1000)
-
-          await new Promise((resolve) => setTimeout(resolve, delayMs))
-
-          if (generation !== prefsGeneration || !samePrefsSelection(selGen, target, scope)) return false
-
-          return reloadPreferences({ quiet: true, attempt: attempt + 1 })
-        }
-
         Toast.Show({
           title: t('MCP preferences'),
           description: errorMessage(error, t) || t('Could not reload MCP preferences in the background.'),

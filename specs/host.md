@@ -35,3 +35,9 @@ Use the `./server`, `./rpc`, `./tui` and `./gui-experimental` exports for the fu
 Use the Rune window's Contracts service to register `${ctx.id}.mcp-organization-v1` (currently `opencode-mcp-deck.mcp-organization-v1`) when `sessionPicker` is not `false`. The contract is strictly synchronous and data-only (`sources` and `read`). It reads only MCP Deck’s already-loaded preferences for the current authorized server in that window, without switching servers, issuing RPC calls, starting timers or rendering external UI.
 
 The window handle scopes discovery; `Contracts.Summary()` and `Contracts.Use()` do not authenticate callers. Only trusted window-local plugins may participate, and no authentication claim is made. Because the contract is strictly read-only, read access does not require `Server.CanWrite()` write permission. No app-level contribution, RPC, additional capability, package export or server routing change is required. Older or restricted hosts without the Contracts service still mount all native surfaces.
+
+### Read recovery
+
+Desktop retries transient inventory, preference, native configuration and idempotent identity migration failures after 120, 240, 480 and 960 ms. Validate the response before replacing a loaded snapshot. Confirm an unexpectedly empty session inventory once. Keep a generation per selected target and request, recheck the active selection before retries and ignore stale completions. A write with side effects must never use this retry loop.
+
+Group sync retries a fresh read and conditional merge after 300, 600, 1200 and 2400 ms for transient errors and revision conflicts. Keep one scheduled retry per peer. Resume ordinary polling after exhaustion. Preserve authentication and unsupported-method errors until explicit refresh or reconnection. Diagnostics contain only operation, retry count, duration, status, result class and aggregate counts.

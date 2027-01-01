@@ -22,20 +22,77 @@ function errorMessage(response, localize = t) {
 }
 
 function rpcError(response, localize = t) {
-  const type = typeof response?.json?.type === 'string' ? response.json.type : ''
+  const body = response?.json
+  const detail = body?.error
+  const type = detail?.type ?? body?.type ?? body?.code ?? response?.type
 
   return Object.assign(new Error(errorMessage(response, localize)), {
     status: response?.status ?? 0,
-    ...(type && { type }),
+    raw: detail?.message ?? body?.message ?? response?.text,
+    ...(typeof type === 'string' && { type }),
   })
 }
 
 function isTransientRpcUnavailable(error) {
-  if (!error) return false
+  if (!error || [401, 403, 405].includes(error.status)) return false
 
-  if (error.type === 'rpc.unavailable') return true
+  if (/invalid|denied|forbidden|unsupported|method_not_found/iu.test(error.type ?? '')) return false
 
-  return error.status === 400 && /rpc is unavailable/iu.test(typeof error.message === 'string' ? error.message : '')
+  if ([0, 408, 429, 502, 503, 504].includes(error.status)) return true
+
+  if (
+    [
+      'rpc.unavailable',
+      'location.initializing',
+      'location.reloading',
+      'location.replaced',
+      'location.unavailable',
+    ].includes(error.type)
+  )
+    return true
+
+  return /rpc(?: is |[. ])unavailable|location.{0,24}(?:initializ|reload|replaced|unavailable)|network error|failed to fetch|connection (?:reset|closed|lost)|timed? ?out|econnreset|disconnected/iu.test(
+    error.raw ?? error.message ?? error.code ?? '',
+  )
+}
+
+function diagnostic(operation, attempt, started, error, count) {
+  const failure = isTransientRpcUnavailable(error) ? 'transient' : 'failed'
+
+  // oxlint-disable-next-line no-console -- Only fixed operation labels, counts and status codes.
+  console.debug('MCP Deck', operation, {
+    attempt,
+    ms: Date.now() - started,
+    status: Number(error?.status) || 0,
+    result: error ? failure : 'ok',
+    count,
+  })
+}
+
+async function retryRead(operation, current, read) {
+  const { signal } = task
+  const start = Date.now()
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await read()
+
+      if (attempt || operation === 'migration')
+        diagnostic(operation, attempt, start, undefined, result?.length ?? result?.paths?.length)
+
+      return result
+    } catch (error) {
+      if (!current() || signal?.aborted) throw error
+
+      diagnostic(operation, attempt, start, error)
+
+      if (attempt >= 4 || !isTransientRpcUnavailable(error)) throw error
+
+      await new Promise((resolve) => setTimeout(resolve, 120 * 2 ** attempt))
+
+      if (!current() || signal?.aborted) throw error
+    }
+  }
 }
 
 function targetOptions(target) {
@@ -53,7 +110,12 @@ async function preferencesCall(Server, target, method, input, localize = t) {
 
   if (typeof output !== 'string') throw new Error(localize('MCP Deck preferences response was invalid.'))
 
-  return JSON.parse(output)
+  const value = JSON.parse(output)
+
+  if (method === 'state' && (!value || typeof value !== 'object' || Array.isArray(value)))
+    throw rpcError({ status: 502 }, localize)
+
+  return value
 }
 
 async function nativeConfigCall(Server, target, method, input, parseJson = false, localize = t) {
@@ -95,7 +157,12 @@ async function mcpList(Server, target, localize = t) {
 
   if (!response?.ok) throw rpcError(response, localize)
 
-  return response.json?.data ?? []
+  const data = response.json?.data
+
+  if (!Array.isArray(data) || data.some((item) => typeof item?.name !== 'string' || !item.name))
+    throw rpcError({ status: 502 }, localize)
+
+  return data
 }
 
 async function mcpChange(Server, target, action, name, localize = t) {
@@ -107,6 +174,8 @@ async function mcpChange(Server, target, action, name, localize = t) {
 
 module.exports = {
   errorMessage,
+  diagnostic,
+  retryRead,
   isTransientRpcUnavailable,
   mcpChange,
   mcpList,

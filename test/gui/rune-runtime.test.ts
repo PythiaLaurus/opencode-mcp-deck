@@ -993,8 +993,8 @@ function createFixture(
     }
   }
 
-  async function waitFor(predicate: () => boolean, message = 'condition') {
-    for (let attempt = 0; attempt < 200; attempt++) {
+  async function waitFor(predicate: () => boolean, message = 'condition', limit = 200) {
+    for (let attempt = 0; attempt < limit; attempt++) {
       if (predicate()) return
 
       await new Promise((resolve) => setTimeout(resolve, 1))
@@ -2090,6 +2090,9 @@ test('MCP failures keep retry and information dialogs explicit', async () => {
   fixture.setListError('MCP endpoint offline')
   fixture.runtime.start()
   await fixture.drain()
+
+  await fixture.waitFor(() => !fixture.runtime.state.mcp.loading, 'inventory retry exhaustion', 2500)
+
   expect(fixture.runtime.state.mcp.error).toBe('MCP endpoint offline')
 
   fixture.setListError(undefined)
@@ -4179,4 +4182,70 @@ test('reusing a transport after disconnection discards the old identity, includi
     await fixture.drain()
     expect(fixture.runtime.canonicalServerId(transport)).toBe(next ?? transport)
   }
+})
+
+test('inventory retries incomplete responses, visible preference refresh retries unavailable, and permanent failures retain inventory', async () => {
+  let reads = 0
+  let denied = false
+  const f = createFixture({
+    onRequest: async (method, path) => {
+      if (method !== 'GET' || path !== '/api/mcp') return
+
+      if (denied) return { ok: false, status: 403, json: { message: 'denied' } }
+
+      if (++reads <= 2) return { ok: true, status: 200, json: {} }
+    },
+  })
+
+  f.runtime.start()
+  await f.drain()
+  await f.waitFor(() => !f.runtime.state.mcp.loading)
+  expect(f.runtime.state.mcp.items).toHaveLength(2)
+  expect(f.runtime.state.mcp.error).toBe('')
+  f.failPreferences(1)
+  expect(await f.runtime.reloadPreferences()).toBe(true)
+  denied = true
+  await f.runtime.refreshAll()
+  expect(f.runtime.state.mcp.items).toHaveLength(2)
+  expect(f.runtime.state.mcp.error).toBe('denied')
+})
+
+test('startup preferences recover through four transient failures beyond 1500 ms', async () => {
+  const f = createFixture({ preferencesFailures: 4 })
+
+  f.runtime.start()
+  await f.drain()
+  expect(f.runtime.state.prefsLoading).toBe(false)
+  expect(f.runtime.state.prefs).toBeTruthy()
+  expect(f.runtime.state.prefsError).toBe('')
+})
+
+test('self migration retries a replaced location and verifies the new preferences once', async () => {
+  let attempts = 0
+  let migrated = false
+  const fixture = createFixture({
+    onRpc: async (id, method) => {
+      if (id.endsWith('native-config') && method === 'state')
+        return { ok: true, json: { output: JSON.stringify({ serverId: 'srv:mine', servers: [] }) } }
+
+      if (method !== 'groupLayout') return
+
+      if (++attempts === 1) return { ok: false, status: 400, json: { error: { type: 'location.replaced' } } }
+
+      migrated = true
+      Object.assign(fixture.backend, { legacyLayout: [] })
+
+      return {
+        ok: true,
+        json: { output: JSON.stringify({ scoped: true, groups: {}, paths: [], rows: [], order: {} }) },
+      }
+    },
+  })
+
+  Object.assign(fixture.backend, { serverId: 'srv:mine', legacyLayout: ['local'] })
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(migrated).toBe(true)
+  expect(attempts).toBe(2)
+  expect(fixture.calls.rpc.filter((c) => c.method === 'state' && c.id.endsWith('preferences'))).toHaveLength(2)
 })

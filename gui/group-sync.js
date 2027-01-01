@@ -1,10 +1,23 @@
-const { isTransientRpcUnavailable, preferencesCall } = require('./rpc')
+const { diagnostic, isTransientRpcUnavailable, preferencesCall } = require('./rpc')
 
 const GROUP_EVENT = 'rpc.opencode-mcp-deck.preferences.groupsChanged'
 const CONFLICT_RETRY_MS = [300, 600, 1200, 2400]
 const IDLE_SYNC_INTERVAL_MS = 30_000
 const ECHO_WINDOW_MS = 2000
 const PERSISTENT_ERROR_STATUSES = new Set([401, 403, 404, 405])
+
+function validateLayout(layout) {
+  const record = (value) => value && typeof value === 'object' && !Array.isArray(value)
+
+  if (
+    !layout?.scoped ||
+    !Array.isArray(layout.rows) ||
+    !Array.isArray(layout.paths) ||
+    !record(layout.groups) ||
+    !record(layout.order)
+  )
+    throw Object.assign(new Error('Invalid or foreign MCP group layout'), { status: 502 })
+}
 
 function isEmptyGroupLayout(layout) {
   if (!layout || typeof layout !== 'object' || Array.isArray(layout)) return false
@@ -262,7 +275,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   }
 
   function scheduleConflictRetry(key) {
-    clearRetryTimer(key)
+    if (retryTimers.has(key)) return
 
     if (disposed) return
 
@@ -420,7 +433,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   }
 
   async function sync(key) {
-    if (disposed) return
+    if (disposed || retryTimers.has(key)) return
 
     if (running.has(key)) {
       pending.add(key)
@@ -436,6 +449,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     }
 
     clearRetryTimer(key)
+    const started = Date.now()
     let stage = 'read'
     const generation = request.Get()
 
@@ -482,6 +496,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
         if (!valid()) return
 
+        validateLayout(remoteLayout)
         const recoveryAtRead = recovery.Get()
         const base = stamp.Get() === recoveryAtRead ? baseline.Get() : ''
         const expected = JSON.stringify(remoteLayout)
@@ -496,6 +511,10 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
           baseline,
           effectiveBase,
         )
+
+        if (!valid()) return
+
+        validateLayout(JSON.parse(layout))
 
         if (localWasEmpty) {
           recovery.Set(recovery.Get() + 1)
@@ -522,6 +541,9 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
 
         if (!valid()) return
 
+        if (conflictAttempts.has(key))
+          diagnostic('sync', conflictAttempts.get(key), started, undefined, remoteLayout.paths.length)
+
         paused.delete(key)
         conflictAttempts.delete(key)
         baseline.Set(layout)
@@ -535,7 +557,10 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
         if (request.Get() !== generation) pending.add(key)
       }
     } catch (error) {
-      if (valid()) handleSyncError(key, stage, error)
+      if (valid()) {
+        diagnostic(`sync ${stage}`, conflictAttempts.get(key) ?? 0, started, error)
+        handleSyncError(key, stage, error)
+      }
     } finally {
       running.delete(key)
 
@@ -561,7 +586,6 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     for (const key of active) {
       if (force) {
         paused.delete(key)
-        conflictAttempts.delete(key)
 
         if (resolvedPeerIds.get(key) === '') resolvedPeerIds.delete(key)
       } else if (paused.has(key) || (readyList.has(key) && now - (lastPollAt.get(key) ?? 0) < IDLE_SYNC_INTERVAL_MS))
@@ -574,6 +598,8 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   servers.Changed.Connect(() => {
     connectionGeneration++
     resolvedPeerIds.clear()
+    // Expedite one pending retry on a connection change without resetting its budget.
+    for (const key of retryTimers.keys()) if (conflictAttempts.get(key) === 1) clearRetryTimer(key)
     const online = new Set(
       servers
         .List()
@@ -609,7 +635,6 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
       }
 
       paused.delete(targetServer)
-      conflictAttempts.delete(targetServer)
 
       if (peers().includes(targetServer)) scheduler.spawn(() => sync(targetServer))
 
