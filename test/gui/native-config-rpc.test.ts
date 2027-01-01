@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +7,20 @@ import { NativeMcpConfigRpc } from '../../src/features/native-mcp-config/rpc'
 import { setupNativeMcpConfigServer } from '../../src/features/native-mcp-config/server'
 
 import type { Context } from '@opencode/plugin/promise/plugin'
+
+const inherited = process.env.XDG_STATE_HOME
+const isolated = { dir: '' }
+
+beforeEach(async () => {
+  isolated.dir = await mkdtemp(join(tmpdir(), 'deck-native-state-'))
+  process.env.XDG_STATE_HOME = isolated.dir
+})
+afterEach(async () => {
+  if (inherited === undefined) delete process.env.XDG_STATE_HOME
+  else process.env.XDG_STATE_HOME = inherited
+
+  await rm(isolated.dir, { recursive: true, force: true })
+})
 
 type Handlers = Record<string, (input: unknown, caller: { signal: AbortSignal }) => Promise<unknown>>
 const caller = () => ({ signal: new AbortController().signal })
