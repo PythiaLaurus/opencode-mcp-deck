@@ -1361,3 +1361,51 @@ test('canonical recovery survives a new coordinator, serializes aliases and chec
   expect(merges.at(-1)?.server).toBe('ssh:b')
   expect(merges.at(-1)?.legacyServer).toBeUndefined()
 })
+
+test('idle sync discovers a legacy peer upgraded at the same address without a connection event', async () => {
+  const { store } = syncStore()
+  const tasks: Promise<void>[] = []
+  const merges: Record<string, string>[] = []
+  let tick!: () => void
+  let now = 100_000
+  const peer: { id?: string } = {}
+  const services = {
+    Store: store,
+    System: { Now: () => now },
+    Servers: {
+      List: () => ['local', 'ssh:peer'].map((key) => ({ key, state: 'ready', isLocal: key === 'local' })),
+      Changed: { Connect() {} },
+    },
+    Server: {
+      OnEvent: () => ({ Connect() {} }),
+      async RpcAsync(_rpc: string, method: string, input: Record<string, string>, target: { server: string }) {
+        const reply = (value: unknown) => ({ ok: true, json: { output: JSON.stringify(value) } })
+
+        if (method === 'state')
+          return reply({ ...legacyState, serverId: target.server === 'local' ? 'srv:local' : peer.id })
+
+        if (method === 'groupLayout') return reply(empty)
+
+        merges.push(input)
+
+        return reply({ layout: JSON.stringify(empty), changed: false })
+      },
+    },
+  }
+  const start = (fn: () => Promise<void>) => tasks.push(fn())
+
+  startGroupSync(
+    { GetService: (name: keyof typeof services) => services[name] },
+    { spawn: start, defer: start },
+    (cb: () => void) => {
+      tick = cb
+    },
+  )
+  await Promise.all(tasks)
+  expect(merges[0].server).toBe('ssh:peer')
+  peer.id = 'srv:upgraded'
+  now += 35_000
+  tick()
+  await Promise.all(tasks)
+  expect(merges[1]).toMatchObject({ server: peer.id, legacyServer: 'ssh:peer' })
+})

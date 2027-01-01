@@ -198,8 +198,7 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   }
 
   async function resolvePeerIdentity(key, epoch) {
-    if (resolvedPeerIds.get(key) === '' && !serverIds.Get()?.[key]) return { server: key, canonical: false }
-
+    // A legacy peer can upgrade in place without a Servers.Changed event.
     const id = await probe(key, epoch)
 
     return { server: id || key, canonical: Boolean(id) }
@@ -584,11 +583,8 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     for (const key of resolvedPeerIds.keys()) if (!active.has(key)) resolvedPeerIds.delete(key)
 
     for (const key of active) {
-      if (force) {
-        paused.delete(key)
-
-        if (resolvedPeerIds.get(key) === '') resolvedPeerIds.delete(key)
-      } else if (paused.has(key) || (readyList.has(key) && now - (lastPollAt.get(key) ?? 0) < IDLE_SYNC_INTERVAL_MS))
+      if (force) paused.delete(key)
+      else if (paused.has(key) || (readyList.has(key) && now - (lastPollAt.get(key) ?? 0) < IDLE_SYNC_INTERVAL_MS))
         continue
 
       scheduler.spawn(() => sync(key))
