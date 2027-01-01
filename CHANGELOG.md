@@ -1,15 +1,23 @@
 # Changelog
 
-## [2.4.0] - 2026-12-31
+## [2.4.0] - 2027-01-01
 
 ### Desktop
 
-- Identify each OpenCode server by a persistent server-owned `serverId` rather than client-local URLs or SSH UUIDs so multiple Desktop machines share and synchronize the same MCP groups for remote servers.
-- Automatically migrate legacy client-local group assignments, server-scoped groups, ordering and remote folder overrides to each server's canonical identity without losing data or altering name-only TUI assignments, while keeping compatibility with older peers during rolling upgrades.
+- Keep MCPs with the same name on different servers in their own groups. Multiple connections to the same server now share one layout. Editing an MCP still opens the configuration on the selected connection.
+- Preserve group order, nested groups and undo when switching servers, dragging rows or reconnecting. Group sync now detects servers upgraded at the same address and recovers changes made while a peer was offline.
+- Keep the last valid list visible while retrying temporary loading failures. Refresh command labels when you change the Desktop language.
 
 ### Both packages
 
-- Anchor Mobile `/deck`, the read-only `organization` RPC and remote folder remembered connection settings to each server's canonical identity so connecting additional Desktop clients cannot overwrite or hide server groups.
+- Use a persistent server identity for Desktop and Mobile groups and remote folder preferences. Local folder preferences keep their original paths. TUI name-based groups remain separate.
+- Match the `/deck` panel background to the host's light or dark theme.
+- Add `version: 2` to the read-only `organization` RPC for integrations that need server and group hierarchies, stable IDs and the same ordering as the panel. Subscribe to `organizationChanged` for updates. Requests without a version still use v1, and `groupsChanged` remains available.
+
+### Upgrading
+
+- Update each server using its existing package variant: `opencode-mcp-deck@latest` for Desktop or `opencode-mcp-deck@^0.0.1-no-gui` for remote-only installations. Servers can be upgraded one at a time.
+- Deck migrates older assignments and folder overrides when it can identify the server. If a record cannot be matched, Deck leaves it untouched. You may need to reassign those MCPs in Desktop settings.
 
 ## [2.3.1] - 2026-12-31
 
