@@ -140,6 +140,9 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   const { disabled, enabled, ready, request, revision, times, mark } = groupSyncControls(store)
   const serverIds = store.Memory('serverCanonicalIds', {})
   const resolvedPeerIds = new Map()
+  const recovery = store.Value('groupSyncRecovery', 0)
+  const writers = new Map()
+  let connectionGeneration = 0
   const running = new Set()
   const pending = new Set()
   const paused = new Set()
@@ -153,42 +156,53 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
   let localEventsDuringMerge = 0
   let disposed = false
 
-  function recordCanonicalId(transportKey, id) {
-    if (typeof transportKey !== 'string' || !transportKey || typeof id !== 'string' || !id) return
+  function recordCanonicalId(key, id) {
+    resolvedPeerIds.set(key, id)
+    const current = serverIds.Get() ?? {}
 
-    resolvedPeerIds.set(transportKey, id)
-    const current = serverIds.Get()
+    if ((current[key] ?? '') === id) return
 
-    if (current?.[transportKey] !== id) serverIds.Set({ ...current, [transportKey]: id })
+    const next = { ...current }
+
+    if (id) next[key] = id
+    else delete next[key]
+
+    serverIds.Set(next)
   }
 
-  async function resolvePeerIdentity(key) {
-    const shared = serverIds.Get()?.[key]
+  async function probe(key, epoch) {
+    const state = await preferencesCall(server, { serverId: key }, 'state', {})
 
-    if (typeof shared === 'string' && shared) {
-      resolvedPeerIds.set(key, shared)
+    if (disposed || epoch !== connectionGeneration) return ''
 
-      return { server: shared, canonical: true }
+    const id = state?.serverId ?? ''
+
+    if (id && (typeof id !== 'string' || !/^srv:[a-zA-Z0-9._-]+$/u.test(id))) throw new Error('Invalid server identity')
+
+    recordCanonicalId(key, id)
+
+    return id
+  }
+
+  async function resolvePeerIdentity(key, epoch) {
+    if (resolvedPeerIds.get(key) === '' && !serverIds.Get()?.[key]) return { server: key, canonical: false }
+
+    const id = await probe(key, epoch)
+
+    return { server: id || key, canonical: Boolean(id) }
+  }
+
+  async function serializeWriter(id, operation) {
+    const previous = writers.get(id) ?? Promise.resolve()
+    const result = previous.then(operation)
+    const done = result.catch(() => {})
+
+    writers.set(id, done)
+    try {
+      await result
+    } finally {
+      if (writers.get(id) === done) writers.delete(id)
     }
-
-    if (resolvedPeerIds.has(key)) {
-      const cached = resolvedPeerIds.get(key)
-
-      return cached ? { server: cached, canonical: true } : { server: key, canonical: false }
-    }
-
-    const peerState = await preferencesCall(server, { serverId: key }, 'state', {})
-    const id = typeof peerState?.serverId === 'string' && peerState.serverId.trim() ? peerState.serverId.trim() : ''
-
-    if (id) {
-      recordCanonicalId(key, id)
-
-      return { server: id, canonical: true }
-    }
-
-    resolvedPeerIds.set(key, '')
-
-    return { server: key, canonical: false }
   }
 
   function currentTime() {
@@ -425,72 +439,103 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     let stage = 'read'
     const generation = request.Get()
 
+    const epoch = connectionGeneration
+    const valid = () => !disposed && connected(key) && epoch === connectionGeneration
+
     running.add(key)
 
     try {
-      const { server: canonicalServer, canonical } = await resolvePeerIdentity(key)
+      const { server: canonicalServer, canonical } = await resolvePeerIdentity(key, epoch)
 
-      if (disposed || !connected(key)) return
+      if (!valid()) return
 
-      // Old snapshots also contained inferred TUI assignments. Missing entries
-      // after an upgrade are not evidence that someone deleted a shared group.
-      // Canonical server-owned IDs use a dedicated baseline namespace so stale
-      // client-local keys from before migration never mask recovered groups.
-      const baseline = store.Value(
-        canonical ? `serverGroupSyncBase:${canonicalServer}` : `scopedGroupSyncBase:${key}`,
-        '',
-      )
-      const base = baseline.Get()
-      const peer = { serverId: key }
-      const legacy = canonical && canonicalServer !== key ? { legacyServer: key } : {}
-      const remoteLayout = await preferencesCall(server, peer, 'groupLayout', {
-        server: canonicalServer,
-        ...legacy,
+      if (!canonical) return await exchange(false)
+
+      await serializeWriter(canonicalServer, async () => {
+        if (!valid()) return
+
+        const localId = await probe('local', epoch)
+
+        if (!valid()) return
+
+        if (localId === canonicalServer) return mark(key, true)
+
+        await exchange(Boolean(localId))
       })
 
-      if (disposed || !connected(key)) return
+      async function exchange(localCanonical) {
+        // Old snapshots also contained inferred TUI assignments. Missing entries
+        // after an upgrade are not evidence that someone deleted a shared group.
+        // Canonical server-owned IDs use a dedicated baseline namespace so stale
+        // client-local keys from before migration never mask recovered groups.
+        const baseline = store.Value(
+          canonical ? `serverGroupSyncBase:${canonicalServer}` : `scopedGroupSyncBase:${key}`,
+          '',
+        )
+        const stamp = store.Value(`groupSyncBaseRecovery:${canonicalServer}`, 0)
+        const peer = { serverId: key }
+        const legacy = canonical && canonicalServer !== key ? { legacyServer: key } : {}
+        const remoteLayout = await preferencesCall(server, peer, 'groupLayout', {
+          server: canonicalServer,
+          ...legacy,
+        })
 
-      const expected = JSON.stringify(remoteLayout)
-      const effectiveBase = base && !isEmptyGroupLayout(remoteLayout) ? base : ''
+        if (!valid()) return
 
-      stage = 'merge'
-      const { layout, changed, localWasEmpty } = await mergeRemoteLayout(
-        key,
-        canonicalServer,
-        canonical,
-        expected,
-        baseline,
-        effectiveBase,
-      )
+        const recoveryAtRead = recovery.Get()
+        const base = stamp.Get() === recoveryAtRead ? baseline.Get() : ''
+        const expected = JSON.stringify(remoteLayout)
+        const effectiveBase = base && !isEmptyGroupLayout(remoteLayout) ? base : ''
 
-      if (localWasEmpty) clearOtherPeerBaselines(key, canonical ? canonicalServer : '')
+        stage = 'merge'
+        const { layout, changed, localWasEmpty } = await mergeRemoteLayout(
+          key,
+          canonicalServer,
+          localCanonical,
+          expected,
+          baseline,
+          effectiveBase,
+        )
 
-      if (disposed || !connected(key)) return
+        if (localWasEmpty) {
+          recovery.Set(recovery.Get() + 1)
+          clearOtherPeerBaselines(key, canonical ? canonicalServer : '')
+        } else if (recoveryAtRead !== recovery.Get()) {
+          pending.add(key)
 
-      if (changed) {
-        revision.Set(revision.Get() + 1)
-        for (const other of peers()) if (other !== key && !paused.has(other)) scheduler.defer(() => sync(other))
+          return
+        }
+
+        if (!valid()) return
+
+        const mergedRecovery = recovery.Get()
+
+        if (changed) {
+          revision.Set(revision.Get() + 1)
+          for (const other of peers()) if (other !== key && !paused.has(other)) scheduler.defer(() => sync(other))
+        }
+
+        if (layout !== expected) {
+          stage = 'write'
+          await writePeerLayout(key, canonicalServer, canonical, peer, expected, layout)
+        }
+
+        if (!valid()) return
+
+        paused.delete(key)
+        conflictAttempts.delete(key)
+        baseline.Set(layout)
+        stamp.Set(mergedRecovery)
+        const now = currentTime()
+
+        lastPollAt.set(key, now)
+        times.Set({ ...times.Get(), [key]: now })
+        mark(key, request.Get() === generation)
+
+        if (request.Get() !== generation) pending.add(key)
       }
-
-      if (layout !== expected) {
-        stage = 'write'
-        await writePeerLayout(key, canonicalServer, canonical, peer, expected, layout)
-      }
-
-      if (disposed || !connected(key)) return
-
-      paused.delete(key)
-      conflictAttempts.delete(key)
-      baseline.Set(layout)
-      const now = currentTime()
-
-      lastPollAt.set(key, now)
-      times.Set({ ...times.Get(), [key]: now })
-      mark(key, request.Get() === generation)
-
-      if (request.Get() !== generation) pending.add(key)
     } catch (error) {
-      handleSyncError(key, stage, error)
+      if (valid()) handleSyncError(key, stage, error)
     } finally {
       running.delete(key)
 
@@ -526,7 +571,21 @@ function startGroupSync(ctx, scheduler = task, repeat = setInterval) {
     }
   }
 
-  servers.Changed.Connect(() => refresh(true))
+  servers.Changed.Connect(() => {
+    connectionGeneration++
+    resolvedPeerIds.clear()
+    const online = new Set(
+      servers
+        .List()
+        .filter((info) => info.state === 'ready')
+        .map((info) => info.key),
+    )
+
+    const known = Object.keys(serverIds.Get() ?? {})
+
+    for (const key of known) if (!online.has(key)) recordCanonicalId(key, '')
+    refresh(true)
+  })
   disabled.Changed.Connect(() => refresh(true))
   request.Changed.Connect(() => refresh(true))
   watchGroupEvents(servers, server, (event, subscribedServer) => {

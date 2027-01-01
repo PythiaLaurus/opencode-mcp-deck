@@ -1288,3 +1288,68 @@ test('two Desktops with distinct client transport keys converge via the remote s
     globalThis.clearInterval = originalClearInterval
   }
 })
+
+test('canonical recovery survives a new coordinator, serializes aliases and checks both endpoints', async () => {
+  const { values, store } = syncStore()
+  const old = JSON.stringify({ ...empty, paths: ['Beta'] })
+
+  values.set('serverGroupSyncBase:srv:B', old)
+  const merges: Record<string, string>[] = []
+  let inFlight = 0
+  let peak = 0
+  let localId: string | undefined = 'srv:local'
+
+  async function run(id: string, transports: string[], recover = false) {
+    const tasks: Promise<void>[] = []
+    const ac = new AbortController()
+    const services = {
+      Store: store,
+      Servers: {
+        List: () => ['local', ...transports].map((key) => ({ key, state: 'ready', isLocal: key === 'local' })),
+        Changed: { Connect() {} },
+      },
+      Server: {
+        OnEvent: () => ({ Connect() {} }),
+        async RpcAsync(_rpc: string, method: string, input: Record<string, string>, target: { server: string }) {
+          const reply = (value: unknown) => ({ ok: true, json: { output: JSON.stringify(value) } })
+
+          if (method === 'state') return reply({ serverId: target.server === 'local' ? localId : id })
+
+          if (method === 'groupLayout') {
+            inFlight++
+            peak = Math.max(peak, inFlight)
+
+            return reply(JSON.parse(old))
+          }
+
+          merges.push(input)
+          inFlight--
+
+          return reply({ layout: old, changed: false, localWasEmpty: recover })
+        },
+      },
+    }
+    const start = (fn: () => Promise<void>) => tasks.push(fn())
+
+    startGroupSync(
+      { GetService: (name: keyof typeof services) => services[name] },
+      { signal: ac.signal, spawn: start, defer: start },
+      () => {},
+    )
+    await Promise.all(tasks)
+    ac.abort()
+  }
+  await run('srv:A', ['ssh:a'], true)
+  values.delete('serverCanonicalIds')
+  await run('srv:B', ['ssh:b', 'ssh:other'])
+  expect(merges[1].base).toBeUndefined()
+  expect(merges[2].base).toBe(old)
+  expect(peak).toBe(1)
+  localId = undefined
+  await run('srv:C', ['ssh:b'])
+  expect(merges.at(-1)?.server).toBe('srv:C')
+  expect(merges.at(-1)?.legacyServer).toBeUndefined()
+  await run('', ['ssh:b'])
+  expect(merges.at(-1)?.server).toBe('ssh:b')
+  expect(merges.at(-1)?.legacyServer).toBeUndefined()
+})
