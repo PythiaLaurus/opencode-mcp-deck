@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
 
 import metadata from '../../package.json'
 
@@ -39,4 +40,54 @@ test('the package exports the Psychoscript GUI manifest and ships the GUI folder
   expect((await readFile(new URL('../../gui/init.js', import.meta.url), 'utf8')).trim()).toContain(
     'plugin.defineWindow',
   )
+})
+
+test('Desktop replaces translated command labels without duplicating registrations or closing the active dialog', async () => {
+  const source = await readFile(new URL('../../gui/init.js', import.meta.url), 'utf8')
+  let language = 'zh'
+  const commands = new Map<string, string>()
+  const dialogs = new Map<string, string>()
+  let changed!: () => void
+
+  function register(entries: Map<string, string>) {
+    return ({ id, title }: { id: string; title: string }) => {
+      expect(entries.has(id)).toBe(false)
+      entries.set(id, title)
+
+      return { Withdraw: () => entries.delete(id) }
+    }
+  }
+  const services: Record<string, unknown> = {
+    Dialog: { IsOpen: (id: string) => id === 'mcp-deck-native-config' },
+    I18n: {
+      Changed: {
+        Connect: (cb: () => void) => {
+          changed = cb
+        },
+      },
+    },
+  }
+  const context = {
+    GetService: (name: string) => services[name],
+    AddCommand: register(commands),
+    AddDialog: register(dialogs),
+    AddSettingsPage: () => {},
+    AddPanel: () => {},
+  }
+  const modules: Record<string, unknown> = {
+    '@opencode/plugin': { defineWindow: (init: (ctx: unknown) => void) => init(context) },
+    './runtime': { createRuntime: () => ({ start: () => {}, t: (key: string) => `${language}:${key}` }) },
+    './organization': { registerOrganization: () => {} },
+  }
+
+  // oxlint-disable-next-line sonarjs/code-eval -- Only the checked-in GUI entry runs against the host fixture.
+  runInNewContext(source, { module: {}, require: (key: string) => modules[key] ?? {} })
+  expect(commands.get('open')).toBe('zh:Open MCP Deck')
+  language = 'en'
+  changed()
+  changed()
+  expect(commands.size).toBe(3)
+  expect(commands.values().every((label) => label.startsWith('en:'))).toBe(true)
+  expect(dialogs.get('mcp-deck-presets')).toBe('en:MCP presets')
+  expect(dialogs.get('mcp-deck-native-config')).toBe('zh:MCP settings')
 })

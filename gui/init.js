@@ -14,25 +14,68 @@ module.exports = plugin.defineWindow((ctx) => {
 
   runtime.start()
 
-  ctx.AddCommand({
-    id: 'open',
-    title: t('Open MCP Deck'),
-    group: t('MCP Deck'),
-    requiresSession: true,
-    run: () => runtime.openPanel(),
-  })
-  ctx.AddCommand({
-    id: 'settings',
-    title: t('MCP Deck settings'),
-    group: t('MCP Deck'),
-    run: () => runtime.openSettings(),
-  })
-  ctx.AddCommand({
-    id: 'version',
-    title: t('MCP Deck version'),
-    group: t('MCP Deck'),
-    run: () => Toast.Show({ title: t('MCP Deck {{version}}', { version }), variant: 'default' }),
-  })
+  const commands = []
+  const dialogs = new Map()
+  const Dialog = ctx.GetService('Dialog')
+
+  function dialog(spec) {
+    if (dialogs.has(spec.id) && Dialog.IsOpen(spec.id)) return
+
+    dialogs.get(spec.id)?.Withdraw()
+    dialogs.set(spec.id, ctx.AddDialog(spec))
+  }
+
+  // The host snapshots these strings at registration. Keep the panel,
+  // settings, any active dialog and the runtime mounted across locale changes.
+  function localize() {
+    for (const entry of commands) entry.Withdraw()
+    commands.length = 0
+    commands.push(
+      ctx.AddCommand({
+        id: 'open',
+        title: t('Open MCP Deck'),
+        group: t('MCP Deck'),
+        requiresSession: true,
+        run: () => runtime.openPanel(),
+      }),
+      ctx.AddCommand({
+        id: 'settings',
+        title: t('MCP Deck settings'),
+        group: t('MCP Deck'),
+        run: () => runtime.openSettings(),
+      }),
+      ctx.AddCommand({
+        id: 'version',
+        title: t('MCP Deck version'),
+        group: t('MCP Deck'),
+        run: () => Toast.Show({ title: t('MCP Deck {{version}}', { version }), variant: 'default' }),
+      }),
+    )
+
+    dialog({
+      id: 'mcp-deck-info',
+      title: t('MCP server details'),
+      size: 'tall',
+      render: (view) => renderInfoDialog(view, runtime, ui),
+    })
+
+    dialog({
+      id: 'mcp-deck-presets',
+      title: t('MCP presets'),
+      size: 'tall',
+      render: (view) => renderPresetDialog(view, runtime, ui),
+    })
+
+    dialog({
+      id: 'mcp-deck-native-config',
+      title: t('MCP settings'),
+      size: 'tall',
+      onDismiss: () => runtime.nativeConfigDismissed(),
+      render: (view) => renderNativeConfigDialog(view, runtime, ui),
+    })
+  }
+  localize()
+  ctx.GetService('I18n').Changed.Connect(localize)
 
   ctx.AddPanel({
     id: 'mcpDeck',
@@ -53,28 +96,6 @@ module.exports = plugin.defineWindow((ctx) => {
 
       return renderSettingsPage(view, runtime, ui, props)
     },
-  })
-
-  ctx.AddDialog({
-    id: 'mcp-deck-info',
-    title: t('MCP server details'),
-    size: 'tall',
-    render: (view) => renderInfoDialog(view, runtime, ui),
-  })
-
-  ctx.AddDialog({
-    id: 'mcp-deck-presets',
-    title: t('MCP presets'),
-    size: 'tall',
-    render: (view) => renderPresetDialog(view, runtime, ui),
-  })
-
-  ctx.AddDialog({
-    id: 'mcp-deck-native-config',
-    title: t('MCP settings'),
-    size: 'tall',
-    onDismiss: () => runtime.nativeConfigDismissed(),
-    render: (view) => renderNativeConfigDialog(view, runtime, ui),
   })
 
   registerOrganization(ctx, runtime)
