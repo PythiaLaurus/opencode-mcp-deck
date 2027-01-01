@@ -17,6 +17,7 @@ function parse(value: unknown): Presentation | undefined {
   if (
     typeof server !== 'string' ||
     !server.trim() ||
+    server.startsWith('srv:') ||
     typeof name !== 'string' ||
     !name.trim() ||
     typeof language !== 'string' ||

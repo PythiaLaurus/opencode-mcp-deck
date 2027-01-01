@@ -4145,3 +4145,38 @@ test('read-only legacy layouts project scoped paths, ranks and anchors before a 
   })
   expect(JSON.parse(String(calls[0].order))).toEqual([key(id, 'alpha'), key(id, 'beta')])
 })
+
+test('reusing a transport after disconnection discards the old identity, including a legacy downgrade', async () => {
+  const transport = 'ssh:reused'
+  const servers = [
+    { key: 'local', isLocal: true, current: true, name: 'Local', state: 'ready' },
+    { key: transport, isLocal: false, current: false, name: 'Remote', state: 'ready' },
+  ]
+  let id: string | undefined = 'srv:first'
+  const fixture = createFixture({
+    servers,
+    onRpc: async (rpc, method, _input, options) => {
+      if (
+        rpc === 'opencode-mcp-deck.native-config' &&
+        method === 'state' &&
+        (options as { server: string })?.server === transport
+      )
+        return { ok: true, json: { output: JSON.stringify({ serverId: id, servers: [], warnings: [] }) } }
+    },
+  })
+
+  fixture.runtime.start()
+  await fixture.drain()
+  expect(fixture.runtime.canonicalServerId(transport)).toBe('srv:first')
+  for (const next of ['srv:second', undefined]) {
+    servers[1].state = 'offline'
+    fixture.signals.serversChanged.Fire()
+    await fixture.drain()
+    expect(fixture.runtime.canonicalServerId(transport)).toBe(transport)
+    id = next
+    servers[1].state = 'ready'
+    fixture.signals.serversChanged.Fire()
+    await fixture.drain()
+    expect(fixture.runtime.canonicalServerId(transport)).toBe(next ?? transport)
+  }
+})

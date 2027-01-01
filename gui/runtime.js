@@ -594,13 +594,13 @@ function createRuntime(ctx) {
 
     if (known && known.length === 0) return
 
-    const hasRemoteSingleLegacy =
+    const hasRemoteLegacy =
       ownerTransport !== 'local' &&
       !target?.isLocal &&
       !hasScopedKeyInPrefs(prefs, ownerCanonical) &&
       hasAnyNonCanonicalScopedKey(prefs)
 
-    if (!hasOwnLegacy && !hasRemoteSingleLegacy) return
+    if (!hasOwnLegacy && !hasRemoteLegacy) return
 
     const migrationKey = `${ownerTransport}->${ownerCanonical}`
 
@@ -618,6 +618,7 @@ function createRuntime(ctx) {
         )
 
         if (
+          (!known || !hasScopedKeyInPrefs(prefs, ownerCanonical)) &&
           migrated?.scoped &&
           (Object.keys(migrated.groups ?? {}).length > 0 ||
             migrated.rows?.length ||
@@ -1154,6 +1155,12 @@ function createRuntime(ctx) {
       nativeServerState.set(normalized.key, entry)
 
       return entry
+    }
+
+    if (entry.lastState !== info.state && info.state && info.state !== 'ready') {
+      entry.configGen++
+      entry.runtimeGen++
+      entry.configPending = false
     }
 
     const changedInfo =

@@ -888,6 +888,24 @@ test('canonical serverId derives from service.json, self-migrates remote single 
     await expect(
       handlers.deleteGroup({ bindings: JSON.stringify({ local: 'srv:another' }), group: 'main' }, { signal }),
     ).rejects.toThrow()
+    const legacyFolder = JSON.stringify([macUbuKey, '/repo'])
+    const folder = JSON.stringify([expectedServerId, '/repo'])
+
+    await writeFile(
+      prefsPath,
+      JSON.stringify({
+        worktrees: { [legacyFolder]: { mcp: { alpha: 'enabled' } }, [folder]: { mcp: { beta: 'disabled' } } },
+        user: {},
+      }),
+    )
+    const folders = JSON.parse(await handlers.state({ scopeKey: legacyFolder }, { signal }))
+
+    expect(folders.legacyLayout).toContain(macUbuKey)
+    expect(folders.desiredMcpStates).toEqual({ alpha: 'enabled', beta: 'disabled' })
+    await handlers.groupLayout({ server: expectedServerId, legacyServer: macUbuKey }, { signal })
+    const afterFolders = JSON.parse(await readFile(prefsPath, 'utf8'))
+
+    expect(afterFolders.worktrees).toEqual({ [folder]: { mcp: { alpha: 'enabled', beta: 'disabled' } } })
     // Multi-server coordinator migration: mergeGroups migrates ONLY legacyServer for the synced peer
     // and never steals remote keys when local has 0 local MCPs.
     const wslLegacy = 'http://127.0.0.1:49375'

@@ -245,7 +245,7 @@ test('mobile uses Desktop folder persistence, including overrides and remote sco
   const root = await mkdtemp(join(tmpdir(), 'deck-preferences-'))
   const f = await fixture()
   const directory = f.state.directory
-  const key = JSON.stringify(['peer', directory])
+  const key = JSON.stringify(['ssh:peer', directory])
   const path = join(root, 'opencode', 'opencode-mcp-deck')
   const file = join(path, 'preferences.json')
   const initial = JSON.stringify({
@@ -262,15 +262,18 @@ test('mobile uses Desktop folder persistence, including overrides and remote sco
 
     await remember('local', ['orbit'], 'disconnect')
     expect(await readFile(file, 'utf8')).toBe(initial)
-    await remember('peer', ['orbit'], 'disconnect')
+    await remember('ssh:peer', ['orbit'], 'disconnect')
     const prefs = JSON.parse(await readFile(file, 'utf8'))
 
-    expect(prefs.worktrees[key].mcp).toEqual({ other: 'enabled', orbit: 'disabled' })
+    const canonical = JSON.stringify([prefs.user.serverId, directory])
+
+    expect(prefs.worktrees[key]).toBeUndefined()
+    expect(prefs.worktrees[canonical].mcp).toEqual({ other: 'enabled', orbit: 'disabled' })
     expect(prefs.worktrees[directory]).toBeUndefined()
     const { choices } = await readSessionPreferences(f.host, sid)
 
     expect(choices('local')).toBeUndefined()
-    expect(choices('peer')).toMatchObject({ orbit: 'disabled', other: 'enabled' })
+    expect(choices('ssh:second')).toMatchObject({ orbit: 'disabled', other: 'enabled' })
     expect(prefs.user.mcpServerGroups).toEqual({ orbit: 'Shared' })
     prefs.global.behavior.persistMcp = true
     await writeFile(file, JSON.stringify(prefs))
@@ -278,7 +281,7 @@ test('mobile uses Desktop folder persistence, including overrides and remote sco
     expect(JSON.parse(await readFile(file, 'utf8')).worktrees[directory].mcp).toEqual({ orbit: 'enabled' })
     prefs.user.mcpServerGroups.orbit = 'Moved'
     await writeFile(file, JSON.stringify(prefs))
-    await Promise.resolve(expect(remember('peer', ['orbit'], 'connect')).rejects.toThrow())
+    await Promise.resolve(expect(remember('ssh:peer', ['orbit'], 'connect')).rejects.toThrow())
   } finally {
     if (saved === undefined) delete process.env.XDG_STATE_HOME
     else process.env.XDG_STATE_HOME = saved

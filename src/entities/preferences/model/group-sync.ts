@@ -207,7 +207,7 @@ export function hasScopedStateForServer(user: PreferencesDocument['user'], serve
   )
 }
 
-export function scopedServerKeys(user: PreferencesDocument['user']) {
+export function scopedServerKeys(user: PreferencesDocument['user'], worktrees: PreferencesDocument['worktrees'] = {}) {
   const keys = new Set<string>()
   const add = (key: string | undefined) => {
     if (key) keys.add(key)
@@ -217,6 +217,8 @@ export function scopedServerKeys(user: PreferencesDocument['user']) {
   const orderEntries = Object.entries(user.mcpServerGroupOrder ?? {})
   const rowOrder = user.mcpRowOrder ?? []
   const anchorEntries = Object.entries(user.mcpGroupAfterRow ?? {})
+
+  for (const key of Object.keys(worktrees)) add(scopedMcpIdentity(key)?.[0])
 
   for (const [key, value] of groupEntries) {
     add(scopedMcpIdentity(key)?.[0])

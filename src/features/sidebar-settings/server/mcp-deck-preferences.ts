@@ -115,21 +115,13 @@ function own<T>(record: Record<string, T> | undefined, key: string): T | undefin
   return record && Object.hasOwn(record, key) ? record[key] : undefined
 }
 
-async function loadDocument(store: ReturnType<typeof sharedPreferencesStore>, mode: 'load' | 'snapshot' | 'readonly') {
-  if (mode === 'readonly') return store.readOnlySnapshot()
-
-  if (mode === 'snapshot') return store.snapshot()
-
-  return store.load()
-}
-
-async function readState(host: Context, input: PreferenceInput, mode: 'load' | 'snapshot' | 'readonly' = 'load') {
+async function readState(host: Context, input: PreferenceInput) {
   await verifySession(host, input)
   const { scopeKey, activeTarget, preferenceScope } = scopeOf(input)
   const { defaults, warnings } = await readServerConfiguredDefaults(host, Boolean(input.sessionID))
   const root = stateRoot()
   const store = sharedPreferencesStore(root)
-  const document = await loadDocument(store, mode)
+  const document = await store.readOnlySnapshot()
   const serverId = await resolveServerIdentity(root, document)
 
   if (hasScopedStateForServer(document.user, serverId)) {
@@ -173,7 +165,7 @@ function effectivePreferences(
 }
 
 export async function readSessionPreferences(host: Context, sessionID: string) {
-  const { document, serverId, mcpServerGroups, defaults, store } = await readState(host, { sessionID }, 'readonly')
+  const { document, serverId, mcpServerGroups, defaults, store } = await readState(host, { sessionID })
   const directory = host.location.directory
   const layout = {
     mcpServerGroups,
@@ -204,6 +196,9 @@ export async function readSessionPreferences(host: Context, sessionID: string) {
     const previous = choices(server)
 
     await store.transform((current) => {
+      if (current.user.serverId && current.user.serverId !== serverId)
+        throw new Error('Server identity changed during sync')
+
       if (layoutKey(current) !== layoutKey(document)) throw new Error('MCP groups changed during sync')
 
       const active = effectivePreferences(host, defaults, current, key, serverId)
@@ -216,7 +211,7 @@ export async function readSessionPreferences(host: Context, sessionID: string) {
 
       if (!active.behavior.persistMcp) return current
 
-      const targetKey = isLegacyTransport(server) ? canonicalWorktreeScopeKey(key, serverId) : key
+      const targetKey = canonicalWorktreeScopeKey(key, serverId)
       const updated = applyPreferencesUpdate(targetKey === key ? current : migrateFolder(current, key, serverId), {
         target: { kind: 'worktree', key: targetKey },
         mcp: { states: Object.fromEntries(names.map((name) => [name, desired])) },
@@ -246,7 +241,9 @@ function serializeState(host: Context, state: PreferenceState, groupUndo?: strin
   return JSON.stringify({
     serverId: state.serverId,
     groupBindings: true,
-    legacyLayout: [...scopedServerKeys(state.document.user)].filter((key) => isLegacyTransport(key)),
+    legacyLayout: [...scopedServerKeys(state.document.user, state.document.worktrees)].filter((key) =>
+      isLegacyTransport(key),
+    ),
     groupUndo: groupUndo ?? null,
     ...(undoDepth && undoDepth > 0 && { undoDepth }),
     ...(panelOwners.has(host) && { ownsDeck: true }),
@@ -306,7 +303,7 @@ function activeUndoFor(document: PreferencesDocument, preferredToken?: string) {
 }
 
 async function snapshot(host: Context, input: PreferenceInput, preferredUndo?: string) {
-  const state = await readState(host, input, 'readonly')
+  const state = await readState(host, input)
   const { token, depth } = activeUndoFor(state.document, preferredUndo)
 
   return serializeState(host, state, token, depth)
@@ -682,12 +679,17 @@ async function editGroups(
   input: PreferenceInput,
   change: (state: PreferenceState) => PreferencesDocument,
 ) {
-  const state = await readState(host, input, 'readonly')
+  const state = await readState(host, input)
   let undo: UndoEntry | undefined
   const rebased = new Map<string, UndoEntry>()
 
   const saved = await state.store.transform((current) => {
-    const command = input as { group?: string; destination?: string; server?: string; legacyServer?: string }
+    const command = input as PreferenceInput & {
+      group?: string
+      destination?: string
+      server?: string
+      legacyServer?: string
+    }
     const { working, migrate, configured } = editIdentity(current, command, state)
     const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : ''
     const defaults = Object.keys(configured ?? {})
@@ -783,7 +785,7 @@ async function undoGroupRequest(host: Context, input: PreferenceInput & { token?
 
   if (!entry || entry.root !== stateRoot()) throw new Error('Undo expired. Refresh the groups.')
 
-  const state = await readState(host, input, 'readonly')
+  const state = await readState(host, input)
 
   const saved = await state.store.transform((current) => {
     if (layoutKey(current) !== entry.expected) throw new Error('Groups changed elsewhere. Undo cancelled.')

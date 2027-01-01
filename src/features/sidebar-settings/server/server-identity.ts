@@ -109,7 +109,12 @@ export function findLegacySelfKey(
   options: { explicitLegacy?: string; desktopServer?: string; registeredUrl?: string; previousServer?: string } = {},
 ) {
   const { explicitLegacy, desktopServer, registeredUrl, previousServer } = options
-  const local = (explicitLegacy ?? desktopServer ?? 'local') === 'local'
+
+  // A coordinator's own layout must never adopt an offline peer just because
+  // another Desktop connected to the coordinator using that peer's transport.
+  if (desktopServer === 'local' && explicitLegacy && explicitLegacy !== 'local') return
+
+  const local = (explicitLegacy ?? desktopServer ?? registeredUrl ?? 'local') === 'local'
   const candidates = local ? ['local'] : [explicitLegacy, desktopServer, registeredUrl, previousServer]
 
   return candidates.find(
@@ -166,6 +171,8 @@ export function canonicalWorktreeScopeKey(scopeKey: string, ownServerId: string)
   const identity = scopedMcpIdentity(scopeKey)
 
   if (!identity || identity[0] === 'local' || identity[0] === ownServerId) return scopeKey
+
+  if (identity[0].startsWith('srv:')) throw new Error('Invalid legacy server identity')
 
   return JSON.stringify([ownServerId, identity[1]])
 }

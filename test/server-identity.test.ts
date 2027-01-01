@@ -40,6 +40,8 @@ test('a single unrelated offline peer cannot be claimed as self', () => {
 
   d.user.mcpServerGroups = { '["ssh:other","foo"]': 'Offline' }
   expect(findLegacySelfKey(d, id, { explicitLegacy: 'ssh:new', desktopServer: 'ssh:new' })).toBeUndefined()
+  expect(findLegacySelfKey(d, id, { explicitLegacy: 'ssh:other', desktopServer: 'local' })).toBeUndefined()
+  expect(() => resolveWorktreeEntry(d, key('srv:other'), id)).toThrow()
   for (const bad of ['local', 'ssh:a', 'srv:', 'srv:foreign:host', 'srv:a/b'])
     expect(parseServerId(bad)).toBeUndefined()
 })
