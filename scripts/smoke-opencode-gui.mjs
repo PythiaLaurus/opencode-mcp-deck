@@ -1016,6 +1016,16 @@ try {
 
   assert.deepEqual(initial.mcpServerGroups, {})
   assert.equal(initial.persistMcp, true)
+  const org = { scope: 'session', names: ['docs'] }
+  const v1 = await serverA.rpc('opencode-mcp-deck.preferences', 'organization', org)
+  const v2 = await serverA.rpc('opencode-mcp-deck.preferences', 'organization', { ...org, version: 2 })
+
+  assert.equal(v1.version, 1)
+  assert.equal(v2.version, 2)
+  assert.deepEqual(v2.rows, [
+    { kind: 'server', id: 'server', parent: null, label: 'Server' },
+    { kind: 'service', parent: 'server', name: 'docs' },
+  ])
   const grouped = await serverA.rpc('opencode-mcp-deck.preferences', 'setGroup', {
     ...scope,
     server: 'docs',

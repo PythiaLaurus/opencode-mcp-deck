@@ -575,7 +575,7 @@ export function reviews(
       if (Array.isArray(input.names)) {
         const requestedAction = input.action === 'connect' || input.action === 'disconnect' ? input.action : undefined
 
-        if (!requestedAction || input.names.length === 0 || input.names.length > 500) throw new Error('Invalid change')
+        if (!requestedAction || input.names.length === 0) throw new Error('Invalid change')
 
         const unique = [...new Set(input.names)]
         const writableRows = new Map(

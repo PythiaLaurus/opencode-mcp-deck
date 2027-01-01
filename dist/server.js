@@ -1634,7 +1634,7 @@ var edit = {
     token: { type: "string" },
     name: { type: "string" },
     group: { type: "string" },
-    names: { type: "array", items: { type: "string", minLength: 1, maxLength: 4096 }, minItems: 1, maxItems: 500 },
+    names: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
     action: { enum: ["connect", "disconnect"], type: "string" }
   },
   required: ["token", "action"],
@@ -2024,6 +2024,39 @@ function transitions(raw, limit = MAX_GROUP_TRANSITIONS) {
 function recordTransition(document, entry) {
   const edits = transitions([...document.user.mcpGroupEdits ?? [], entry]);
   return { ...document, user: { ...document.user, ...edits.length > 0 && { mcpGroupEdits: edits } } };
+}
+// src/entities/preferences/model/panel-order.ts
+function visitPanelRows(group, server, anchors, addGroup, addItem) {
+  const byAnchor = new Map;
+  for (const child of group.children) {
+    const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined;
+    if (!anchor)
+      continue;
+    const list = byAnchor.get(anchor);
+    if (list)
+      list.push(child);
+    else
+      byAnchor.set(anchor, [child]);
+  }
+  const placed = new Set;
+  function place(key) {
+    const children = byAnchor.get(key) ?? [];
+    for (const child of children) {
+      placed.add(child);
+      addGroup(child);
+    }
+    byAnchor.delete(key);
+  }
+  place(GROUP_START);
+  const items = group.bucket?.visibleItems ?? [];
+  for (const item of items) {
+    addItem(item);
+    if (byAnchor.size > 0)
+      place(JSON.stringify([server, item.name]));
+  }
+  for (const child of group.children)
+    if (!placed.has(child))
+      addGroup(child);
 }
 // src/shared/config/contracts.ts
 function normalizeWorktreePath(path) {
@@ -3566,6 +3599,7 @@ var basePreferencesMethods = {
   }
 };
 var preferencesEvents = {
+  organizationChanged: { schema: { type: "object", properties: {}, additionalProperties: false } },
   groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } }
 };
 var McpDeckBasePreferencesRpc = {
@@ -3573,7 +3607,6 @@ var McpDeckBasePreferencesRpc = {
   methods: basePreferencesMethods,
   events: preferencesEvents
 };
-var organizationName = { type: "string", minLength: 1, maxLength: 4096 };
 var McpDeckPreferencesRpc = {
   id: "opencode-mcp-deck.preferences",
   methods: {
@@ -3584,7 +3617,8 @@ var McpDeckPreferencesRpc = {
         properties: {
           directory: { type: "string", minLength: 1, maxLength: 4096 },
           scope: { type: "string", enum: ["session"] },
-          names: { type: "array", items: organizationName, maxItems: 5000 }
+          version: { type: "integer", enum: [1, 2] },
+          names: { type: "array", items: { type: "string" } }
         },
         required: ["names"],
         additionalProperties: false
@@ -3867,30 +3901,37 @@ function resolveWorktreeEntry(document, scopeKey, ownServerId, legacyKey) {
 
 // src/features/sidebar-settings/server/organization.ts
 var MAX_DIRECTORY_LENGTH = 4096;
-var MAX_ORGANIZATION_NAMES = 5000;
-var MAX_ORGANIZATION_NAME_LENGTH = 4096;
 function parseOrganizationInput(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    throw new Error("Organization request is invalid.");
-  const { directory, names, scope } = raw;
+    throw failure("invalid", "Organization request is invalid.");
+  const { directory, names, scope, version = 1 } = raw;
+  if (version !== 1 && version !== 2)
+    throw failure("invalid", "Organization request is invalid.");
   if (scope === "session") {
     if (directory !== undefined)
-      throw new Error("Session organization does not accept a directory.");
+      throw failure("invalid", "Session organization does not accept a directory.");
   } else if (scope !== undefined || typeof directory !== "string" || !directory.startsWith("/") || directory.length > MAX_DIRECTORY_LENGTH || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(directory) || directory.split("/").some((segment) => segment === "." || segment === ".."))
-    throw new Error("Workspace directory must be an absolute path.");
-  if (!Array.isArray(names) || names.length > MAX_ORGANIZATION_NAMES)
-    throw new Error("MCP server names must be an array.");
+    throw failure("invalid", "Workspace directory must be an absolute path.");
+  if (!Array.isArray(names))
+    throw failure("invalid", "MCP server names must be an array.");
   const requested = new Set;
   const uniqueNames = [];
+  let rejected = 0;
   for (const entry of names) {
-    if (typeof entry !== "string" || !entry.trim() || entry.length > MAX_ORGANIZATION_NAME_LENGTH || /[\p{Cc}\p{Cf}]/u.test(entry))
-      throw new Error("MCP server names must be non-empty strings.");
+    if (typeof entry !== "string")
+      throw failure("invalid", "MCP server names must be non-empty strings.");
+    if (!entry.trim() || /[\p{Cc}\p{Cf}]/u.test(entry)) {
+      rejected++;
+      continue;
+    }
     if (requested.has(entry))
       continue;
     requested.add(entry);
     uniqueNames.push(entry);
   }
-  return { directory: typeof directory === "string" ? directory : undefined, requested, uniqueNames };
+  if (rejected && requested.size === 0)
+    throw failure("invalid", "MCP server names must be non-empty strings.");
+  return { version, rejected, directory: typeof directory === "string" ? directory : undefined, requested, uniqueNames };
 }
 function disambiguateServerRoots(groupTree) {
   const sharedRoots = new Set;
@@ -3920,54 +3961,7 @@ function disambiguateServerRoots(groupTree) {
   }
   return serverRootDisplayNames;
 }
-function childDisplayPath(parent, parentDisplayPath, child, serverRootDisplayNames) {
-  if (parent.kind === "server")
-    return serverRootDisplayNames.get(child.path) ?? child.name;
-  return parentDisplayPath ? `${parentDisplayPath}/${child.name}` : child.name;
-}
-function appendOrganizationGroup(rows, node, displayPath, server, anchors, serverRootDisplayNames) {
-  if (displayPath)
-    rows.push({ path: displayPath });
-  const items = node.bucket?.visibleItems ?? [];
-  const byRow = new Map;
-  const trailing = [];
-  for (const child of node.children) {
-    const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined;
-    if (anchor === GROUP_START) {
-      appendOrganizationGroup(rows, child, childDisplayPath(node, displayPath, child, serverRootDisplayNames), server, anchors, serverRootDisplayNames);
-      continue;
-    }
-    if (anchor) {
-      const anchored = byRow.get(anchor);
-      if (anchored)
-        anchored.push(child);
-      else
-        byRow.set(anchor, [child]);
-    }
-    trailing.push(child);
-  }
-  const placed = byRow.size > 0 ? new Set : undefined;
-  for (const item of items) {
-    rows.push({ path: displayPath, name: item.name });
-    if (byRow.size === 0)
-      continue;
-    const key = JSON.stringify([server, item.name]);
-    const anchored = byRow.get(key);
-    if (!anchored)
-      continue;
-    for (const child of anchored) {
-      placed?.add(child);
-      appendOrganizationGroup(rows, child, childDisplayPath(node, displayPath, child, serverRootDisplayNames), server, anchors, serverRootDisplayNames);
-    }
-    byRow.delete(key);
-  }
-  for (const child of trailing) {
-    if (placed?.has(child))
-      continue;
-    appendOrganizationGroup(rows, child, childDisplayPath(node, displayPath, child, serverRootDisplayNames), server, anchors, serverRootDisplayNames);
-  }
-}
-function flattenOrganizationRows(uniqueNames, server, mcpServerGroups, document) {
+function flattenOrganizationRows(uniqueNames, server, mcpServerGroups, document, tree) {
   if (uniqueNames.length === 0)
     return [];
   const { groupTree } = import_mcp_logic.buildPanelView({
@@ -3978,12 +3972,29 @@ function flattenOrganizationRows(uniqueNames, server, mcpServerGroups, document)
     groupOrder: document.user.mcpServerGroupOrder,
     rowOrder: document.user.mcpRowOrder
   });
-  const serverRootDisplayNames = disambiguateServerRoots(groupTree);
+  const labels = tree ? undefined : disambiguateServerRoots(groupTree);
   const anchors = document.user.mcpGroupAfterRow ?? {};
   const rows = [];
-  for (const node of groupTree) {
-    appendOrganizationGroup(rows, node, node.kind === "server" ? "" : node.name, server, anchors, serverRootDisplayNames);
+  function add(node, parent, serverBranch) {
+    const root = node.kind === "server";
+    const local = root || serverBranch;
+    const label = labels?.get(node.path) ?? node.name;
+    let path = parent ? `${parent}/${label}` : label;
+    if (root)
+      path = tree ? "server" : "";
+    else if (tree && !parent)
+      path = `shared/${label}`;
+    if (tree) {
+      const kind = local ? "serverGroup" : "shared";
+      rows.push({ kind: root ? "server" : kind, id: path, parent, label });
+    } else if (path)
+      rows.push({ path });
+    visitPanelRows(node, server, anchors, (child) => add(child, path, local), ({ name }) => {
+      rows.push(tree ? { kind: "service", parent: path, name } : { path, name });
+    });
   }
+  for (const node of groupTree)
+    add(node, null, false);
   return rows;
 }
 function extractPresetMembers(states, requested) {
@@ -4036,11 +4047,14 @@ function extractOrganizationDefaults(host, configuredDefaults, document, server,
   }
   return defaults;
 }
+function failure(code, message) {
+  return Object.assign(new Error(message), { code: `organization.${code}` });
+}
 async function readSnapshotSafe() {
   try {
     return await sharedPreferencesStore(stateRoot()).readOnlySnapshot();
   } catch {
-    throw new Error("MCP Deck preferences are unavailable.");
+    throw failure("unavailable", "MCP Deck preferences are unavailable.");
   }
 }
 async function verifiedRegisteredUrl(host) {
@@ -4056,8 +4070,19 @@ async function verifiedRegisteredUrl(host) {
 async function organizationRequest(host, input, signal) {
   signal?.throwIfAborted();
   if (host.options?.sessionPicker === false)
-    throw new Error("MCP organization metadata is disabled.");
-  const { directory, requested, uniqueNames } = parseOrganizationInput(input);
+    throw failure("disabled", "MCP organization metadata is disabled.");
+  const parsed = parseOrganizationInput(input);
+  try {
+    return await snapshot(host, parsed, signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error?.code === "organization.unavailable")
+      throw error;
+    throw failure("internal", "MCP Deck preferences are unavailable.");
+  }
+}
+async function snapshot(host, parsed, signal) {
+  const { version, rejected, directory, requested, uniqueNames } = parsed;
   const [document, { defaults: configuredDefaults }, registered] = await Promise.all([
     readSnapshotSafe(),
     readServerConfiguredDefaults(host, false),
@@ -4066,13 +4091,16 @@ async function organizationRequest(host, input, signal) {
   signal?.throwIfAborted();
   const mcpServerGroups = { ...configuredDefaults.mcpServerGroups, ...document.user.mcpServerGroups };
   const mcpPresets = { ...configuredDefaults.mcpPresets, ...document.user.mcpPresets };
-  const ownServerId = await resolveServerIdentity(stateRoot(), document, true);
+  const ownServerId = await resolveServerIdentity(stateRoot(), document, true).catch(() => {
+    throw failure("unavailable", "MCP Deck preferences are unavailable.");
+  });
   const { server: desktopServer } = await desktopPresentation(host, registered, mcpServerGroups);
   const projected = projectLayout(document, configuredDefaults.mcpServerGroups, desktopServer, ownServerId);
   signal?.throwIfAborted();
   const result = {
-    version: 1,
-    rows: flattenOrganizationRows(uniqueNames, ownServerId, projected.groups, projected.document),
+    version,
+    ...rejected && { rejected },
+    rows: flattenOrganizationRows(uniqueNames, ownServerId, projected.groups, projected.document, version === 2),
     presets: extractOrganizationPresets(mcpPresets, requested),
     defaults: directory === undefined ? [] : extractOrganizationDefaults(host, configuredDefaults, document, desktopServer, ownServerId, directory, requested)
   };
@@ -4147,6 +4175,7 @@ function effectivePreferences(host, defaults, document, scopeKey, serverId) {
     worktree: scopedValues2(worktree)
   });
 }
+var organizationEvents = new WeakMap;
 async function readSessionPreferences(host, sessionID) {
   const { document, serverId, mcpServerGroups, defaults, store } = await readState(host, { sessionID });
   const directory = host.location.directory;
@@ -4187,6 +4216,8 @@ async function readSessionPreferences(host, sessionID) {
       });
       return withServerId(updated, serverId);
     });
+    if (previous)
+      await organizationEvents.get(host)?.();
   }
   return {
     serverId,
@@ -4255,7 +4286,7 @@ function activeUndoFor(document, preferredToken) {
   }
   return { token, depth };
 }
-async function snapshot(host, input, preferredUndo) {
+async function snapshot2(host, input, preferredUndo) {
   const state = await readState(host, input);
   const { token, depth } = activeUndoFor(state.document, preferredUndo);
   return serializeState(host, state, token, depth);
@@ -4289,6 +4320,7 @@ async function apply(host, input, build) {
       return current;
     return withServerId(applyPreferencesUpdate(working, change), serverId);
   });
+  await organizationEvents.get(host)?.();
   const serverId = saved.user.serverId ?? initialServerId;
   const { token, depth } = activeUndoFor(saved);
   return serializeState(host, {
@@ -4338,7 +4370,7 @@ async function selfMigrationContext(host, root) {
   ]);
   return { desktopServer, registeredUrl, previousServer: typeof previous === "string" ? previous : undefined };
 }
-async function groupLayoutRequest(host, input) {
+async function groupLayoutRequest(host, input, notify) {
   const server = requireText(input.server, "Server key");
   const legacyServer = optionalLegacyServer(input.legacyServer, server);
   const root = stateRoot();
@@ -4355,6 +4387,7 @@ async function groupLayoutRequest(host, input) {
         ...migrationContext
       });
       if (legacy) {
+        let committed = false;
         const migrated = await store.transform((current) => {
           const targetId = current.user.serverId ?? ownServerId;
           if (server !== targetId)
@@ -4363,8 +4396,11 @@ async function groupLayoutRequest(host, input) {
           if (!key)
             return current;
           const next = migrateServerKey(current, key, targetId);
+          committed = next !== current;
           return next === current ? current : withServerId(next, targetId);
         });
+        if (committed)
+          await notify();
         return JSON.stringify(groupLayout(migrated, server));
       }
     }
@@ -4388,6 +4424,7 @@ async function groupLayoutRequest(host, input) {
     const next = applyGroupLayout(working, server, layout);
     return next === current ? current : withServerId(next, targetId);
   });
+  await notify();
   return JSON.stringify(groupLayout(saved, server));
 }
 var emptyRecoveryPeersByRoot = new Map;
@@ -4444,7 +4481,7 @@ async function mergeGroupsRequest(input) {
   });
 }
 async function stateRequest(host, input) {
-  return snapshot(host, input);
+  return snapshot2(host, input);
 }
 function normalizeGroupInput(raw, allowScopeRoot) {
   const normalized = normalizeMcpGroupPath(raw);
@@ -4809,18 +4846,22 @@ async function setDesiredMcpStatesRequest(host, input) {
   }));
 }
 async function setupMcpDeckPreferencesServer(host) {
+  async function organizationChanged() {
+    await rpc.events?.emit("organizationChanged", {}).catch(() => {});
+  }
+  async function groupsChanged() {
+    await rpc.events?.emit("groupsChanged", {}).catch(() => {});
+    await organizationChanged();
+  }
   async function changed(result, check) {
     const output = await result;
     if (!check || check(output))
-      await rpc.events?.emit("groupsChanged", {}).catch(() => {});
+      await groupsChanged();
     return output;
   }
   const baseHandlers = {
     desktopPresentation: (input) => saveDesktop(host, input),
-    groupLayout: (input) => {
-      const request = input;
-      return request.layout === undefined ? groupLayoutRequest(host, request) : changed(groupLayoutRequest(host, request));
-    },
+    groupLayout: (input) => groupLayoutRequest(host, input, groupsChanged),
     mergeGroups: (input) => changed(mergeGroupsRequest(input), (output) => JSON.parse(output).changed),
     state: (input) => stateRequest(host, input),
     moveGroup: (input) => changed(moveGroupRequest(host, input)),
@@ -4842,7 +4883,12 @@ async function setupMcpDeckPreferencesServer(host) {
     ...baseHandlers,
     organization: (input, context) => organizationRequest(host, input, context?.signal)
   });
-  return () => rpc.dispose();
+  organizationEvents.set(host, organizationChanged);
+  return () => {
+    if (organizationEvents.get(host) === organizationChanged)
+      organizationEvents.delete(host);
+    return rpc.dispose();
+  };
 }
 
 // src/features/mobile/backend.ts
@@ -4867,7 +4913,7 @@ function targets(rows, layout, server, serverName, desired = {}) {
   const anchors = layout.mcpGroupAfterRow ?? {};
   const entries = [];
   function add(group, depth) {
-    const { members, children } = group;
+    const { members } = group;
     const name = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, " ");
     const action = members.some((row) => row.action === "connect") ? "connect" : "disconnect";
     const desiredState = action === "connect" ? "enabled" : "disabled";
@@ -4884,31 +4930,7 @@ function targets(rows, layout, server, serverName, desired = {}) {
       members: members.filter((row) => row.action).map((row) => row.name),
       changes
     });
-    const byAnchor = new Map;
-    const trailing = [];
-    for (const child of children) {
-      const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined;
-      if (anchor) {
-        const list = byAnchor.get(anchor);
-        if (list)
-          list.push(child);
-        else
-          byAnchor.set(anchor, [child]);
-      } else {
-        trailing.push(child);
-      }
-    }
-    function place(anchor) {
-      const list = byAnchor.get(anchor);
-      if (!list)
-        return;
-      byAnchor.delete(anchor);
-      for (const child of list)
-        add(child, depth + 1);
-    }
-    place("@start");
-    const items = group.bucket?.visibleItems ?? [];
-    for (const { name: service, status, checked, result, action: toggle, title } of items) {
+    visitPanelRows(group, server, anchors, (child) => add(child, depth + 1), ({ name: service, status, checked, result, action: toggle, title }) => {
       entries.push({
         depth: depth + 1,
         name: service,
@@ -4919,14 +4941,7 @@ function targets(rows, layout, server, serverName, desired = {}) {
         action: toggle,
         changes: toggle ? [service] : []
       });
-      place(JSON.stringify([server, service]));
-    }
-    for (const remaining of byAnchor.values()) {
-      for (const child of remaining)
-        add(child, depth + 1);
-    }
-    for (const child of trailing)
-      add(child, depth + 1);
+    });
   }
   for (const group of groupTree)
     add(group, 0);
@@ -5413,7 +5428,7 @@ function reviews(directory, inspect, options = {}) {
       let members;
       if (Array.isArray(input.names)) {
         const requestedAction = input.action === "connect" || input.action === "disconnect" ? input.action : undefined;
-        if (!requestedAction || input.names.length === 0 || input.names.length > 500)
+        if (!requestedAction || input.names.length === 0)
           throw new Error("Invalid change");
         const unique = [...new Set(input.names)];
         const writableRows = new Map(expected.rows.filter((row) => row.action && row.name !== "deck").map((row) => [row.name, row]));

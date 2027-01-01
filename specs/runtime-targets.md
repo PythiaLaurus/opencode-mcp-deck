@@ -75,7 +75,7 @@ When the plugin option `sessionPicker` is not `false`, the server plugin registe
 - `directory`: required for directory-scoped requests. An absolute POSIX workspace path (`/`-rooted, at most 4096 characters, without control characters or `.`/`..` path segments). Used strictly as a preference scope key; the handler performs no filesystem access, configuration discovery, or mutation against the caller-supplied path.
 - `names`: required array of exact eligible public MCP server names (non-empty strings without control or format characters; duplicates are deduplicated). The handler never performs live MCP discovery or queries remote hosts.
 
-### Output
+### Version 1 output
 
 Returns a JSON string encoding:
 
@@ -110,6 +110,16 @@ Returns a JSON string encoding:
   - Server-scoped subtrees (`@server/<key>/...`) belonging to this server are emitted under their relative paths without exposing `@server` or raw server keys; root-name collisions with populated shared groups are disambiguated using a generic `Server` qualifier (and numeric suffix on further collision) while preserving descendants and row anchors.
 - **`presets`**: merged user configured defaults and saved presets, filtered strictly to caller-requested `names`, preserving both enabled (`true`) and disabled (`false`) member states. Presets with no matching requested members are omitted.
 - **`defaults`**: always empty for session scope. For directory scope, effective remembered MCP choices for this server and `directory` scope, filtered strictly to caller-requested `names` and emitted **only** when effective `persistMcp` is `true` (`[]` when persistence is inactive globally, via plugin option, or via folder override). Resolved from built-ins, plugin options, user defaults, global preferences, and the server-scoped worktree entry (`directory` for `'local'`, `JSON.stringify([server, directory])` for non-local servers), with no cross-server binding or OpenCode session overrides.
+
+### Version negotiation and invalidation
+
+Omit `version` for v1. To request v2, add `"version": 2` to either scope. Older servers can reject the extra field; retry without it only for an unsupported version or input schema. Keep the last valid snapshot during transient failures. Both versions return `presets` and `defaults` as above.
+
+V2 `rows` are in display order. A heading has `{ kind, id, parent, label }`. The kind is `shared`, `server` (the automatic server root) or `serverGroup` (a descendant of that root). A service has `{ kind: "service", parent, name }`. A top-level heading has `parent: null`. Every other parent references a preceding heading. Keep services and headings interleaved. IDs are scoped to this server and stable for the same group path across reads, connection aliases and locale changes. Moving or renaming a path changes its ID. Consumers must use IDs directly and never infer relationships from labels. Use the authorized client's local display label for the generic `Server` heading. Collapse state belongs to the window. Only branches with requested members appear.
+
+Names have no Deck-specific count or character ceiling. Host transport and response size protections still apply. Mixed requests omit blank, control or format-containing names and report their count as `rejected`; entirely invalid nonempty selections fail. No rejected name is echoed. Handler errors use `organization.invalid`, `organization.disabled`, `organization.unavailable` or `organization.internal`. The host may wrap errors or reject a request before dispatch.
+
+Subscribe to `rpc.opencode-mcp-deck.preferences.organizationChanged` for layout, preset and remembered-choice invalidations. The payload is `{}`. Re-read the relevant scope. `groupsChanged` remains the layout sync signal, including a committed migration during `groupLayout`. An ordinary read, rejected edit or preset-only update does not trigger layout sync. Notifications are best effort; read again after reconnect.
 
 ### Server identity, isolation and resource budgets
 

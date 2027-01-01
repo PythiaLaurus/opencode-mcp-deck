@@ -1,6 +1,6 @@
 import { buildPanelView, mcpRestoreAction, mcpSwitchState } from '../../../gui/mcp-logic'
+import { type PreferencesDocument, visitPanelRows } from '../../entities/preferences/server'
 
-import type { PreferencesDocument } from '../../entities/preferences/server'
 import type { Row } from './backend'
 
 export type Layout = PreferencesDocument['user']
@@ -47,7 +47,7 @@ export function targets(
   const entries: Entry[] = []
 
   function add(group: (typeof groupTree)[number], depth: number) {
-    const { members, children } = group
+    const { members } = group
     const name = group.name.replaceAll(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, ' ')
     const action = members.some((row) => row.action === 'connect') ? 'connect' : 'disconnect'
     const desiredState = action === 'connect' ? 'enabled' : 'disabled'
@@ -68,53 +68,24 @@ export function targets(
       changes,
     })
 
-    const byAnchor = new Map<string, (typeof children)[number][]>()
-    const trailing: (typeof children)[number][] = []
-
-    for (const child of children) {
-      const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined
-
-      if (anchor) {
-        const list = byAnchor.get(anchor)
-
-        if (list) list.push(child)
-        else byAnchor.set(anchor, [child])
-      } else {
-        trailing.push(child)
-      }
-    }
-
-    function place(anchor: string) {
-      const list = byAnchor.get(anchor)
-
-      if (!list) return
-
-      byAnchor.delete(anchor)
-      for (const child of list) add(child, depth + 1)
-    }
-
-    place('@start')
-    const items = group.bucket?.visibleItems ?? []
-
-    for (const { name: service, status, checked, result, action: toggle, title } of items) {
-      entries.push({
-        depth: depth + 1,
-        name: service,
-        status,
-        title,
-        checked,
-        result,
-        action: toggle,
-        changes: toggle ? [service] : [],
-      })
-      place(JSON.stringify([server, service]))
-    }
-
-    for (const remaining of byAnchor.values()) {
-      for (const child of remaining) add(child, depth + 1)
-    }
-
-    for (const child of trailing) add(child, depth + 1)
+    visitPanelRows(
+      group,
+      server,
+      anchors,
+      (child) => add(child, depth + 1),
+      ({ name: service, status, checked, result, action: toggle, title }) => {
+        entries.push({
+          depth: depth + 1,
+          name: service,
+          status,
+          title,
+          checked,
+          result,
+          action: toggle,
+          changes: toggle ? [service] : [],
+        })
+      },
+    )
   }
 
   for (const group of groupTree) add(group, 0)

@@ -7,6 +7,7 @@ export {
   restoreGroups,
   moveGroup,
 } from './model/group-edit'
+export { visitPanelRows } from './model/panel-order'
 export { applyPreferencesUpdate } from './model/reducer'
 export { builtInPreferences } from './model/built-ins'
 export {

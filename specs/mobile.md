@@ -36,7 +36,7 @@ The [OpenCode client](https://github.com/anomalyco/opencode/blob/v2.6.7/packages
 
 ## Sidebar
 
-Use the Desktop `buildPanelView` tree, saved assignments, scoped server overrides, sibling order, row order and subgroup positions. Hide the panel's own transport, absent services and empty groups. Preserve exact MCP names and case; show distinct titles as secondary text. Match the sidebar's chevrons, hierarchy, group totals, automatic server badge and right-aligned switches. Omit settings, editing, drag controls and their spacing. Filtering keeps matching ancestors and does not limit a group action to the visible rows.
+Validate every selected service against the current writable inventory without a fixed name length or selection count. Use the Desktop `buildPanelView` tree, saved assignments, scoped server overrides, sibling order, row order and subgroup positions. Hide the panel's own transport, absent services and empty groups. Preserve exact MCP names and case; show distinct titles as secondary text. Match the sidebar's chevrons, hierarchy, group totals, automatic server badge and right-aligned switches. Omit settings, editing, drag controls and their spacing. Filtering keeps matching ancestors and does not limit a group action to the visible rows.
 
 Match the Desktop search placeholder and accessible label: `Search in {{folder}}` / `在 {{folder}} 中搜索`. Use the last directory component, ignoring trailing slashes of either kind. Preserve a root path and use the generic sidebar search label for an empty path.
 

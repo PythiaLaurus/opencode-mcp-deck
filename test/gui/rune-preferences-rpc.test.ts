@@ -349,6 +349,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     expect(clearedDocument.global?.mcp).toBeUndefined()
     expect(clearedDocument.worktrees?.['/synthetic/workspace']?.mcp).toBeUndefined()
 
+    events.length = 0
     const saved = await call('savePreset', {
       ...scoped,
       name: '  Daily  ',
@@ -377,6 +378,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     await Promise.resolve(expect(call('renamePreset', { ...scoped, name: 'Work', next: 'other' })).rejects.toThrow())
     expect(Object.keys((await call('deletePreset', { ...scoped, name: 'Other' })).mcpPresets)).toEqual(['Work'])
     expect(Object.keys((await call('deletePreset', { ...scoped, name: 'Work' })).mcpPresets)).toEqual([])
+    expect(events).toEqual(Array.from({ length: 6 }, () => 'organizationChanged'))
 
     const stored = JSON.parse(
       await readFile(join(stateHome, 'opencode', 'opencode-mcp-deck', 'preferences.json'), 'utf8'),
@@ -410,7 +412,7 @@ test('the preferences RPC shares the private store and enforces scope, preset an
     const result = await call('groupLayout', { server, expected, layout })
 
     expect(result.paths).toContain('ZZSync')
-    expect(events).toEqual(['groupsChanged'])
+    expect(events).toEqual(['groupsChanged', 'organizationChanged'])
     await Promise.resolve(
       expect(call('groupLayout', { server, expected, layout: expected })).rejects.toThrow('changed during sync'),
     )
@@ -795,6 +797,7 @@ test('canonical serverId derives from service.json, self-migrates remote single 
   const storage = new Map<string, unknown>([
     ['desktop.presentation', { server: winUbuKey, name: 'ubuntu', language: 'zh' }],
   ])
+  const changes: string[] = []
   const handlers: Record<string, Handler> = {}
   const host = {
     location: { directory: workspace },
@@ -809,7 +812,14 @@ test('canonical serverId derives from service.json, self-migrates remote single 
       register: async (_definition: unknown, value: Record<string, Handler>) => {
         Object.assign(handlers, value)
 
-        return { events: { emit: async () => {} }, dispose: async () => {} }
+        return {
+          events: {
+            emit: async (event: string) => {
+              changes.push(event)
+            },
+          },
+          dispose: async () => {},
+        }
       },
     },
   } as unknown as Plugin.Context
@@ -900,9 +910,12 @@ test('canonical serverId derives from service.json, self-migrates remote single 
     )
     const folders = JSON.parse(await handlers.state({ scopeKey: legacyFolder }, { signal }))
 
+    changes.length = 0
     expect(folders.legacyLayout).toContain(macUbuKey)
     expect(folders.desiredMcpStates).toEqual({ alpha: 'enabled', beta: 'disabled' })
     await handlers.groupLayout({ server: expectedServerId, legacyServer: macUbuKey }, { signal })
+    await handlers.groupLayout({ server: expectedServerId, legacyServer: macUbuKey }, { signal })
+    expect(changes).toEqual(['groupsChanged', 'organizationChanged'])
     const afterFolders = JSON.parse(await readFile(prefsPath, 'utf8'))
 
     expect(afterFolders.worktrees).toEqual({ [folder]: { mcp: { alpha: 'enabled', beta: 'disabled' } } })

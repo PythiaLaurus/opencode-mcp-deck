@@ -164,6 +164,8 @@ function effectivePreferences(
   })
 }
 
+const organizationEvents = new WeakMap<Context, () => Promise<void>>()
+
 export async function readSessionPreferences(host: Context, sessionID: string) {
   const { document, serverId, mcpServerGroups, defaults, store } = await readState(host, { sessionID })
   const directory = host.location.directory
@@ -219,6 +221,8 @@ export async function readSessionPreferences(host: Context, sessionID: string) {
 
       return withServerId(updated, serverId)
     })
+
+    if (previous) await organizationEvents.get(host)?.()
   }
 
   return {
@@ -348,6 +352,7 @@ async function apply(
     return withServerId(applyPreferencesUpdate(working, change), serverId)
   })
 
+  await organizationEvents.get(host)?.()
   const serverId = saved.user.serverId ?? initialServerId
   const { token, depth } = activeUndoFor(saved)
 
@@ -415,7 +420,7 @@ async function selfMigrationContext(host: Context, root: string) {
   return { desktopServer, registeredUrl, previousServer: typeof previous === 'string' ? previous : undefined }
 }
 
-async function groupLayoutRequest(host: Context, input: GroupSyncInput) {
+async function groupLayoutRequest(host: Context, input: GroupSyncInput, notify: () => Promise<void>) {
   const server = requireText(input.server, 'Server key')
   const legacyServer = optionalLegacyServer(input.legacyServer, server)
   const root = stateRoot()
@@ -434,6 +439,7 @@ async function groupLayoutRequest(host: Context, input: GroupSyncInput) {
       })
 
       if (legacy) {
+        let committed = false
         const migrated = await store.transform((current) => {
           const targetId = current.user.serverId ?? ownServerId
 
@@ -445,8 +451,12 @@ async function groupLayoutRequest(host: Context, input: GroupSyncInput) {
 
           const next = migrateServerKey(current, key, targetId)
 
+          committed = next !== current
+
           return next === current ? current : withServerId(next, targetId)
         })
+
+        if (committed) await notify()
 
         return JSON.stringify(groupLayout(migrated, server))
       }
@@ -479,6 +489,8 @@ async function groupLayoutRequest(host: Context, input: GroupSyncInput) {
 
     return next === current ? current : withServerId(next, targetId)
   })
+
+  await notify()
 
   return JSON.stringify(groupLayout(saved, server))
 }
@@ -1102,23 +1114,24 @@ async function setDesiredMcpStatesRequest(host: Context, input: PreferenceInput 
 }
 
 export async function setupMcpDeckPreferencesServer(host: Context) {
+  async function organizationChanged() {
+    await rpc.events?.emit('organizationChanged', {}).catch(() => {})
+  }
+  async function groupsChanged() {
+    await rpc.events?.emit('groupsChanged', {}).catch(() => {})
+    await organizationChanged()
+  }
   async function changed(result: Promise<string>, check?: (output: string) => boolean) {
     const output = await result
 
-    if (!check || check(output)) await rpc.events?.emit('groupsChanged', {}).catch(() => {})
+    if (!check || check(output)) await groupsChanged()
 
     return output
   }
 
   const baseHandlers = {
     desktopPresentation: (input: unknown) => saveDesktop(host, input),
-    groupLayout: (input: unknown) => {
-      const request = input as GroupSyncInput
-
-      return request.layout === undefined
-        ? groupLayoutRequest(host, request)
-        : changed(groupLayoutRequest(host, request))
-    },
+    groupLayout: (input: unknown) => groupLayoutRequest(host, input as GroupSyncInput, groupsChanged),
     mergeGroups: (input: unknown) =>
       changed(mergeGroupsRequest(input as GroupSyncInput), (output) => JSON.parse(output).changed),
     state: (input: unknown) => stateRequest(host, input as PreferenceInput),
@@ -1157,5 +1170,11 @@ export async function setupMcpDeckPreferencesServer(host: Context) {
           organization: (input, context) => organizationRequest(host, input as OrganizationInput, context?.signal),
         })
 
-  return () => rpc.dispose()
+  organizationEvents.set(host, organizationChanged)
+
+  return () => {
+    if (organizationEvents.get(host) === organizationChanged) organizationEvents.delete(host)
+
+    return rpc.dispose()
+  }
 }

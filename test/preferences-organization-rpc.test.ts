@@ -820,3 +820,63 @@ test('organization stays stable under canonical serverId even when a second Desk
     await f.dispose()
   }
 })
+
+test('v2 distinguishes scoped roots, preserves interleaving and isolates names across scopes', async () => {
+  const f = await createFixture()
+
+  try {
+    const names = ['shared', 'first', 'second', 'child', 'shared', 'bad\u{0}name']
+
+    for (const position of [0, 1, 2]) {
+      const order = ['Work', 'Other']
+
+      order.splice(position, 0, '@server/local')
+      await f.writePreferences({
+        user: {
+          mcpServerGroups: {
+            '["local","shared"]': 'Work',
+            '["local","child"]': '@server/local/Work',
+            '["local","other"]': 'Other',
+            '["peer","second"]': 'Private',
+            second: 'TUI',
+          },
+          mcpServerGroupOrder: { '': order },
+          mcpGroupAfterRow: { '@server/local/Work': '["local","first"]' },
+        },
+      })
+      const read = await f.call('organization', { version: 2, scope: 'session', names: [...names, 'other'] })
+
+      expect(read.rejected).toBe(1)
+      const rows: Record<string, string | null>[] = [
+        { kind: 'shared', id: 'shared/Work', label: 'Work', parent: null },
+        { kind: 'service', name: 'shared', parent: 'shared/Work' },
+        { kind: 'shared', id: 'shared/Other', label: 'Other', parent: null },
+        { kind: 'service', name: 'other', parent: 'shared/Other' },
+      ]
+
+      rows.splice(
+        position * 2,
+        0,
+        { kind: 'server', id: 'server', label: 'Server', parent: null },
+        { kind: 'service', name: 'first', parent: 'server' },
+        { kind: 'serverGroup', id: 'server/Work', label: 'Work', parent: 'server' },
+        { kind: 'service', name: 'child', parent: 'server/Work' },
+        { kind: 'service', name: 'second', parent: 'server' },
+      )
+      expect(read.rows).toEqual(rows)
+    }
+    const long = 'x'.repeat(5000)
+    const many = Array.from({ length: 5001 }, (_, i) => `item-${i}`)
+    const result = await f.call('organization', { version: 2, directory: '/workspace', names: [long, ...many] })
+
+    expect(result.rows).toHaveLength(5003)
+    expect(result.rows.at(-1).name).toBe(long)
+    await Promise.resolve(
+      expect(f.call('organization', { version: 3, scope: 'session', names })).rejects.toMatchObject({
+        code: 'organization.invalid',
+      }),
+    )
+  } finally {
+    await f.dispose()
+  }
+})

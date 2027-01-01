@@ -106,6 +106,7 @@ const basePreferencesMethods = {
 } as const
 
 const preferencesEvents = {
+  organizationChanged: { schema: { type: 'object', properties: {}, additionalProperties: false } },
   groupsChanged: { schema: { type: 'object', properties: {}, additionalProperties: false } },
 } as const
 
@@ -114,8 +115,6 @@ export const McpDeckBasePreferencesRpc = {
   methods: basePreferencesMethods,
   events: preferencesEvents,
 } as const satisfies Rpc.PortableDefinition
-
-const organizationName = { type: 'string', minLength: 1, maxLength: 4096 } as const
 
 export const McpDeckPreferencesRpc = {
   id: 'opencode-mcp-deck.preferences',
@@ -127,7 +126,8 @@ export const McpDeckPreferencesRpc = {
         properties: {
           directory: { type: 'string', minLength: 1, maxLength: 4096 },
           scope: { type: 'string', enum: ['session'] },
-          names: { type: 'array', items: organizationName, maxItems: 5000 },
+          version: { type: 'integer', enum: [1, 2] },
+          names: { type: 'array', items: { type: 'string' } },
         },
         required: ['names'],
         additionalProperties: false,

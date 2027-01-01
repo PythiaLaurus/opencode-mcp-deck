@@ -101,6 +101,7 @@ var basePreferencesMethods = {
   }
 };
 var preferencesEvents = {
+  organizationChanged: { schema: { type: "object", properties: {}, additionalProperties: false } },
   groupsChanged: { schema: { type: "object", properties: {}, additionalProperties: false } }
 };
 var McpDeckBasePreferencesRpc = {
@@ -108,7 +109,6 @@ var McpDeckBasePreferencesRpc = {
   methods: basePreferencesMethods,
   events: preferencesEvents
 };
-var organizationName = { type: "string", minLength: 1, maxLength: 4096 };
 var McpDeckPreferencesRpc = {
   id: "opencode-mcp-deck.preferences",
   methods: {
@@ -119,7 +119,8 @@ var McpDeckPreferencesRpc = {
         properties: {
           directory: { type: "string", minLength: 1, maxLength: 4096 },
           scope: { type: "string", enum: ["session"] },
-          names: { type: "array", items: organizationName, maxItems: 5000 }
+          version: { type: "integer", enum: [1, 2] },
+          names: { type: "array", items: { type: "string" } }
         },
         required: ["names"],
         additionalProperties: false

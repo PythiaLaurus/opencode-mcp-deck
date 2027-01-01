@@ -1,11 +1,11 @@
 import { type PanelGroup, buildPanelView } from '../../../../gui/mcp-logic'
 import {
-  GROUP_START,
   type PreferencesDocument,
   builtInPreferences,
   parseDesiredMcpStates,
   resolvePreferences,
   sharedPreferencesStore,
+  visitPanelRows,
 } from '../../../entities/preferences/server'
 import { pluginConfig } from '../../../shared/config'
 
@@ -17,6 +17,7 @@ import { folderScope, projectLayout, resolveServerIdentity, resolveWorktreeEntry
 import type { Context } from '@opencode/plugin/promise/plugin'
 
 export type OrganizationInput = {
+  version?: unknown
   scope?: unknown
   directory?: unknown
   names?: unknown
@@ -47,22 +48,28 @@ export type OrganizationDefault = {
 
 export type OrganizationSnapshot = {
   version: 1
+  rejected?: number
   rows: OrganizationRow[]
   presets: OrganizationPreset[]
   defaults: OrganizationDefault[]
 }
 
 const MAX_DIRECTORY_LENGTH = 4096
-const MAX_ORGANIZATION_NAMES = 5000
-const MAX_ORGANIZATION_NAME_LENGTH = 4096
+
+type TreeRow =
+  | { kind: 'service'; parent: string; name: string }
+  | { kind: 'shared' | 'server' | 'serverGroup'; id: string; parent: string | null; label: string }
 
 function parseOrganizationInput(raw: unknown) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Organization request is invalid.')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    throw failure('invalid', 'Organization request is invalid.')
 
-  const { directory, names, scope } = raw as OrganizationInput
+  const { directory, names, scope, version = 1 } = raw as OrganizationInput
+
+  if (version !== 1 && version !== 2) throw failure('invalid', 'Organization request is invalid.')
 
   if (scope === 'session') {
-    if (directory !== undefined) throw new Error('Session organization does not accept a directory.')
+    if (directory !== undefined) throw failure('invalid', 'Session organization does not accept a directory.')
   } else if (
     scope !== undefined ||
     typeof directory !== 'string' ||
@@ -71,22 +78,22 @@ function parseOrganizationInput(raw: unknown) {
     /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(directory) ||
     directory.split('/').some((segment) => segment === '.' || segment === '..')
   )
-    throw new Error('Workspace directory must be an absolute path.')
+    throw failure('invalid', 'Workspace directory must be an absolute path.')
 
-  if (!Array.isArray(names) || names.length > MAX_ORGANIZATION_NAMES)
-    throw new Error('MCP server names must be an array.')
+  if (!Array.isArray(names)) throw failure('invalid', 'MCP server names must be an array.')
 
   const requested = new Set<string>()
   const uniqueNames: string[] = []
 
+  let rejected = 0
+
   for (const entry of names) {
-    if (
-      typeof entry !== 'string' ||
-      !entry.trim() ||
-      entry.length > MAX_ORGANIZATION_NAME_LENGTH ||
-      /[\p{Cc}\p{Cf}]/u.test(entry)
-    )
-      throw new Error('MCP server names must be non-empty strings.')
+    if (typeof entry !== 'string') throw failure('invalid', 'MCP server names must be non-empty strings.')
+
+    if (!entry.trim() || /[\p{Cc}\p{Cf}]/u.test(entry)) {
+      rejected++
+      continue
+    }
 
     if (requested.has(entry)) continue
 
@@ -94,7 +101,9 @@ function parseOrganizationInput(raw: unknown) {
     uniqueNames.push(entry)
   }
 
-  return { directory: typeof directory === 'string' ? directory : undefined, requested, uniqueNames }
+  if (rejected && requested.size === 0) throw failure('invalid', 'MCP server names must be non-empty strings.')
+
+  return { version, rejected, directory: typeof directory === 'string' ? directory : undefined, requested, uniqueNames }
 }
 
 function disambiguateServerRoots(groupTree: readonly PanelGroup<{ name: string }>[]) {
@@ -134,102 +143,12 @@ function disambiguateServerRoots(groupTree: readonly PanelGroup<{ name: string }
   return serverRootDisplayNames
 }
 
-function childDisplayPath(
-  parent: PanelGroup<{ name: string }>,
-  parentDisplayPath: string,
-  child: PanelGroup<{ name: string }>,
-  serverRootDisplayNames: ReadonlyMap<string, string>,
-) {
-  if (parent.kind === 'server') return serverRootDisplayNames.get(child.path) ?? child.name
-
-  return parentDisplayPath ? `${parentDisplayPath}/${child.name}` : child.name
-}
-
-function appendOrganizationGroup(
-  rows: OrganizationRow[],
-  node: PanelGroup<{ name: string }>,
-  displayPath: string,
-  server: string,
-  anchors: Readonly<Record<string, string>>,
-  serverRootDisplayNames: ReadonlyMap<string, string>,
-) {
-  if (displayPath) rows.push({ path: displayPath })
-
-  const items = node.bucket?.visibleItems ?? []
-  const byRow = new Map<string, PanelGroup<{ name: string }>[]>()
-  const trailing: PanelGroup<{ name: string }>[] = []
-
-  for (const child of node.children) {
-    const anchor = Object.hasOwn(anchors, child.path) ? anchors[child.path] : undefined
-
-    if (anchor === GROUP_START) {
-      appendOrganizationGroup(
-        rows,
-        child,
-        childDisplayPath(node, displayPath, child, serverRootDisplayNames),
-        server,
-        anchors,
-        serverRootDisplayNames,
-      )
-      continue
-    }
-
-    if (anchor) {
-      const anchored = byRow.get(anchor)
-
-      if (anchored) anchored.push(child)
-      else byRow.set(anchor, [child])
-    }
-
-    trailing.push(child)
-  }
-
-  const placed = byRow.size > 0 ? new Set<PanelGroup<{ name: string }>>() : undefined
-
-  for (const item of items) {
-    rows.push({ path: displayPath, name: item.name })
-
-    if (byRow.size === 0) continue
-
-    const key = JSON.stringify([server, item.name])
-    const anchored = byRow.get(key)
-
-    if (!anchored) continue
-
-    for (const child of anchored) {
-      placed?.add(child)
-      appendOrganizationGroup(
-        rows,
-        child,
-        childDisplayPath(node, displayPath, child, serverRootDisplayNames),
-        server,
-        anchors,
-        serverRootDisplayNames,
-      )
-    }
-
-    byRow.delete(key)
-  }
-
-  for (const child of trailing) {
-    if (placed?.has(child)) continue
-
-    appendOrganizationGroup(
-      rows,
-      child,
-      childDisplayPath(node, displayPath, child, serverRootDisplayNames),
-      server,
-      anchors,
-      serverRootDisplayNames,
-    )
-  }
-}
-
 function flattenOrganizationRows(
   uniqueNames: readonly string[],
   server: string,
   mcpServerGroups: Record<string, string>,
   document: PreferencesDocument,
+  tree: boolean,
 ) {
   if (uniqueNames.length === 0) return []
 
@@ -241,20 +160,36 @@ function flattenOrganizationRows(
     groupOrder: document.user.mcpServerGroupOrder,
     rowOrder: document.user.mcpRowOrder,
   })
-  const serverRootDisplayNames = disambiguateServerRoots(groupTree)
+  const labels = tree ? undefined : disambiguateServerRoots(groupTree)
   const anchors = document.user.mcpGroupAfterRow ?? {}
-  const rows: OrganizationRow[] = []
+  const rows: (OrganizationRow | TreeRow)[] = []
 
-  for (const node of groupTree) {
-    appendOrganizationGroup(
-      rows,
+  function add(node: PanelGroup<{ name: string }>, parent: string | null, serverBranch: boolean) {
+    const root = node.kind === 'server'
+    const local = root || serverBranch
+    const label = labels?.get(node.path) ?? node.name
+    let path = parent ? `${parent}/${label}` : label
+
+    if (root) path = tree ? 'server' : ''
+    else if (tree && !parent) path = `shared/${label}`
+
+    if (tree) {
+      const kind = local ? 'serverGroup' : 'shared'
+
+      rows.push({ kind: root ? 'server' : kind, id: path, parent, label })
+    } else if (path) rows.push({ path })
+
+    visitPanelRows(
       node,
-      node.kind === 'server' ? '' : node.name,
       server,
       anchors,
-      serverRootDisplayNames,
+      (child) => add(child, path, local),
+      ({ name }) => {
+        rows.push(tree ? { kind: 'service', parent: path, name } : { path, name })
+      },
     )
   }
+  for (const node of groupTree) add(node, null, false)
 
   return rows
 }
@@ -332,11 +267,15 @@ function extractOrganizationDefaults(
   return defaults
 }
 
+function failure(code: string, message: string) {
+  return Object.assign(new Error(message), { code: `organization.${code}` })
+}
+
 async function readSnapshotSafe() {
   try {
     return await sharedPreferencesStore(stateRoot()).readOnlySnapshot()
   } catch {
-    throw new Error('MCP Deck preferences are unavailable.')
+    throw failure('unavailable', 'MCP Deck preferences are unavailable.')
   }
 }
 
@@ -359,9 +298,22 @@ export async function organizationRequest(
 ): Promise<string> {
   signal?.throwIfAborted()
 
-  if (host.options?.sessionPicker === false) throw new Error('MCP organization metadata is disabled.')
+  if (host.options?.sessionPicker === false) throw failure('disabled', 'MCP organization metadata is disabled.')
 
-  const { directory, requested, uniqueNames } = parseOrganizationInput(input)
+  const parsed = parseOrganizationInput(input)
+
+  try {
+    return await snapshot(host, parsed, signal)
+  } catch (error) {
+    signal?.throwIfAborted()
+
+    if ((error as { code?: string })?.code === 'organization.unavailable') throw error
+
+    throw failure('internal', 'MCP Deck preferences are unavailable.')
+  }
+}
+async function snapshot(host: Context, parsed: ReturnType<typeof parseOrganizationInput>, signal?: AbortSignal) {
+  const { version, rejected, directory, requested, uniqueNames } = parsed
 
   const [document, { defaults: configuredDefaults }, registered] = await Promise.all([
     readSnapshotSafe(),
@@ -373,15 +325,18 @@ export async function organizationRequest(
 
   const mcpServerGroups = { ...configuredDefaults.mcpServerGroups, ...document.user.mcpServerGroups }
   const mcpPresets = { ...configuredDefaults.mcpPresets, ...document.user.mcpPresets }
-  const ownServerId = await resolveServerIdentity(stateRoot(), document, true)
+  const ownServerId = await resolveServerIdentity(stateRoot(), document, true).catch(() => {
+    throw failure('unavailable', 'MCP Deck preferences are unavailable.')
+  })
   const { server: desktopServer } = await desktopPresentation(host, registered, mcpServerGroups)
   const projected = projectLayout(document, configuredDefaults.mcpServerGroups, desktopServer, ownServerId)
 
   signal?.throwIfAborted()
 
-  const result: OrganizationSnapshot = {
-    version: 1,
-    rows: flattenOrganizationRows(uniqueNames, ownServerId, projected.groups, projected.document),
+  const result = {
+    version,
+    ...(rejected && { rejected }),
+    rows: flattenOrganizationRows(uniqueNames, ownServerId, projected.groups, projected.document, version === 2),
     presets: extractOrganizationPresets(mcpPresets, requested),
     defaults:
       directory === undefined

@@ -11,7 +11,7 @@ const edit = {
     token: { type: 'string' },
     name: { type: 'string' },
     group: { type: 'string' },
-    names: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 4096 }, minItems: 1, maxItems: 500 },
+    names: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
     action: { enum: ['connect', 'disconnect'], type: 'string' },
   },
   required: ['token', 'action'],
