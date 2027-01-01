@@ -4075,3 +4075,73 @@ test('GUI separates transport keys from canonical serverId across panel, setting
     group: 'work',
   })
 })
+
+test('read-only legacy layouts project scoped paths, ranks and anchors before a canonical drop', async () => {
+  const id = 'srv:stable'
+  const oldRoot = '@server/local'
+  const root = '@server/srv%3Astable'
+  const key = (server: string, name: string) => JSON.stringify([server, name])
+  const calls: Record<string, unknown>[] = []
+  const fixture = createFixture({
+    items: [
+      { name: 'alpha', status: 'connected' },
+      { name: 'beta', status: 'connected' },
+    ],
+    onRpc: async (rpc, method, input) => {
+      if (method === 'state' && rpc === 'opencode-mcp-deck.native-config')
+        return { ok: true, json: { output: JSON.stringify({ serverId: id, servers: [], warnings: [] }) } }
+
+      if (rpc !== 'opencode-mcp-deck.preferences') return
+
+      if (method === 'setGroup') calls.push(input)
+
+      if (method === 'state' || method === 'setGroup')
+        return {
+          ok: true,
+          json: {
+            output: JSON.stringify({
+              ...fixture.backend,
+              serverId: id,
+              groupBindings: true,
+              legacyLayout: ['local'],
+              mcpServerGroups: {
+                alpha: 'TUI',
+                [key('local', 'alpha')]: `${oldRoot}/Tools`,
+                [key('local', 'beta')]: `${oldRoot}/Tools`,
+              },
+              mcpGroupPaths: [`${oldRoot}/Tools`, `${oldRoot}/Tools/Sub`],
+              mcpGroupOrder: { '': [oldRoot], [oldRoot]: ['Tools'] },
+              mcpRowOrder: [key('local', 'beta'), key('local', 'alpha')],
+              mcpGroupAfterRow: { [`${oldRoot}/Tools/Sub`]: key('local', 'alpha') },
+            }),
+          },
+        }
+    },
+  })
+
+  fixture.state.canWrite = false
+  fixture.runtime.toggleGroupCollapsed(`${oldRoot}/Tools`)
+  fixture.runtime.start()
+  await fixture.drain()
+  const prefs = fixture.runtime.state.prefs!
+
+  expect(prefs.mcpServerGroups).toEqual({
+    alpha: 'TUI',
+    [key(id, 'alpha')]: `${root}/Tools`,
+    [key(id, 'beta')]: `${root}/Tools`,
+  })
+  expect(prefs.mcpGroupOrder).toEqual({ '': [root], [root]: ['Tools'] })
+  expect(prefs.mcpGroupAfterRow).toEqual({ [`${root}/Tools/Sub`]: key(id, 'alpha') })
+  expect(fixture.runtime.state.collapsedGroups).toContain(`${root}/Tools`)
+  fixture.state.canWrite = true
+  expect(await fixture.runtime.dropMcpIntoGroup(key(id, 'beta'), id, `${root}/Tools`, key(id, 'alpha'), 'after')).toBe(
+    true,
+  )
+  expect(calls[0]).toMatchObject({
+    server: key(id, 'beta'),
+    legacyServer: 'local',
+    afterRow: key(id, 'alpha'),
+    bindings: JSON.stringify({ local: id }),
+  })
+  expect(JSON.parse(String(calls[0].order))).toEqual([key(id, 'alpha'), key(id, 'beta')])
+})

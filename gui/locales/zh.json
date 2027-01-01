@@ -380,5 +380,10 @@
   "{{server}} group": "{{server}} 分组",
   "{{total}} servers": "{{total}} 台服务器",
   "{{type}} server · {{file}}": "{{type}}服务器 · {{file}}",
-  "{{type}} server · {{reason}}": "{{type}}服务器 · {{reason}}"
+  "{{type}} server · {{reason}}": "{{type}}服务器 · {{reason}}",
+  "Invalid MCP Deck server identity": "MCP Deck 服务器标识无效。",
+  "Invalid legacy peer identity": "旧对端服务器标识无效。",
+  "Invalid legacy server identity": "旧服务器标识无效。",
+  "Invalid server identity": "服务器标识无效。",
+  "Server identity changed during sync": "同步期间服务器标识发生了变化。"
 }

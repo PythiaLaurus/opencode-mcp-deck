@@ -661,6 +661,7 @@ var require_mcp_logic = __commonJS(function(exports, module) {
     normalizeMcpItems,
     parseServerGroupIdentity,
     resolveMcpGroup,
+    isMcpGroupKey,
     serverGroupScopeKey,
     sortedChildSegments
   };
@@ -2778,6 +2779,36 @@ function hasScopedStateForServer(user, server) {
     return true;
   return Object.entries(user.mcpGroupAfterRow ?? {}).some(([path, row]) => parseServerGroupIdentity(path)?.serverKey === server || scopedMcpIdentity(row)?.[0] === server);
 }
+function scopedServerKeys(user) {
+  const keys = new Set;
+  const add = (key) => {
+    if (key)
+      keys.add(key);
+  };
+  const groupEntries = Object.entries(user.mcpServerGroups ?? {});
+  const groupPaths = user.mcpServerGroupPaths ?? [];
+  const orderEntries = Object.entries(user.mcpServerGroupOrder ?? {});
+  const rowOrder = user.mcpRowOrder ?? [];
+  const anchorEntries = Object.entries(user.mcpGroupAfterRow ?? {});
+  for (const [key, value] of groupEntries) {
+    add(scopedMcpIdentity(key)?.[0]);
+    add(parseServerGroupIdentity(value)?.serverKey);
+  }
+  for (const path of groupPaths)
+    add(parseServerGroupIdentity(path)?.serverKey);
+  for (const [parent, list] of orderEntries) {
+    add(parseServerGroupIdentity(parent)?.serverKey);
+    for (const name of list)
+      add(parseServerGroupIdentity(name)?.serverKey);
+  }
+  for (const key of rowOrder)
+    add(scopedMcpIdentity(key)?.[0]);
+  for (const [path, row] of anchorEntries) {
+    add(parseServerGroupIdentity(path)?.serverKey);
+    add(scopedMcpIdentity(row)?.[0]);
+  }
+  return keys;
+}
 function rewriteServerPath(value, fromKey, toRoot) {
   const parsed = parseServerGroupIdentity(value);
   if (!parsed || parsed.serverKey !== fromKey)
@@ -3465,6 +3496,7 @@ var basePreferencesMethods = {
   },
   moveGroup: {
     input: preferencesInput({
+      bindings: text2,
       group: text2,
       destination: text2,
       anchor: text2,
@@ -3476,6 +3508,7 @@ var basePreferencesMethods = {
   undoGroup: { input: preferencesInput({ token: text2 }), output: preferencesOutput },
   setGroup: {
     input: preferencesInput({
+      bindings: text2,
       server: text2,
       legacyServer: text2,
       order: text2,
@@ -3485,15 +3518,15 @@ var basePreferencesMethods = {
     output: preferencesOutput
   },
   createGroup: {
-    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text2 }),
+    input: preferencesInput({ bindings: text2, parent: { type: "string", maxLength: 1e6 }, name: text2 }),
     output: preferencesOutput
   },
   deleteGroup: {
-    input: preferencesInput({ group: text2 }),
+    input: preferencesInput({ bindings: text2, group: text2 }),
     output: preferencesOutput
   },
   setGroupOrder: {
-    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text2 }),
+    input: preferencesInput({ bindings: text2, parent: { type: "string", maxLength: 1e6 }, order: text2 }),
     output: preferencesOutput
   },
   setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },
@@ -4153,6 +4186,8 @@ function serializeState(host, state, groupUndo, undoDepth) {
   const selected = state.preferenceScope === "worktree" ? active : effectivePreferences(host, state.defaults, state.document);
   return JSON.stringify({
     serverId: state.serverId,
+    groupBindings: true,
+    legacyLayout: [...scopedServerKeys(state.document.user)].filter((key) => isLegacyTransport(key)),
     groupUndo: groupUndo ?? null,
     ...undoDepth && undoDepth > 0 && { undoDepth },
     ...panelOwners.has(host) && { ownsDeck: true },
@@ -4415,26 +4450,58 @@ function normalizeGroupInput(raw, allowScopeRoot) {
   return normalized;
 }
 var undoEntries = new Map;
-function rebaseUndo(current, previousKey, legacyServer, targetIdentity, rebased) {
+function rebaseUndo(current, previousKey, migrate, rebased) {
   let cursor = activeUndoFor(current).token;
   let expected = previousKey;
   while (cursor && !rebased.has(cursor)) {
     const prior = undoEntries.get(cursor);
     if (!prior)
       break;
-    const before = migrateServerKey(restoreGroups(current, prior.before), legacyServer, targetIdentity);
+    const before = migrate(restoreGroups(current, prior.before));
     rebased.set(cursor, { ...prior, expected, before: groupFields(before.user) });
     expected = layoutKey(before);
     cursor = prior.previousToken;
   }
 }
-function editIdentity(current, command, id) {
-  const targetIdentity = command.server ? scopedMcpIdentity(command.server)?.[0] : undefined;
-  const legacyServer = targetIdentity ? optionalLegacyServer(command.legacyServer, targetIdentity) : undefined;
-  if (legacyServer === "local" && targetIdentity !== (current.user.serverId ?? id))
+function editBindings(command, ownId) {
+  const parsed = command.bindings === undefined ? {} : JSON.parse(command.bindings);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     throw new Error("Invalid legacy server identity");
-  const working = legacyServer && targetIdentity && hasServerState(current, legacyServer) ? migrateServerKey(current, legacyServer, targetIdentity) : current;
-  return { targetIdentity, legacyServer, working };
+  const bindings = new Map;
+  for (const [key, id] of Object.entries(parsed)) {
+    if (!parseServerId(id) || !isLegacyTransport(key))
+      throw new Error("Invalid legacy server identity");
+    bindings.set(key, id);
+  }
+  if (command.legacyServer !== undefined) {
+    const target = command.server && scopedMcpIdentity(command.server)?.[0];
+    if (!target || !optionalLegacyServer(command.legacyServer, target))
+      throw new Error("Invalid legacy server identity");
+    const existing = bindings.get(command.legacyServer);
+    if (existing && existing !== target)
+      throw new Error("Invalid legacy server identity");
+    bindings.set(command.legacyServer, target);
+  }
+  if (bindings.has("local") && bindings.get("local") !== ownId)
+    throw new Error("Invalid legacy server identity");
+  return bindings;
+}
+function editIdentity(current, command, state) {
+  const bindings = editBindings(command, current.user.serverId ?? state.serverId);
+  function migrate(doc) {
+    let next = doc;
+    for (const [legacy, id] of bindings) {
+      if (!hasServerState(next, legacy))
+        continue;
+      const migrated = migrateServerKey(next, legacy, id);
+      next = id === (doc.user.serverId ?? state.serverId) ? migrated : { ...migrated, worktrees: next.worktrees };
+    }
+    return next;
+  }
+  let configured = state.defaults.mcpServerGroups;
+  for (const [legacy, id] of bindings)
+    configured = projectDefaults(configured, legacy, id) ?? {};
+  return { working: migrate(current), migrate, configured };
 }
 async function editGroups(host, input, change) {
   const state = await readState(host, input, "readonly");
@@ -4442,9 +4509,8 @@ async function editGroups(host, input, change) {
   const rebased = new Map;
   const saved = await state.store.transform((current) => {
     const command = input;
-    const { targetIdentity, legacyServer, working } = editIdentity(current, command, state.serverId);
+    const { working, migrate, configured } = editIdentity(current, command, state);
     const from = command.group && !command.server ? normalizeMcpGroupPath(command.group) : "";
-    const configured = legacyServer && targetIdentity ? projectDefaults(state.defaults.mcpServerGroups, legacyServer, targetIdentity) : state.defaults.mcpServerGroups;
     const defaults = Object.keys(configured ?? {});
     const assignments = new Map(Object.entries(working.user.mcpServerGroups ?? {}));
     for (const key of defaults) {
@@ -4453,8 +4519,8 @@ async function editGroups(host, input, change) {
         assignments.set(key, path);
     }
     const previousKey = layoutKey(working);
-    if (working !== current && legacyServer && targetIdentity) {
-      rebaseUndo(current, previousKey, legacyServer, targetIdentity, rebased);
+    if (working !== current) {
+      rebaseUndo(current, previousKey, migrate, rebased);
     }
     let next = change({
       ...state,

@@ -396,7 +396,26 @@ function filteredServerEntries(runtime, prefs, options, context) {
       serverEntries.push({ ...entry, rows, empty: rows.length === 0 })
   }
 
-  return serverEntries
+  const byId = new Map()
+
+  for (const entry of serverEntries) {
+    const prior = byId.get(entry.serverKey)
+
+    if (!prior) {
+      byId.set(entry.serverKey, entry)
+      continue
+    }
+
+    const prefer = prior.error === entry.error ? entry.transportKey === activeTarget?.serverId : Boolean(prior.error)
+    const primary = prefer ? entry : prior
+    const other = prefer ? prior : entry
+    const names = new Set(primary.rows.map((row) => row.name))
+    const rows = [...primary.rows, ...other.rows.filter((row) => !names.has(row.name))]
+
+    byId.set(entry.serverKey, { ...primary, rows, empty: rows.length === 0 })
+  }
+
+  return [...byId.values()]
 }
 
 function groupRoot(path = '') {

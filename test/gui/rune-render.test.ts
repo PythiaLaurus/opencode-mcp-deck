@@ -2663,3 +2663,20 @@ test('native config dialog disables controls while reloading and settings disabl
     true,
   )
 })
+
+test('two transports for one canonical server produce one settings block and one row per MCP', () => {
+  const runtime = baseRuntime()
+  const group = { ...runtime.state.nativeConfig.groups[0], serverId: 'srv:same' }
+
+  runtime.state.nativeConfig.groups = [group, { ...group, key: 'ssh:alias', isLocal: false }]
+  runtime.state.prefs.mcpServerGroups = {}
+  runtime.groupFilter = () => 'all'
+  const page = renderSettingsPage(view, runtime, createUi())
+  const blocks = findAll(page, (node) => node.props.key === 'server-group-block-srv:same')
+
+  expect(blocks).toHaveLength(1)
+  const rows = findAll(blocks[0], (node) => node.type === 'dragItem' && node.props.group === 'mcp-rows')
+
+  expect(rows.length).toBeGreaterThan(0)
+  expect(new Set(rows.map((row) => row.props.data)).size).toBe(rows.length)
+})

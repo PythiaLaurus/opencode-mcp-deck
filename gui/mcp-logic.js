@@ -804,6 +804,7 @@ module.exports = {
   normalizeMcpItems,
   parseServerGroupIdentity,
   resolveMcpGroup,
+  isMcpGroupKey,
   serverGroupScopeKey,
   sortedChildSegments,
 }

@@ -7329,6 +7329,7 @@ var basePreferencesMethods = {
   },
   moveGroup: {
     input: preferencesInput({
+      bindings: text,
       group: text,
       destination: text,
       anchor: text,
@@ -7340,6 +7341,7 @@ var basePreferencesMethods = {
   undoGroup: { input: preferencesInput({ token: text }), output: preferencesOutput },
   setGroup: {
     input: preferencesInput({
+      bindings: text,
       server: text,
       legacyServer: text,
       order: text,
@@ -7349,15 +7351,15 @@ var basePreferencesMethods = {
     output: preferencesOutput
   },
   createGroup: {
-    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, name: text }),
+    input: preferencesInput({ bindings: text, parent: { type: "string", maxLength: 1e6 }, name: text }),
     output: preferencesOutput
   },
   deleteGroup: {
-    input: preferencesInput({ group: text }),
+    input: preferencesInput({ bindings: text, group: text }),
     output: preferencesOutput
   },
   setGroupOrder: {
-    input: preferencesInput({ parent: { type: "string", maxLength: 1e6 }, order: text }),
+    input: preferencesInput({ bindings: text, parent: { type: "string", maxLength: 1e6 }, order: text }),
     output: preferencesOutput
   },
   setPersistMcp: { input: preferencesInput({ value: { type: "boolean" } }), output: preferencesOutput },

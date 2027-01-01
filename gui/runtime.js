@@ -15,6 +15,7 @@ const {
   normalizeMcpGroupPath,
   normalizeMcpItems,
   parseServerGroupIdentity,
+  isMcpGroupKey,
   sortedChildSegments,
   moveRelative,
   rowComparator,
@@ -255,31 +256,87 @@ function hasScopedKeyInPrefs(prefs, serverKey) {
   return false
 }
 
-function hasAnyNonCanonicalScopedKey(prefs) {
-  if (!prefs) return false
+// Project only exact server-qualified keys. Keep the original RPC snapshot for
+// capability changes and late native inventory results.
+function projectGroupKeys(prefs, ids) {
+  if (!prefs || Object.keys(ids).length === 0) return prefs
 
-  const groupKeys = Object.keys(prefs.mcpServerGroups ?? {})
+  const server = (key) => (Object.hasOwn(ids, key) ? ids[key] : key)
 
-  for (const key of groupKeys) {
-    if (!key.startsWith('[')) continue
+  function path(value) {
+    const parsed = parseServerGroupIdentity(value)
 
-    try {
-      const pair = JSON.parse(key)
+    if (!parsed || server(parsed.serverKey) === parsed.serverKey) return value
 
-      if (
-        Array.isArray(pair) &&
-        pair.length === 2 &&
-        typeof pair[0] === 'string' &&
-        pair[0] &&
-        !pair[0].startsWith('srv:')
-      )
-        return true
-    } catch {
-      // Ignore unscoped keys.
+    return [serverGroupScopeKey(server(parsed.serverKey)), ...parsed.segments].join('/')
+  }
+  function row(key) {
+    if (!isMcpGroupKey(key)) return key
+
+    const [id, name] = JSON.parse(key)
+
+    return mcpGroupPreferenceKey(server(id), name)
+  }
+  function mapped(record, keyOf, valueOf) {
+    const entries = new Map()
+
+    const pairs = Object.entries(record ?? {})
+
+    for (const [key, value] of pairs) {
+      const next = keyOf(key)
+
+      if (next === key || !entries.has(next)) entries.set(next, valueOf(value))
     }
+
+    return Object.fromEntries(entries)
+  }
+  const order = new Map()
+
+  const orders = Object.entries(prefs.mcpGroupOrder ?? {})
+
+  for (const [parent, children] of orders) {
+    const next = path(parent)
+    const prior = order.get(next) ?? []
+    const list = children.map((value) => path(value))
+
+    order.set(next, [...new Set(next === parent ? [...list, ...prior] : [...prior, ...list])])
   }
 
-  return false
+  return {
+    ...prefs,
+    mcpServerGroups: mapped(prefs.mcpServerGroups, row, path),
+    mcpGroupPaths: [...new Set((prefs.mcpGroupPaths ?? []).map((value) => path(value)))],
+    mcpGroupOrder: Object.fromEntries(order),
+    mcpRowOrder: [...new Set((prefs.mcpRowOrder ?? []).map((value) => row(value)))],
+    mcpGroupAfterRow: mapped(prefs.mcpGroupAfterRow, path, row),
+  }
+}
+
+const legacy = (key) => key && !key.startsWith('srv:')
+
+const legacyPath = (value) => legacy(parseServerGroupIdentity(value)?.serverKey)
+const legacyRow = (value) => {
+  if (!value?.startsWith('[')) return false
+
+  try {
+    const pair = JSON.parse(value)
+
+    return Array.isArray(pair) && typeof pair[0] === 'string' && legacy(pair[0])
+  } catch {
+    return false
+  }
+}
+
+function hasAnyNonCanonicalScopedKey(prefs) {
+  return (
+    Object.keys(prefs.mcpServerGroups ?? {}).some((value) => legacyRow(value)) ||
+    (prefs.mcpGroupPaths ?? []).some((value) => legacyPath(value)) ||
+    (prefs.mcpRowOrder ?? []).some((value) => legacyRow(value)) ||
+    Object.entries(prefs.mcpGroupOrder ?? {}).some(
+      ([parent, children]) => legacyPath(parent) || children.some((value) => legacyPath(value)),
+    ) ||
+    Object.entries(prefs.mcpGroupAfterRow ?? {}).some(([parent, anchor]) => legacyPath(parent) || legacyRow(anchor))
+  )
 }
 
 function nativeServerTarget(info) {
@@ -295,6 +352,8 @@ function nativeServerTarget(info) {
 function withLayout(prefs, layout) {
   const next = {
     ...prefs,
+    groupBindings: layout.groupBindings,
+    legacyLayout: layout.legacyLayout,
     mcpServerGroups: layout.mcpServerGroups,
     mcpGroupPaths: layout.mcpGroupPaths,
     mcpGroupOrder: layout.mcpGroupOrder,
@@ -347,6 +406,8 @@ function createRuntime(ctx) {
   const serverCanonicalIds = ctx.services?.Store?.Memory('serverCanonicalIds', {})
   const localCanonicalIds = new Map()
   const selfMigratedKeys = new Set()
+  let rawPrefs
+  let connections = 0
   const changed = ctx.CreateSignal()
   const filterEditor = ctx.CreateEditor('')
   const groupSearchEditor = ctx.CreateEditor('')
@@ -458,11 +519,14 @@ function createRuntime(ctx) {
 
     if (Servers.List().some((entry) => entry.key === serverKey)) return serverKey
 
-    const entries = Object.entries(readCanonicalIds() ?? {})
+    const candidates = Servers.List().filter(
+      (info) => canonicalServerId(info.key) === serverKey && (!info.state || info.state === 'ready'),
+    )
+    const preferred = [state.groupFilter, state.target?.serverId, homeServer, 'local']
 
-    for (const [transport, id] of entries) {
-      if (id === serverKey) return transport
-    }
+    for (const key of preferred) if (candidates.some((info) => info.key === key)) return key
+
+    if (candidates.length > 0) return candidates[0].key
 
     return serverKey
   }
@@ -476,20 +540,24 @@ function createRuntime(ctx) {
   }
 
   function recordServerIdentity(transportKey, id) {
-    if (typeof transportKey !== 'string' || !transportKey || typeof id !== 'string' || !id.trim()) return false
+    if (!transportKey) return false
 
-    const trimmed = id.trim()
+    const next = typeof id === 'string' && /^srv:[a-zA-Z0-9._-]+$/u.test(id) ? id : ''
+
+    if (canonicalServerId(transportKey) === (next || transportKey)) return false
 
     if (serverCanonicalIds) {
-      const current = serverCanonicalIds.Get()
+      const ids = { ...serverCanonicalIds.Get() }
 
-      if (current?.[transportKey] === trimmed) return false
+      if (next) ids[transportKey] = next
+      else delete ids[transportKey]
 
-      serverCanonicalIds.Set({ ...current, [transportKey]: trimmed })
+      serverCanonicalIds.Set(ids)
     } else {
-      if (localCanonicalIds.get(transportKey) === trimmed) return false
+      if (next) localCanonicalIds.set(transportKey, next)
+      else localCanonicalIds.delete(transportKey)
 
-      localCanonicalIds.set(transportKey, trimmed)
+      projectLoadedPrefs()
     }
 
     const entry = nativeServerState.get(transportKey)
@@ -500,6 +568,14 @@ function createRuntime(ctx) {
     }
 
     return true
+  }
+
+  function projectLoadedPrefs() {
+    const ids = readCanonicalIds() ?? {}
+
+    state.prefs = projectGroupKeys(rawPrefs, ids)
+    for (const [transport, id] of Object.entries(ids))
+      migrateCollapsedGroups(serverGroupScopeKey(transport), serverGroupScopeKey(id))
   }
 
   function maybeMigrateSelfLayout(prefs, target) {
@@ -513,7 +589,11 @@ function createRuntime(ctx) {
 
     if (!ownerCanonical || ownerCanonical === ownerTransport) return
 
-    const hasOwnLegacy = hasScopedKeyInPrefs(prefs, ownerTransport)
+    const known = Array.isArray(prefs.legacyLayout) ? prefs.legacyLayout : undefined
+    const hasOwnLegacy = known ? known.includes(ownerTransport) : hasScopedKeyInPrefs(prefs, ownerTransport)
+
+    if (known && known.length === 0) return
+
     const hasRemoteSingleLegacy =
       ownerTransport !== 'local' &&
       !target?.isLocal &&
@@ -529,22 +609,32 @@ function createRuntime(ctx) {
     selfMigratedKeys.add(migrationKey)
     task.spawn(async () => {
       try {
-        await preferencesCall(
+        const migrated = await preferencesCall(
           Server,
           { serverId: ownerTransport },
           'groupLayout',
           { server: ownerCanonical, legacyServer: ownerTransport },
           t,
         )
-        queuePreferencesReload()
+
+        if (
+          migrated?.scoped &&
+          (Object.keys(migrated.groups ?? {}).length > 0 ||
+            migrated.rows?.length ||
+            migrated.paths?.some((path) => parseServerGroupIdentity(path)?.serverKey === ownerCanonical))
+        )
+          queuePreferencesReload()
       } catch {
+        // Keep the loaded snapshot usable. A later load retries migration.
+      } finally {
         selfMigratedKeys.delete(migrationKey)
       }
     })
   }
 
   function recordLoadedPrefs(prefs, target = state.target, scope = state.preferenceScope) {
-    state.prefs = prefs
+    rawPrefs = prefs
+    projectLoadedPrefs()
     loadedPrefsMeta = prefs
       ? { serverId: target?.serverId ?? homeServer ?? '', targetKey: targetKey(target), scope }
       : undefined
@@ -659,17 +749,15 @@ function createRuntime(ctx) {
   // A peer only stores its part of the shared layout. Home needs the coordinator's
   // complete layout, while connection preferences and presets stay on the active host.
   async function preferenceRequest(target, method, input, layoutEdit = false, selGen = selectionGeneration) {
+    const epoch = connections
     const serverId = homeServer
     const local = !target && serverId && serverId !== 'local' && nativeTargetForServer('local')
 
     if (!local) {
       const result = await preferencesCall(Server, target, method, input, t)
 
-      if (typeof result?.serverId === 'string' && result.serverId) {
-        const transport = target?.serverId ?? homeServer ?? 'local'
-
-        recordServerIdentity(transport, result.serverId)
-      }
+      if (epoch === connections && (method === 'state' || result?.serverId))
+        recordServerIdentity(target?.serverId ?? serverId ?? 'local', result?.serverId)
 
       return result
     }
@@ -680,22 +768,23 @@ function createRuntime(ctx) {
         preferencesCall(Server, local, method, input, t),
       ])
 
-      if (typeof prefs?.serverId === 'string' && prefs.serverId) recordServerIdentity(serverId, prefs.serverId)
-
-      if (typeof layout?.serverId === 'string' && layout.serverId) recordServerIdentity('local', layout.serverId)
+      if (epoch === connections) {
+        recordServerIdentity(serverId, prefs?.serverId)
+        recordServerIdentity('local', layout?.serverId)
+      }
 
       return withLayout(prefs, layout)
     }
 
     const result = await preferencesCall(Server, layoutEdit ? local : { serverId }, method, input, t)
 
-    if (typeof result?.serverId === 'string' && result.serverId)
+    if (epoch === connections && typeof result?.serverId === 'string' && result.serverId)
       recordServerIdentity(layoutEdit ? 'local' : serverId, result.serverId)
 
     if (serverId !== homeServer || selGen !== selectionGeneration || !state.prefs)
       throw new Error(t('Session or server changed. Try again.'))
 
-    return layoutEdit ? withLayout(state.prefs, result) : withLayout(result, state.prefs)
+    return layoutEdit ? withLayout(state.prefs, result) : withLayout(result, rawPrefs ?? state.prefs)
   }
 
   function hasFolderTarget(target = state.target) {
@@ -1209,7 +1298,7 @@ function createRuntime(ctx) {
       if (!result || !Array.isArray(result.servers))
         throw new Error(t('Native MCP configuration response was invalid.'))
 
-      if (typeof result.serverId === 'string' && result.serverId) recordServerIdentity(info.key, result.serverId)
+      recordServerIdentity(info.key, result.serverId)
 
       entry.ownsDeck = Boolean(result.ownsDeck)
       entry.configured = result.servers
@@ -3078,6 +3167,14 @@ function createRuntime(ctx) {
     let succeeded = false
 
     try {
+      if (rawPrefs?.groupBindings && method !== 'undoGroup') {
+        const bindings = Object.entries(readCanonicalIds() ?? {}).filter(
+          ([key]) => (!target || target.serverId === key) && hasScopedKeyInPrefs(rawPrefs, key),
+        )
+
+        if (bindings.length > 0) input = { ...input, bindings: JSON.stringify(Object.fromEntries(bindings)) }
+      }
+
       const prefs = await preferenceRequest(target, method, input, true, selGen)
 
       if (sameSelection(selGen, target)) {
@@ -3481,11 +3578,20 @@ function createRuntime(ctx) {
     if (!Array.isArray(parsed) || parsed.length !== 2 || typeof parsed[0] !== 'string' || typeof parsed[1] !== 'string')
       return false
 
-    const [serverKey, name] = parsed
+    const [transport, name] = parsed
+    const serverKey = canonicalServerId(transport)
 
     if (!serverKey || !name) return false
 
-    if (targetServerKey && targetServerKey !== serverKey) return false
+    data = mcpGroupPreferenceKey(serverKey, name)
+
+    if (anchor && isMcpGroupKey(anchor)) {
+      const [anchorServer, targetName] = JSON.parse(anchor)
+
+      anchor = mcpGroupPreferenceKey(canonicalServerId(anchorServer), targetName)
+    }
+
+    if (targetServerKey && canonicalServerId(targetServerKey) !== serverKey) return false
 
     const rawGroup = String(groupPath ?? '').trim()
     const value = normalizeGroupStorageValue(rawGroup, true)
@@ -3494,9 +3600,12 @@ function createRuntime(ctx) {
 
     const scope = parseServerGroupIdentity(value)
 
-    if (scope && scope.serverKey !== serverKey) return false
+    if (scope && canonicalServerId(scope.serverKey) !== serverKey) return false
 
-    const group = scope?.root === value ? '' : value
+    let group = value
+
+    if (scope) group = scope.relative ? `${serverGroupScopeKey(serverKey)}/${scope.relative}` : ''
+
     const order = anchor ? rowOrderForDrop(data, anchor, placement) : undefined
 
     if (anchor && !order) return false
@@ -3672,11 +3781,7 @@ function createRuntime(ctx) {
     const prefs = state.prefs
     const target = state.target
     const transportKey = target?.serverId ?? ''
-    const canonical = canonicalServerId(transportKey)
-    const serverKey =
-      canonical !== transportKey && !hasScopedKeyInPrefs(prefs, canonical) && hasScopedKeyInPrefs(prefs, transportKey)
-        ? transportKey
-        : canonical
+    const serverKey = canonicalServerId(transportKey)
     let defaultGroup = t('Ungrouped')
 
     if (target) {
@@ -3733,6 +3838,7 @@ function createRuntime(ctx) {
     groupSync?.reasons.Changed.Connect(notify)
     groupSync?.revision.Changed.Connect(() => queuePreferencesReload())
     serverCanonicalIds?.Changed.Connect(() => {
+      projectLoadedPrefs()
       for (const entry of nativeServerState.values()) {
         if (entry.group) entry.group = buildNativeGroup(entry, canonicalServerId(entry.info.key))
       }
@@ -3756,8 +3862,13 @@ function createRuntime(ctx) {
     Sessions.Changed.Connect(() => syncTarget())
     Tabs.Changed.Connect(() => syncTarget())
     Servers.Changed.Connect(() => {
-      syncTarget()
+      connections++
       const infos = Servers.List()
+      const online = new Set(infos.filter((info) => !info.state || info.state === 'ready').map((info) => info.key))
+      const known = Object.keys(readCanonicalIds() ?? {})
+
+      for (const key of known) if (!online.has(key)) recordServerIdentity(key, '')
+      syncTarget()
       const previousStates = new Map([...nativeServerState].map(([key, entry]) => [key, entry.lastState]))
       const entries = reconcileNativeServers(infos)
 
@@ -3922,14 +4033,7 @@ function createRuntime(ctx) {
 
       if (!info) return { status: 'unavailable' }
 
-      const canonical = canonicalServerId(serverId)
-      const effectiveServerId =
-        canonical !== serverId &&
-        state.prefs &&
-        !hasScopedKeyInPrefs(state.prefs, canonical) &&
-        hasScopedKeyInPrefs(state.prefs, serverId)
-          ? serverId
-          : canonical
+      const effectiveServerId = canonicalServerId(serverId)
       const identityKey = JSON.stringify([
         serverId,
         effectiveServerId,

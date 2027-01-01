@@ -869,6 +869,25 @@ test('canonical serverId derives from service.json, self-migrates remote single 
 
     expect(original.mcpServerGroups[row]).toBeUndefined()
 
+    const localBindings = JSON.stringify({ local: expectedServerId })
+    const remoteRoot = `@server/${encodeURIComponent(expectedServerId)}`
+
+    await handlers.createGroup({ parent: '@server/local', name: 'Before' }, { signal })
+    const moved = JSON.parse(
+      await handlers.moveGroup(
+        { bindings: localBindings, group: `${remoteRoot}/Before`, destination: `${remoteRoot}/After` },
+        { signal },
+      ),
+    )
+
+    expect(moved.mcpGroupPaths).toContain(`${remoteRoot}/After`)
+    const restored = JSON.parse(await handlers.undoGroup({ token: moved.groupUndo }, { signal }))
+
+    expect(restored.mcpGroupPaths).toContain(`${remoteRoot}/Before`)
+    expect(restored.mcpGroupPaths).not.toContain('@server/local/Before')
+    await expect(
+      handlers.deleteGroup({ bindings: JSON.stringify({ local: 'srv:another' }), group: 'main' }, { signal }),
+    ).rejects.toThrow()
     // Multi-server coordinator migration: mergeGroups migrates ONLY legacyServer for the synced peer
     // and never steals remote keys when local has 0 local MCPs.
     const wslLegacy = 'http://127.0.0.1:49375'

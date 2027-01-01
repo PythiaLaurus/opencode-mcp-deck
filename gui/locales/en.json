@@ -380,5 +380,10 @@
   "{{server}} group": "{{server}} group",
   "{{total}} servers": "{{total}} servers",
   "{{type}} server · {{file}}": "{{type}} server · {{file}}",
-  "{{type}} server · {{reason}}": "{{type}} server · {{reason}}"
+  "{{type}} server · {{reason}}": "{{type}} server · {{reason}}",
+  "Invalid MCP Deck server identity": "Invalid MCP Deck server identity",
+  "Invalid legacy peer identity": "Invalid legacy peer identity",
+  "Invalid legacy server identity": "Invalid legacy server identity",
+  "Invalid server identity": "Invalid server identity",
+  "Server identity changed during sync": "Server identity changed during sync"
 }
