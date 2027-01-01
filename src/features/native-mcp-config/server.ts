@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { open, realpath, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 
-import { emptyPreferencesDocument, sharedPreferencesStore } from '../../entities/preferences/server'
+import { sharedPreferencesStore } from '../../entities/preferences/server'
 import { opencodeConfigRoot } from '../../shared/lib/xdg'
 import { panelOwners } from '../sidebar-settings/server/desktop'
 import { stateRoot } from '../sidebar-settings/server/registered-service'
@@ -396,12 +396,7 @@ export async function setupNativeMcpConfigServer(host: Context) {
     signal.throwIfAborted()
 
     const root = stateRoot()
-    const serverId = await resolveServerIdentity(
-      root,
-      await sharedPreferencesStore(root)
-        .readOnlySnapshot()
-        .catch(() => emptyPreferencesDocument()),
-    )
+    const serverId = await resolveServerIdentity(root, await sharedPreferencesStore(root).readOnlySnapshot())
 
     return JSON.stringify({ serverId, servers, warnings, ...(panelOwners.has(host) && { ownsDeck: true }) })
   }

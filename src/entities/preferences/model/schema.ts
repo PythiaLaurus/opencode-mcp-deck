@@ -284,17 +284,7 @@ function parseWorktrees(value: unknown) {
 export function parseServerId(value: unknown): string | undefined {
   if (typeof value !== 'string') return
 
-  const trimmed = value.trim()
-
-  if (
-    !trimmed ||
-    trimmed !== value ||
-    trimmed.length > 256 ||
-    /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}\s/?#@]/u.test(trimmed)
-  )
-    return
-
-  return trimmed
+  return /^srv:[a-zA-Z0-9._-]+$/u.test(value) ? value : undefined
 }
 
 export function parsePreferencesDocument(value: unknown): PreferencesDocument {

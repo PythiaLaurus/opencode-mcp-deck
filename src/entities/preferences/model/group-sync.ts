@@ -277,26 +277,48 @@ function migrateServerOrder(
   return Object.fromEntries(next)
 }
 
+type Worktree = PreferencesDocument['worktrees'][string]
+
+export function mergeWorktree(legacy: Worktree | undefined, current: Worktree | undefined) {
+  if (!legacy || !current) return current ?? legacy
+
+  const limits = legacy.behavior?.sectionItemLimits ?? current.behavior?.sectionItemLimits
+
+  return {
+    ...((legacy.behavior ?? current.behavior) && {
+      behavior: {
+        ...legacy.behavior,
+        ...current.behavior,
+        ...(limits && {
+          sectionItemLimits: { ...legacy.behavior?.sectionItemLimits, ...current.behavior?.sectionItemLimits },
+        }),
+      },
+    }),
+    ...((legacy.layout ?? current.layout) && {
+      layout: { expanded: { ...legacy.layout?.expanded, ...current.layout?.expanded } },
+    }),
+    ...((legacy.mcp ?? current.mcp) && { mcp: { ...legacy.mcp, ...current.mcp } }),
+  }
+}
+
 function migrateServerWorktrees(worktrees: PreferencesDocument['worktrees'], fromKey: string, toKey: string) {
   if (fromKey === 'local') return worktrees
 
   const entries = Object.entries(worktrees)
   let changed = false
-  const next = new Map<string, PreferencesDocument['worktrees'][string]>()
+  const next = new Map(entries)
 
   for (const [key, value] of entries) {
     const identity = scopedMcpIdentity(key)
 
-    if (!identity || identity[0] !== fromKey) {
-      next.set(key, value)
-      continue
-    }
+    if (!identity || identity[0] !== fromKey) continue
 
     const mapped = JSON.stringify([toKey, identity[1]])
 
     changed = true
 
-    if (!Object.hasOwn(worktrees, mapped) && !next.has(mapped)) next.set(mapped, value)
+    next.delete(key)
+    next.set(mapped, mergeWorktree(value, next.get(mapped)) ?? value)
   }
 
   return changed ? Object.fromEntries(next) : worktrees

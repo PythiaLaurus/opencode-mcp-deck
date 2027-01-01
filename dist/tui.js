@@ -2704,10 +2704,7 @@ function parseWorktrees(value) {
 function parseServerId(value) {
   if (typeof value !== "string")
     return;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed !== value || trimmed.length > 256 || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}\s/?#@]/u.test(trimmed))
-    return;
-  return trimmed;
+  return /^srv:[a-zA-Z0-9._-]+$/u.test(value) ? value : undefined;
 }
 function parsePreferencesDocument(value) {
   const input = record(value);

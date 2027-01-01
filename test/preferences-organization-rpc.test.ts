@@ -770,6 +770,22 @@ test('organization stays stable under canonical serverId even when a second Desk
     await f.writePreferences({
       global: { behavior: { persistMcp: true } },
       worktrees: {
+        [remoteDir]: { mcp: { browse: 'disabled' } },
+        [JSON.stringify([canonicalId, remoteDir])]: { mcp: { browse: 'enabled' } },
+      },
+      user: { serverId: canonicalId, mcpServerGroups: { [JSON.stringify([canonicalId, 'browse'])]: 'main' } },
+    })
+    expect((await f.organization(remoteDir, ['browse'])).defaults).toEqual([{ name: 'browse', enabled: false }])
+    await f.writePreferences({
+      global: { behavior: { persistMcp: true } },
+      worktrees: { [JSON.stringify([canonicalId, remoteDir])]: { mcp: { browse: 'enabled' } } },
+      user: { serverId: canonicalId },
+    })
+    await f.call('desktopPresentation', { server: 'ssh:first', name: 'First', language: 'en' })
+    expect((await f.organization(remoteDir, ['browse'])).defaults).toEqual([{ name: 'browse', enabled: true }])
+    await f.writePreferences({
+      global: { behavior: { persistMcp: true } },
+      worktrees: {
         [JSON.stringify([canonicalId, remoteDir])]: { mcp: { browse: 'enabled', thunderbird: 'disabled' } },
       },
       user: {

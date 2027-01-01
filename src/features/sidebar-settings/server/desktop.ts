@@ -36,6 +36,11 @@ export async function saveDesktop(host: Context, input: unknown) {
 
   if (!value) throw new Error('Invalid Desktop presentation')
 
+  const previous = await readDesktopServer(host)
+
+  if (previous && previous !== value.server && previous !== 'local' && value.server !== 'local')
+    await host.storage.set('desktop.previousServer', previous)
+
   await host.storage.set(key, value)
 
   return 'true'

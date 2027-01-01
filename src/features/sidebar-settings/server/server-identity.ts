@@ -1,45 +1,77 @@
 import { randomUUID } from 'node:crypto'
-import { resolve } from 'node:path'
+import { link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import {
   type PreferencesDocument,
   hasScopedStateForServer,
+  mergeWorktree,
+  migrateServerKey,
   parseServerId,
   scopedMcpIdentity,
-  scopedServerKeys,
 } from '../../../entities/preferences/server'
+import { PLUGIN_ID } from '../../../shared/config'
 
 import { readRegisteredService } from './registered-service'
 
-const fallbackServerIdByRoot = new Map<string, string>()
-
-export function isCanonicalServerId(value: string | undefined) {
-  return Boolean(value && value.startsWith('srv:'))
-}
-
-export async function resolveServerIdentity(root: string, document: PreferencesDocument): Promise<string> {
+// Keep the identity independently of preference schemas that discard unknown fields.
+// Publish once with the same exclusive hard-link primitive as the preference lock.
+export async function resolveServerIdentity(
+  root: string,
+  document: PreferencesDocument,
+  readonly = false,
+): Promise<string> {
   const existing = parseServerId(document.user.serverId)
+  const dir = join(root, PLUGIN_ID)
+  const path = join(dir, 'server-id')
 
-  if (existing) return existing
+  async function load() {
+    const id = parseServerId(await readFile(path, 'utf8'))
 
+    if (!id) throw new Error('Invalid MCP Deck server identity')
+
+    return id
+  }
   try {
-    const service = await readRegisteredService(root)
-    const derived = service.id ? parseServerId(`srv:${service.id}`) : undefined
+    const saved = await load()
 
-    if (derived) return derived
-  } catch {
-    // Standalone server without a current-PID service.json falls back to a per-root UUID.
+    return existing ?? saved
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  let id = existing
+
+  if (!id) {
+    try {
+      const service = await readRegisteredService(root)
+
+      if (service.id) id = parseServerId(`srv:${service.id}`)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+
+      if ((code && code !== 'ENOENT') || error instanceof SyntaxError) throw error
+    }
   }
 
-  const key = resolve(root)
-  let fallback = fallbackServerIdByRoot.get(key)
+  const candidate = id ?? `srv:${randomUUID()}`
 
-  if (!fallback) {
-    fallback = `srv:${randomUUID()}`
-    fallbackServerIdByRoot.set(key, fallback)
+  if (readonly) return candidate
+
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const temp = join(dir, `server-id.${randomUUID()}`)
+
+  await writeFile(temp, candidate, { flag: 'wx', mode: 0o600 })
+  try {
+    await link(temp, path)
+
+    return candidate
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+
+    return load()
+  } finally {
+    await unlink(temp)
   }
-
-  return fallback
 }
 
 export function withServerId(document: PreferencesDocument, serverId: string): PreferencesDocument {
@@ -52,37 +84,82 @@ export function withServerId(document: PreferencesDocument, serverId: string): P
   return { ...document, user: { ...document.user, serverId: parsed } }
 }
 
+export function isLegacyTransport(key: string) {
+  if (key === 'local' || /^ssh:[a-zA-Z0-9._-]+$/u.test(key)) return true
+
+  if (!/^https?:\/\//u.test(key) || /[\s?#@\\]/u.test(key)) return false
+
+  try {
+    return Boolean(new URL(key).hostname)
+  } catch {
+    return false
+  }
+}
+
+export function hasServerState(document: PreferencesDocument, server: string) {
+  return (
+    hasScopedStateForServer(document.user, server) ||
+    Object.keys(document.worktrees).some((key) => scopedMcpIdentity(key)?.[0] === server)
+  )
+}
+
 export function findLegacySelfKey(
   document: PreferencesDocument,
   ownServerId: string,
-  options: { explicitLegacy?: string; desktopServer?: string; registeredUrl?: string } = {},
-): string | undefined {
-  const { user } = document
+  options: { explicitLegacy?: string; desktopServer?: string; registeredUrl?: string; previousServer?: string } = {},
+) {
+  const { explicitLegacy, desktopServer, registeredUrl, previousServer } = options
+  const local = (explicitLegacy ?? desktopServer ?? 'local') === 'local'
+  const candidates = local ? ['local'] : [explicitLegacy, desktopServer, registeredUrl, previousServer]
 
-  if (hasScopedStateForServer(user, ownServerId)) return
-
-  const { explicitLegacy, desktopServer, registeredUrl } = options
-
-  if (explicitLegacy && explicitLegacy !== ownServerId && hasScopedStateForServer(user, explicitLegacy))
-    return explicitLegacy
-
-  if (explicitLegacy === 'local') return
-
-  if (desktopServer === 'local') return hasScopedStateForServer(user, 'local') ? 'local' : undefined
-
-  if (desktopServer && desktopServer !== ownServerId && hasScopedStateForServer(user, desktopServer))
-    return desktopServer
-
-  if (registeredUrl && registeredUrl !== ownServerId && hasScopedStateForServer(user, registeredUrl))
-    return registeredUrl
-
-  if (!desktopServer && hasScopedStateForServer(user, 'local')) return 'local'
-
-  const remoteCandidates = [...scopedServerKeys(user)].filter(
-    (key) => key !== 'local' && !isCanonicalServerId(key) && key !== ownServerId,
+  return candidates.find(
+    (key) =>
+      key &&
+      key !== ownServerId &&
+      (key === 'local') === local &&
+      isLegacyTransport(key) &&
+      hasServerState(document, key),
   )
+}
 
-  return remoteCandidates.length === 1 ? remoteCandidates[0] : undefined
+export function projectDefaults(groups: PreferencesDocument['user']['mcpServerGroups'], transport: string, id: string) {
+  if (!groups || !isLegacyTransport(transport)) return groups
+
+  return migrateServerKey({ global: {}, worktrees: {}, user: { mcpServerGroups: groups } }, transport, id).user
+    .mcpServerGroups
+}
+
+export function projectLayout(
+  document: PreferencesDocument,
+  defaults: PreferencesDocument['user']['mcpServerGroups'],
+  transport: string,
+  id: string,
+) {
+  const projected = migrateServerKey(document, transport, id)
+
+  return {
+    document: projected,
+    groups: { ...projectDefaults(defaults, transport, id), ...projected.user.mcpServerGroups },
+  }
+}
+
+export function migrateFolder(document: PreferencesDocument, key: string, id: string) {
+  const canonical = canonicalWorktreeScopeKey(key, id)
+
+  if (key === canonical || !Object.hasOwn(document.worktrees, key)) return document
+
+  const worktrees = {
+    ...document.worktrees,
+    [canonical]: resolveWorktreeEntry(document, key, id) ?? document.worktrees[key],
+  }
+
+  delete worktrees[key]
+
+  return { ...document, worktrees }
+}
+
+export function folderScope(transport: string, directory: string) {
+  return transport === 'local' ? directory : JSON.stringify([transport, directory])
 }
 
 export function canonicalWorktreeScopeKey(scopeKey: string, ownServerId: string): string {
@@ -101,15 +178,13 @@ export function resolveWorktreeEntry(
 ) {
   const canonical = canonicalWorktreeScopeKey(scopeKey, ownServerId)
 
-  if (Object.hasOwn(document.worktrees, canonical)) return document.worktrees[canonical]
-
-  if (Object.hasOwn(document.worktrees, scopeKey)) return document.worktrees[scopeKey]
-
+  const get = (key: string) => (Object.hasOwn(document.worktrees, key) ? document.worktrees[key] : undefined)
+  const current = get(canonical)
   const identity = scopedMcpIdentity(scopeKey)
 
-  if (!identity || !legacyKey || legacyKey === 'local') return
+  if (!identity) return current
 
-  const legacyScope = JSON.stringify([legacyKey, identity[1]])
+  const legacy = legacyKey && legacyKey !== 'local' ? JSON.stringify([legacyKey, identity[1]]) : scopeKey
 
-  return Object.hasOwn(document.worktrees, legacyScope) ? document.worktrees[legacyScope] : undefined
+  return legacy === canonical ? current : mergeWorktree(get(legacy), current)
 }

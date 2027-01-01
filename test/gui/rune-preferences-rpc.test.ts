@@ -793,7 +793,7 @@ test('canonical serverId derives from service.json, self-migrates remote single 
   )
 
   const storage = new Map<string, unknown>([
-    ['desktop.presentation', { server: macUbuKey, name: 'ubuntu', language: 'zh' }],
+    ['desktop.presentation', { server: winUbuKey, name: 'ubuntu', language: 'zh' }],
   ])
   const handlers: Record<string, Handler> = {}
   const host = {
@@ -821,6 +821,7 @@ test('canonical serverId derives from service.json, self-migrates remote single 
 
     expect(initial.serverId).toBe(expectedServerId)
 
+    await handlers.desktopPresentation({ server: macUbuKey, name: 'ubuntu', language: 'zh' }, { signal })
     // Even when Mac overwrote desktop.presentation with macUbuKey, requesting groupLayout under
     // canonical expectedServerId self-migrates Ubuntu's single legacy key (winUbuKey) without data loss.
     const layout = JSON.parse(
@@ -848,6 +849,25 @@ test('canonical serverId derives from service.json, self-migrates remote single 
       JSON.stringify({ id: 'different-id', pid: process.pid, url: 'http://127.0.0.1:49374', password: 'secret' }),
     )
     expect(JSON.parse(await handlers.state({}, { signal })).serverId).toBe(expectedServerId)
+
+    await expect(handlers.groupLayout({ server: 'srv:other', legacyServer: macUbuKey }, { signal })).rejects.toThrow()
+    await expect(
+      handlers.groupLayout({ server: expectedServerId, legacyServer: 'srv:other' }, { signal }),
+    ).rejects.toThrow()
+    const legacyRow = JSON.stringify([macUbuKey, 'new'])
+    const row = JSON.stringify([expectedServerId, 'new'])
+    const first = JSON.parse(await handlers.setGroup({ server: legacyRow, group: 'Old' }, { signal }))
+    const second = JSON.parse(
+      await handlers.setGroup({ server: row, legacyServer: macUbuKey, group: 'New' }, { signal }),
+    )
+    const undone = JSON.parse(await handlers.undoGroup({ token: second.groupUndo }, { signal }))
+
+    expect(undone.mcpServerGroups[row]).toBe('Old')
+    expect(undone.mcpServerGroups[legacyRow]).toBeUndefined()
+    expect(undone.groupUndo).toBe(first.groupUndo)
+    const original = JSON.parse(await handlers.undoGroup({ token: undone.groupUndo }, { signal }))
+
+    expect(original.mcpServerGroups[row]).toBeUndefined()
 
     // Multi-server coordinator migration: mergeGroups migrates ONLY legacyServer for the synced peer
     // and never steals remote keys when local has 0 local MCPs.

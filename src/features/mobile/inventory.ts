@@ -212,7 +212,7 @@ export function appController(
       const pref = await preferences(host, sessionID)
       const { layout, choices, remember } = pref
       const display = await desktopPresentation(host, access?.registered, layout.mcpServerGroups)
-      const server = pref.resolveServer ? pref.resolveServer(display.server, access?.registered) : display.server
+      const server = pref.resolveServer ? pref.resolveServer(display.server) : display.server
       const listing = await host.mcp.list()
 
       if (listing.location.directory !== directory) throw new Error('Location changed')
@@ -229,7 +229,7 @@ export function appController(
         rows,
         layout,
         server,
-        desired: choices(server),
+        desired: choices(display.server),
         name: display.name,
         language: display.language,
         ...(readonlyReason && { readonlyReason }),
@@ -240,7 +240,7 @@ export function appController(
           verify && access
             ? async (names, action) => {
                 await check(sessionID)
-                await remember(server, names, action)
+                await remember(display.server, names, action)
               }
             : undefined,
         write: access

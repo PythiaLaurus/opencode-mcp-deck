@@ -14,6 +14,7 @@ export {
   parseGroupLayout,
   applyGroupLayout,
   mergeGroupLayouts,
+  mergeWorktree,
   migrateServerKey,
   isEmptyLayout,
   isEmptyGroupUser,
