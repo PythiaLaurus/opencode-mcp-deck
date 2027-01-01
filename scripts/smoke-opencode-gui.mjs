@@ -10,6 +10,8 @@ import { Script } from 'node:vm'
 
 // oxlint-disable-next-line import-x-js/extensions -- Node executes this script directly.
 import { smokeHostVersion } from './host-versions.mjs'
+// oxlint-disable-next-line import-x-js/extensions -- Node executes this script directly.
+import { removeSmokeSession } from './smoke-session.mjs'
 
 const root = process.cwd()
 const variant = process.env.MCP_DECK_VARIANT ?? 'full'
@@ -457,8 +459,9 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
 
   const serverMap = {
     local: localServer,
-    remote: remoteServer,
+    'ssh:remote': remoteServer,
   }
+  let sessionID
   const previousTask = globalThis.task
   const pendingTasks = []
 
@@ -492,12 +495,12 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
   try {
     const serverEntries = [
       { key: 'local', name: 'local', isLocal: true, current: true, state: 'ready' },
-      { key: 'remote', name: 'remote-peer', isLocal: false, current: false, state: 'ready' },
+      { key: 'ssh:remote', name: 'remote-peer', isLocal: false, current: false, state: 'ready' },
     ]
     const sessionRes = await localServer.request('POST', '/api/session', { title: 'MCP Deck live GUI smoke' })
 
     assert.ok(sessionRes.ok, `Could not create session on local server: ${sessionRes.status} ${sessionRes.text}`)
-    const sessionID = sessionRes.json?.data?.id ?? sessionRes.json?.id
+    sessionID = sessionRes.json?.data?.id ?? sessionRes.json?.id
 
     assert.ok(sessionID)
 
@@ -701,7 +704,7 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
       }),
     }
     const syncAbort = new AbortController()
-    const remoteScopedDocs = JSON.stringify(['remote', 'docs'])
+    const remoteScopedDocs = JSON.stringify(['ssh:remote', 'docs'])
     const setGroupRes = await localServer.rpc(
       'opencode-mcp-deck.preferences',
       'setGroup',
@@ -747,22 +750,17 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
 
       if (batch.length > 0) await Promise.allSettled(batch)
 
-      if ((storeValues.get('groupSyncReady') ?? []).includes('remote')) break
+      if ((storeValues.get('groupSyncReady') ?? []).includes('ssh:remote')) break
 
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
 
     syncAbort.abort()
     assert.ok(
-      (storeValues.get('groupSyncReady') ?? []).includes('remote'),
+      (storeValues.get('groupSyncReady') ?? []).includes('ssh:remote'),
       `Real 2-server group sync did not converge: reasons=${JSON.stringify(storeValues.get('groupSyncReasons'))}`,
     )
-    const remoteAfterSync = await remoteServer.rpc(
-      'opencode-mcp-deck.preferences',
-      'state',
-      { directory: remoteServer.workspace },
-      remoteServer.workspace,
-    )
+    const remoteAfterSync = await remoteServer.rpc('opencode-mcp-deck.preferences', 'state', {}, remoteServer.workspace)
 
     assert.ok(
       typeof remoteAfterSync.serverId === 'string' && remoteAfterSync.serverId.startsWith('srv:'),
@@ -775,12 +773,7 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
       'main',
       `Remote server lost 'main' assignment after real 2-server group sync: ${JSON.stringify(remoteAfterSync.mcpServerGroups)}`,
     )
-    const localAfterSync = await localServer.rpc(
-      'opencode-mcp-deck.preferences',
-      'state',
-      { directory: localServer.workspace },
-      localServer.workspace,
-    )
+    const localAfterSync = await localServer.rpc('opencode-mcp-deck.preferences', 'state', {}, localServer.workspace)
 
     assert.equal(
       localAfterSync.mcpServerGroups[canonicalRemoteDocs],
@@ -818,12 +811,12 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
       RequestAsync: (method, path, body, options) =>
         serverService.RequestAsync(method, path, body, {
           ...options,
-          server: options?.server === secondTransport ? 'remote' : options?.server,
+          server: options?.server === secondTransport ? 'ssh:remote' : options?.server,
         }),
       RpcAsync: (id, method, input, options) =>
         serverService.RpcAsync(id, method, input, {
           ...options,
-          server: options?.server === secondTransport ? 'remote' : options?.server,
+          server: options?.server === secondTransport ? 'ssh:remote' : options?.server,
         }),
     }
     const secondStoreValues = new Map()
@@ -899,6 +892,8 @@ async function verifyPackedGuiAgainstRealServers({ installedGuiDir, localServer,
   } finally {
     if (previousTask === undefined) Reflect.deleteProperty(globalThis, 'task')
     else Object.assign(globalThis, { task: previousTask })
+
+    if (sessionID) await removeSmokeSession(localServer.request, sessionID)
   }
 }
 

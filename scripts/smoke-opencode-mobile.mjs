@@ -10,6 +10,8 @@ import { createInterface } from 'node:readline'
 
 // oxlint-disable-next-line import-x-js/extensions -- Node executes this script directly.
 import { smokeHostVersion } from './host-versions.mjs'
+// oxlint-disable-next-line import-x-js/extensions -- Node executes this script directly.
+import { removeSmokeSession } from './smoke-session.mjs'
 
 const root = process.cwd()
 const requestedVariant = process.env.MCP_DECK_VARIANT
@@ -424,6 +426,39 @@ window.addEventListener('message', async (event) => {
       assert.equal(initialState.hasDeckLeak, false, 'panel.html must hide internal deck transport')
       assert.equal(initialState.docsChecked, 'true', 'docs switch should initially be enabled')
 
+      for (const [theme, locale, width, color] of [
+        ['dark', 'zh-CN', 340, 'rgb(25, 25, 25)'],
+        ['light', 'en', 420, 'rgb(255, 255, 255)'],
+      ]) {
+        const params = {
+          theme,
+          locale,
+          styles: { variables: theme === 'dark' ? { '--color-background-primary': '#191919' } : {} },
+        }
+
+        await evalInPage(`(() => {
+          const frame=document.getElementById('deck');
+          frame.style.width='${width}px';
+          frame.contentWindow.postMessage({jsonrpc:'2.0',method:'ui/notifications/host-context-changed',params:${JSON.stringify(params)}},'*')
+        })()`)
+        await waitUntil(
+          `(() => {
+          const doc=document.getElementById('deck').contentDocument;
+          return [doc.documentElement,doc.body].every(node=>getComputedStyle(node).backgroundColor==='${color}')
+        })()`,
+          `host background (${theme})`,
+        )
+
+        if (keepArtifacts) {
+          const shot = await cdp('Page.captureScreenshot', {
+            format: 'png',
+            clip: { x: 8, y: 8, width, height: 240, scale: 1 },
+          })
+
+          await writeFile(join(artifacts, `panel-${theme}.png`), Buffer.from(shot.data, 'base64'))
+        }
+      }
+
       // 2. Test live search filtering (immediate results on input, no button click required).
       await evalInPage(`(() => {
         const doc = document.getElementById('deck').contentDocument;
@@ -633,6 +668,7 @@ async function runVariant(variant, binary, archive) {
     stderr += data.toString()
   })
   const lines = createInterface({ input: child.stdout })
+  let cleanupSession
 
   try {
     const url = await new Promise((resolve, reject) => {
@@ -723,6 +759,7 @@ async function runVariant(variant, binary, archive) {
     const sessionID = sessionRes.json?.data?.id ?? sessionRes.json?.id
 
     assert.ok(sessionID)
+    cleanupSession = () => removeSmokeSession(api, sessionID)
 
     const resourceRes = await api('POST', '/api/experimental/mcp/deck/app/resource', {
       sessionID,
@@ -871,21 +908,25 @@ async function runVariant(variant, binary, archive) {
       `Mobile MCP App E2E smoke passed (host=${hostVersion}, variant=${variant}, real /deck resource + concurrent inventory + live switch + eviction recovery)`,
     )
   } finally {
-    lines.close()
+    try {
+      await cleanupSession?.()
+    } finally {
+      lines.close()
 
-    if (!child.killed) {
-      child.kill('SIGTERM')
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          child.kill('SIGKILL')
-          resolve()
-        }, 3000)
+      if (!child.killed) {
+        child.kill('SIGTERM')
+        await new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            child.kill('SIGKILL')
+            resolve()
+          }, 3000)
 
-        child.once('close', () => {
-          clearTimeout(timer)
-          resolve()
+          child.once('close', () => {
+            clearTimeout(timer)
+            resolve()
+          })
         })
-      })
+      }
     }
   }
 }
